@@ -26,6 +26,7 @@ static inline void *engineBigAlloc(size_t bytes) {
   void *p = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
   return p ? p : heap_caps_malloc(bytes, MALLOC_CAP_DEFAULT);
 }
+static inline void engineBigFree(void *p) { heap_caps_free(p); }
 #else
 #include <chrono>
 #include <cstdlib>
@@ -33,6 +34,7 @@ static inline void *engineBigAlloc(size_t bytes) {
 #define ENGINE_HOT_DATA
 #define ENGINE_INLINE inline
 static inline void *engineBigAlloc(size_t bytes) { return malloc(bytes); }
+static inline void engineBigFree(void *p) { free(p); }
 static inline uint32_t engineTicks() {
   using namespace std::chrono;
   return (uint32_t)duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();

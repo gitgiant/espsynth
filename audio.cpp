@@ -50,7 +50,9 @@ static void audioTask(void *) {
 }
 
 void audioStart() {
+  const uint32_t t0 = millis();
   engine.init(SR);
+  Serial.printf("Engine ready in %u ms (most of it is working out the wavetables)\n", (unsigned)(millis() - t0));
   meterQueue = xQueueCreate(1, sizeof(Meter));
 
   // The IDF driver is used directly with small DMA buffers (about 12 ms);

@@ -2,10 +2,11 @@
 // (see tools/render.cpp).
 //
 // Signal path: 8 channels share one pool of voices. A voice's sound comes from one of
-// three sources, chosen by the patch's Mode: Analog (three oscillators, each can be stacked
+// four sources, chosen by the patch's Mode: Analog (three oscillators, each can be stacked
 // up to 4 times, detuned: unison; a sub oscillator, noise and ring modulation), FM (four
-// sine operators that modulate each other's phase, each with its own envelope) or Pluck
-// (a short burst of noise going round a delay line: a plucked string). It then goes
+// sine operators that modulate each other's phase, each with its own envelope), Pluck
+// (a short burst of noise going round a delay line: a plucked string) or Wavetable (Analog,
+// but the three oscillators play a wave that the Position knob morphs). It then goes
 // into its own filter (with a filter envelope) and amp envelope, added to its channel's
 // buffer. Two LFOs, two more envelopes, velocity and the mod wheel can each be sent to
 // pitch, pulse width, cutoff and so on through 8 matrix slots. The mixer gives each channel
@@ -18,6 +19,7 @@
 #include <atomic>
 #include <stdint.h>
 #include "params.h"
+#include "wavetables.h"
 
 class Engine {
  public:
@@ -90,6 +92,7 @@ class Engine {
     float *ks = nullptr;
     int ksPos = 0, ksFill = 0;
     float ksIn1 = 0, ksOut1 = 0, ksPrev = 0, ksPick = 0, ksKeep = 0;
+    float wtPos = 0;                            // Wavetable: the position when the last block ended, 0..7
     float ksMean = 0, ksTone = 1;               // the pick noise's average (left out), and the pick filter it was worked out for
     uint32_t started = 0;
   };
@@ -104,6 +107,8 @@ class Engine {
     uint8_t fmAlgo;
     EnvCoefs fmEnv[FM_OPS];
     float fmCoarse[FM_OPS], fmRatio[FM_OPS], fmLevel[FM_OPS], fmFeedback;
+    uint8_t wtTable;
+    float wtPos;                               // the Position knob in frames, 0..7
     float plDecay, plDamp, plTone, plGain;     // seconds to fade; loop damping 0..0.5; pick filter and its make-up gain
     uint8_t cost;                              // what one voice of this channel costs (see OSC_BUDGET)
     uint8_t slots;                             // matrix slots in use
@@ -188,6 +193,8 @@ class Engine {
   static const int DELAY_MAX = 36000;          // 0.75 s at 48 kHz
   int16_t *echoBuf = nullptr;                  // allocated in init (see engineBigAlloc)
   float *ksBuf = nullptr;                      // every voice's string, allocated in init
+  int16_t *wtBuf = nullptr;                    // the wavetables (see wavetables.h), allocated and worked out in init
+  float wtGain[WT_TABLES * WT_FRAMES];
   int echoPos = 0;
 
   float combBuf[8][1617], apBuf[4][556], combStore[8];

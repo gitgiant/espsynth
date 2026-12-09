@@ -1,4 +1,4 @@
-"""Checks the engine's FM and Pluck sources on the PC: renders single notes with
+"""Checks the engine's FM, Pluck and Wavetable sources on the PC: renders single notes with
 tools/out/render.exe and measures the result. No board needed.
 
     python tools/engine_check.py
@@ -157,6 +157,61 @@ def fm():
     check("level is in line with the other sources", 0.03 < np.abs(x).max() < 0.5, f"peak {np.abs(x).max():.3f}")
 
 
+def off_harmonics_db(x, f0):
+    """Energy that is not on a harmonic of f0, against the whole (aliasing shows up here)."""
+    mag = np.abs(np.fft.rfft(x * np.hanning(len(x))))
+    hz = RATE / len(x)
+    keep = np.ones(len(mag), bool)
+    keep[:4] = False
+    for h in range(1, int(RATE / 2 / f0) + 1):
+        i = int(round(h * f0 / hz))
+        keep[max(i - 4, 0):i + 5] = False
+    return 10 * np.log10(np.sum(mag[keep] ** 2) / np.sum(mag ** 2) + 1e-12)
+
+
+def wavetable():
+    print("Wavetable")
+    A = 440.0
+    one = dict(mode=3, o2Level=0, o3Level=0, wtTable=0, wtPos=0)
+    harm = lambda x, f=A: [at(x, f * n) / at(x, f) for n in (2, 3, 4, 5)]
+    x = part(render(**one), 0.5)
+    check("Basic at 0%: a pure sine at the note", abs(cents(loudest(x), A)) < 1 and max(harm(x)) < 0.003, f"{loudest(x):.2f} Hz, harmonics {max(harm(x)):.4f}")
+    x = part(render(**{**one, "wtPos": 1}), 0.5)
+    h = harm(x)
+    check("Basic at 100%: a square", h[0] < 0.01 and h[2] < 0.01 and abs(h[1] * 3 - 1) < 0.05 and abs(h[3] * 5 - 1) < 0.05, " ".join(f"{v:.3f}" for v in h))
+    # Half way between two frames is half of each. Saw sweep's frames 3 and 4 are at 3/7 and 4/7.
+    lo, mid, hi = (part(render(**{**one, "wtTable": 1, "wtPos": p}), 0.5) for p in (3 / 7, 3.5 / 7, 4 / 7))
+    a, b, c = (at(z, 16 * A) / at(z, A) for z in (lo, mid, hi))
+    check("between two frames the wave is a blend of both", min(a, c) < b < max(a, c) and c > 1.5 * a, f"16th harmonic {a:.3f} {b:.3f} {c:.3f}")
+    x = part(render(**{**one, "wtTable": 1, "m2Src": 5, "m2Dst": 13, "m2Amt": 1}), 0.5)       # velocity moves 0% to 100%
+    y = part(render(**{**one, "wtTable": 1, "wtPos": 1}), 0.5)
+    check("the matrix moves the position", abs(at(x, 8 * A) / at(y, 8 * A) - 1) < 0.05, f"8th harmonic {at(x, 8 * A) / at(y, 8 * A):.2f} of the knob's")
+    # A slow sweep through a whole table must not click: no step bigger than the wave's own.
+    x = render(hold=1.9, **{**one, "wtTable": 3, "l2Rate": 0.2, "l2Wave": 1, "m2Src": 2, "m2Dst": 13, "m2Amt": 1, "wtPos": 0.5})
+    step = lambda z: np.abs(np.diff(part(z, 0.2, 1.5))).max()
+    rest = max(step(render(hold=1.9, **{**one, "wtTable": 3, "wtPos": f / 7})) for f in range(8))
+    check("sweeping the position does not click", step(x) < 1.3 * rest, f"biggest step {step(x):.4f} against {rest:.4f} at rest")
+    worst = -99
+    for note in (33, 57, 81, 100, 112):
+        for table, pos in ((0, 1), (1, 1), (3, 0.6)):
+            x = part(render(note, hold=1.9, **{**one, "wtTable": table, "wtPos": pos}), 0.3, 1.4)
+            worst = max(worst, off_harmonics_db(x, hz_of(note)))
+    check("no aliasing from A1 to E8", worst < -45, f"{worst:.0f} dB off the harmonics at worst")
+    quiet, loud, flat, names = 9, 0, 0, []
+    for table in range(16):
+        for frame in range(8):
+            x = part(render(57, **{**one, "wtTable": table, "wtPos": frame / 7}), 0.5, 0.2)
+            f = loudest(x)
+            flat = max(flat, abs(cents(f / max(round(f / 220), 1), 220)))
+            quiet, loud = min(quiet, rms(x)), max(loud, rms(x))
+    check("all 16 tables x 8 frames: in tune", flat < 2, f"worst {flat:.1f} cents")
+    check("all 16 tables x 8 frames: about equally loud", loud < 3 * quiet, f"quietest {quiet:.4f}, loudest {loud:.4f}")
+    x = render(**one)
+    check("level is in line with the other sources", 0.03 < np.abs(x).max() < 0.5, f"peak {np.abs(x).max():.3f}")
+    x = part(render(**{**one, "o1Level": 0, "sub": 1}), 0.5)
+    check("the sub oscillator still works here", abs(cents(loudest(x), A / 2)) < 2, f"{loudest(x):.1f} Hz")
+
+
 def analog():
     print("Analog (unchanged by the new sources)")
     x = part(render(o1Wave=2, o2Level=0), 0.5)
@@ -170,5 +225,6 @@ if not EXE.exists() or EXE.stat().st_mtime < max(p.stat().st_mtime for p in (ROO
 analog()
 pluck()
 fm()
+wavetable()
 print("\nAll engine checks passed." if not failures else f"\n{len(failures)} FAILED: " + "; ".join(failures))
 sys.exit(1 if failures else 0)

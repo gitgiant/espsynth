@@ -21,8 +21,8 @@ enum { LFO_SINE, LFO_TRIANGLE, LFO_SAW, LFO_SQUARE, LFO_RANDOM };
 // Matrix sources and destinations, in the order of the choices in param_list.h.
 enum { MS_NONE, MS_LFO1, MS_LFO2, MS_ENV1, MS_ENV2, MS_VELOCITY, MS_WHEEL, MS_LFO1_WHEEL, MS_COUNT };
 enum { MD_NONE, MD_PITCH, MD_PITCH2, MD_PITCH3, MD_WIDTH, MD_CUTOFF, MD_RES, MD_VOLUME,
-       MD_LEVEL1, MD_LEVEL2, MD_LEVEL3, MD_NOISE, MD_FM, MD_COUNT };
-enum { MODE_ANALOG, MODE_FM, MODE_PLUCK };
+       MD_LEVEL1, MD_LEVEL2, MD_LEVEL3, MD_NOISE, MD_FM, MD_TABLE, MD_COUNT };
+enum { MODE_ANALOG, MODE_FM, MODE_PLUCK, MODE_WAVETABLE };
 
 // Parameters that the engine reads by position inside a block of param_list.h.
 enum { O_WAVE, O_OCT, O_SEMI, O_FINE, O_WIDTH, O_LEVEL };
@@ -117,6 +117,12 @@ void Engine::init(float sampleRate) {
   if (!scopeBuf) scopeBuf = (int16_t *)engineBigAlloc(SCOPE_LEN * sizeof(int16_t));
   if (!ksBuf) ksBuf = (float *)engineBigAlloc(NUM_VOICES * KS_LEN * sizeof(float));
   for (int i = 0; i < NUM_VOICES; i++) voices[i].ks = ksBuf + i * KS_LEN;
+  if (!wtBuf) {
+    wtBuf = (int16_t *)engineBigAlloc(WT_SAMPLES * sizeof(int16_t));
+    float *work = (float *)engineBigAlloc(2562 * sizeof(float));
+    wavetableBuild(wtBuf, wtGain, sineTab, TAB_AMP, work);
+    engineBigFree(work);
+  }
   // The cutoff knob is exponential, so it is a straight line in gTab steps.
   cutBase = GT_PER_OCT * log2f(PARAM_INFO[P_cutoff].lo / GT_BASE_HZ);
   cutSpan = GT_PER_OCT * log2f(PARAM_INFO[P_cutoff].hi / PARAM_INFO[P_cutoff].lo);
@@ -300,6 +306,7 @@ void Engine::updateChannel(int ch, bool steps) {
       c.fmCoarse[o] = p[first + F_RATIO] < 0.5f ? 0.5f : p[first + F_RATIO];   // the first choice is 0.5, then 1, 2, 3 ...
       c.fmEnv[o] = env(first + F_ATTACK);
     }
+    c.wtTable = (uint8_t)p[P_wtTable] % WT_TABLES;
     c.plDecay = paramReal(P_plDecay, p[P_plDecay]);
     c.plTone = 0.02f + 0.98f * p[P_plTone] * p[P_plTone];
     c.plGain = 1.2f * sqrtf((2.0f - c.plTone) / c.plTone);        // the filtered noise is quieter: turn it back up
@@ -335,7 +342,8 @@ void Engine::updateChannel(int ch, bool steps) {
     c.level[o] = p[first + O_LEVEL];
     c.width[o] = 0.05f + 0.9f * p[first + O_WIDTH];
     const bool on = c.level[o] > 0 || (targets & (1u << (MD_LEVEL1 + o))) || (o < 2 && p[P_ring] > 0);
-    if (on) reads += (c.wave[o] == PULSE || (o == 1 && c.sync)) ? 2 : 1;
+    // (A wavetable oscillator reads two frames. It has no waves and no sync.)
+    if (on) reads += (c.mode == MODE_WAVETABLE || c.wave[o] == PULSE || (o == 1 && c.sync)) ? 2 : 1;
   }
   c.ring = p[P_ring];
   c.sub = p[P_sub];
@@ -347,6 +355,7 @@ void Engine::updateChannel(int ch, bool steps) {
   int cost = 2 + reads * c.unison;
   if (c.sub > 0) cost += c.subWave ? 2 : 1;
   if (c.noise > 0 || (targets & (1u << MD_NOISE))) cost++;
+  c.wtPos = p[P_wtPos] * (WT_FRAMES - 1);
   c.plDamp = 0.5f * p[P_plDamp];
   c.fmFeedback = p[P_fmFeedback] * FM_FEEDBACK;
   int ops = 0;
@@ -356,7 +365,7 @@ void Engine::updateChannel(int ch, bool steps) {
     c.fmLevel[o] = p[first + F_LEVEL] * p[first + F_LEVEL];
     if (c.fmLevel[o] > 0) ops++;
   }
-  if (c.mode == MODE_FM) cost = 2 + ops + ops / 2;
+  if (c.mode == MODE_FM) cost = 2 + 2 * ops;
   else if (c.mode == MODE_PLUCK) cost = 4;
   c.cost = (uint8_t)cost;
 
@@ -469,6 +478,38 @@ static ENGINE_HOT void oscRun(int wave, float *out, uint32_t &phase, uint32_t in
     case SAW: oscLoop<SAW>(out, phase, inc, dinc, g, dg, tab, width, dwidth); break;
     default: oscLoop<PULSE>(out, phase, inc, dinc, g, dg, tab, width, dwidth); break;
   }
+}
+
+// One sample of a wavetable level that is 2^bits samples long.
+static ENGINE_INLINE float wtRead(const int16_t *tab, uint32_t phase, int bits) {
+  const uint32_t i = phase >> (32 - bits);
+  const float frac = (float)((phase << bits) >> 8) * (1.0f / 16777216.0f);
+  const int a = tab[i], b = tab[i + 1];
+  return (float)a + (float)(b - a) * frac;
+}
+
+// Adds one block of a wavetable oscillator to out: two neighbouring frames, each with its own
+// gain moving in a straight line (the blend between them and the oscillator's level in one).
+// With `two` false only the first frame is read: the position is resting exactly on it.
+static ENGINE_HOT void wtRun(float *out, uint32_t &phase, uint32_t inc, int32_t dinc, const int16_t *fa, const int16_t *fb, int bits,
+                             float ga, float dga, float gb, float dgb, bool two) {
+  uint32_t p = phase;
+  if (two) {
+    for (int i = 0; i < Engine::BLOCK; i++) {
+      out[i] += wtRead(fa, p, bits) * ga + wtRead(fb, p, bits) * gb;
+      ga += dga; gb += dgb;
+      p += inc;
+      inc += dinc;
+    }
+  } else {
+    for (int i = 0; i < Engine::BLOCK; i++) {
+      out[i] += wtRead(fa, p, bits) * ga;
+      ga += dga;
+      p += inc;
+      inc += dinc;
+    }
+  }
+  phase = p;
 }
 
 // A wave worked out directly from its phase s (0..1), with sharp edges. Matches the shapes
@@ -608,8 +649,37 @@ ENGINE_INLINE float Engine::lfoStep(int wave, uint32_t &phase, uint32_t inc, flo
 static ENGINE_INLINE float clamp(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
 
 // Analog source: three oscillators (stacked for unison), ring, sub and noise, added to tmp.
+// Also the Wavetable source, which is the same except for what the three oscillators play.
 ENGINE_HOT void Engine::analogSource(Voice &v, const ChanCoefs &c, float base, const float *mod, float *tmp) {
   const float PER_SAMPLE = 1.0f / BLOCK;
+  // Wavetable: where in the table the block starts and ends. Two neighbouring frames are
+  // blended, so within one block the position stays between the same two (it can still
+  // cross the whole table in 5 ms).
+  const bool wt = v.mode == MODE_WAVETABLE;
+  const int16_t *wtFrame = nullptr;
+  float wtA0 = 0, wtA1 = 0, wtB0 = 0, wtB1 = 0;      // the two frames' gains when the block starts and ends
+  bool wtTwo = false;
+  if (wt) {
+    float end = clamp(c.wtPos + mod[MD_TABLE] * (WT_FRAMES - 1), 0.0f, (float)(WT_FRAMES - 1));
+    if (!v.primed) v.wtPos = end;
+    const float start = v.wtPos;
+    int first = (int)start;
+    if (end < start && first > 0 && start == first) first--;       // leaving a frame downwards
+    if (first > WT_FRAMES - 2) first = WT_FRAMES - 2;
+    end = clamp(end, (float)first, (float)(first + 1));
+    v.wtPos = end;
+    const float *gain = wtGain + c.wtTable * WT_FRAMES + first;
+    const float f0 = start - first, f1 = end - first;
+    wtA0 = gain[0] * (1.0f - f0); wtA1 = gain[0] * (1.0f - f1);
+    wtB0 = gain[1] * f0; wtB1 = gain[1] * f1;
+    wtTwo = f0 != 0 || f1 != 0;
+    wtFrame = wtBuf + (c.wtTable * WT_FRAMES + first) * WT_FRAME_LEN;
+    if (f0 == 1 && f1 == 1) {                    // resting on the second of the two: read only that one
+      wtFrame += WT_FRAME_LEN;
+      wtA0 = wtA1 = gain[1];
+      wtTwo = false;
+    }
+  }
   // Where each oscillator's pitch, level and pulse width should be when this block ends.
   float incEnd[OSCS], gainEnd[OSCS];
   uint32_t widthEnd[OSCS];
@@ -643,6 +713,17 @@ ENGINE_HOT void Engine::analogSource(Voice &v, const ChanCoefs &c, float base, c
     auto run = [&](int o, float *dst, float g, float dg) __attribute__((always_inline)) {
       if (g == 0 && dg == 0) {                 // silent: only keep its phase moving
         v.phase[o][u] += inc[o] * BLOCK + (uint32_t)dinc[o] * (BLOCK * (BLOCK - 1) / 2);
+        return;
+      }
+      if (wt) {
+        // The level with the most harmonics that still fit under half the sample rate.
+        const uint32_t top = dinc[o] > 0 ? inc[o] + (uint32_t)dinc[o] * BLOCK : inc[o];
+        int level = __builtin_clz(top | 1) - 1;
+        if (level < 0) level = 0; else if (level >= WT_LEVELS) level = WT_LEVELS - 1;
+        const int16_t *fa = wtFrame + WT_LEVEL_AT[level];
+        const float g1 = g + dg * BLOCK;
+        wtRun(dst, v.phase[o][u], inc[o], dinc[o], fa, fa + WT_FRAME_LEN, wtLevelBits(level),
+              g * wtA0, (g1 * wtA1 - g * wtA0) * PER_SAMPLE, g * wtB0, (g1 * wtB1 - g * wtB0) * PER_SAMPLE, wtTwo);
         return;
       }
       if (o == 1 && c.sync) {

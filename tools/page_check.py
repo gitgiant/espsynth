@@ -128,7 +128,7 @@ async def drive(tab):
     # The Oscillators page shows the boxes of the patch's Mode and no others.
     await tab.js("pageButtons['Oscillators'].click()")
     want = {"Pad": "Voice,Oscillator 1,Oscillator 2,Oscillator 3,Mix,Unison", "EPiano": "Voice,FM,Operator 1,Operator 2,Operator 3,Operator 4",
-            "Guitar": "Voice,Tuning,Pluck"}
+            "Sweep": "Voice,Wavetable,Oscillator 1,Oscillator 2,Oscillator 3,Mix,Unison", "Guitar": "Voice,Tuning,Pluck"}
     for name, boxes in want.items():
         await tab.js(f"presetButtons[{json.dumps(name)}].click()")
         got = await tab.js("[...pageEls['Oscillators'].children].filter(f => !f.hidden).map(f => f.firstChild.textContent).join()")
@@ -136,6 +136,10 @@ async def drive(tab):
     rows = await tab.js("[...patchBoxes['Oscillator 1'].children].filter(r => r.dataset.param && !r.hidden).map(r => r.dataset.param).join()")
     check("a string's tuning box has octave, semitone and fine", rows == "o1Oct,o1Semi,o1Fine", rows)
     await tab.shot("wide_pluck")
+    await tab.js("presetButtons['Sweep'].click()")
+    rows = await tab.js("[...patchBoxes['Oscillator 2'].children].filter(r => r.dataset.param && !r.hidden).map(r => r.dataset.param).join()")
+    check("a wavetable oscillator has no wave, width or sync", rows == "o2Oct,o2Semi,o2Fine,o2Level", rows)
+    await tab.shot("wide_wavetable")
     await tab.js("presetButtons['EPiano'].click()")
     await tab.shot("wide_fm")
     # Out-of-range choices would show as an empty drop-down.

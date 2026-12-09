@@ -86,7 +86,8 @@ def main():
         if not drum and not fades and name not in PITCHED_OFF:      # (a string's tuning is checked by engine_check.py)
             ratio = f / want
             octaves = np.log2(ratio)
-            if abs(octaves - round(octaves)) > 0.035 and abs(ratio - 1.5) > 0.03: problems.append(f"loudest partial {f:.0f} Hz is not the note ({want:.0f} Hz)")
+            harmonic = values.get("mode", 0) == 3 and abs(ratio - round(ratio)) < 0.03      # a wavetable's loudest harmonic can be any
+            if abs(octaves - round(octaves)) > 0.035 and abs(ratio - 1.5) > 0.03 and not harmonic: problems.append(f"loudest partial {f:.0f} Hz is not the note ({want:.0f} Hz)")
         if drum and tail > 1.0: problems.append("drum rings over a second")
         print(f"{name:8} {note:4d} {db(peak):6.1f}dB {db(held) if not drum else float('nan'):6.1f}dB {f:7.0f}Hz {bright:6.0f}Hz {rise * 1000:5.0f}ms {tail:6.2f}s"
               + ("   <-- " + "; ".join(problems) if problems else ""))

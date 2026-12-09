@@ -85,7 +85,7 @@ DRY = dict(o1Wave=0, o1Oct=2, o1Semi=0.5, o1Fine=0.5, o1Width=0.5, o1Level=1, o2
            resonance=0, keyTrack=0, filterEnv=0.5, echoSend=0, reverbSend=0, level=0.8, modWheel=0,
            m1Src=0, m2Src=0, m3Src=0, mode=0,
            fmAlgo=0, fmFeedback=0, f1Ratio=1, f1Fine=0, f1Level=1, f1Attack=0, f1Sustain=1, f2Ratio=1, f2Fine=0, f2Level=0,
-           f2Attack=0, f2Sustain=1, f3Level=0, f4Level=0, plDecay=0.9, plDamp=0, plTone=0.7)
+           f2Attack=0, f2Sustain=1, f3Level=0, f4Level=0, plDecay=0.9, plDamp=0, plTone=0.7, wtTable=0, wtPos=0)
 
 
 async def snapshot(ws, ch, note=69, vel=127, wait=0.25, **values):
@@ -218,6 +218,14 @@ async def sound_checks(ws):
     x, rate = await snapshot(ws, ch, mode=2, wait=0.15)
     f = peaks(x, rate)[0][0]
     check("Pluck: a string in tune with the note", near(f / max(round(f / A), 1), A), f"{f:.1f} Hz, level {np.abs(x).max():.2f}")
+    x, rate = await snapshot(ws, ch, mode=3)
+    pk = peaks(x, rate)
+    check("Wavetable, Basic at 0%: a sine at the note", near(pk[0][0], A) and len(pk) == 1, f"{pk[0][0]:.1f} Hz, level {np.abs(x).max():.2f}, {len(pk)} peak(s)")
+    x, rate = await snapshot(ws, ch, mode=3, wtPos=1)
+    h = [harmonic(x, rate, A * n) for n in range(1, 6)]
+    check("Wavetable, Basic at 100%: a square", h[1] < 0.03 * h[0] and h[3] < 0.03 * h[0] and abs(h[2] / h[0] * 3 - 1) < 0.15, " ".join(f"{v / h[0]:.2f}" for v in h))
+    x, rate = await snapshot(ws, ch, mode=3, wtTable=1, wtPos=1)
+    check("Wavetable, Saw sweep at 100%: no aliasing to speak of", off_harmonics_db(x, rate, A) < -45, f"{off_harmonics_db(x, rate, A):.0f} dB off the harmonics")
 
 
 async def connect():
@@ -326,10 +334,12 @@ async def main():
     print("        idle:", await avg_meter(a))
     saved = [dict(s) for s in before]
 
-    async def play(label, voices=16, limit=60, **values):
-        """Sets every channel to a plain patch changed by `values`, plays `voices` notes and reads the meter."""
+    async def play(label, voices=16, limit=60, each=None, **values):
+        """Sets every channel to a plain patch changed by `values` (and by each(channel), if given),
+        plays `voices` notes and reads the meter."""
         for ch in range(CHANNELS):
-            await a.send(setp(ch, **{**DRY, "echoSend": saved[ch]["echoSend"], "reverbSend": saved[ch]["reverbSend"], "release": 0.2, **values}))
+            own = each(ch) if each else {}
+            await a.send(setp(ch, **{**DRY, "echoSend": saved[ch]["echoSend"], "reverbSend": saved[ch]["reverbSend"], "release": 0.2, **values, **own}))
         await asyncio.sleep(0.1)
         for i in range(voices):
             await a.send(bytes([1, i % CHANNELS, 36 + 3 * i, 100]))
@@ -368,6 +378,14 @@ async def main():
     await play("FM, 4 carriers", limit=70, **fm, fmAlgo=7, f3Level=1, f3Ratio=3, f3Sustain=1, f4Level=1, f4Sustain=1)
     m = await play("Pluck", limit=70, mode=2, plDecay=1)
     check("16 plucked strings all sound", m["voices"] == 16, str(m["voices"]))
+    # Wavetable. The tables are in PSRAM, which is only fast for what its small cache holds, so the
+    # cost depends on how many different waves are being read at once: one table at rest is the
+    # least, 8 channels each sweeping through a table of its own the most.
+    wt = dict(mode=3, **three)
+    await play("Wavetable, 3 oscillators, at rest", limit=70, **wt, wtTable=1, wtPos=1)
+    await play("Wavetable, 3 oscillators, between frames", limit=70, **wt, wtTable=1, wtPos=0.5)
+    await play("Wavetable, 8 tables, all sweeping", limit=70, **wt, wtPos=0.5, m2Src=1, m2Dst=13, m2Amt=1,
+               each=lambda ch: dict(wtTable=2 * ch, l1Rate=0.5 + 0.05 * ch))
     for ch in range(CHANNELS):
         await a.send(setp(ch, **saved[ch]))
 

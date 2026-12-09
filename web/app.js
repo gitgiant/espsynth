@@ -52,6 +52,13 @@ const PRESETS = {
   // Pluck (mode 2): the string fades by itself, so the amp envelope only stops it when the key is let go.
   Guitar:  {mode:2, plDecay:.75, plDamp:.35, plTone:.6, o1Oct:1, attack:0, sustain:1, release:.3, cutoff:.85, resonance:0, keyTrack:.5},
   Harp:    {mode:2, plDecay:.85, plDamp:.12, plTone:.35, attack:0, sustain:1, release:.65, cutoff:.9, resonance:0},
+  // Wavetable (mode 3): Table counts choices; something moves the Position.
+  Sweep:   {mode:3, wtTable:3, wtPos:.1, o1Level:.7, o2Level:.6, o2Fine:.56, e1Decay:.7, e1Sustain:.2, m2Src:3, m2Dst:13, m2Amt:.9,
+            attack:0, decay:.6, sustain:.7, release:.4, cutoff:.9, resonance:0},
+  Vox:     {mode:3, wtTable:4, wtPos:.5, o2Level:.7, unison:1, uniDetune:.3, l2Rate:.3, m2Src:2, m2Dst:13, m2Amt:.75,
+            attack:.6, decay:.6, sustain:.85, release:.65, cutoff:.85, resonance:0},
+  Glass:   {mode:3, wtTable:6, wtPos:.2, o2Oct:3, o2Fine:.5, o2Level:.4, m2Src:5, m2Dst:13, m2Amt:.8,
+            attack:0, decay:.8, sustain:0, release:.75, cutoff:1, resonance:0},
   Hat:     {o1Level:0, o2Level:0, noise:1, attack:0, decay:.25, sustain:0, release:.25, filterType:3, cutoff:.9, resonance:.3, m3Src:5, m3Dst:7, m3Amt:1},
 };
 let octave = 4;
@@ -228,7 +235,7 @@ function addControl(parent, boxes, id, ch) {
 // The Synth tab has a Patch page (presets, saved patches, MIDI; it is in index.html) and three
 // pages of boxes. A group that is not listed lands on the first of those.
 const PAGES = {
-  "Oscillators": ["Voice", "Oscillator 1", "Oscillator 2", "Oscillator 3", "Mix", "Unison", "FM", "Operator 1", "Operator 2",
+  "Oscillators": ["Voice", "Wavetable", "Oscillator 1", "Oscillator 2", "Oscillator 3", "Mix", "Unison", "FM", "Operator 1", "Operator 2",
                   "Operator 3", "Operator 4", "Pluck"],
   "Filter and amp": ["Filter", "Filter envelope", "Amp envelope"],
   "Modulation": ["LFO 1", "LFO 2", "Mod envelope 1", "Mod envelope 2", "Mod matrix"],
@@ -263,18 +270,21 @@ PARAMS.forEach((p, id) => {
 });
 addMatrix(pageOf("Mod matrix"));
 
-// The Oscillators page shows only the boxes that the patch's Mode uses. A plucked string has
-// no oscillators, but oscillator 1's Octave, Semitone and Fine tune it, so those three stay.
-const MODE_BOXES = [["Oscillator 1", "Oscillator 2", "Oscillator 3", "Mix", "Unison"],
-                    ["FM", "Operator 1", "Operator 2", "Operator 3", "Operator 4"], ["Pluck", "Oscillator 1"]];
-const STRING_TUNING = ["o1Oct", "o1Semi", "o1Fine"];
+// The Oscillators page shows only the boxes that the patch's Mode uses, and in them only the
+// controls that do something. A plucked string has no oscillators, but oscillator 1's Octave,
+// Semitone and Fine tune it, so those three stay. Wavetable oscillators have no wave of their own.
+const OSC_BOXES = ["Oscillator 1", "Oscillator 2", "Oscillator 3"];
+const MODE_BOXES = [[...OSC_BOXES, "Mix", "Unison"], ["FM", "Operator 1", "Operator 2", "Operator 3", "Operator 4"],
+                    ["Pluck", "Oscillator 1"], ["Wavetable", ...OSC_BOXES, "Mix", "Unison"]];
+const UNUSED = [[], [], ["o1Wave", "o1Width", "o1Level"], ["o1Wave", "o1Width", "o2Wave", "o2Width", "o2Sync", "o3Wave", "o3Width"]];
 function showMode(mode) {
   mode = Math.round(mode);
   for (const group of new Set(MODE_BOXES.flat())) patchBoxes[group].hidden = !MODE_BOXES[mode].includes(group);
-  const osc1 = patchBoxes["Oscillator 1"];
-  osc1.firstChild.textContent = mode === 2 ? "Tuning" : "Oscillator 1";
-  for (const row of osc1.children) if (row.dataset.param) row.hidden = mode === 2 && !STRING_TUNING.includes(row.dataset.param);
+  patchBoxes["Oscillator 1"].firstChild.textContent = mode === 2 ? "Tuning" : "Oscillator 1";
+  for (const group of OSC_BOXES)
+    for (const row of patchBoxes[group].children) if (row.dataset.param) row.hidden = UNUSED[mode].includes(row.dataset.param);
 }
+patchBoxes["Voice"].after(patchBoxes["Wavetable"]);     // the table comes before the oscillators that play it
 widgets[ID.mode].push({ch: null, show: showMode});
 selectPage("Patch");
 bindSlider($("wheel"), $("wheelOut"), ID.modWheel, null);

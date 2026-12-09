@@ -14,6 +14,7 @@
 #include <vector>
 #include "../src/engine/engine.cpp"
 #include "../src/engine/params.cpp"
+#include "../src/engine/wavetables.cpp"
 
 static Engine engine;
 
