@@ -10,13 +10,18 @@
 // selection, Ctrl + A selects the channel's notes, Escape clears the selection.
 // Touch: the Draw / Select / Erase buttons pick what one finger does; holding a finger still on a
 // note for half a second deletes it; two fingers scroll and pinch to zoom.
+// The lane under the notes shows each note's velocity, pan or fine pitch (the Lane list, or click or
+// tap the lane's name) as a stem at its start: drag across it to set the notes the pointer passes
+// (only the selected ones, if any are); right-drag puts them back to the default.
+// Slide (button): new notes are slide notes, drawn hollow with a mark at the start; they bend the
+// notes sounding on the channel (see NOTE_SLIDE in src/engine/song.h).
 const TPQ = 96, BAR = 4 * TPQ, PATTERNS = 16, MAX_BARS = 64;
 const SNAPS = [["Bar", BAR], ["1/2", 192], ["Beat", 96], ["1/8", 48], ["1/8 triplet", 32], ["1/16", 24], ["1/16 triplet", 16], ["1/32", 12], ["Off", 1]];
 // patterns[p] = {len: ticks, notes: Map("ch,key,start" -> note)}; a note is {start, len, ch, key, vel, flags, pan, fine}.
 const patterns = Array.from({length: PATTERNS}, () => ({len: BAR, notes: new Map()}));
 const spot = n => n.ch + "," + n.key + "," + n.start;
 let PAT = 0;                                   // the pattern shown (and the one the board plays)
-let snap = 24, newLen = 24, tool = "draw";
+let snap = 24, newLen = 24, tool = "draw", slideMode = false;
 const selected = new Set();                    // spots of selected notes (selected channel, shown pattern)
 
 // ---- the board's messages ----
@@ -127,6 +132,23 @@ for (const b of $("tools").children) b.onclick = () => {
   tool = b.dataset.tool;
   for (const x of $("tools").children) x.classList.toggle("sel", x === b);
 };
+$("slide").onclick = () => {
+  slideMode = !slideMode;
+  $("slide").classList.toggle("sel", slideMode);
+  const notes = [...selected].map(s => patterns[PAT].notes.get(s)).filter(Boolean);
+  if (notes.length) edit(notes.map(n => ({add: 1, n: {...n, flags: slideMode ? n.flags | 1 : n.flags & ~1}})));
+};
+// The note lane: what it shows, its range and default.
+const LANES = {vel: {label: "Velocity", short: "Vel", lo: 1, hi: 127, def: 100},
+               pan: {label: "Pan", short: "Pan", lo: -100, hi: 100, def: 0, both: true},
+               fine: {label: "Fine pitch", short: "Fine", lo: -100, hi: 100, def: 0, both: true}};
+let lane = "vel";
+function laneText(v) {
+  if (lane === "pan") return v === 0 ? "C" : (v < 0 ? "L" : "R") + Math.abs(v);
+  if (lane === "fine") return (v > 0 ? "+" : "") + v + " ct";
+  return String(v);
+}
+$("lane").onchange = () => { lane = $("lane").value; rollDraw(); };
 $("rollClear").onclick = () => {
   const mine = [...patterns[PAT].notes.values()].filter(n => n.ch === CH);
   if (mine.length && confirm(`Delete the ${mine.length} notes of channel ${CH + 1} in pattern ${PAT + 1}?`)) edit(mine.map(n => ({add: 0, n})));
@@ -136,6 +158,7 @@ $("rollClear").onclick = () => {
 const canvas = $("rollCanvas"), ctx = canvas.getContext("2d");
 const KEYS_W = 46, RULER_H = 22;
 const view = {x: 0, ppt: 0.5, top: 84, rowH: 14};   // first tick shown, pixels per tick, top key, row height
+let LANE_H = 84;                               // the note lane at the bottom
 let startTick = 0;                             // where Play starts (click the ruler)
 let W = 0, H = 0;
 const isBlack = k => [1, 3, 6, 8, 10].includes(k % 12);
@@ -150,6 +173,7 @@ function fit() {
   canvas.style.width = W + "px"; canvas.style.height = H + "px";
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (matchMedia("(pointer: coarse)").matches) view.rowH = Math.max(view.rowH, 18);
+  LANE_H = Math.max(60, Math.min(110, Math.round(H * 0.18)));
 }
 function rollShown() {
   fit();
@@ -158,7 +182,7 @@ function rollShown() {
     rollShown.done = true;
     const keys = [...patterns[PAT].notes.values()].filter(n => n.ch === CH).map(n => n.key);
     const mid = keys.length ? (Math.min(...keys) + Math.max(...keys)) / 2 : 60;
-    view.top = Math.min(127, Math.round(mid + (H - RULER_H) / view.rowH / 2));
+    view.top = Math.min(127, Math.round(mid + (H - RULER_H - LANE_H) / view.rowH / 2));
     view.ppt = Math.max(0.05, (W - KEYS_W) / patterns[PAT].len);
   }
   rollDraw();
@@ -169,11 +193,13 @@ const tickX = t => KEYS_W + (t - view.x) * view.ppt;
 const keyY = k => RULER_H + (view.top - k) * view.rowH;
 const xTick = x => view.x + (x - KEYS_W) / view.ppt;
 const yKey = y => view.top - Math.floor((y - RULER_H) / view.rowH);
+const laneY = v => { const L = LANES[lane]; return H - LANE_H + 8 + (1 - (v - L.lo) / (L.hi - L.lo)) * (LANE_H - 16); };
+const yLane = y => { const L = LANES[lane]; return Math.round(Math.max(L.lo, Math.min(L.hi, L.lo + (1 - (y - (H - LANE_H + 8)) / (LANE_H - 16)) * (L.hi - L.lo)))); };
 function clampView() {
   const pat = patterns[PAT];
   view.ppt = Math.max(0.03, Math.min(8, view.ppt));
   view.x = Math.max(0, Math.min(view.x, Math.max(pat.len, 4 * BAR) - (W - KEYS_W) / view.ppt / 2));
-  const rows = Math.floor((H - RULER_H) / view.rowH);
+  const rows = Math.floor((H - RULER_H - LANE_H) / view.rowH);
   view.top = Math.max(Math.min(127, rows - 1), Math.min(127, view.top));
 }
 
@@ -258,11 +284,6 @@ function paint() {
   }
   const sx = tickX(startTick);
   if (sx >= KEYS_W) { ctx.fillStyle = accent; ctx.beginPath(); ctx.moveTo(sx - 5, 0); ctx.lineTo(sx + 5, 0); ctx.lineTo(sx, 8); ctx.fill(); }
-  // Playhead.
-  if (play.on && play.pattern === PAT) {
-    const x = Math.round(tickX(playTick())) + 0.5;
-    if (x >= KEYS_W) { ctx.fillStyle = "#fff"; ctx.fillRect(x, 0, 1, H); }
-  }
   // Piano keys on the left (click one to hear it).
   for (let k = k0; k >= k1; k--) {
     const y = keyY(k);
@@ -274,15 +295,56 @@ function paint() {
     }
   }
   ctx.fillStyle = "#1d2026"; ctx.fillRect(0, 0, KEYS_W, RULER_H);
+  paintLane(mine, accent);
+  // Playhead.
+  if (play.on && play.pattern === PAT) {
+    const x = Math.round(tickX(playTick())) + 0.5;
+    if (x >= KEYS_W) { ctx.fillStyle = "#fff"; ctx.fillRect(x, 0, 1, H); }
+  }
   $("rollInfo").textContent = `Channel ${CH + 1} · ${mine.length} notes` + (selected.size ? ` · ${selected.size} selected` : "");
+}
+// The lane: a stem per note of the selected channel, from the middle (pan, fine) or the bottom (velocity).
+function paintLane(mine, accent) {
+  const L = LANES[lane], top = H - LANE_H;
+  const changed = drag && drag.kind === "lane" ? drag.changed : null;
+  ctx.fillStyle = "#121418"; ctx.fillRect(0, top, W, LANE_H);
+  ctx.fillStyle = "#2c3038"; ctx.fillRect(0, top, W, 2);
+  ctx.fillStyle = "#1d2026"; ctx.fillRect(0, top + 2, KEYS_W - 1, LANE_H - 2);
+  ctx.fillStyle = "#8b8f98"; ctx.fillText(L.short, 6, top + 14);
+  const base = Math.round(laneY(L.both ? 0 : L.lo)) + 0.5;
+  if (L.both) { ctx.fillStyle = "#2a2e36"; ctx.fillRect(KEYS_W, base - 0.5, W - KEYS_W, 1); }
+  ctx.lineWidth = 2;
+  for (const n0 of mine) {
+    const n = changed && changed.has(spot(n0)) ? changed.get(spot(n0)) : n0;
+    const x = Math.round(tickX(n.start)) + 1;
+    if (x < KEYS_W || x > W) continue;
+    const y = Math.round(laneY(n[lane] || 0));
+    ctx.strokeStyle = ctx.fillStyle = selected.has(spot(n)) ? "#fff" : accent;
+    ctx.beginPath(); ctx.moveTo(x, base); ctx.lineTo(x, y); ctx.stroke();
+    ctx.fillRect(x - 3, y - 3, 7, 6);
+  }
+  ctx.lineWidth = 1;
+  if (drag && drag.kind === "lane" && drag.hint) {
+    ctx.fillStyle = "#fff"; ctx.textAlign = "right"; ctx.fillText(drag.hint, W - 8, top + 14); ctx.textAlign = "left";
+  }
 }
 function drawNote(n, sel, accent) {
   const x = tickX(n.start), y = keyY(n.key), w = Math.max(3, n.len * view.ppt - 1);
   if (x > W || x + w < KEYS_W || y > H || y < RULER_H - view.rowH) return;
-  ctx.globalAlpha = 0.45 + 0.55 * n.vel / 127;
+  const slide = n.flags & 1;
+  ctx.globalAlpha = (slide ? 0.2 : 0.45) + (slide ? 0.3 : 0.55) * n.vel / 127;
   ctx.fillStyle = accent;
   ctx.fillRect(x, y + 1, w, view.rowH - 2);
   ctx.globalAlpha = 1;
+  if (slide) {                                 // a slide note: hollow, with a wedge at its start
+    const h = view.rowH - 4;
+    ctx.fillStyle = "#fff";
+    ctx.beginPath(); ctx.moveTo(x + 2, y + 2 + h); ctx.lineTo(x + 2 + Math.min(h, w - 3), y + 2 + h / 2); ctx.lineTo(x + 2, y + 2); ctx.fill();
+    ctx.strokeStyle = sel ? "#fff" : accent;
+    ctx.strokeRect(x + 0.5, y + 1.5, w - 1, view.rowH - 3);
+    if (n.start + n.len > patterns[PAT].len) { ctx.fillStyle = "rgba(0,0,0,.4)"; ctx.fillRect(Math.max(x, tickX(patterns[PAT].len)), y + 1, w, view.rowH - 2); }
+    return;
+  }
   ctx.strokeStyle = sel ? "#fff" : "rgba(0,0,0,.5)";
   ctx.strokeRect(x + 0.5, y + 1.5, w - 1, view.rowH - 3);
   if (n.start + n.len > patterns[PAT].len) { ctx.fillStyle = "rgba(0,0,0,.4)"; ctx.fillRect(Math.max(x, tickX(patterns[PAT].len)), y + 1, w, view.rowH - 2); }
@@ -312,6 +374,19 @@ function preview(key) {
 }
 function stopPreview() { if (previewKey >= 0) sendNoteOff(CH, previewKey); previewKey = -1; }
 
+// The lane: sets the value at height y on the notes whose start is between xa and xb.
+function laneAt(xa, xb, y) {
+  const L = LANES[lane], v = drag.reset ? L.def : yLane(y);
+  const lo = Math.min(xa, xb) - 4, hi = Math.max(xa, xb) + 4;
+  for (const n of patterns[PAT].notes.values()) {
+    if (n.ch !== CH || (selected.size && !selected.has(spot(n)))) continue;
+    const nx = tickX(n.start);
+    if (nx >= lo && nx <= hi) drag.changed.set(spot(n), {...n, [lane]: v});
+  }
+  drag.hint = `${L.label} ${laneText(v)}`;
+  rollDraw();
+}
+
 function eraseAt(x, y) {
   const hit = noteUnder(x, y);
   if (hit) edit([{add: 0, n: hit.n}]);
@@ -340,6 +415,12 @@ canvas.addEventListener("pointerdown", e => {
     rollDraw();
     return;
   }
+  if (y >= H - LANE_H) {                       // the lane: its name picks the next value to show; the rest sets values
+    if (x < KEYS_W) { const k = Object.keys(LANES); lane = k[(k.indexOf(lane) + 1) % k.length]; $("lane").value = lane; rollDraw(); return; }
+    drag = {kind: "lane", changed: new Map(), reset: e.button === 2, lastX: x};
+    laneAt(x, x, y);
+    return;
+  }
   if (x < KEYS_W) { preview(yKey(y)); drag = {kind: "key"}; return; }
   const hit = noteUnder(x, y);
   const mode = e.button === 2 ? "erase" : e.ctrlKey || e.metaKey ? "select" : tool;
@@ -365,7 +446,7 @@ canvas.addEventListener("pointerdown", e => {
     if (!selected.has(spot(hit.n))) selected.clear();
     if (hit.edge) newLen = hit.n.len;
   } else if (mode === "draw") {                // a new note, which the drag then moves
-    const n = {start: Math.max(0, snapTo(xTick(x), e.altKey)), len: newLen, ch: CH, key: yKey(y), vel: 100, flags: 0, pan: 0, fine: 0};
+    const n = {start: Math.max(0, snapTo(xTick(x), e.altKey)), len: newLen, ch: CH, key: yKey(y), vel: 100, flags: slideMode ? 1 : 0, pan: 0, fine: 0};
     if (n.key < 0 || n.key > 127) return;
     selected.clear();
     edit([{add: 1, n}]);
@@ -389,7 +470,8 @@ canvas.addEventListener("pointermove", e => {
     return;
   }
   if (!drag) {                                 // the mouse cursor tells what a press would do
-    if (e.pointerType === "mouse" && y >= RULER_H && x >= KEYS_W) {
+    if (e.pointerType === "mouse" && y >= H - LANE_H) canvas.style.cursor = x >= KEYS_W ? "ns-resize" : "pointer";
+    else if (e.pointerType === "mouse" && y >= RULER_H && x >= KEYS_W) {
       const hit = noteUnder(x, y);
       canvas.style.cursor = hit ? (hit.edge ? "ew-resize" : "move") : "crosshair";
     } else canvas.style.cursor = "default";
@@ -397,6 +479,7 @@ canvas.addEventListener("pointermove", e => {
   }
   if (drag.kind === "key") { const k = yKey(y); if (k !== previewKey && k >= 0 && k <= 127) preview(k); return; }
   if (drag.kind === "erase") { eraseAt(x, y); return; }
+  if (drag.kind === "lane") { laneAt(drag.lastX, x, y); drag.lastX = x; return; }
   if (drag.kind === "box") {
     Object.assign(drag.box, {x1: x, y1: y});
     const b = drag.box, ta = xTick(Math.min(b.x0, b.x1)), tb = xTick(Math.max(b.x0, b.x1));
@@ -441,6 +524,11 @@ function onUp(e) {
   drag = null;
   if (!d) return;
   if (d.kind === "box") { rollDraw(); return; }
+  if (d.kind === "lane") {                     // an add on a note's spot replaces it
+    edit([...d.changed.values()].filter(n => n[lane] !== patterns[PAT].notes.get(spot(n))?.[lane]).map(n => ({add: 1, n})));
+    rollDraw();
+    return;
+  }
   if ((d.kind === "move" || d.kind === "stretch") && d.moved && d.preview) {
     // One edit: the notes where they were go, the notes where they are now come.
     const ops = d.notes.map(n => ({add: 0, n})).concat(d.preview.notes.map(n => ({add: 1, n})));

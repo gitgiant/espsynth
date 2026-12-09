@@ -60,7 +60,8 @@ class Engine {
   // The sequencer: plays a pattern of `song` in a loop, at the "Tempo" parameter. Notes start at
   // the beginning of the block they fall in (32 samples, 0.73 ms); the position is kept in exact
   // fractions of a tick, so nothing drifts however long it plays. Notes are cut at the pattern's
-  // end. Stopping releases the notes it started (and only those).
+  // end. Stopping releases the notes it started (and only those). A note's fine pitch is played;
+  // slide notes bend the notes already sounding (see NOTE_SLIDE in song.h).
   Song song;                                   // edited by the control thread (see song.h)
   void seqPlay(int pattern, int fromTick = 0); // starts, or moves to that pattern and tick if playing
   void seqStop();
@@ -108,6 +109,10 @@ class Engine {
     uint32_t phase[OSCS][UNISON_MAX] = {};      // oscillator phases; the whole 32-bit range is one cycle
     uint32_t subPhase = 0, noise = 1, lfoPhase[2] = {0, 0};
     float inc = 0;                              // the note's cycles per sample, before bend and modulation
+    // Pitch in semitones (69 = A4, with the note's fine pitch), and the glide towards pitchTo:
+    // glideStep semitones a block for glideLeft more blocks. `note` stays the key that ends the voice.
+    float pitch = 0, pitchTo = 0, glideStep = 0;
+    int glideLeft = 0;
     float incNow[OSCS] = {};                    // each oscillator's cycles per sample when the last block ended
     float oscGain[OSCS] = {}, subGain = 0, noiseGain = 0, ringGain = 0;   // mix gains when the last block ended
     uint32_t widthNow[OSCS] = {};               // pulse widths when the last block ended
@@ -142,6 +147,8 @@ class Engine {
   // What a channel's parameters work out to; recalculated only when one of them moves.
   struct ChanCoefs {
     uint8_t mode;
+    uint8_t play;                              // PLAY_POLY, PLAY_MONO or PLAY_LEGATO
+    int glideBlocks;                           // the Glide knob in blocks; 0 = off
     uint8_t wave[OSCS], sync, subWave, unison, filterType, lfoWave[2], lfoKey[2];
     uint8_t fmAlgo;
     EnvCoefs fmEnv[FM_OPS];
@@ -191,7 +198,14 @@ class Engine {
   };
 
   void push(Event e);
-  void startNote(uint8_t ch, uint8_t note, uint8_t velocity);
+  // A key goes down or up on a channel (from a page, MIDI or the sequencer). These follow the
+  // channel's Play mode and Glide; startNote and releaseNote below do the voice work.
+  void noteStart(int ch, uint8_t key, uint8_t velocity, float pitch);
+  void noteEnd(int ch, int key);
+  void slideTo(int ch, float pitch, int blocks);   // a slide note: bends the channel's held voices
+  Voice *startNote(uint8_t ch, uint8_t note, uint8_t velocity, float pitch, Voice *v = nullptr);
+  void glideTo(Voice &v, float pitch, int blocks);
+  Voice *heldVoice(int ch);                    // the newest voice of the channel whose key is still down
   void releaseNote(int ch, int note);          // ch 255 and note 255: every channel / every note
   void seqBlock();
   void seqRun(uint64_t from, uint64_t to);
@@ -217,6 +231,14 @@ class Engine {
   float sr = 44100;
   Voice voices[NUM_VOICES];
   uint32_t noteCounter = 0;
+  // Mono and Legato: the keys held down on each channel, the last one on top. Letting go of the
+  // top key goes back to the one under it.
+  static const int MONO_KEYS = 8;
+  struct MonoKey { uint8_t key; float pitch; };
+  MonoKey monoKeys[NUM_CHANNELS][MONO_KEYS];
+  int monoN[NUM_CHANNELS];
+  float lastPitch[NUM_CHANNELS];               // each channel's last note, where a glide starts; -1: none yet
+  float incA4 = 0;                             // A4 (440 Hz) in cycles per sample
 
   // Parameters: `target` is written by the control thread, `cur` follows it on the audio thread.
   // Global parameters live in channel 0's row.

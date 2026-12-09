@@ -1,6 +1,6 @@
 # ESP32 web synth (esp32synth): Handoff
 
-_Last updated 2026-12-09 (phase 2a)_
+_Last updated 2026-12-09 (phase 2b)_
 
 A web-controlled synth on an ESP32-S3, on its way to an 8-channel groovebox (`PLAN.md`). This folder (`C:\Users\giant\Desktop\esp32synth`) is its own git repository on `main` with no remote; commit straight to main. It was split out of `Desktop\esp32` on 2026-12-09 (that folder is now only the voice assistant; the synth's earlier history came along). `secrets.h` is ignored and must stay out.
 
@@ -9,15 +9,17 @@ The user handed over ownership of the synth on 2026-12-09: make the technical de
 ## Start here (next session)
 
 ### Where things stand
-**Phase 2a is built and on the board** (192.168.0.89): the on-board sequencer (16 patterns of 1 to 64 bars, tempo, play/stop, loop), pattern edits over the WebSocket (protocol 5), patterns saved to `/song.bin`, and a "Piano roll" tab with a transport bar in the header. Design and choices: PLAN.md "Choices made in 2a"; phase 2 is split into 2a / 2b / 2c there. Phase 1d's soak result is in (46.4% average, 0 dropouts).
+**Phase 2b is built and on the board** (192.168.0.89): on top of 2a's sequencer and piano roll, each note's fine pitch is played, slide notes bend the channel's sounding notes, patches have Play (Poly / Mono / Legato) and Glide, and the roll has a note lane (velocity, pan, fine pitch) and a Slide button. Choices: PLAN.md "Choices made in 2b" (and 2a for the sequencer). Pan is stored and edited but not heard (mono amp).
 
-Checks: `engine_check.py` (69 checks, now with a "Sequencer" section: two minutes of beats at 137.31 bpm, no drift, a long note cut at the loop, edits while playing, stop) and `page_check.py` (the roll with a mouse: add, move, stretch, keep across a reload, delete) pass. `device_test.py` has a "Sequencer" section (edits reach other pages, play, a snapshot on beat 2, ticks against samples, edits while playing, stop leaves hand-played notes, a full pattern is refused) and `--seq-soak 600` (the phase 2 goal: 10 minutes of looping with a note moved every 5 s). All pass on the board, `--seq-soak 600` included: 127,871 ticks in 26,499,712 samples, never more than one tick apart, 2661 notes against 2664 in the pattern (120 edits while playing), the board's clock 9 ppm from the PC's, 11% CPU, 0 dropouts.
+2b's checks: `engine_check.py notes` (18 checks: fine pitch, slides, glide, mono, legato), `device_test.py` (a new page gets slide/pan/fine; on the board a slide bends A4 to A5, C5 + 50 cents plays at 538.6 Hz, Mono holds one voice), `page_check.py` (the lane sets velocity and fine pitch with the mouse, right click resets, a slide note is drawn, all kept across a reload). All pass; CPU figures unchanged from 1d.
+
+2a's checks: `engine_check.py` (now 87 checks in all; its "Sequencer" section: two minutes of beats at 137.31 bpm, no drift, a long note cut at the loop, edits while playing, stop) and `page_check.py` (the roll with a mouse: add, move, stretch, keep across a reload, delete) pass. `device_test.py` has a "Sequencer" section (edits reach other pages, play, a snapshot on beat 2, ticks against samples, edits while playing, stop leaves hand-played notes, a full pattern is refused) and `--seq-soak 600` (the phase 2 goal: 10 minutes of looping with a note moved every 5 s). All pass on the board, `--seq-soak 600` included: 127,871 ticks in 26,499,712 samples, never more than one tick apart, 2661 notes against 2664 in the pattern (120 edits while playing), the board's clock 9 ppm from the PC's, 11% CPU, 0 dropouts.
 
 The playhead goes to the pages 10 times a second while playing and once a second when stopped. A restart after a Wi-Fi flash loads `/song.bin` (serial: "Patterns loaded from flash").
 
 ### To do next
 1. **Ask the user to listen and try the piano roll** (on a computer and a phone). Still nothing since phase 0 has been heard: presets, filter types, effects, inserts, and now patterns.
-2. Phase 2b: the note lane (velocity, pan, fine pitch: the note already carries pan and fine, unused), slides and portamento, mono/legato. Then 2c: tools, undo/redo, copy/paste.
+2. Phase 2c: tools (quantize, swing, chop, arpeggiate, strum, randomize), undo/redo, copy/paste, keyboard shortcuts. Then phase 3 (playlist).
 3. Possible: notes that start part-way into a block (today up to 0.7 ms early; see PLAN "Choices made in 2a").
 4. Small things: the serial log after a pattern save (`/song.bin`: size and write time); the 229% block in the 1c soak; the 5 dropouts seen once in 1d.
 5. Possible savings, if CPU gets tight: the inserts cost 3.9% a channel with all four on, all on the audio core (the chorus and EQ could move to the helper); a voice's ramps could be skipped when start and end are equal (1b note).
@@ -26,6 +28,7 @@ The playhead goes to the pages 10 times a second while playing and once a second
 - A page that stops reading (not one that closes) can make the board's web loop wait on it until the heartbeat drops it after about 10 s. Audio is not affected (separate task); key presses from other pages could lag meanwhile. Seen only with test scripts: in 2a, with the playhead added, a test page that was never read stalled the loop long enough that the test's other connection was dropped. Test scripts now connect with `max_queue=None` (the client keeps reading everything). The real fix would be the board skipping a page whose socket is full.
 - The page's Stop button does not clear notes held by a USB MIDI sustain pedal's bookkeeping in `midi.cpp` (the notes stop; the pedal list is not cleared).
 - Loading patterns after a restart has only been seen with empty patterns (the tests put pattern 16 back as it was): "Patterns loaded from flash: 0 notes".
+- Slide notes affect every held voice of their channel, including notes played by hand at the time.
 - Presets live in the page (`PRESETS` in `web/app.js`); saved patches live on the board. Factory patches as files would unify them.
 
 **Working from WSL (how the last sessions did it)**
@@ -41,7 +44,7 @@ The playhead goes to the pages 10 times a second while playing and once a second
 ## Reference
 A second S3 (MAC c4:9e:7e:14:ae:b0, CH343 port = COM11, 16 MB flash, 8 MB octal PSRAM, both confirmed on the board), with a MAX98357A amp (BCLK -> GPIO 5, LRC -> GPIO 6, DIN -> GPIO 7, power from 3V3, GND). It runs this folder's sketch (Arduino, `esp32synth.ino`): 8 channels sharing up to 24 voices, rendered on both cores; each channel's patch has a Mode (Analog: 3 oscillators plus sub, noise, ring, sync, unison; FM: 4 operators; Pluck: a string; Wavetable: 16 morphing tables) into a filter per voice, 2 LFOs and a mod matrix, a mixer with insert effects (drive, EQ, compressor, chorus), shared echo and reverb, and patches saved on the board. It's played from a web page at **http://synth.local** (192.168.0.89) and over MIDI.
 
-**Where it is going:** `PLAN.md` (an 8-channel groovebox). Phases 0 and 1 are built; phase 2 (piano roll, sequencer) is under way: 2a is built.
+**Where it is going:** `PLAN.md` (an 8-channel groovebox). Phases 0 and 1 are built; phase 2 (piano roll, sequencer) is under way: 2a and 2b are built.
 
 **Build and flash** (from this folder, with the PC's Python, not WSL's):
 ```

@@ -373,11 +373,76 @@ def sequencer():
     check("the stopped sequencer says so", f["playing"] == 0)
 
 
+def pitch_at(x, start, length=0.3):
+    return loudest(part(x, start, length))
+
+
+def glide_knob(seconds):
+    return np.log(seconds / 0.01) / np.log(200)       # the Glide knob is 10 ms to 2 s, exponential
+
+
+def notes():
+    """Phase 2b: a note's fine pitch, slide notes, glide, and the Mono and Legato play modes. 120 bpm:
+    a beat (96 ticks) is 0.5 s."""
+    print("Notes: fine pitch, slides, glide, mono, legato")
+    x, _ = seq_render(["bars 1", "0 192 1 69 127 0 0 50", "192 192 1 69 127 0 0 -100"], 1.9, bpm=120)
+    a, b = pitch_at(x, 0.1, 0.8), pitch_at(x, 1.1, 0.7)
+    check("fine pitch +50 cents", abs(cents(a, 440 * 2 ** (50 / 1200))) < 1, f"{cents(a, 440):+.1f} cents from A4")
+    check("fine pitch -100 cents is G#4", abs(cents(b, hz_of(68))) < 1, f"{cents(b, 440):+.1f} cents from A4")
+
+    # A slide note from the second beat to the third bends A4 up to A5 and stays there.
+    x, f = seq_render(["bars 1", "0 384 1 69 127", "96 96 1 81 127 1"], 1.9, bpm=120)
+    p0, mid, p1 = pitch_at(x, 0.1, 0.35), pitch_at(x, 0.73, 0.04), pitch_at(x, 1.1, 0.7)
+    check("before the slide: A4", abs(cents(p0, 440)) < 2, f"{p0:.1f} Hz")
+    check("half way through the slide: half way in pitch (D#5)", abs(cents(mid, hz_of(75))) < 60, f"{mid:.1f} Hz, {cents(mid, hz_of(75)):+.0f} cents from D#5")
+    check("after the slide: A5, still the same note", abs(cents(p1, 880)) < 2 and f["notes"] == 1, f"{p1:.1f} Hz, {f['notes']} note started")
+    x, f = seq_render(["bars 1", "0 96 1 81 127 1"], 1.0, bpm=120)
+    check("a slide note on its own plays nothing", rms(x) < 1e-4 and f["notes"] == 0, f"level {rms(x):.5f}")
+    x, _ = seq_render(["bars 1", "0 384 1 69 127", "0 384 1 76 127", "96 48 1 74 127 1"], 1.9, bpm=120)
+    seg = part(x, 1.0, 0.8)
+    check("a chord slides together: A4 + E5 to G4 + D5", at(seg, hz_of(67)) > 10 * at(seg, 440) and at(seg, hz_of(74)) > 10 * at(seg, hz_of(76)),
+          f"G4 {at(seg, hz_of(67)):.3f}, D5 {at(seg, hz_of(74)):.3f}, A4 {at(seg, 440):.4f}, E5 {at(seg, hz_of(76)):.4f}")
+
+    # Glide (0.2 s): Poly glides from the last note even after a gap; the first note starts on its own pitch.
+    g = glide_knob(0.2)
+    two = ["bars 1", "0 96 1 69 127", "192 96 1 81 127"]
+    x, _ = seq_render(two, 1.5, bpm=120, glide=g)
+    check("glide: the first note starts on its own pitch", abs(cents(pitch_at(x, 0.02, 0.1), 440)) < 5, f"{pitch_at(x, 0.02, 0.1):.1f} Hz")
+    mid = pitch_at(x, 1.08, 0.04)
+    check("glide (Poly): half way after 0.1 s", abs(cents(mid, hz_of(75))) < 60, f"{mid:.1f} Hz, {cents(mid, hz_of(75)):+.0f} cents from D#5")
+    check("glide (Poly): there after 0.2 s", abs(cents(pitch_at(x, 1.22, 0.25), 880)) < 2, f"{pitch_at(x, 1.22, 0.25):.1f} Hz")
+    x, _ = seq_render(two, 1.5, bpm=120, glide=g, play=2)
+    check("Legato does not glide after a gap", abs(cents(pitch_at(x, 1.01, 0.06), 880)) < 15, f"{pitch_at(x, 1.01, 0.06):.1f} Hz")
+    x, _ = seq_render(["bars 1", "0 192 1 69 127", "96 96 1 81 127"], 1.5, bpm=120, glide=g, play=2)
+    check("Legato glides between held keys", abs(cents(pitch_at(x, 0.58, 0.04), hz_of(75))) < 60 and abs(cents(pitch_at(x, 0.75, 0.2), 880)) < 2,
+          f"{pitch_at(x, 0.58, 0.04):.1f} Hz after 0.1 s, then {pitch_at(x, 0.75, 0.2):.1f} Hz")
+
+    # Mono: one voice. A second key takes it over; letting go of it goes back to the first key.
+    over = ["bars 1", "0 288 1 69 127", "96 96 1 76 127"]
+    x, _ = seq_render(over, 1.5, bpm=120)
+    seg = part(x, 0.6, 0.3)
+    check("Poly: two keys held, both sound", at(seg, 440) > 0.3 * at(seg, hz_of(76)))
+    x, _ = seq_render(over, 1.5, bpm=120, play=1)
+    seg = part(x, 0.6, 0.3)
+    check("Mono: the second key takes the voice over", at(seg, 440) < 0.01 * at(seg, hz_of(76)), f"A4 {20 * np.log10(at(seg, 440) / at(seg, hz_of(76)) + 1e-12):.0f} dB under E5")
+    check("Mono: letting go goes back to the key still held", abs(cents(pitch_at(x, 1.1, 0.3), 440)) < 2, f"{pitch_at(x, 1.1, 0.3):.1f} Hz")
+    # Mono starts the envelope again on each key; Legato does not (it has decayed to its sustain, 30%).
+    env = dict(decay=0.3, sustain=0.3)
+    x, _ = seq_render(over, 1.5, bpm=120, play=1, **env)
+    mono = rms(part(x, 0.505, 0.03)) / rms(part(x, 0.8, 0.1))
+    x, _ = seq_render(over, 1.5, bpm=120, play=2, **env)
+    legato = rms(part(x, 0.505, 0.03)) / rms(part(x, 0.8, 0.1))
+    check("Mono starts the envelope again", mono > 2, f"{mono:.2f} x the sustain level just after the second key")
+    check("Legato carries the envelope on", abs(legato - 1) < 0.15, f"{legato:.2f} x the sustain level")
+    x, _ = seq_render(over, 1.7, bpm=120, play=2, **env)
+    check("Legato: the note ends when the last key comes up", rms(part(x, 1.55, 0.1)) < 1e-4, f"{rms(part(x, 1.55, 0.1)):.6f}")
+
+
 if not EXE.exists() or EXE.stat().st_mtime < max(p.stat().st_mtime for p in [*(ROOT / "src" / "engine").iterdir(), ROOT / "tools" / "render.cpp"]):
     if subprocess.run([sys.executable, str(ROOT / "tools" / "build.py"), "render"]).returncode:
         sys.exit(1)
 # A section's name on the command line runs only that section (e.g. engine_check.py sequencer).
-for section in (analog, pluck, fm, wavetable, inserts, two_threads, sequencer):
+for section in (analog, pluck, fm, wavetable, inserts, two_threads, sequencer, notes):
     if len(sys.argv) < 2 or section.__name__ in sys.argv[1:]:
         section()
 print("\nAll engine checks passed." if not failures else f"\n{len(failures)} FAILED: " + "; ".join(failures))

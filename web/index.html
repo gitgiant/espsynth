@@ -45,8 +45,10 @@
   <section id="viewRoll" hidden>
     <div class="row" id="rollBar">
       <span class="seg" id="tools"><button data-tool="draw" class="sel" title="Draw: click to add a note, drag to move or stretch it">Draw</button><button data-tool="select" title="Select: drag a box round notes, then move them together">Select</button><button data-tool="erase" title="Erase: click or drag over notes">Erase</button></span>
+      <button id="slide" title="Slide: new notes are slide notes. A slide note plays nothing itself: it bends the notes sounding on its channel to its pitch, arriving at its end. With notes selected, this turns them into slide notes (or back)">Slide</button>
       <span class="label">Snap</span><select id="snap"></select>
       <span class="label">Length</span><select id="bars"></select>
+      <span class="label">Lane</span><select id="lane" title="What the lane under the notes shows and edits"><option value="vel">Velocity</option><option value="pan">Pan</option><option value="fine">Fine pitch</option></select>
       <button id="rollClear" title="Delete this channel's notes in this pattern">Clear</button>
       <div class="spacer"></div>
       <span id="rollInfo"></span>

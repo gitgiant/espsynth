@@ -28,6 +28,9 @@ const PRESETS = {
   Super:   {o2Fine:.5, o2Oct:3, o2Level:.6, unison:3, uniDetune:.5, attack:.1, decay:.5, sustain:.8, release:.5, cutoff:.7, resonance:.15},
   Bass:    {o1Wave:3, o2Wave:3, o2Fine:.53, sub:.6, attack:0, decay:.35, sustain:.5, release:.2,
             filterType:1, cutoff:.25, resonance:.45, filterEnv:.75, fDecay:.35, fSustain:.15, fRelease:.2},
+  // Mono, legato with a short glide: notes played over each other slide (a 303-style line).
+  Acid:    {o2Level:0, play:2, glide:.39, attack:0, decay:.35, sustain:.5, release:.15, filterType:1, cutoff:.3, resonance:.65,
+            filterEnv:.8, fDecay:.35, fSustain:0, fRelease:.2},
   Lead:    {o2Fine:.56, attack:.05, decay:.4, sustain:.75, release:.35, cutoff:.6, resonance:.35, keyTrack:.5, filterEnv:.6, fDecay:.5},
   Sync:    {o1Level:0, o2Sync:1, o2Fine:.5, o2Semi:19/24, o3Level:.7, attack:.02, decay:.5, sustain:.8, release:.3, cutoff:.85, resonance:.1,
             e1Decay:.6, e1Sustain:.25, m2Src:3, m2Dst:2, m2Amt:.82},
@@ -159,6 +162,7 @@ function notice(text, warn = false) {
 function realValue(p, v) { return p.curve === "EXP" ? p.lo * Math.pow(p.hi / p.lo, v) : p.lo + (p.hi - p.lo) * v; }
 function valueText(p, v) {
   const x = realValue(p, v);
+  if (p.name === "glide" && v === 0) return "Off";      // the one knob whose bottom is Off (param_list.h)
   if (p.unit === "s") return x < 1 ? Math.round(x * 1000) + " ms" : x.toFixed(2) + " s";
   if (p.unit === "Hz") return x < 10 ? x.toFixed(2) + " Hz" : x < 1000 ? Math.round(x) + " Hz" : (x / 1000).toFixed(1) + " kHz";
   if (p.unit === "st") return (x > 0 ? "+" : "") + Math.round(x) + " st";

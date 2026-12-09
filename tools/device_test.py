@@ -265,12 +265,12 @@ async def sound_checks(ws):
 
 
 # ---- sequencer ----
-def note_bytes(start, length, ch, key, vel=100):
-    return struct.pack("<HHBBBBbb", start, length, ch, key, vel, 0, 0, 0)
+def note_bytes(start, length, ch, key, vel=100, flags=0, pan=0, fine=0):
+    return struct.pack("<HHBBBBbb", start, length, ch, key, vel, flags, pan, fine)
 
 
 def seq_edit(pattern, adds=(), deletes=()):
-    """MSG_SEQ_EDIT: deletes (start, ch, key) first, then adds (start, length, ch, key[, vel])."""
+    """MSG_SEQ_EDIT: deletes (start, ch, key) first, then adds (start, length, ch, key[, vel, flags, pan, fine])."""
     body = b"".join(b"\x00" + note_bytes(st, 1, ch, key) for st, ch, key in deletes)
     body += b"".join(b"\x01" + note_bytes(*n) for n in adds)
     return bytes([0x20, pattern]) + body
@@ -391,6 +391,50 @@ async def sequencer_checks(a, b, before):
     await asyncio.sleep(0.3)
     check("stop leaves a note played by hand alone", await voices_now(a) == 1)
     await a.send(bytes([2, 6, 60]))
+
+    # Phase 2b. A note's slide flag, pan and fine pitch reach a new page; then on the board a slide
+    # note bends A4 to A5 in bar 1, and C5 with a fine pitch of +50 cents plays in bar 2.
+    await a.send(seq_edit(PAT, deletes=[(st, c_, k) for st, _, c_, k in moved]))
+    lane = [(0, BAR - 8, ch, 69), (TPQ, TPQ, ch, 81, 100, 1, -40, 0), (BAR, BAR - 8, ch, 72, 90, 0, 30, 50)]
+    await a.send(seq_edit(PAT, adds=lane))
+    c = await websockets.connect(f"ws://{HOST}:81/", max_queue=None)
+    pats = await read_patterns(c)
+    await c.close()
+    got = sorted(pats[PAT][1])
+    check("a new page gets each note's slide flag, pan and fine pitch", got == sorted((*n, 100, 0, 0, 0)[:8] for n in lane), str(got))
+
+    async def snap_at(lo, hi):
+        while lo - 60 < (await head_now(a))["tick"] < hi:
+            await asyncio.sleep(0.05)
+        while not lo < (await head_now(a))["tick"] < hi:
+            await asyncio.sleep(0.01)
+        await a.send(bytes([6]))
+        m = await recv_until(a, 0x91, 5)
+        return peaks(np.frombuffer(m[3:], dtype="<i2").astype(float) / 30000, RATE)
+
+    await a.send(bytes([0x22, 1, PAT]))
+    f = await snap_at(220, 260)
+    check("a slide note bends A4 up to A5", len(f) >= 1 and abs(f[0][0] - 880) < 4, f"{[round(p[0], 1) for p in f[:3]]} Hz")
+    f = await snap_at(BAR + 100, BAR + 140)
+    want = 523.25 * 2 ** (50 / 1200)
+    check("a note's fine pitch is played (C5 + 50 cents)", len(f) >= 1 and abs(f[0][0] - want) < 2.5, f"{[round(p[0], 1) for p in f[:3]]} Hz, want {want:.1f}")
+    h = await head_now(a)
+    await a.send(bytes([0x22, 0, PAT]))
+    check("a slide note starts no voice", h["notes"] <= 2 * (h["ticks"] // (2 * BAR) + 1), f"{h['notes']} notes in {h['ticks'] / (2 * BAR):.1f} loops")
+    await asyncio.sleep(0.3)
+    await a.send(seq_edit(PAT, deletes=[(n_[0], n_[2], n_[3]) for n_ in lane]))
+    # Mono: two keys held on the channel share one voice.
+    await a.send(setp(ch, play=1))
+    await asyncio.sleep(0.1)
+    await a.send(bytes([1, ch, 60, 100]))
+    await a.send(bytes([1, ch, 64, 100]))
+    await asyncio.sleep(0.2)
+    v = await voices_now(a)
+    await a.send(bytes([2, ch, 64]))
+    await a.send(bytes([2, ch, 60]))
+    await a.send(setp(ch, play=0))
+    check("Mono: two keys held, one voice", v == 1, f"{v} voices")
+    await asyncio.sleep(0.3)
 
     # A full pattern: the board refuses the edit that goes past 2048 notes and sends the pattern back.
     await drain(a)

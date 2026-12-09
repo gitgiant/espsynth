@@ -24,6 +24,7 @@ enum { MS_NONE, MS_LFO1, MS_LFO2, MS_ENV1, MS_ENV2, MS_VELOCITY, MS_WHEEL, MS_LF
 enum { MD_NONE, MD_PITCH, MD_PITCH2, MD_PITCH3, MD_WIDTH, MD_CUTOFF, MD_RES, MD_VOLUME,
        MD_LEVEL1, MD_LEVEL2, MD_LEVEL3, MD_NOISE, MD_FM, MD_TABLE, MD_COUNT };
 enum { MODE_ANALOG, MODE_FM, MODE_PLUCK, MODE_WAVETABLE };
+enum { PLAY_POLY, PLAY_MONO, PLAY_LEGATO };
 
 // Parameters that the engine reads by position inside a block of param_list.h.
 enum { O_WAVE, O_OCT, O_SEMI, O_FINE, O_WIDTH, O_LEVEL };
@@ -103,7 +104,9 @@ static ENGINE_INLINE float fastLog2(float x) {
 
 void Engine::init(float sampleRate, void (*wait)()) {
   sr = sampleRate;
+  incA4 = 440.0f / sr;
   song.init(wait);
+  for (int ch = 0; ch < NUM_CHANNELS; ch++) { monoN[ch] = 0; lastPitch[ch] = -1; }
 
   // Wave tables. The saw tables are built by adding sine harmonics; combBuf is free to use
   // as working space here because it is cleared just below.
@@ -237,9 +240,10 @@ float Engine::getParam(int ch, int id) const {
 
 // ---------- audio thread ----------
 
-void Engine::startNote(uint8_t ch, uint8_t note, uint8_t velocity) {
-  Voice *v = nullptr;
-  for (auto &x : voices) if (x.active && x.ch == ch && x.note == note) v = &x;   // retrigger the same note
+// Starts a voice at `pitch` (semitones; it may glide on from there, see glideTo). With `v` given,
+// that voice is taken over (Mono); otherwise one is found.
+Engine::Voice *Engine::startNote(uint8_t ch, uint8_t note, uint8_t velocity, float pitch, Voice *v) {
+  if (!v) for (auto &x : voices) if (x.active && x.ch == ch && x.note == note) v = &x;   // retrigger the same note
   if (!v) for (auto &x : voices) if (!x.active) { v = &x; break; }               // a free voice
   if (!v) for (auto &x : voices) if (x.stage >= RELEASE && (!v || x.level < v->level)) v = &x;
   if (!v) for (auto &x : voices) if (!v || x.started < v->started) v = &x;       // steal the oldest
@@ -265,7 +269,9 @@ void Engine::startNote(uint8_t ch, uint8_t note, uint8_t velocity) {
   v->active = true;
   v->ch = ch;
   v->note = note;
-  v->inc = 440.0f * powf(2.0f, (note - 69) / 12.0f) / sr;
+  v->pitch = v->pitchTo = pitch;
+  v->glideLeft = 0;
+  v->inc = incA4 * powf(2.0f, (pitch - 69.0f) / 12.0f);
   v->stage = v->fStage = v->mStage[0] = v->mStage[1] = ATTACK;
   for (int l = 0; l < 2; l++) { v->lfoPhase[l] = 0; v->lfoHeld[l] = randomUnit(); }
   rng = rng * 1664525u + 1013904223u;
@@ -296,6 +302,89 @@ void Engine::startNote(uint8_t ch, uint8_t note, uint8_t velocity) {
     v->ksTone = c.plTone;
   }
   v->started = ++noteCounter;
+  return v;
+}
+
+// Sends a voice's pitch to `pitch` in a straight line (in semitones) over `blocks` blocks, or at once.
+void Engine::glideTo(Voice &v, float pitch, int blocks) {
+  v.pitchTo = pitch;
+  if (blocks <= 0) {
+    v.pitch = pitch;
+    v.glideLeft = 0;
+    v.inc = incA4 * powf(2.0f, (pitch - 69.0f) / 12.0f);
+    return;
+  }
+  v.glideStep = (pitch - v.pitch) / blocks;
+  v.glideLeft = blocks;
+}
+
+Engine::Voice *Engine::heldVoice(int ch) {
+  Voice *v = nullptr;
+  for (auto &x : voices)
+    if (x.active && x.ch == ch && x.stage < RELEASE && (!v || x.started > v->started)) v = &x;
+  return v;
+}
+
+// A key goes down. Poly: a voice of its own. Mono: the channel's one voice takes the new key and
+// starts its envelopes again. Legato: the same, but if a key was already held the envelopes carry
+// on and only the pitch moves. Glide: Poly and Mono glide from the channel's last note whenever
+// Glide is on; Legato only between keys held together (otherwise it starts on its own pitch).
+void Engine::noteStart(int ch, uint8_t key, uint8_t velocity, float pitch) {
+  const ChanCoefs &c = cc[ch];
+  const float from = lastPitch[ch];
+  lastPitch[ch] = pitch;
+  const int glide = from >= 0 ? c.glideBlocks : 0;
+  if (c.play == PLAY_POLY) {
+    glideTo(*startNote(ch, key, velocity, glide ? from : pitch), pitch, glide);
+    return;
+  }
+  MonoKey *keys = monoKeys[ch];
+  int &n = monoN[ch];
+  for (int i = 0; i < n; i++) if (keys[i].key == key) { for (int j = i + 1; j < n; j++) keys[j - 1] = keys[j]; n--; break; }
+  if (n == MONO_KEYS) { for (int j = 1; j < n; j++) keys[j - 1] = keys[j]; n--; }   // full: forget the oldest
+  keys[n++] = {key, pitch};
+  Voice *held = heldVoice(ch);
+  if (held && c.play == PLAY_LEGATO) {
+    held->note = key;
+    glideTo(*held, pitch, c.glideBlocks);
+    return;
+  }
+  // Mono (or Legato with no key held): take over the channel's voice, so that it does not click,
+  // or the one still fading out; start the envelopes again.
+  Voice *v = held;
+  if (!v) for (auto &x : voices) if (x.active && x.ch == ch && x.stage != CHOKE && (!v || x.started > v->started)) v = &x;
+  const bool slides = glide && c.play == PLAY_MONO;
+  v = startNote(ch, key, velocity, slides ? from : pitch, v);
+  glideTo(*v, pitch, slides ? glide : 0);
+  for (auto &x : voices) if (&x != v && x.active && x.ch == ch && x.stage < RELEASE) x.stage = RELEASE;   // (left from Poly)
+}
+
+// A key comes up. Mono and Legato: if it was the key sounding and another is still held, the
+// voice goes back to that one without starting again.
+void Engine::noteEnd(int ch, int key) {
+  if (cc[ch].play != PLAY_POLY) {
+    MonoKey *keys = monoKeys[ch];
+    int &n = monoN[ch];
+    for (int i = 0; i < n; i++) if (keys[i].key == key) { for (int j = i + 1; j < n; j++) keys[j - 1] = keys[j]; n--; break; }
+    Voice *v = heldVoice(ch);
+    if (v && v->note == key && n > 0) {
+      v->note = keys[n - 1].key;
+      glideTo(*v, keys[n - 1].pitch, cc[ch].glideBlocks);
+      lastPitch[ch] = keys[n - 1].pitch;
+      return;
+    }
+  }
+  releaseNote(ch, key);
+}
+
+// A slide note: every voice of the channel whose key is still down glides by the step from the
+// newest one's pitch to the slide's, arriving after `blocks` blocks.
+void Engine::slideTo(int ch, float pitch, int blocks) {
+  Voice *ref = heldVoice(ch);
+  if (!ref) return;
+  const float by = pitch - ref->pitchTo;
+  for (auto &v : voices) if (v.active && v.ch == ch && v.stage < RELEASE) glideTo(v, v.pitchTo + by, blocks);
+  lastPitch[ch] = pitch;
 }
 
 // Parameters glide to their targets; a channel's coefficients are only recalculated while
@@ -362,6 +451,9 @@ void Engine::updateChannel(int ch, bool steps) {
       c.semis[o] = (p[first + O_OCT] - 2.0f) * 12.0f + roundf(paramReal(first + O_SEMI, p[first + O_SEMI]));
     }
     c.mode = (uint8_t)p[P_mode];
+    const uint8_t play = (uint8_t)p[P_play];
+    if (play != c.play) { c.play = play; monoN[ch] = 0; }   // a key list from before means nothing now
+    c.glideBlocks = p[P_glide] > 0 ? (int)(paramReal(P_glide, p[P_glide]) * sr / BLOCK + 0.5f) : 0;
     c.fmAlgo = (uint8_t)p[P_fmAlgo] & 7;
     for (int o = 0; o < FM_OPS; o++) {
       const int first = FM_PARAM[o];
@@ -1019,6 +1111,11 @@ ENGINE_HOT void Engine::renderVoice(Voice &v, float *out) {
   const float *p = cur[v.ch];
   const float PER_SAMPLE = 1.0f / BLOCK;
 
+  if (v.glideLeft > 0) {                       // glide (or slide): the pitch moves once per block, ramped in between
+    if (--v.glideLeft == 0) v.pitch = v.pitchTo; else v.pitch += v.glideStep;
+    v.inc = incA4 * fastExp2((v.pitch - 69.0f) * (1.0f / 12.0f));
+  }
+
   // Matrix: work out each source, then add up what reaches each destination.
   float src[MS_COUNT], mod[MD_COUNT];
   src[MS_NONE] = 0;
@@ -1045,7 +1142,7 @@ ENGINE_HOT void Engine::renderVoice(Voice &v, float *out) {
 
   // Filter: cutoff knob + envelope + key tracking + matrix, looked up as g = tan(pi f / sr).
   v.fLevel = envStep(v.fStage, v.fLevel, c.filt);
-  float idx = c.cutIdx + c.envIdx * v.fLevel + c.keyIdx * (v.note - 60) + mod[MD_CUTOFF];
+  float idx = c.cutIdx + c.envIdx * v.fLevel + c.keyIdx * (v.pitch - 60.0f) + mod[MD_CUTOFF];
   if (idx < 0) idx = 0; else if (idx > gtN - 1.001f) idx = gtN - 1.001f;
   const int gi = (int)idx;
   const float gg = gTab[gi] + (gTab[gi + 1] - gTab[gi]) * (idx - gi);
@@ -1252,8 +1349,14 @@ void Engine::releaseNote(int ch, int note) {
 // ---------- sequencer (audio thread) ----------
 
 void Engine::seqReleaseAll() {
-  for (int i = 0; i < seqHeldN; i++) releaseNote(seqHeld[i].ch, seqHeld[i].key);
+  for (int i = 0; i < seqHeldN; i++) noteEnd(seqHeld[i].ch, seqHeld[i].key);
   seqHeldN = 0;
+}
+
+// A note's pitch in semitones: its key and its fine pitch (cents, at most a semitone either way).
+static inline float notePitch(const SeqNote &n) {
+  const int fine = n.fine < -100 ? -100 : n.fine > 100 ? 100 : n.fine;
+  return n.key + fine * 0.01f;
 }
 
 // The next note to start is the first one at or after the position.
@@ -1271,24 +1374,32 @@ void Engine::seqSeek() {
 ENGINE_HOT void Engine::seqRun(uint64_t from, uint64_t to) {
   (void)from;
   for (int i = 0; i < seqHeldN;) {
-    if (seqHeld[i].end < to) { releaseNote(seqHeld[i].ch, seqHeld[i].key); seqHeld[i] = seqHeld[--seqHeldN]; }
+    if (seqHeld[i].end < to) { noteEnd(seqHeld[i].ch, seqHeld[i].key); seqHeld[i] = seqHeld[--seqHeldN]; }
     else i++;
   }
   const Song::Buf &b = *seqBuf;
+  const int first = seqCursor;
   while (seqCursor < b.count && ((uint64_t)b.notes[seqCursor].start << 32) < to) {
     const SeqNote &n = b.notes[seqCursor++];
-    if (cc[n.ch].silent) continue;             // muted channels play nothing (and cost nothing)
-    startNote(n.ch, n.key, n.vel);
+    if (cc[n.ch].silent || (n.flags & NOTE_SLIDE)) continue;   // muted channels play nothing (and cost nothing)
+    noteStart(n.ch, n.key, n.vel, notePitch(n));
     seqStarted++;
     const uint32_t endTick = (uint32_t)n.start + n.len < b.len ? (uint32_t)n.start + n.len : b.len;
     const uint64_t end = (uint64_t)endTick << 32;
     int i = 0;
     while (i < seqHeldN && !(seqHeld[i].ch == n.ch && seqHeld[i].key == n.key)) i++;   // the same key again: one entry
     if (i == seqHeldN) {
-      if (seqHeldN == SEQ_HELD) { releaseNote(seqHeld[0].ch, seqHeld[0].key); i = 0; }   // full: end the first one now
+      if (seqHeldN == SEQ_HELD) { noteEnd(seqHeld[0].ch, seqHeld[0].key); i = 0; }   // full: end the first one now
       else seqHeldN++;
     }
     seqHeld[i] = {n.ch, n.key, end};
+  }
+  // Slide notes, after the notes that start with them (a slide on the first tick of its note bends it).
+  // The slide's length is turned into blocks at the tempo of the moment.
+  for (int i = first; i < seqCursor; i++) {
+    const SeqNote &n = b.notes[i];
+    if (!(n.flags & NOTE_SLIDE) || cc[n.ch].silent || !seqInc) continue;
+    slideTo(n.ch, notePitch(n), (int)(((uint64_t)n.len << 32) / seqInc));
   }
 }
 
@@ -1327,9 +1438,12 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   for (; tail != head; tail++) {
     const Event e = evq[tail % EVQ];
     switch (e.type) {
-      case EV_ON: startNote(e.ch, e.a, e.b); break;
-      case EV_OFF: releaseNote(e.ch, e.a); break;
-      case EV_ALL_OFF: releaseNote(e.ch, 255); break;
+      case EV_ON: noteStart(e.ch, e.a, e.b, e.a); break;
+      case EV_OFF: noteEnd(e.ch, e.a); break;
+      case EV_ALL_OFF:
+        releaseNote(e.ch, 255);
+        for (int ch = 0; ch < NUM_CHANNELS; ch++) if (e.ch == 255 || e.ch == ch) monoN[ch] = 0;
+        break;
       case EV_PLAY:
         seqReleaseAll();
         seqOn = true;

@@ -14,6 +14,7 @@
 // SMOOTH parameters glide over about 10 ms when changed; STEP parameters jump.
 // midiCC is the MIDI controller number that moves it, or -1.
 // "st" as the unit of a LIN parameter means whole steps (semitones).
+// Glide is the one knob whose position 0 means Off (the page says so) rather than its lowest time.
 // The order here is the wire order. Saved patches use the id names, not the numbers, so new
 // parameters can go anywhere, except inside a block that the engine reads by position:
 // an oscillator's six lines, an envelope's attack/decay/sustain/release, an LFO's three
@@ -21,6 +22,8 @@
 // and in this order. Choices are stored by position, so add new ones at the end of a list.
 
 P(mode, "Mode", "Voice", 0, ENUM, 0, 3, "Analog|FM|Pluck|Wavetable", STEP, -1)
+P(play, "Play", "Voice", 0, ENUM, 0, 2, "Poly|Mono|Legato", STEP, -1)
+P(glide, "Glide", "Voice", 0, EXP, 0.01f, 2, "s", STEP, 5)
 
 P(o1Wave, "Wave", "Oscillator 1", 2, ENUM, 0, 3, "Sine|Triangle|Saw|Pulse", STEP, -1)
 P(o1Oct, "Octave", "Oscillator 1", 2, ENUM, 0, 4, "-2|-1|0|+1|+2", STEP, -1)

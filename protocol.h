@@ -23,7 +23,8 @@ enum : uint8_t {
   MSG_PATCH_LOAD   = 0x11,  // channel, then the patch name: load it into that channel
   MSG_PATCH_DELETE = 0x12,  // 0, then the patch name
   // The sequencer (see src/engine/song.h). A note on the wire is 10 bytes: uint16 start, uint16 length
-  // (ticks, 96 to a beat), uint8 channel, key, velocity (1..127), flags (0), int8 pan (0), fine (0).
+  // (ticks, 96 to a beat), uint8 channel, key, velocity (1..127), flags (1 = slide note), int8 pan
+  // (-100..100), fine pitch (cents, -100..100).
   MSG_SEQ_EDIT     = 0x20,  // pattern, then any number of { uint8 1 = add / 0 = delete, note }. A delete
                             //   names a note by channel, key and start; an add replaces a note with the same
                             //   three. Applied together, and passed on to the other pages as it came.

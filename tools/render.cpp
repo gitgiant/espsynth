@@ -12,7 +12,8 @@
 // helper=1 renders the voices on two threads, as the board does on its two cores.
 //
 // The sequencer: pattern=FILE loads pattern 1 from a text file (a line "bars N", then a line
-// "start length channel key velocity" per note, in ticks, 96 to a beat, channels from 1) and plays
+// "start length channel key velocity [flags [pan [fine]]]" per note, in ticks, 96 to a beat, channels
+// from 1; flags 1 = a slide note, fine in cents) and plays
 // it from the start instead of the phrase. bpm=137.5 sets the tempo. edit=FILE with edit_at=seconds
 // changes the pattern while it plays: lines "+ start length channel key velocity" add a note,
 // "- start channel key" delete one, "bars N" sets the length. stop_at=seconds stops the transport.
@@ -38,18 +39,18 @@ static void loadPattern(const char *path, bool isEdit) {
   std::vector<Song::Op> ops;
   char line[128];
   while (fgets(line, sizeof line, f)) {
-    int a, b, c, d, e, bars;
+    int a, b, c, d, e, fl = 0, pan = 0, fine = 0, bars;
     char sign;
     SeqNote n{};
     if (sscanf(line, " bars %d", &bars) == 1) { engine.song.setLength(0, bars); continue; }
-    if (isEdit && sscanf(line, " %c %d %d %d %d %d", &sign, &a, &b, &c, &d, &e) == 6 && sign == '+') {
-      n = {(uint16_t)a, (uint16_t)b, (uint8_t)(c - 1), (uint8_t)d, (uint8_t)e, 0, 0, 0};
+    if (isEdit && sscanf(line, " %c %d %d %d %d %d %d %d %d", &sign, &a, &b, &c, &d, &e, &fl, &pan, &fine) >= 6 && sign == '+') {
+      n = {(uint16_t)a, (uint16_t)b, (uint8_t)(c - 1), (uint8_t)d, (uint8_t)e, (uint8_t)fl, (int8_t)pan, (int8_t)fine};
       ops.push_back({1, n});
     } else if (isEdit && sscanf(line, " %c %d %d %d", &sign, &a, &c, &d) == 4 && sign == '-') {
       n.start = (uint16_t)a; n.ch = (uint8_t)(c - 1); n.key = (uint8_t)d;
       ops.push_back({0, n});
-    } else if (!isEdit && sscanf(line, " %d %d %d %d %d", &a, &b, &c, &d, &e) == 5) {
-      n = {(uint16_t)a, (uint16_t)b, (uint8_t)(c - 1), (uint8_t)d, (uint8_t)e, 0, 0, 0};
+    } else if (!isEdit && sscanf(line, " %d %d %d %d %d %d %d %d", &a, &b, &c, &d, &e, &fl, &pan, &fine) >= 5) {
+      n = {(uint16_t)a, (uint16_t)b, (uint8_t)(c - 1), (uint8_t)d, (uint8_t)e, (uint8_t)fl, (int8_t)pan, (int8_t)fine};
       ops.push_back({1, n});
     }
   }
