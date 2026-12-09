@@ -5,4 +5,4 @@
 void webStart();
 void webLoop();
 // Tell open pages that a parameter changed. `exceptClient` is the page that made the change.
-void webSendParam(int id, float value, int exceptClient = -1);
+void webSendParam(int channel, int id, float value, int exceptClient = -1);

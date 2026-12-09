@@ -1,15 +1,38 @@
-// The only platform-specific part of the engine: a fast clock for the CPU meter.
+// The only platform-specific parts of the engine: a fast clock for the CPU meter, and where
+// big buffers come from.
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef ESP_PLATFORM
+#include "esp_attr.h"
 #include "esp_cpu.h"
+#include "esp_heap_caps.h"
 #include "esp_rom_sys.h"
 // CPU cycle counter. It is per core, which is fine: the audio task is pinned to one core.
 static inline uint32_t engineTicks() { return (uint32_t)esp_cpu_get_cycle_count(); }
 static inline float engineTicksPerSecond() { return esp_rom_get_cpu_ticks_per_us() * 1e6f; }
+// The render code and its small tables are kept in internal RAM. Code normally runs from
+// flash through a small cache, and the web server (same core) pushes the audio code out of
+// that cache between blocks, which costs about 1% of the core for every block.
+#define ENGINE_HOT IRAM_ATTR
+#define ENGINE_HOT_DATA DRAM_ATTR
+#define ENGINE_INLINE inline __attribute__((always_inline))
+
+// Memory for a big buffer that is read and written in order (a delay line). It comes from
+// the 8 MB of PSRAM, which is slower than internal RAM but fine for in-order access, and
+// leaves the scarce internal RAM to Wi-Fi. Falls back to internal RAM on a board without PSRAM.
+static inline void *engineBigAlloc(size_t bytes) {
+  void *p = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
+  return p ? p : heap_caps_malloc(bytes, MALLOC_CAP_DEFAULT);
+}
 #else
 #include <chrono>
+#include <cstdlib>
+#define ENGINE_HOT
+#define ENGINE_HOT_DATA
+#define ENGINE_INLINE inline
+static inline void *engineBigAlloc(size_t bytes) { return malloc(bytes); }
 static inline uint32_t engineTicks() {
   using namespace std::chrono;
   return (uint32_t)duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();

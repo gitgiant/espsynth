@@ -1,0 +1,150 @@
+#include "store.h"
+#include <LittleFS.h>
+#include <algorithm>
+#include <vector>
+#include "audio.h"
+
+static const char *STATE_FILE = "/state.txt", *STATE_TMP = "/state.tmp", *PATCH_DIR = "/patches";
+static bool mounted = false;
+static uint32_t savedChanges = 0;
+
+static String patchPath(const String &name) { return String(PATCH_DIR) + "/" + name + ".txt"; }
+
+bool storeNameOk(const String &name) {
+  if (name.length() < 1 || name.length() > 24 || name[0] == ' ' || name[name.length() - 1] == ' ') return false;
+  for (char c : name) if (!isalnum((unsigned char)c) && c != ' ' && c != '-' && c != '_') return false;
+  return true;
+}
+
+static void appendParams(String &text, int ch, ParamScope scope) {
+  for (int i = 0; i < PARAM_COUNT; i++) {
+    if (PARAM_INFO[i].scope != scope) continue;
+    text += PARAM_INFO[i].name;
+    text += '=';
+    text += String(engine.getParam(ch, i), 5);
+    text += '\n';
+  }
+}
+
+// Writes a whole file with the sound faded out, because a flash write stops the audio.
+// It goes to a second file first, so a power cut cannot leave half a file behind.
+static bool writeFile(const char *path, const char *tmpPath, const String &text) {
+  if (!mounted) return false;
+  const uint32_t t0 = millis();
+  audioQuietBegin();
+  File f = LittleFS.open(tmpPath, "w", true);
+  bool ok = f && f.print(text) == text.length();
+  if (f) f.close();
+  if (ok) ok = LittleFS.rename(tmpPath, path);
+  const uint32_t late = audioQuietEnd();
+  Serial.printf("%s: %u bytes %s in %u ms, %u late audio buffers (hidden by the fade)\n", path,
+                (unsigned)text.length(), ok ? "written" : "NOT written", (unsigned)(millis() - t0), (unsigned)late);
+  return ok;
+}
+
+// Applies "name=value" lines to a channel. `scopes` is a bit per ParamScope that may be set.
+// "[n]" lines switch the channel (state file only).
+static void applyText(const String &text, int ch, uint8_t scopes, bool sections) {
+  int at = 0;
+  while (at < (int)text.length()) {
+    int end = text.indexOf('\n', at);
+    if (end < 0) end = text.length();
+    String line = text.substring(at, end);
+    at = end + 1;
+    line.trim();
+    if (sections && line.startsWith("[")) { ch = line.substring(1).toInt() - 1; continue; }
+    const int eq = line.indexOf('=');
+    if (eq < 1) continue;
+    const int id = paramByName(line.substring(0, eq).c_str());
+    if (id < 0 || !(scopes & (1 << PARAM_INFO[id].scope))) continue;
+    engine.setParam(ch, id, line.substring(eq + 1).toFloat());
+  }
+}
+
+static bool readFile(const String &path, String &text) {
+  if (!mounted || !LittleFS.exists(path)) return false;
+  File f = LittleFS.open(path, "r");
+  if (!f || f.size() > 16384) return false;
+  text = f.readString();
+  f.close();
+  return true;
+}
+
+static bool saveState() {
+  String text = "synth settings 1\n";
+  appendParams(text, 0, PS_GLOBAL);
+  for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) {
+    text += "[" + String(ch + 1) + "]\n";
+    appendParams(text, ch, PS_PATCH);
+    appendParams(text, ch, PS_MIXER);
+  }
+  const uint32_t count = engine.changes();
+  const bool ok = writeFile(STATE_FILE, STATE_TMP, text);
+  savedChanges = count;   // also when it failed: try again at the next change, not in a loop
+  return ok;
+}
+
+void storeStart() {
+  mounted = LittleFS.begin(true);   // true: format the partition the first time
+  if (!mounted) { Serial.println("LittleFS did not mount: nothing can be saved"); return; }
+  LittleFS.mkdir(PATCH_DIR);
+  String text;
+  if (readFile(STATE_FILE, text)) {
+    applyText(text, 0, 0xFF, true);
+    Serial.println("Settings loaded from flash");
+  }
+  savedChanges = engine.changes();
+  Serial.printf("LittleFS: %u KB used of %u KB\n", (unsigned)(LittleFS.usedBytes() / 1024), (unsigned)(LittleFS.totalBytes() / 1024));
+}
+
+// Saves the settings once they have been left alone for 3 s and the synth has been silent
+// for 3 s, so the write never interrupts playing.
+void storeLoop() {
+  static uint32_t seenChanges = 0, lastChange = 0, lastSound = 0;
+  const uint32_t now = millis(), count = engine.changes();
+  if (count != seenChanges) { seenChanges = count; lastChange = now; }
+  if (!engine.quiet()) lastSound = now;
+  if (mounted && count != savedChanges && now - lastChange > 3000 && now - lastSound > 3000) {
+    saveState();
+  }
+}
+
+bool storeSavePatch(int ch, const String &name) {
+  if (!storeNameOk(name)) return false;
+  String text = "synth patch 1\n";
+  appendParams(text, ch, PS_PATCH);
+  return writeFile(patchPath(name).c_str(), "/patch.tmp", text);
+}
+
+bool storeLoadPatch(int ch, const String &name) {
+  String text;
+  if (!storeNameOk(name) || !readFile(patchPath(name), text)) return false;
+  // Parameters the file does not mention (added after it was saved) go to their defaults.
+  for (int i = 0; i < PARAM_COUNT; i++)
+    if (PARAM_INFO[i].scope == PS_PATCH) engine.setParam(ch, i, PARAM_INFO[i].def);
+  applyText(text, ch, 1 << PS_PATCH, false);
+  return true;
+}
+
+bool storeDeletePatch(const String &name) {
+  if (!mounted || !storeNameOk(name) || !LittleFS.exists(patchPath(name))) return false;
+  audioQuietBegin();
+  const bool ok = LittleFS.remove(patchPath(name));
+  audioQuietEnd();
+  return ok;
+}
+
+String storeListPatches() {
+  std::vector<String> names;
+  if (mounted) {
+    File dir = LittleFS.open(PATCH_DIR);
+    for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+      String n = f.name();
+      if (n.endsWith(".txt")) names.push_back(n.substring(0, n.length() - 4));
+    }
+  }
+  std::sort(names.begin(), names.end(), [](const String &a, const String &b) { return a.compareTo(b) < 0; });
+  String out;
+  for (auto &n : names) { if (out.length()) out += '\n'; out += n; }
+  return out;
+}

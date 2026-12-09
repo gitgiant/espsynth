@@ -12,7 +12,6 @@ Engine engine;
 static i2s_chan_handle_t tx;
 static QueueHandle_t meterQueue;
 static volatile uint32_t dropouts = 0;
-static volatile bool muted = false;
 
 // Called by the I2S driver when it had to send a buffer that we had not refilled in time.
 static bool IRAM_ATTR onLate(i2s_chan_handle_t, i2s_event_data_t *, void *) {
@@ -24,8 +23,7 @@ static void audioTask(void *) {
   static int16_t out[FRAMES * 2];
   int sinceMeter = 0;
   for (;;) {
-    engine.render(out, FRAMES);   // keeps running while muted so the engine state stays live
-    if (muted) memset(out, 0, sizeof(out));
+    engine.render(out, FRAMES);
     size_t written;
     i2s_channel_write(tx, out, sizeof(out), &written, portMAX_DELAY);
     if ((sinceMeter += FRAMES) >= SR / 10) {
@@ -65,4 +63,18 @@ void audioStart() {
 }
 
 bool audioMeter(Meter &m) { return xQueueReceive(meterQueue, &m, 0) == pdTRUE; }
-void audioMute(bool mute) { muted = mute; }
+void audioMute(bool mute) { engine.setMuted(mute); }
+
+static uint32_t dropoutsBefore;
+void audioQuietBegin() {
+  engine.setMuted(true);
+  delay(20);   // the fade takes 3 ms; the rest lets the silence reach the amp
+  dropoutsBefore = dropouts;
+}
+uint32_t audioQuietEnd() {
+  delay(15);   // let the driver notice anything it missed before the count is put back
+  const uint32_t caused = dropouts - dropoutsBefore;
+  dropouts = dropoutsBefore;
+  engine.setMuted(false);
+  return caused;
+}

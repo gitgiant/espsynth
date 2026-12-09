@@ -11,4 +11,10 @@ struct Meter {
 
 void audioStart();
 bool audioMeter(Meter &m);     // true when a new reading is ready (about 10 a second)
-void audioMute(bool mute);     // silence the output, e.g. while new firmware is written
+void audioMute(bool mute);     // fade the output out (or back in), e.g. while new firmware is written
+
+// Writing to flash stops both cores for longer than the audio buffer lasts. Wrap a write in
+// these: Begin fades the sound out; End fades it back in, forgets the dropouts the write
+// caused and returns how many there were.
+void audioQuietBegin();
+uint32_t audioQuietEnd();

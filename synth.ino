@@ -1,10 +1,11 @@
-// ESP32-S3 web synth: a 12-voice polyphonic synthesizer played from a phone.
+// ESP32-S3 web synth: 8 channels sharing 16 voices, played from a web page and over MIDI.
 // Open http://synth.local (or the IP printed on serial) on a device on the same Wi-Fi.
 //
 // Files:
 //   src/engine/    the synth itself, plain C++ (also builds on a PC: tools/render.cpp)
 //   audio.*        I2S output and the audio task        midi.*   USB and serial MIDI
 //   web.*          page, WebSocket, Wi-Fi firmware update   protocol.h  the WebSocket messages
+//   store.*        patches and settings in flash (LittleFS)
 //   web/           the page's source; tools/build.py packs it into page_gz.h
 //
 // Build and flash with tools/build.py (it makes page_gz.h first):
@@ -22,6 +23,7 @@
 #include <ESPmDNS.h>
 #include "audio.h"
 #include "midi.h"
+#include "store.h"
 #include "web.h"
 #include "secrets.h"
 
@@ -60,6 +62,7 @@ void setup() {
   midiStart();
   Serial.printf("\nESP32 Synth. PSRAM: %u KB, flash: %u MB\n",
                 (unsigned)(ESP.getPsramSize() / 1024), (unsigned)(ESP.getFlashChipSize() >> 20));
+  storeStart();   // loads the saved settings
 
   WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
     Serial.printf("\nWi-Fi disconnected, reason %d\n", info.wifi_sta_disconnected.reason);
@@ -84,9 +87,10 @@ void setup() {
   webStart();
 
   // Startup chime so you know it's ready.
-  for (int n : {60, 64, 67}) { engine.noteOn(n, 90); delay(120); }
+  for (int n : {60, 64, 67}) { engine.noteOn(0, n, 90); delay(120); }
   delay(250);
   engine.allNotesOff();
+  Serial.printf("Free internal memory: %u KB (lowest so far %u KB)\n", (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getMinFreeHeap() / 1024));
 }
 
 void loop() {

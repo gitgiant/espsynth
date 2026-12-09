@@ -4,6 +4,7 @@
 //   python tools/build.py render          (needs a C++ compiler on the PC: g++, clang++ or zig)
 //
 // Usage: render [out.wav] [name=value ...]     e.g.  render out.wav wave=3 cutoff=0.4
+// The settings apply to every channel; the phrase plays on channels 1 and 2.
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -36,7 +37,7 @@ int main(int argc, char **argv) {
     if (sscanf(argv[i], "%31[^=]=%f", name, &value) == 2) {
       int id = paramByName(name);
       if (id < 0) { fprintf(stderr, "unknown parameter %s\n", name); return 1; }
-      engine.setParam(id, value);
+      for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) engine.setParam(ch, id, value);
     } else path = argv[i];
   }
 
@@ -57,8 +58,8 @@ int main(int argc, char **argv) {
     while (next < sizeof(steps) / sizeof(steps[0]) && steps[next].at * SR <= frame) {
       const Step &s = steps[next++];
       if (s.note < 0) engine.allNotesOff();
-      else if (s.vel) engine.noteOn(s.note, s.vel);
-      else engine.noteOff(s.note);
+      else if (s.vel) engine.noteOn(s.at < 1.0f ? 0 : 1, s.note, s.vel);
+      else engine.noteOff(0, s.note);
     }
     engine.render(out, CHUNK);
     pcm.insert(pcm.end(), out, out + CHUNK * 2);

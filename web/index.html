@@ -17,13 +17,28 @@
   <button id="panic" title="Stop all notes">Stop</button>
 </header>
 <div id="meter">Not connected</div>
+<nav>
+  <span class="label">Channel</span><span id="chans" class="row"></span>
+  <div class="spacer"></div>
+  <button id="tabSynth" class="sel">Synth</button><button id="tabMixer">Mixer</button>
+</nav>
 <main>
-  <div class="row"><span class="label">Preset</span><span id="presets" class="row"></span></div>
-  <div class="row"><span class="label">MIDI</span><span id="midiLed"></span><button id="midiBtn">Connect MIDI</button>
-    <select id="midiChan"><option value="-1">All channels</option></select><span id="midiStatus"></span></div>
-  <div id="midiHelp"></div>
-  <div class="groups" id="groups"></div>
+  <section id="viewSynth">
+    <div class="row"><span class="label">Preset</span><span id="presets" class="row"></span></div>
+    <div class="row"><span class="label">Patch</span>
+      <select id="patchList" title="Patches saved on the synth"></select><button id="patchLoad">Load</button><button id="patchDelete">Delete</button>
+      <input id="patchName" type="text" maxlength="24" placeholder="Name" autocomplete="off" spellcheck="false"><button id="patchSave">Save</button></div>
+    <div class="row"><span class="label">MIDI</span><span id="midiLed"></span><button id="midiBtn">Connect MIDI</button>
+      <select id="midiChan"><option value="-1">All channels</option></select><span id="midiStatus"></span></div>
+    <div id="midiHelp"></div>
+    <div class="groups" id="groups"></div>
+  </section>
+  <section id="viewMixer" hidden>
+    <div id="strips"></div>
+    <div class="groups" id="globals"></div>
+  </section>
 </main>
+<div id="notice"></div>
 <div id="keys"></div>
 <script>
 /*SCRIPT*/

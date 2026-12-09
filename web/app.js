@@ -1,27 +1,34 @@
 // The synth's page. PARAMS (the parameter table) is put in front of this file by
 // tools/build.py, straight from src/engine/param_list.h. Messages mirror protocol.h.
-const PROTOCOL = 1;
-const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, HELLO:0x80, STATE:0x81, METER:0x90};
-const CH = 0;                                  // the channel being played and edited
+const PROTOCOL = 2;
+const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12,
+             HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, METER:0x90};
+const CHANNELS = 8;
+let CH = 0;                                    // the channel being played and edited
 const ID = {};                                 // parameter name -> number
 PARAMS.forEach((p, i) => ID[p.name] = i);
-const state = PARAMS.map(p => p.def);          // a copy of the board's settings; the board is in charge
+// A copy of the board's settings (the board is in charge): state[channel][parameter].
+// Scope "P" = the channel's patch, "M" = its mixer strip, "G" = global (kept in channel 0's row).
+const state = Array.from({length: CHANNELS}, () => PARAMS.map(p => p.def));
+const rowOf = (ch, id) => PARAMS[id].scope === "G" ? 0 : ch;
 
+// Starting points for a channel's patch. Anything not listed is the parameter's default.
 const PRESETS = {
-  Pad:   {wave:2, attack:.7, decay:.6, sustain:.8, release:.75, cutoff:.5, resonance:.2, detune:.6, echoMix:.25, echoTime:.6, echoFeedback:.45, reverbMix:.5, reverbSize:.85, reverbDamp:.4},
-  Bass:  {wave:3, attack:0, decay:.35, sustain:.5, release:.2, cutoff:.35, resonance:.55, detune:.15, echoMix:0, echoTime:.3, echoFeedback:.2, reverbMix:.08, reverbSize:.3, reverbDamp:.7},
-  Lead:  {wave:2, attack:.05, decay:.4, sustain:.75, release:.35, cutoff:.75, resonance:.35, detune:.3, echoMix:.2, echoTime:.45, echoFeedback:.35, reverbMix:.25, reverbSize:.6, reverbDamp:.5},
-  Pluck: {wave:1, attack:0, decay:.3, sustain:0, release:.35, cutoff:.6, resonance:.4, detune:.1, echoMix:.2, echoTime:.5, echoFeedback:.4, reverbMix:.35, reverbSize:.7, reverbDamp:.3},
-  Organ: {wave:0, attack:.05, decay:.2, sustain:1, release:.15, cutoff:.9, resonance:0, detune:.4, echoMix:.1, echoTime:.35, echoFeedback:.2, reverbMix:.3, reverbSize:.65, reverbDamp:.5},
+  Pad:   {wave:2, detune:.6, attack:.7, decay:.6, sustain:.8, release:.75, cutoff:.45, resonance:.2, filterEnv:.6, fAttack:.8, fDecay:.7, fSustain:.6, fRelease:.7},
+  Bass:  {wave:3, detune:.15, attack:0, decay:.35, sustain:.5, release:.2, filterType:1, cutoff:.25, resonance:.45, filterEnv:.75, fDecay:.35, fSustain:.15, fRelease:.2},
+  Lead:  {wave:2, detune:.3, attack:.05, decay:.4, sustain:.75, release:.35, cutoff:.6, resonance:.35, keyTrack:.5, filterEnv:.6, fDecay:.5},
+  Pluck: {wave:2, detune:.1, attack:0, decay:.3, sustain:0, release:.35, cutoff:.35, resonance:.4, keyTrack:.5, filterEnv:.8, fDecay:.3, fSustain:0, fRelease:.35},
+  Organ: {wave:0, detune:.4, attack:.05, decay:.2, sustain:1, release:.15, cutoff:.9, resonance:0},
 };
 let octave = 4;
 const $ = id => document.getElementById(id);
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
 
 // ---- connection ----
 let ws, outdated = false;
 function send(bytes) { if (ws && ws.readyState === 1 && !outdated) ws.send(bytes); }
-const sendNoteOn = (note, vel) => send(Uint8Array.of(MSG.NOTE_ON, CH, note, vel));
-const sendNoteOff = note => send(Uint8Array.of(MSG.NOTE_OFF, CH, note));
+const sendNoteOn = (ch, note, vel) => send(Uint8Array.of(MSG.NOTE_ON, ch, note, vel));
+const sendNoteOff = (ch, note) => send(Uint8Array.of(MSG.NOTE_OFF, ch, note));
 const sendPanic = () => send(Uint8Array.of(MSG.PANIC));
 function sendBend(x) {                         // -1..1 = -2..+2 semitones
   const d = new DataView(new ArrayBuffer(4));
@@ -29,12 +36,14 @@ function sendBend(x) {                         // -1..1 = -2..+2 semitones
   d.setInt16(2, Math.max(-8192, Math.min(8191, Math.round(x * 8192))), true);
   send(d.buffer);
 }
-function sendParams(ids) {
+function sendParams(ch, ids) {
   const d = new DataView(new ArrayBuffer(2 + 5 * ids.length));
-  d.setUint8(0, MSG.PARAMS); d.setUint8(1, CH);
-  ids.forEach((id, i) => { d.setUint8(2 + 5 * i, id); d.setFloat32(3 + 5 * i, state[id], true); });
+  d.setUint8(0, MSG.PARAMS); d.setUint8(1, ch);
+  ids.forEach((id, i) => { d.setUint8(2 + 5 * i, id); d.setFloat32(3 + 5 * i, state[rowOf(ch, id)][id], true); });
   send(d.buffer);
 }
+function sendPatch(type, name) { send(Uint8Array.of(type, CH, ...new TextEncoder().encode(name))); }
+const textFrom = (d, at) => new TextDecoder().decode(new Uint8Array(d.buffer, at));
 
 function connect() {
   ws = new WebSocket(`ws://${location.hostname || "192.168.4.1"}:81/`);
@@ -43,37 +52,58 @@ function connect() {
   ws.onmessage = e => {
     if (typeof e.data === "string") return;
     const d = new DataView(e.data);
-    switch (d.getUint8(0)) {
-      case MSG.HELLO:                          // the board's firmware must match this page
-        outdated = d.getUint8(1) !== PROTOCOL || d.getUint8(2) !== PARAMS.length;
-        if (outdated) showMeter("This page is older than the synth's firmware. Reload it.", true);
+    const type = d.getUint8(0);
+    if (type === MSG.HELLO) {                  // the board's firmware must match this page
+      outdated = d.getUint8(1) !== PROTOCOL || d.getUint8(2) !== PARAMS.length || d.getUint8(3) !== CHANNELS;
+      if (outdated) showMeter("This page is older than the synth's firmware. Reload it.", true);
+      return;
+    }
+    if (outdated) return;
+    switch (type) {
+      case MSG.STATE: {                        // one channel's settings: on connect, or after a patch load
+        const ch = d.getUint8(1);
+        if (ch >= CHANNELS) break;
+        for (let i = 0; i < PARAMS.length; i++) show(ch, i, d.getFloat32(2 + 4 * i, true));
+        if (ch === CH) selectPreset(null);
         break;
-      case MSG.STATE:                          // the board's settings, sent when we connect
-        if (outdated) break;
-        for (let i = 0; i < PARAMS.length; i++) show(i, d.getFloat32(2 + 4 * i, true));
-        selectPreset(null);
+      }
+      case MSG.PARAMS: {                       // changed on another page or a MIDI controller
+        const ch = d.getUint8(1);
+        if (ch >= CHANNELS) break;
+        for (let o = 2; o + 5 <= d.byteLength; o += 5) if (d.getUint8(o) < PARAMS.length) show(ch, d.getUint8(o), d.getFloat32(o + 1, true));
+        if (ch === CH) selectPreset(null);
         break;
-      case MSG.PARAMS:                         // changed on another page or a MIDI controller
-        if (outdated) break;
-        for (let o = 2; o + 5 <= d.byteLength; o += 5) if (d.getUint8(o) < PARAMS.length) show(d.getUint8(o), d.getFloat32(o + 1, true));
-        selectPreset(null);
-        break;
+      }
+      case MSG.PATCH_LIST: showPatchList(d.byteLength > 1 ? textFrom(d, 1).split("\n") : []); break;
+      case MSG.NOTICE: notice(textFrom(d, 2), d.getUint8(1) === 1); break;
       case MSG.METER: onMeter(d); break;
     }
   };
   ws.onclose = () => { $("dot").classList.remove("on"); showMeter("Not connected"); setTimeout(connect, 1000); };
 }
 
-// ---- meter ----
+// ---- meter and notices ----
+const levelBars = [];                          // channel -> elements whose height or opacity shows its level
 function showMeter(text, warn = false) { $("meter").textContent = text; $("meter").classList.toggle("warn", warn); }
 function onMeter(d) {
-  if (outdated) return;
   const pct = o => d.getUint16(o, true) / 100;
   const cpu = pct(1), peak = pct(3), perVoice = pct(5), fx = pct(7);
   const voices = d.getUint8(9), maxVoices = d.getUint8(10), dropouts = d.getUint32(11, true);
   showMeter(`CPU ${cpu.toFixed(0)}% (peak ${peak.toFixed(0)}%) · ${voices}/${maxVoices} voices` +
     (voices ? ` · ${perVoice.toFixed(2)}% per voice` : "") +
-    ` · effects ${fx.toFixed(1)}% · dropouts ${dropouts}`, peak >= 90);
+    ` · mixer and effects ${fx.toFixed(1)}% · dropouts ${dropouts}`, peak >= 90);
+  for (let ch = 0; ch < CHANNELS && 15 + ch < d.byteLength; ch++) {
+    const level = Math.min(1, d.getUint8(15 + ch) / 255);
+    for (const b of levelBars[ch] || []) {
+      if (b.parentNode.className === "bar") b.style.height = level * 100 + "%"; else b.style.opacity = level ? .35 + .65 * level : 0;
+    }
+  }
+}
+let noticeTimer;
+function notice(text, warn = false) {
+  const n = $("notice");
+  n.textContent = text; n.className = "on" + (warn ? " warn" : "");
+  clearTimeout(noticeTimer); noticeTimer = setTimeout(() => n.className = "", warn ? 5000 : 2500);
 }
 
 // ---- controls, built from the parameter table ----
@@ -83,64 +113,150 @@ function valueText(p, v) {
   if (p.unit === "s") return x < 1 ? Math.round(x * 1000) + " ms" : x.toFixed(2) + " s";
   if (p.unit === "Hz") return x < 1000 ? Math.round(x) + " Hz" : (x / 1000).toFixed(1) + " kHz";
   if (p.unit === "%") return Math.round(x) + "%";
+  if (p.unit === "pan") return Math.abs(x) < 1 ? "C" : (x < 0 ? "L" : "R") + Math.round(Math.abs(x));
   return x.toFixed(1) + " " + p.unit;
 }
-const widgets = [];                            // parameter number -> function that shows a value
-function show(id, v) { state[id] = v; widgets[id](v); }
 
-const pending = new Set();
-function flush() { sendParams([...pending]); pending.clear(); }
-function setParam(id, v) {                     // a change made here: show it, then tell the board
-  show(id, v);
+// Every control on the page registers here. `ch` is the channel it shows, or null for the
+// controls of the Synth tab, which show whichever channel is selected.
+const widgets = PARAMS.map(() => []);
+function refresh(ch, id) {
+  const row = rowOf(ch, id);
+  for (const w of widgets[id]) if (w.ch === null ? row === CH : w.ch === row) w.show(state[row][id]);
+}
+function show(ch, id, v) { state[rowOf(ch, id)][id] = v; refresh(ch, id); }
+
+const pending = new Map();                     // changes waiting for the next animation frame
+function flush() {
+  const byChannel = {};
+  for (const [ch, id] of pending.values()) (byChannel[ch] = byChannel[ch] || []).push(id);
+  pending.clear();
+  for (const ch in byChannel) sendParams(+ch, byChannel[ch]);
+}
+function setParam(ch, id, v) {                 // a change made here: show it, then tell the board
+  show(ch, id, v);
+  if (ch === CH && PARAMS[id].scope === "P") selectPreset(null);
   if (!pending.size) requestAnimationFrame(flush);
-  pending.add(id);
+  pending.set(ch * 256 + id, [ch, id]);
 }
 
-const groups = {};
-PARAMS.forEach((p, id) => {
-  let fs = groups[p.group];
-  if (!fs) {
-    fs = groups[p.group] = document.createElement("fieldset");
-    fs.innerHTML = `<legend>${p.group}</legend>`;
-    $("groups").appendChild(fs);
-  }
+// Wires a slider to a parameter. Double-click puts it back to its default.
+function bindSlider(input, out, id, ch) {
+  const p = PARAMS[id], at = () => ch === null ? CH : ch;
+  input.min = 0; input.max = 1; input.step = 0.001;
+  input.oninput = () => setParam(at(), id, +input.value);
+  input.ondblclick = () => setParam(at(), id, p.def);
+  widgets[id].push({ch, show: v => { if (+input.value !== v) input.value = v; if (out) out.textContent = valueText(p, v); input.title = p.label + " " + valueText(p, v); }});
+}
+// Wires an on/off button to a two-choice parameter.
+function bindToggle(button, id, ch) {
+  button.onclick = () => setParam(ch, id, state[ch][id] >= .5 ? 0 : 1);
+  widgets[id].push({ch, show: v => button.classList.toggle("sel", v >= .5)});
+}
+
+// A labelled control inside a group box (one box per parameter group).
+function addControl(parent, boxes, id, ch) {
+  const p = PARAMS[id];
+  let fs = boxes[p.group];
+  if (!fs) { fs = boxes[p.group] = el("fieldset", "", `<legend>${p.group}</legend>`); parent.appendChild(fs); }
   if (p.curve === "ENUM") {
-    const row = document.createElement("div");
-    row.className = "choice";
-    row.innerHTML = `<span>${p.label}</span><span class="row"></span>`;
+    const row = el("div", "choice", `<span>${p.label}</span><span class="row"></span>`);
     const buttons = p.choices.map((name, i) => {
-      const b = document.createElement("button");
-      b.textContent = name;
-      b.onclick = () => { setParam(id, i); selectPreset(null); };
+      const b = el("button", "", name);
+      b.onclick = () => setParam(ch === null ? CH : ch, id, i);
       row.lastChild.appendChild(b);
       return b;
     });
-    widgets[id] = v => buttons.forEach((b, i) => b.classList.toggle("sel", i === Math.round(v)));
+    widgets[id].push({ch, show: v => buttons.forEach((b, i) => b.classList.toggle("sel", i === Math.round(v)))});
     fs.appendChild(row);
   } else {
-    const l = document.createElement("label");
-    l.innerHTML = `<span>${p.label}</span><input type="range" min="0" max="1" step="0.001"><output></output>`;
-    const input = l.querySelector("input"), out = l.querySelector("output");
-    input.oninput = () => { setParam(id, +input.value); selectPreset(null); };
-    widgets[id] = v => { if (+input.value !== v) input.value = v; out.textContent = valueText(p, v); };
+    const l = el("label", "", `<span>${p.label}</span><input type="range"><output></output>`);
+    bindSlider(l.querySelector("input"), l.querySelector("output"), id, ch);
     fs.appendChild(l);
   }
-  widgets[id](state[id]);
+}
+const patchBoxes = {}, globalBoxes = {};
+PARAMS.forEach((p, id) => {
+  if (p.scope === "P") addControl($("groups"), patchBoxes, id, null);
+  if (p.scope === "G") addControl($("globals"), globalBoxes, id, 0);
 });
 
+// ---- channels and the mixer ----
+const chanButtons = [], strips = [];
+for (let ch = 0; ch < CHANNELS; ch++) {
+  const b = el("button", "", `${ch + 1}<i></i>`);
+  b.onclick = () => selectChannel(ch);
+  $("chans").appendChild(b); chanButtons.push(b);
+
+  const s = el("div", "strip",
+    `<button class="name">${ch + 1}<i></i></button>` +
+    `<div class="fader"><div class="bar"><i></i></div><input type="range" class="level"></div><output class="levelOut"></output>` +
+    `<div class="cap"><span>Pan</span><output class="panOut"></output></div><input type="range" class="small pan">` +
+    `<div class="ms"><button class="m" title="Mute">M</button><button class="s" title="Solo">S</button></div>` +
+    `<div class="cap"><span>Echo</span></div><input type="range" class="small echo">` +
+    `<div class="cap"><span>Reverb</span></div><input type="range" class="small rev">`);
+  const q = c => s.querySelector(c);
+  q(".name").onclick = () => selectChannel(ch);
+  bindSlider(q(".level"), q(".levelOut"), ID.level, ch);
+  bindSlider(q(".pan"), q(".panOut"), ID.pan, ch);
+  bindSlider(q(".echo"), null, ID.echoSend, ch);
+  bindSlider(q(".rev"), null, ID.reverbSend, ch);
+  bindToggle(q(".m"), ID.mute, ch);
+  bindToggle(q(".s"), ID.solo, ch);
+  $("strips").appendChild(s); strips.push(s);
+  levelBars[ch] = [q(".bar i"), b.querySelector("i"), q(".name i")];
+}
+function selectChannel(ch) {
+  allOff();
+  CH = ch;
+  chanButtons.forEach((b, i) => b.classList.toggle("sel", i === ch));
+  strips.forEach((s, i) => s.classList.toggle("cur", i === ch));
+  PARAMS.forEach((p, id) => { if (p.scope === "P") refresh(ch, id); });
+  selectPreset(null);
+}
+function selectTab(mixer) {
+  $("viewSynth").hidden = mixer; $("viewMixer").hidden = !mixer;
+  $("tabSynth").classList.toggle("sel", !mixer); $("tabMixer").classList.toggle("sel", mixer);
+}
+$("tabSynth").onclick = () => selectTab(false);
+$("tabMixer").onclick = () => selectTab(true);
+for (let ch = 0; ch < CHANNELS; ch++) PARAMS.forEach((p, id) => refresh(ch, id));
+
+// ---- presets and saved patches ----
 const presetButtons = {};
 function selectPreset(name) { for (const k in presetButtons) presetButtons[k].classList.toggle("sel", k === name); }
 for (const name in PRESETS) {
-  const b = presetButtons[name] = document.createElement("button");
-  b.textContent = name;
+  const b = presetButtons[name] = el("button", "", name);
   b.onclick = () => {
-    const ids = Object.keys(PRESETS[name]).filter(k => k in ID).map(k => { show(ID[k], PRESETS[name][k]); return ID[k]; });
-    sendParams(ids);
+    const ids = [];
+    PARAMS.forEach((p, id) => { if (p.scope === "P") { show(CH, id, name in PRESETS && p.name in PRESETS[name] ? PRESETS[name][p.name] : p.def); ids.push(id); } });
+    sendParams(CH, ids);
     selectPreset(name);
   };
   $("presets").appendChild(b);
 }
-$("panic").onclick = () => { sendPanic(); sustained.clear(); for (const k of Object.values(keyEls)) k.classList.remove("down"); };
+function showPatchList(names) {
+  const list = $("patchList"), was = list.value;
+  list.innerHTML = "";
+  if (!names.length) list.add(new Option("(none saved)", ""));
+  for (const n of names) list.add(new Option(n, n));
+  if (names.includes(was)) list.value = was;
+  $("patchLoad").disabled = $("patchDelete").disabled = !names.length;
+}
+showPatchList([]);
+$("patchList").onchange = () => { $("patchName").value = $("patchList").value; };
+$("patchLoad").onclick = () => { if ($("patchList").value) sendPatch(MSG.PATCH_LOAD, $("patchList").value); };
+$("patchDelete").onclick = () => { const n = $("patchList").value; if (n && confirm(`Delete the patch "${n}"?`)) sendPatch(MSG.PATCH_DELETE, n); };
+$("patchSave").onclick = () => {
+  const n = $("patchName").value.trim();
+  if (!/^[A-Za-z0-9 _-]{1,24}$/.test(n)) return notice("Patch names are 1 to 24 letters, digits, spaces, - or _", true);
+  sendPatch(MSG.PATCH_SAVE, n);
+};
+// Typing a patch name must not play notes.
+$("patchName").addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") $("patchSave").click(); });
+$("patchName").addEventListener("keyup", e => e.stopPropagation());
+
+$("panic").onclick = () => { sendPanic(); held.clear(); for (const k in noteCount) delete noteCount[k]; sustained.clear(); for (const k of Object.values(keyEls)) k.classList.remove("down"); };
 function setOctave(o) { allOff(); octave = Math.max(1, Math.min(7, o)); $("oct").textContent = "Oct " + octave; buildKeys(); }
 $("octDown").onclick = () => setOctave(octave - 1);
 $("octUp").onclick = () => setOctave(octave + 1);
@@ -148,19 +264,19 @@ $("octUp").onclick = () => setOctave(octave + 1);
 // ---- keyboard ----
 const keysEl = $("keys");
 let keyEls = {};
-const held = new Map();       // source (pointer id or computer key) -> midi note
+const held = new Map();       // source (pointer id or computer key) -> midi note (always on channel CH)
 const noteCount = {};         // note -> how many sources hold it
 function press(src, note, vel = 100) {
   if (held.get(src) === note) return;
   release(src);
   held.set(src, note);
   noteCount[note] = (noteCount[note] || 0) + 1;
-  if (noteCount[note] === 1) { sendNoteOn(note, vel); keyEls[note]?.classList.add("down"); }
+  if (noteCount[note] === 1) { sendNoteOn(CH, note, vel); keyEls[note]?.classList.add("down"); }
 }
 function release(src) {
   if (!held.has(src)) return;
   const note = held.get(src); held.delete(src);
-  if (--noteCount[note] === 0) { sendNoteOff(note); keyEls[note]?.classList.remove("down"); }
+  if (--noteCount[note] === 0) { sendNoteOff(CH, note); keyEls[note]?.classList.remove("down"); }
 }
 function allOff() { for (const src of [...held.keys()]) release(src); }
 function buildKeys() {
@@ -192,24 +308,27 @@ keysEl.addEventListener("pointermove", e => {
 for (const ev of ["pointerup", "pointercancel"]) keysEl.addEventListener(ev, e => release(e.pointerId));
 keysEl.addEventListener("contextmenu", e => e.preventDefault());
 
-// Computer keyboard: A W S E D F T G Y H U J K O L P ; '
+// Computer keyboard: A W S E D F T G Y H U J K O L P ; ' play notes, Z / X change octave,
+// 1-8 pick the channel.
 const KEYMAP = "awsedftgyhujkolp;'";
 addEventListener("keydown", e => {
-  if (e.repeat || e.metaKey || e.ctrlKey) return;
-  const i = KEYMAP.indexOf(e.key.toLowerCase());
-  if (i >= 0) press("k" + e.key.toLowerCase(), 12 * (octave + 1) + i);
-  else if (e.key === "z") setOctave(octave - 1);
-  else if (e.key === "x") setOctave(octave + 1);
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  const key = e.key.toLowerCase(), i = KEYMAP.indexOf(key);
+  if (i >= 0) press("k" + key, 12 * (octave + 1) + i);
+  else if (key === "z") setOctave(octave - 1);
+  else if (key === "x") setOctave(octave + 1);
+  else if (key >= "1" && key <= "8") selectChannel(+key - 1);
 });
 addEventListener("keyup", e => release("k" + e.key.toLowerCase()));
 addEventListener("blur", allOff);
-document.addEventListener("visibilitychange", () => { if (document.hidden) { allOff(); sendPanic(); } });
+document.addEventListener("visibilitychange", () => { if (document.hidden) allOff(); });
 addEventListener("resize", () => { allOff(); buildKeys(); });
 
 // ---- MIDI in (Web MIDI: Chrome / Edge / Firefox; not Safari) ----
-// Knobs on the controller follow the parameter table (CC74 cutoff, CC71 resonance, CC7 volume,
-// CC73 attack, CC72 release, CC91 reverb, CC94 echo), plus CC1 mod wheel -> cutoff.
-// CC64 sustain pedal, pitch bend +/-2 semitones.
+// A controller plugged into this device plays the selected channel. Its knobs follow the
+// parameter table (CC74 cutoff, CC71 resonance, CC7 level, CC10 pan, CC73 attack, CC72 release,
+// CC91 reverb send, CC94 echo send), plus CC1 mod wheel -> cutoff. CC64 sustain pedal,
+// pitch bend +/-2 semitones.
 const CC_MAP = {1: ID.cutoff};
 PARAMS.forEach((p, id) => { if (p.cc >= 0) CC_MAP[p.cc] = id; });
 const midiChan = $("midiChan");
@@ -233,10 +352,10 @@ function onMidi(e) {
     if (d1 === 64) {                                        // sustain pedal
       sustain = d2 >= 64;
       if (!sustain) { for (const n of sustained) release("m" + n); sustained.clear(); }
-    } else if (d1 === 123 || d1 === 120) { allOff(); sendPanic(); }
+    } else if (d1 === 123 || d1 === 120) { $("panic").click(); }
     else if (d1 in CC_MAP) {
       const id = CC_MAP[d1], p = PARAMS[id];
-      setParam(id, p.curve === "ENUM" ? Math.round(d2 / 127 * p.hi) : d2 / 127);
+      setParam(CH, id, p.curve === "ENUM" ? Math.round(d2 / 127 * p.hi) : d2 / 127);
     }
   } else if (type === 0xe0) {                               // pitch bend
     sendBend((((d2 << 7) | d1) - 8192) / 8192);
@@ -275,5 +394,6 @@ $("midiBtn").onclick = async () => {
 // Reconnect automatically if MIDI was allowed before.
 navigator.permissions?.query({name: "midi"}).then(p => { if (p.state === "granted") $("midiBtn").click(); }).catch(() => {});
 
+selectChannel(0);
 buildKeys();
 connect();

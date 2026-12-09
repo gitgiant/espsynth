@@ -46,7 +46,7 @@ Each phase ends with numbers, not just "it works".
 
 0. **Foundations (no new sounds), done 2026-12-09:** git repository with `secrets.h` ignored; split files; `sketch.yaml` with PSRAM, 16 MB flash, partitions, OTA; page build script; parameter table; binary protocol with state download on connect; block rendering; CPU and underrun meter on the page. *Done when:* the current synth sounds the same, two pages stay in sync, and the meter shows the cost of one voice. That figure sets the polyphony targets for everything after.
 1. **Engine**
-   - 1a. 8 channels, per-voice filter and filter envelope, mixer volume/pan/mute/solo, reverb and delay sends, MIDI channel routing, patch save/load. *Done when:* 16 voices play under 60% CPU with the page open, with no underruns in 10 minutes.
+   - 1a. **Done 2026-12-09.** 8 channels, per-voice filter and filter envelope, mixer volume/pan/mute/solo, reverb and delay sends, MIDI channel routing, patch save/load. *Done when:* 16 voices play under 60% CPU with the page open, with no underruns in 10 minutes. *Result:* 16 saw voices on 8 channels for 10 minutes: 32% average, 43% highest 0.1 s average, 0 dropouts (see Measurements).
    - 1b. Analog upgrade (3 oscillators, unison, PWM, sync, ring mod, noise, sub) and the mod matrix.
    - 1c. FM, Wavetable (built-in tables only) and Pluck modes.
    - 1d. Insert effects and the second core, with voice stealing against the measured CPU budget.
@@ -70,10 +70,37 @@ What this means for phase 1:
 - The reverb is most of the 13%. It runs once for the whole synth, so it does not grow with channels.
 - Worst blocks run about twice the average (interrupts and Wi-Fi land inside them). Budget voices against 50% average, not 100%.
 
+## Measurements (phase 1a, 2026-12-09)
+Same meter, 16 voices, 8 channels, filter per voice. Run `python tools/device_test.py <ip> --soak 600` to repeat.
+
+| What | Cost |
+|---|---|
+| Idle (mixer, echo, reverb, limiter) | 7% |
+| Mixer and effects with all 8 channels sounding | 10.5% |
+| One voice (2 oscillators + 12 dB filter): triangle / sine / saw / square | 1.0% / 1.3% / 1.3% / 2.0% |
+| One voice, square with the 24 dB filter | 2.4% |
+| 16 saw voices, total | 32% average, 35% worst block in a normal second |
+| 16 square voices, total | 42% (24 dB filter: 49%) |
+| 10-minute soak, 16 saw voices, chord changed every 4 s | 32% average, 43% highest 0.1 s, one block at 85%, 0 dropouts |
+| Saving a patch (255 bytes) / all settings (2.8 KB) | 65 ms / 55 to 120 ms of faded-out sound; the settings write was late for 4 audio buffers once |
+
+What was learned:
+- **Run the render code from RAM.** Code normally runs from flash through a small cache, and the web server on the same core pushes the audio code out of it between blocks. Marking the render functions `ENGINE_HOT` (IRAM) cut the worst block from about twice the average to a few points above it, and every figure by 2 to 3 points. New hot loops must be `ENGINE_HOT` or `ENGINE_INLINE` (see `platform.h`). This replaces the phase 0 rule "budget against 50%": the average can now go to about 70%.
+- **No divisions and no `fminf`/`fmaxf` in per-sample code.** The FPU has no divide, and those two are real function calls. Removing them from the clipper and the echo, and running the reverb one delay line at a time over a block, took idle from 17% to 7%.
+- A voice costs more than phase 0 guessed: about 1.3% with 2 oscillators and a filter, of which a table oscillator is about 0.3% and the filter about 0.5%. A 3-oscillator voice (1b) will be about 1.7%, or 2.7% with all three on square. Square is two saw reads (ready for pulse width in 1b); a separate square table would halve it if needed.
+- Internal RAM was the tight resource (76% used by globals before the 72 KB echo line moved to PSRAM; now 54%, about 105 KB free at run time). Delay lines read in order are fine in PSRAM.
+- Flash writes do stall the audio now and then (4 late buffers in one of five writes), so every write goes through `audioQuietBegin/End`, which fades the sound out for the write. Settings save themselves only after 3 s of silence.
+
+Choices made in 1a that later phases should know:
+- Parameters have three kinds in `param_list.h`: `P` patch (per channel, saved in patches), `M` mixer strip (per channel), `G` global. Echo and reverb are shared; channels have send levels.
+- Pan keeps left + right constant, so it is inaudible on the single mono amp. Revisit the pan law when a second amp arrives (hard left is +6 dB on that side today).
+- Limiter threshold is full scale, release 150 ms, then a cubic soft clip.
+- USB/serial MIDI channel n plays synth channel n (1 to 8). A controller on the page (Web MIDI) plays the selected channel.
+
 ## Risks to watch
 - **CPU:** FM or wavetable with unison 4, plus 8 insert chains, can exceed both cores. Plan: count voices against a CPU budget (measured by the meter) and steal voices when it runs out. Insert effects are skipped while their channel is silent. If the phase 0 figure is poor, drop to 32 kHz before cutting features (about 38% more headroom; the small speaker will not show the difference).
 - **Core 0 also runs Wi-Fi.** Handled by the shared voice list above.
-- **Saving to flash stops the audio.** While a flash sector is erased, both cores pause code that is not in RAM, for tens of milliseconds, far longer than the 12 ms audio buffer. Plan: save only while the transport is stopped, or fade the master out for the write. Test this in 1a.
+- **Saving to flash stops the audio.** Tested in 1a: it does, sometimes. Every write fades the master out first (`audioQuietBegin/End`); phase 2 must not save while the transport runs.
 - **PSRAM is slower than internal RAM.** Keep voice state, filter state and delay lines in internal RAM where they fit; put wavetables, samples and song data in PSRAM, and measure wavetable playback from PSRAM in 1c.
 - **Flash size:** checked 2026-12-09 with `esptool flash_id`: **16 MB**, quad. Resolved.
 - **The page grows to about 150 KB or more.** Serve it gzipped (build script, phase 0).

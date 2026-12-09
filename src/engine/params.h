@@ -4,11 +4,16 @@
 
 enum ParamCurve : uint8_t { PC_LIN, PC_EXP, PC_ENUM };
 enum ParamSmooth : uint8_t { PF_STEP, PF_SMOOTH };
+enum ParamScope : uint8_t { PS_PATCH, PS_MIXER, PS_GLOBAL };   // see param_list.h
 
 enum ParamId : uint8_t {
 #define P(id, ...) P_##id,
+#define M(id, ...) P_##id,
+#define G(id, ...) P_##id,
 #include "param_list.h"
 #undef P
+#undef M
+#undef G
   PARAM_COUNT
 };
 
@@ -20,6 +25,7 @@ struct ParamInfo {
   const char *unit;
   ParamSmooth smooth;
   int8_t cc;
+  ParamScope scope;
 };
 extern const ParamInfo PARAM_INFO[PARAM_COUNT];
 

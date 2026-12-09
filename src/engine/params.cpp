@@ -3,10 +3,16 @@
 #include <string.h>
 
 const ParamInfo PARAM_INFO[PARAM_COUNT] = {
-#define P(id, label, group, def, curve, lo, hi, unit, smooth, cc) \
-  {#id, label, group, def, PC_##curve, lo, hi, unit, PF_##smooth, cc},
+#define ROW(scope, id, label, group, def, curve, lo, hi, unit, smooth, cc) \
+  {#id, label, group, def, PC_##curve, lo, hi, unit, PF_##smooth, cc, scope},
+#define P(...) ROW(PS_PATCH, __VA_ARGS__)
+#define M(...) ROW(PS_MIXER, __VA_ARGS__)
+#define G(...) ROW(PS_GLOBAL, __VA_ARGS__)
 #include "param_list.h"
 #undef P
+#undef M
+#undef G
+#undef ROW
 };
 
 float paramClamp(int id, float v) {

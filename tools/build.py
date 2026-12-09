@@ -26,7 +26,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PARAM_LINE = re.compile(
-    r'^P\(\s*(\w+)\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*([-\d.]+)f?\s*,\s*(LIN|EXP|ENUM)\s*,'
+    r'^([PMG])\(\s*(\w+)\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*([-\d.]+)f?\s*,\s*(LIN|EXP|ENUM)\s*,'
     r'\s*([-\d.]+)f?\s*,\s*([-\d.]+)f?\s*,\s*"([^"]*)"\s*,\s*(SMOOTH|STEP)\s*,\s*(-?\d+)\s*\)\s*$')
 
 
@@ -34,13 +34,13 @@ def read_params():
     """The parameter table, read from the same file the firmware compiles."""
     params = []
     for n, line in enumerate((ROOT / "src/engine/param_list.h").read_text(encoding="utf-8").splitlines(), 1):
-        if not line.startswith("P("):
+        if not re.match(r"[PMG]\(", line):
             continue
         m = PARAM_LINE.match(line)
         if not m:
             sys.exit(f"param_list.h line {n} is not in the expected form:\n  {line}")
-        name, label, group, default, curve, lo, hi, unit, _smooth, cc = m.groups()
-        p = {"name": name, "label": label, "group": group, "def": float(default), "curve": curve,
+        scope, name, label, group, default, curve, lo, hi, unit, _smooth, cc = m.groups()
+        p = {"scope": scope, "name": name, "label": label, "group": group, "def": float(default), "curve": curve,
              "lo": float(lo), "hi": float(hi), "unit": unit, "cc": int(cc)}
         if curve == "ENUM":
             p["choices"] = unit.split("|")

@@ -6,34 +6,43 @@
 #include "web.h"
 
 static USBMIDI usbMidi("ESP32 Synth");
-static bool sustainPedal = false;
-static bool sustainedNotes[128];
+static const int CHANNELS = Engine::NUM_CHANNELS;
+static bool sustainPedal[CHANNELS];
+static bool sustainedNotes[CHANNELS][128];
 
+// MIDI channels 1-8 play synth channels 1-8; channels 9-16 are ignored.
 // Controllers come from the parameter table (param_list.h). Also: CC1 mod wheel -> cutoff,
 // CC64 sustain pedal, CC120/123 all notes off, pitch bend +/-2 semitones.
 static void handleMidi(uint8_t status, uint8_t d1, uint8_t d2) {
   const uint8_t type = status & 0xF0;
+  const int ch = status & 0x0F;
+  if (ch >= CHANNELS) return;
   d1 &= 127;
   d2 &= 127;
-  if (type == 0x90 && d2 > 0) { sustainedNotes[d1] = false; engine.noteOn(d1, d2); }
+  if (type == 0x90 && d2 > 0) { sustainedNotes[ch][d1] = false; engine.noteOn(ch, d1, d2); }
   else if (type == 0x80 || type == 0x90) {
-    if (sustainPedal) sustainedNotes[d1] = true; else engine.noteOff(d1);
+    if (sustainPedal[ch]) sustainedNotes[ch][d1] = true; else engine.noteOff(ch, d1);
   }
   else if (type == 0xB0) {
     if (d1 == 64) {
-      sustainPedal = d2 >= 64;
-      if (!sustainPedal) for (int n = 0; n < 128; n++) if (sustainedNotes[n]) { sustainedNotes[n] = false; engine.noteOff(n); }
+      sustainPedal[ch] = d2 >= 64;
+      if (!sustainPedal[ch])
+        for (int n = 0; n < 128; n++) if (sustainedNotes[ch][n]) { sustainedNotes[ch][n] = false; engine.noteOff(ch, n); }
       return;
     }
-    if (d1 == 120 || d1 == 123) { engine.allNotesOff(); return; }
+    if (d1 == 120 || d1 == 123) {
+      memset(sustainedNotes[ch], 0, sizeof(sustainedNotes[ch]));
+      engine.allNotesOff(ch);
+      return;
+    }
     const int id = d1 == 1 ? (int)P_cutoff : paramByCc(d1);
     if (id < 0) return;
     const ParamInfo &p = PARAM_INFO[id];
-    engine.setParam(id, p.curve == PC_ENUM ? roundf(d2 / 127.0f * p.hi) : d2 / 127.0f);
-    webSendParam(id, engine.getParam(id));   // move the slider on every open page
+    engine.setParam(ch, id, p.curve == PC_ENUM ? roundf(d2 / 127.0f * p.hi) : d2 / 127.0f);
+    webSendParam(ch, id, engine.getParam(ch, id));   // move the slider on every open page
   }
   else if (type == 0xE0) {
-    engine.setBend((((d2 << 7) | d1) - 8192) / 8192.0f * 2.0f);
+    engine.setBend(ch, (((d2 << 7) | d1) - 8192) / 8192.0f * 2.0f);
   }
 }
 
