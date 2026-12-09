@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Build, flash and test the synth.
+
+    python tools/build.py page       make page_gz.h from web/ and the parameter table
+    python tools/build.py compile    page + compile the firmware into build/
+    python tools/build.py usb        compile + flash over the COM port (default COM11, --port to change)
+    python tools/build.py ota        compile + flash over Wi-Fi (default synth.local, --host to change)
+    python tools/build.py render     build the PC version of the engine and render tools/out/out.wav
+                                     (needs g++, clang++ or zig on the PC; extra args go to render)
+
+Board settings come from sketch.yaml. Run it with the PC's own Python (not WSL's) so that
+arduino-cli sees Windows paths.
+"""
+import argparse
+import base64
+import gzip
+import json
+import re
+import shutil
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PARAM_LINE = re.compile(
+    r'^P\(\s*(\w+)\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*([-\d.]+)f?\s*,\s*(LIN|EXP|ENUM)\s*,'
+    r'\s*([-\d.]+)f?\s*,\s*([-\d.]+)f?\s*,\s*"([^"]*)"\s*,\s*(SMOOTH|STEP)\s*,\s*(-?\d+)\s*\)\s*$')
+
+
+def read_params():
+    """The parameter table, read from the same file the firmware compiles."""
+    params = []
+    for n, line in enumerate((ROOT / "src/engine/param_list.h").read_text(encoding="utf-8").splitlines(), 1):
+        if not line.startswith("P("):
+            continue
+        m = PARAM_LINE.match(line)
+        if not m:
+            sys.exit(f"param_list.h line {n} is not in the expected form:\n  {line}")
+        name, label, group, default, curve, lo, hi, unit, _smooth, cc = m.groups()
+        p = {"name": name, "label": label, "group": group, "def": float(default), "curve": curve,
+             "lo": float(lo), "hi": float(hi), "unit": unit, "cc": int(cc)}
+        if curve == "ENUM":
+            p["choices"] = unit.split("|")
+            p["unit"] = ""
+            if len(p["choices"]) != int(p["hi"]) + 1:
+                sys.exit(f"param_list.h line {n}: {name} lists {len(p['choices'])} choices but hi is {hi}")
+        params.append(p)
+    if not params:
+        sys.exit("no parameters found in param_list.h")
+    return params
+
+
+def build_page():
+    web = ROOT / "web"
+    script = "const PARAMS = " + json.dumps(read_params(), separators=(",", ":")) + ";\n" + (web / "app.js").read_text(encoding="utf-8")
+    html = (web / "index.html").read_text(encoding="utf-8")
+    html = html.replace("/*STYLE*/", (web / "style.css").read_text(encoding="utf-8"))
+    html = html.replace("/*SCRIPT*/", script)
+    packed = gzip.compress(html.encode("utf-8"), 9, mtime=0)
+    rows = [", ".join(str(b) for b in packed[i:i + 24]) for i in range(0, len(packed), 24)]
+    header = ("// Made by tools/build.py from web/ and src/engine/param_list.h. Do not edit.\n"
+              "#pragma once\n#include <Arduino.h>\n"
+              f"const size_t PAGE_GZ_LEN = {len(packed)};\n"
+              "const uint8_t PAGE_GZ[] PROGMEM = {\n  " + ",\n  ".join(rows) + "\n};\n")
+    out = ROOT / "page_gz.h"
+    if not out.exists() or out.read_text(encoding="utf-8") != header:
+        out.write_text(header, encoding="utf-8", newline="\n")
+    print(f"page: {len(html) / 1024:.1f} KB, {len(packed) / 1024:.1f} KB gzipped")
+
+
+def arduino_cli(*args):
+    exe = shutil.which("arduino-cli") or shutil.which("arduino-cli.exe")
+    if not exe:
+        sys.exit("arduino-cli is not on PATH")
+    cmd = [exe, *args]
+    print(">", " ".join(str(c) for c in cmd), flush=True)
+    if subprocess.run(cmd).returncode:
+        sys.exit(1)
+
+
+def compile_firmware():
+    build_page()
+    arduino_cli("compile", "--output-dir", str(ROOT / "build"), str(ROOT))
+
+
+def flash_ota(host):
+    text = (ROOT / "secrets.h").read_text(encoding="utf-8")
+    m = re.search(r'^\s*#define\s+OTA_PASSWORD\s+"([^"]+)"', text, re.M)
+    if not m:
+        sys.exit("secrets.h has no OTA_PASSWORD, so Wi-Fi updates are off. Flash over USB instead.")
+    firmware = (ROOT / "build" / "synth.ino.bin").read_bytes()
+    boundary = uuid.uuid4().hex
+    body = (f'--{boundary}\r\nContent-Disposition: form-data; name="firmware"; filename="synth.ino.bin"\r\n'
+            "Content-Type: application/octet-stream\r\n\r\n").encode() + firmware + f"\r\n--{boundary}--\r\n".encode()
+    request = urllib.request.Request(f"http://{host}/update", data=body, method="POST", headers={
+        "Content-Type": f"multipart/form-data; boundary={boundary}",
+        "Authorization": "Basic " + base64.b64encode(b"synth:" + m.group(1).encode()).decode(),
+    })
+    print(f"sending {len(firmware) / 1024:.0f} KB to http://{host}/update ...", flush=True)
+    try:
+        with urllib.request.urlopen(request, timeout=120) as reply:
+            print(reply.read().decode().strip())
+    except urllib.error.HTTPError as e:
+        sys.exit(f"the synth refused the update: HTTP {e.code} {e.read().decode().strip()}")
+    except OSError as e:
+        sys.exit(f"could not reach the synth at {host}: {e}")
+
+
+def render(extra):
+    compiler = next((c for c in (["g++"], ["clang++"], ["zig", "c++"]) if shutil.which(c[0])), None)
+    if not compiler:
+        sys.exit("No C++ compiler found on this PC (looked for g++, clang++ and zig).")
+    out = ROOT / "tools" / "out"
+    out.mkdir(exist_ok=True)
+    exe = out / ("render.exe" if sys.platform == "win32" else "render")
+    cmd = [*compiler, "-O2", "-std=c++17", "-Wall", "-o", str(exe), str(ROOT / "tools" / "render.cpp")]
+    print(">", " ".join(cmd), flush=True)
+    if subprocess.run(cmd).returncode:
+        sys.exit(1)
+    if subprocess.run([str(exe), str(out / "out.wav"), *extra]).returncode:
+        sys.exit(1)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("command", choices=["page", "compile", "usb", "ota", "render"])
+    ap.add_argument("--port", default=None, help="COM port for usb (default: sketch.yaml's default_port)")
+    ap.add_argument("--host", default="synth.local", help="name or IP address for ota")
+    args, extra = ap.parse_known_args()
+    if args.command == "page":
+        build_page()
+    elif args.command == "compile":
+        compile_firmware()
+    elif args.command == "usb":
+        compile_firmware()
+        arduino_cli("upload", "--input-dir", str(ROOT / "build"), *(["-p", args.port] if args.port else []), str(ROOT))
+    elif args.command == "ota":
+        compile_firmware()
+        flash_ota(args.host)
+    elif args.command == "render":
+        render(extra)
+
+
+if __name__ == "__main__":
+    main()

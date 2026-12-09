@@ -44,7 +44,7 @@ These change or add to the decisions above. Where they conflict, this section wi
 ## Phases (flash and test after each)
 Each phase ends with numbers, not just "it works".
 
-0. **Foundations (no new sounds):** git repository with `secrets.h` ignored; split files; `sketch.yaml` with PSRAM, 16 MB flash, partitions, OTA; page build script; parameter table; binary protocol with state download on connect; block rendering; CPU and underrun meter on the page. *Done when:* the current synth sounds the same, two pages stay in sync, and the meter shows the cost of one voice. That figure sets the polyphony targets for everything after.
+0. **Foundations (no new sounds), done 2026-12-09:** git repository with `secrets.h` ignored; split files; `sketch.yaml` with PSRAM, 16 MB flash, partitions, OTA; page build script; parameter table; binary protocol with state download on connect; block rendering; CPU and underrun meter on the page. *Done when:* the current synth sounds the same, two pages stay in sync, and the meter shows the cost of one voice. That figure sets the polyphony targets for everything after.
 1. **Engine**
    - 1a. 8 channels, per-voice filter and filter envelope, mixer volume/pan/mute/solo, reverb and delay sends, MIDI channel routing, patch save/load. *Done when:* 16 voices play under 60% CPU with the page open, with no underruns in 10 minutes.
    - 1b. Analog upgrade (3 oscillators, unison, PWM, sync, ring mod, noise, sub) and the mod matrix.
@@ -52,6 +52,23 @@ Each phase ends with numbers, not just "it works".
    - 1d. Insert effects and the second core, with voice stealing against the measured CPU budget.
 2. **Piano roll** and the on-board pattern sequencer (transport, tempo, loop, note lane, slides, tools, undo). *Done when:* a pattern loops for 10 minutes with zero timing drift against a metronome track and survives edits while playing.
 3. **Playlist**, automation clips, song saving, MIDI file import/export, WAV import, Sampler mode.
+
+## Measurements (phase 0, 2026-12-09)
+From the board's own meter, as a share of one core at 44.1 kHz. Run `python tools/device_test.py` to repeat.
+
+| What | Cost |
+|---|---|
+| Effects on the mix (filter, echo, reverb, clip) | 13% |
+| One voice (2 oscillators), sine | 0.7% |
+| One voice, triangle | 0.75% |
+| One voice, saw | 1.6% |
+| One voice, square | 2.8% |
+| 12 square voices, total | 47% average, 87% worst block, no dropouts |
+
+What this means for phase 1:
+- A saw or square oscillator computed with PolyBLEP costs 2 to 4 times a table lookup (about 0.8% and 1.4% each, against 0.35% for sine). **Analog saw, square and pulse should read band-limited tables** (the wavetable oscillator), keeping PolyBLEP only for oscillator sync. A 3-oscillator voice then costs about 1.5 to 2% with its filter, so the 1a target of 16 voices under 60% fits on one core.
+- The reverb is most of the 13%. It runs once for the whole synth, so it does not grow with channels.
+- Worst blocks run about twice the average (interrupts and Wi-Fi land inside them). Budget voices against 50% average, not 100%.
 
 ## Risks to watch
 - **CPU:** FM or wavetable with unison 4, plus 8 insert chains, can exceed both cores. Plan: count voices against a CPU budget (measured by the meter) and steal voices when it runs out. Insert effects are skipped while their channel is silent. If the phase 0 figure is poor, drop to 32 kHz before cutting features (about 38% more headroom; the small speaker will not show the difference).

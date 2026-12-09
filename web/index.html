@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#14161a">
+<title>ESP32 Synth</title>
+<style>
+/*STYLE*/
+</style>
+</head>
+<body>
+<header>
+  <div id="dot" title="Connection"></div><h1>ESP32 Synth</h1>
+  <div class="spacer"></div>
+  <button id="octDown">&minus;</button><div id="oct">Oct 4</div><button id="octUp">+</button>
+  <button id="panic" title="Stop all notes">Stop</button>
+</header>
+<div id="meter">Not connected</div>
+<main>
+  <div class="row"><span class="label">Preset</span><span id="presets" class="row"></span></div>
+  <div class="row"><span class="label">MIDI</span><span id="midiLed"></span><button id="midiBtn">Connect MIDI</button>
+    <select id="midiChan"><option value="-1">All channels</option></select><span id="midiStatus"></span></div>
+  <div id="midiHelp"></div>
+  <div class="groups" id="groups"></div>
+</main>
+<div id="keys"></div>
+<script>
+/*SCRIPT*/
+</script>
+</body>
+</html>

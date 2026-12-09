@@ -1,0 +1,68 @@
+#include "audio.h"
+#include <Arduino.h>
+#include <driver/i2s_std.h>
+
+// Wiring (MAX98357A): BCLK -> GPIO 5, LRC -> GPIO 6, DIN -> GPIO 7.
+static const int PIN_BCLK = 5, PIN_LRC = 6, PIN_DIN = 7;
+static const int SR = 44100;
+static const int FRAMES = 64;   // frames per I2S write (two engine blocks)
+
+Engine engine;
+
+static i2s_chan_handle_t tx;
+static QueueHandle_t meterQueue;
+static volatile uint32_t dropouts = 0;
+static volatile bool muted = false;
+
+// Called by the I2S driver when it had to send a buffer that we had not refilled in time.
+static bool IRAM_ATTR onLate(i2s_chan_handle_t, i2s_event_data_t *, void *) {
+  dropouts = dropouts + 1;
+  return false;
+}
+
+static void audioTask(void *) {
+  static int16_t out[FRAMES * 2];
+  int sinceMeter = 0;
+  for (;;) {
+    engine.render(out, FRAMES);   // keeps running while muted so the engine state stays live
+    if (muted) memset(out, 0, sizeof(out));
+    size_t written;
+    i2s_channel_write(tx, out, sizeof(out), &written, portMAX_DELAY);
+    if ((sinceMeter += FRAMES) >= SR / 10) {
+      sinceMeter = 0;
+      Meter m{engine.takeStats(), dropouts};
+      xQueueOverwrite(meterQueue, &m);
+    }
+  }
+}
+
+void audioStart() {
+  engine.init(SR);
+  meterQueue = xQueueCreate(1, sizeof(Meter));
+
+  // The IDF driver is used directly with small DMA buffers (about 12 ms);
+  // the Arduino ESP_I2S wrapper's fixed buffers add about 45 ms of lag.
+  i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+  chan.dma_desc_num = 4;
+  chan.dma_frame_num = 128;
+  chan.auto_clear = true;
+  i2s_new_channel(&chan, &tx, nullptr);
+  i2s_std_config_t std = {
+    .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG((uint32_t)SR),
+    .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
+    .gpio_cfg = {
+      .mclk = I2S_GPIO_UNUSED, .bclk = (gpio_num_t)PIN_BCLK, .ws = (gpio_num_t)PIN_LRC,
+      .dout = (gpio_num_t)PIN_DIN, .din = I2S_GPIO_UNUSED,
+      .invert_flags = { .mclk_inv = false, .bclk_inv = false, .ws_inv = false },
+    },
+  };
+  i2s_channel_init_std_mode(tx, &std);
+  i2s_event_callbacks_t callbacks = {};
+  callbacks.on_send_q_ovf = onLate;
+  i2s_channel_register_event_callback(tx, &callbacks, nullptr);
+  i2s_channel_enable(tx);
+  xTaskCreatePinnedToCore(audioTask, "audio", 8192, nullptr, configMAX_PRIORITIES - 2, nullptr, 1);
+}
+
+bool audioMeter(Meter &m) { return xQueueReceive(meterQueue, &m, 0) == pdTRUE; }
+void audioMute(bool mute) { muted = mute; }
