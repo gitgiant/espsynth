@@ -92,9 +92,9 @@ def flash_ota(host):
     m = re.search(r'^\s*#define\s+OTA_PASSWORD\s+"([^"]+)"', text, re.M)
     if not m:
         sys.exit("secrets.h has no OTA_PASSWORD, so Wi-Fi updates are off. Flash over USB instead.")
-    firmware = (ROOT / "build" / "synth.ino.bin").read_bytes()
+    firmware = (ROOT / "build" / "esp32synth.ino.bin").read_bytes()
     boundary = uuid.uuid4().hex
-    body = (f'--{boundary}\r\nContent-Disposition: form-data; name="firmware"; filename="synth.ino.bin"\r\n'
+    body = (f'--{boundary}\r\nContent-Disposition: form-data; name="firmware"; filename="esp32synth.ino.bin"\r\n'
             "Content-Type: application/octet-stream\r\n\r\n").encode() + firmware + f"\r\n--{boundary}--\r\n".encode()
     request = urllib.request.Request(f"http://{host}/update", data=body, method="POST", headers={
         "Content-Type": f"multipart/form-data; boundary={boundary}",

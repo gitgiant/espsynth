@@ -1,0 +1,9 @@
+# Private
+secrets.h
+
+# Generated
+build/
+page_gz.h
+tools/out/
+__pycache__/
+*.pyc
