@@ -47,8 +47,8 @@ Each phase ends with numbers, not just "it works".
 0. **Foundations (no new sounds), done 2026-12-09:** git repository with `secrets.h` ignored; split files; `sketch.yaml` with PSRAM, 16 MB flash, partitions, OTA; page build script; parameter table; binary protocol with state download on connect; block rendering; CPU and underrun meter on the page. *Done when:* the current synth sounds the same, two pages stay in sync, and the meter shows the cost of one voice. That figure sets the polyphony targets for everything after.
 1. **Engine**
    - 1a. **Done 2026-12-09.** 8 channels, per-voice filter and filter envelope, mixer volume/pan/mute/solo, reverb and delay sends, MIDI channel routing, patch save/load. *Done when:* 16 voices play under 60% CPU with the page open, with no underruns in 10 minutes. *Result:* 16 saw voices on 8 channels for 10 minutes: 32% average, 43% highest 0.1 s average, 0 dropouts (see Measurements).
-   - 1b. **Built and measured 2026-12-09; the page and a long soak are not checked yet** (see HANDOFF.md). Analog upgrade (3 oscillators, unison, PWM, sync, ring mod, noise, sub) and the mod matrix. *Result so far:* 16 three-saw voices at 51%, every sound check in `device_test.py` passes (see Measurements).
-   - 1c. FM, Wavetable (built-in tables only) and Pluck modes. **Started 2026-12-09, on the PC only:** FM (4 operators, 8 algorithms, feedback, an envelope per operator) passes its checks in `tools/engine_check.py`; Pluck works but is up to 16 cents out of tune; the page, the board and Wavetable are still to do (see HANDOFF.md).
+   - 1b. **Done 2026-12-09.** Analog upgrade (3 oscillators, unison, PWM, sync, ring mod, noise, sub) and the mod matrix. *Result:* 16 three-saw voices at 51%; every sound check in `device_test.py` passes; the page is checked by `page_check.py`; 10-minute soak 52% average, 0 dropouts (see Measurements).
+   - 1c. **Done 2026-12-09.** FM (4 operators, 8 algorithms, feedback, an envelope per operator), Pluck and Wavetable (16 built-in tables) modes, each with page controls and presets. *Result:* all checks pass on the PC (`engine_check.py`) and on the board (`device_test.py`, `page_check.py`); every case stays under 60% CPU (see Measurements). Nobody has listened to any of it yet.
    - 1d. Insert effects and the second core, with voice stealing against the measured CPU budget.
 2. **Piano roll** and the on-board pattern sequencer (transport, tempo, loop, note lane, slides, tools, undo). *Done when:* a pattern loops for 10 minutes with zero timing drift against a metronome track and survives edits while playing.
 3. **Playlist**, automation clips, song saving, MIDI file import/export, WAV import, Sampler mode.
@@ -129,17 +129,39 @@ What was learned and chosen:
 - The settings file stores only values that differ from the default (88 parameters x 8 channels would be 11 KB). Patch files store everything. Old files' `wave` and `detune` lines are still read.
 - Globals now use 59% of internal RAM (1a: 54%).
 
-## Choices made in 1c so far (2026-12-09)
-- A patch has a **Mode** (Analog, FM, Pluck; Wavetable to come). The mode only replaces where the sound comes from: the filter, amp envelope, matrix, LFOs and mixer are the same for all of them. A voice keeps the mode it started with; if the patch's mode changes under it, it is faded out.
-- FM: operators run 4, 3, 2, 1; an operator's level is squared; a modulator at 100% swings the phase 2 cycles each way (`FM_DEPTH`); only operator 4 has feedback; pitch is Ratio (0.5, 1 to 16) times Fine (1 to 2). Matrix destination "FM amount" scales all modulation from 0 to twice.
-- Pluck: a delay line per voice (2048 samples, in PSRAM), an all-pass for fine tuning, a two-point filter for damping; Decay is the time to fade and is the same for every note; oscillator 1's Octave, Semitone and Fine tune the string. Unison is ignored in FM and Pluck.
-- Tools: zig compiles the engine for the PC, so sound is now checked there first (`engine_check.py`, `preset_check.py`), and on the board afterwards (`device_test.py`, `page_check.py`).
+## Measurements (phase 1c, 2026-12-09)
+Same meter (`python tools/device_test.py <ip>`, which is silent now). The 1b figures are unchanged.
+
+| What | Cost |
+|---|---|
+| FM, 2 operators, 16 voices | 56% (2.8% a voice) |
+| FM, 4 operators in a row with feedback (budget leaves 9 voices) | 59% (5.3% a voice) |
+| FM, 4 carriers (9 voices) | 46% (3.8% a voice) |
+| Pluck, 16 voices | 41% (1.8% a voice) |
+| Wavetable, 3 oscillators, position at rest on a frame (12 voices) | 45% (2.8% a voice) |
+| Wavetable, 3 oscillators, between two frames (12 voices) | 55% (3.7% a voice) |
+| Wavetable, 8 channels each sweeping a different table (12 voices) | 58% average, one block at 94%, 0 dropouts |
+| Working out the wavetables at start-up | 2.8 s (the board answers that much later after power-on) |
+| Internal memory free at run time | 80 KB (1b: about 105 KB); globals 60% |
+| 10-minute soak of 1b's engine (16 three-saw voices) | 52% average, 53% highest 0.1 s, one block at 96%, 0 dropouts |
+
+Sound checks that pass on the PC: FM sidebands match the Bessel figures within 2%, every algorithm's carriers and routes, feedback, operator envelopes; a plucked string is within 1.5 cents from E1 to E7 at any damping, fades in the time the Decay knob says for any note, and leaves nothing behind; wavetable frames are in tune within 0.1 cent, within a factor 1.4 of each other in loudness, blend between frames, sweep without clicks and alias no more than the analog saw. On the board a snapshot check for each mode agrees.
+
+## Choices made in 1c (2026-12-09)
+- A patch has a **Mode** (Analog, FM, Pluck, Wavetable). The mode only replaces where the sound comes from: the filter, amp envelope, matrix, LFOs and mixer are the same for all of them. A voice keeps the mode it started with; if the patch's mode changes under it, it is faded out. The page's Oscillators page shows only the boxes and controls the mode uses.
+- FM: operators run 4, 3, 2, 1; an operator's level is squared; a modulator at 100% swings the phase 2 cycles each way (`FM_DEPTH`); only operator 4 has feedback; pitch is Ratio (0.5, 1 to 16) times Fine (1 to 2). Matrix destination "FM amount" scales all modulation from 0 to twice. One carrier is 1.5 times one analog oscillator, so that FM patches are about as loud as two-oscillator analog ones. Budget cost: 2 + 2 per operator in use (measured: about 1.2% of the core per operator).
+- Pluck: a delay line per voice (2048 samples, in PSRAM), an all-pass for fine tuning, a two-point filter for damping; Decay is the time to fade and is the same for every note; oscillator 1's Octave, Semitone and Fine tune the string. **The pick's noise is made to add up to nothing** (its average is worked out when the note starts and left out): otherwise a steady offset goes round the string for the whole Decay time, long after the note is gone. That offset, not the tuning, was the "16 cents out of tune" of the first half. Budget cost 4.
+- Wavetable: Analog with the three oscillators' waves replaced by a table (`wavetables.cpp`). 16 tables x 8 frames; the Position knob (and matrix destination "Table position") moves through the frames, blending two neighbours; within one block the position stays between the same two frames. Unison, sub, noise and ring work as in Analog; sync does not apply. Each frame is kept with 1, 2, 4 ... 256 harmonics, and the versions with few harmonics are short (16 samples per harmonic, at most 1024), about 1 MB in all, in PSRAM. A frame is stored at a size that cannot overflow and has its own gain, which brings every frame to a saw's average power (peaks capped at twice a saw's). Tables are made from lists of harmonics, or from a wave shape whose harmonics are measured first (Sync, Fold, Phase, Crush). Budget cost: an oscillator counts as two reads.
+- **PSRAM is fast enough for the tables, because few of them are in use at once.** Only what is in the chip's 32 KB data cache is fast; one frame at one pitch range is 2 KB or less, and voices of a channel share it. The worst case measured (8 different tables, all sweeping) raises the average by 3 points and the worst block to 94%, without dropouts.
+- Silent tests: message `MSG_SILENT` (protocol 3) makes the board send silence to the amp while the engine, the snapshots and the meters carry on; it ends when the page that asked disconnects. `device_test.py` uses it unless `--loud` is given. The start-up chime is skipped after a Wi-Fi update.
+- Tools: zig compiles the engine for the PC, so sound is checked there first (`engine_check.py`, `preset_check.py`), and on the board afterwards (`device_test.py`, `page_check.py`).
+- `OSC_BUDGET` stays at 96: the soak's average would allow more, but single blocks already reach 95%.
 
 ## Risks to watch
 - **CPU:** FM or wavetable with unison 4, plus 8 insert chains, can exceed both cores. Plan: count voices against a CPU budget (measured by the meter) and steal voices when it runs out. Insert effects are skipped while their channel is silent. If the phase 0 figure is poor, drop to 32 kHz before cutting features (about 38% more headroom; the small speaker will not show the difference).
 - **Core 0 also runs Wi-Fi.** Handled by the shared voice list above.
 - **Saving to flash stops the audio.** Tested in 1a: it does, sometimes. Every write fades the master out first (`audioQuietBegin/End`); phase 2 must not save while the transport runs.
-- **PSRAM is slower than internal RAM.** Keep voice state, filter state and delay lines in internal RAM where they fit; put wavetables, samples and song data in PSRAM, and measure wavetable playback from PSRAM in 1c.
+- **PSRAM is slower than internal RAM.** Keep voice state, filter state and delay lines in internal RAM where they fit; put wavetables, samples and song data in PSRAM. Measured in 1c: wavetables play from PSRAM at little extra cost as long as few different ones are in use at once (see Choices made in 1c); samples (phase 3) are read in order, which is the easy case.
 - **Flash size:** checked 2026-12-09 with `esptool flash_id`: **16 MB**, quad. Resolved.
 - **The page grows to about 150 KB or more.** Serve it gzipped (build script, phase 0).
-- **Web MIDI needs a secure page** (already documented in HANDOFF.md); USB MIDI is the dependable route.
+- **Web MIDI needs a secure page** (see HANDOFF.md); USB MIDI is the dependable route.

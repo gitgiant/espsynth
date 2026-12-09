@@ -378,6 +378,27 @@ async def main():
     await play("FM, 4 carriers", limit=70, **fm, fmAlgo=7, f3Level=1, f3Ratio=3, f3Sustain=1, f4Level=1, f4Sustain=1)
     m = await play("Pluck", limit=70, mode=2, plDecay=1)
     check("16 plucked strings all sound", m["voices"] == 16, str(m["voices"]))
+    # A preset arriving while 16 voices play: every envelope of a channel changes in one block.
+    for ch in range(CHANNELS):
+        await a.send(setp(ch, **{**DRY, "release": 0.2, "o1Wave": 2, "o2Wave": 2, "o3Wave": 2, **three}))
+    await asyncio.sleep(0.1)
+    for i in range(16):
+        await a.send(bytes([1, i % CHANNELS, 36 + 3 * i, 100]))
+    await asyncio.sleep(0.5)
+    await drain(a)
+    drops, top = meter(await recv_until(a, 0x90))["drop"], 0
+    envs = [f"{e}{k}" for e in ("f", "e1", "e2", "f1", "f2", "f3", "f4") for k in ("Attack", "Decay", "Sustain", "Release")]
+    for n in range(10):
+        await a.send(setp(n % CHANNELS, decay=0.3 + 0.03 * n, l1Rate=0.3 + 0.03 * n, l2Rate=0.3 + 0.03 * n, plDecay=0.3 + 0.03 * n,
+                          **{k: 0.3 + 0.03 * n for k in envs}))
+        for _ in range(3):
+            m = meter(await recv_until(a, 0x90))
+            top = max(top, m["peak"])
+    await a.send(bytes([5]))
+    await asyncio.sleep(0.8)
+    print(f"        a preset change with 16 voices playing: worst block {top:.1f}%, dropouts {m['drop'] - drops}")
+    check("a preset change with 16 voices playing causes no dropout", m["drop"] == drops, f"worst block {top:.1f}%")
+
     # Wavetable. The tables are in PSRAM, which is only fast for what its small cache holds, so the
     # cost depends on how many different waves are being read at once: one table at rest is the
     # least, 8 channels each sweeping through a table of its own the most.

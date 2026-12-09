@@ -99,7 +99,9 @@ class Engine {
   struct Event { uint8_t type, ch, a, b; };
   enum { EV_ON, EV_OFF, EV_ALL_OFF };
 
-  struct EnvCoefs { float attackStep, decayCoef, sustain, releaseCoef; };   // rates are per block
+  // Rates are per block. `seen` is the four knob positions they were worked out from: an
+  // envelope is only worked out again when one of its own knobs has moved (expf is slow).
+  struct EnvCoefs { float attackStep, decayCoef, sustain, releaseCoef, seen[4]; };
   // What a channel's parameters work out to; recalculated only when one of them moves.
   struct ChanCoefs {
     uint8_t mode;
@@ -114,6 +116,7 @@ class Engine {
     uint8_t slots;                             // matrix slots in use
     struct { uint8_t src, dst; float amt; } slot[SLOTS];
     uint32_t lfoInc[2];                        // LFO phase step per block
+    float lfoRateSeen[2], plDecaySeen;         // the knob positions lfoInc and plDecay were worked out from
     EnvCoefs amp, filt, mod[2];
     float semis[OSCS];                         // octave + semitone knobs, in semitones
     float ratio[OSCS], level[OSCS], width[OSCS];

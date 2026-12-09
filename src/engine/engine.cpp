@@ -4,6 +4,7 @@
 #include "engine.h"
 #include <math.h>
 #include <string.h>
+#include <initializer_list>
 #include "platform.h"
 
 #ifndef M_PI
@@ -132,6 +133,10 @@ void Engine::init(float sampleRate) {
   for (int ch = 0; ch < NUM_CHANNELS; ch++) {
     bendRatio[ch].store(1.0f);
     for (int i = 0; i < PARAM_COUNT; i++) { cur[ch][i] = PARAM_INFO[i].def; target[ch][i].store(cur[ch][i]); }
+  }
+  for (auto &c : cc) {      // nothing has been worked out yet (knob positions are never negative)
+    for (EnvCoefs *e : {&c.amp, &c.filt, &c.mod[0], &c.mod[1], &c.fmEnv[0], &c.fmEnv[1], &c.fmEnv[2], &c.fmEnv[3]}) e->seen[0] = -1;
+    c.lfoRateSeen[0] = c.lfoRateSeen[1] = c.plDecaySeen = -1;
   }
   for (int ch = 0; ch < NUM_CHANNELS; ch++) updateChannel(ch, true);
   updateGlobal();
@@ -276,22 +281,27 @@ void Engine::updateChannel(int ch, bool steps) {
   ChanCoefs &c = cc[ch];
   if (steps) {
     // Envelope rates are per block: the level moves once per block and is ramped in between.
-    auto env = [&](int first) {
-      EnvCoefs e;
+    // Each piece is redone only if its own knobs moved: a preset changes dozens of STEP
+    // parameters in one block, and working everything out again would make that block late.
+    auto env = [&](EnvCoefs &e, int first) {
+      if (e.seen[0] == p[first] && e.seen[1] == p[first + 1] && e.seen[2] == p[first + 2] && e.seen[3] == p[first + 3]) return;
+      for (int i = 0; i < 4; i++) e.seen[i] = p[first + i];
       e.attackStep = BLOCK / (paramReal(first, p[first]) * sr);
       e.decayCoef = expf(-BLOCK / (paramReal(first + 1, p[first + 1]) * sr));
       e.sustain = p[first + 2];
       e.releaseCoef = expf(-BLOCK / (paramReal(first + 3, p[first + 3]) * sr));
-      return e;
     };
-    c.amp = env(P_attack);
-    c.filt = env(P_fAttack);
-    c.mod[0] = env(P_e1Attack);
-    c.mod[1] = env(P_e2Attack);
+    env(c.amp, P_attack);
+    env(c.filt, P_fAttack);
+    env(c.mod[0], P_e1Attack);
+    env(c.mod[1], P_e2Attack);
     for (int l = 0; l < 2; l++) {
       const int first = LFO_PARAM[l];
       c.lfoWave[l] = (uint8_t)p[first];
-      c.lfoInc[l] = (uint32_t)(paramReal(first + 1, p[first + 1]) * BLOCK / sr * 4294967296.0f);
+      if (c.lfoRateSeen[l] != p[first + 1]) {
+        c.lfoRateSeen[l] = p[first + 1];
+        c.lfoInc[l] = (uint32_t)(paramReal(first + 1, p[first + 1]) * BLOCK / sr * 4294967296.0f);
+      }
       c.lfoKey[l] = p[first + 2] >= 0.5f;
     }
     for (int o = 0; o < OSCS; o++) {
@@ -304,10 +314,10 @@ void Engine::updateChannel(int ch, bool steps) {
     for (int o = 0; o < FM_OPS; o++) {
       const int first = FM_PARAM[o];
       c.fmCoarse[o] = p[first + F_RATIO] < 0.5f ? 0.5f : p[first + F_RATIO];   // the first choice is 0.5, then 1, 2, 3 ...
-      c.fmEnv[o] = env(first + F_ATTACK);
+      env(c.fmEnv[o], first + F_ATTACK);
     }
     c.wtTable = (uint8_t)p[P_wtTable] % WT_TABLES;
-    c.plDecay = paramReal(P_plDecay, p[P_plDecay]);
+    if (c.plDecaySeen != p[P_plDecay]) { c.plDecaySeen = p[P_plDecay]; c.plDecay = paramReal(P_plDecay, p[P_plDecay]); }
     c.plTone = 0.02f + 0.98f * p[P_plTone] * p[P_plTone];
     c.plGain = 1.2f * sqrtf((2.0f - c.plTone) / c.plTone);        // the filtered noise is quieter: turn it back up
     c.sync = p[P_o2Sync] >= 0.5f;
