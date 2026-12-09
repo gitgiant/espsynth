@@ -1,0 +1,169 @@
+"""Checks the engine's FM and Pluck sources on the PC: renders single notes with
+tools/out/render.exe and measures the result. No board needed.
+
+    python tools/engine_check.py
+
+Builds render.exe first (python tools/build.py render). Needs: pip install numpy
+"""
+import subprocess, sys, wave
+from pathlib import Path
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "tools" / "out"
+EXE = OUT / ("render.exe" if sys.platform == "win32" else "render")
+RATE = 44100
+failures = []
+# A plain, dry patch: the filter wide open, no effects, full sustain.
+DRY = dict(cutoff=1, resonance=0, filterEnv=0.5, keyTrack=0, echoSend=0, reverbSend=0, attack=0, sustain=1, release=0.2, m1Src=0)
+
+
+def check(what, ok, detail=""):
+    print(("  ok    " if ok else "  FAIL  ") + what + (f"  ({detail})" if detail else ""))
+    if not ok:
+        failures.append(what)
+
+
+def render(note=69, hold=1.5, seconds=2.0, vel=127, **values):
+    path = OUT / "check.wav"
+    args = [str(EXE), str(path), f"note={note}", f"hold={hold}", f"seconds={seconds}", f"vel={vel}"]
+    args += [f"{k}={v}" for k, v in {**DRY, **values}.items()]
+    r = subprocess.run(args, capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"render failed: {r.stderr.strip()}")
+    with wave.open(str(path)) as w:
+        return np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").reshape(-1, 2).mean(axis=1) / 32768
+
+
+def part(x, start, length=0.37):
+    return x[int(start * RATE):int((start + length) * RATE)]
+
+
+def spectrum(x):
+    n = 1 << 18
+    return np.abs(np.fft.rfft(x * np.hanning(len(x)), n)) / (len(x) / 4), RATE / n
+
+
+def loudest(x):
+    mag, hz = spectrum(x)
+    i = int(np.argmax(mag[20:])) + 20
+    a, b, c = np.log(mag[i - 1:i + 2] + 1e-12)
+    return (i + 0.5 * (a - c) / (a - 2 * b + c)) * hz
+
+
+def at(x, f):
+    mag, hz = spectrum(x)
+    i = int(round(f / hz))
+    return mag[i - 8:i + 9].max()
+
+
+def rms(x):
+    return float(np.sqrt(np.mean(x ** 2)))
+
+
+def cents(got, want):
+    return 1200 * np.log2(got / want)
+
+
+def hz_of(note):
+    return 440 * 2 ** ((note - 69) / 12)
+
+
+def pluck():
+    print("Pluck")
+    worst = 0
+    for note in (28, 40, 52, 64, 76, 88, 100):
+        for damp in (0.0, 0.3, 1.0):
+            x = render(note, mode=2, plDamp=damp, plDecay=0.9)
+            off = cents(loudest(part(x, 0.1, 0.6)) / round(loudest(part(x, 0.1, 0.6)) / hz_of(note)), hz_of(note))
+            worst = max(worst, abs(off))
+    check("in tune from E1 to E7 at any damping", worst < 3, f"worst {worst:.1f} cents")
+    x = render(64, mode=2, o1Oct=3, o1Semi=0.5 + 7 / 24)
+    f = loudest(part(x, 0.1, 0.6))
+    check("oscillator 1's octave and semitone tune the string", abs(cents(f / round(f / hz_of(83)), hz_of(83))) < 3, f"{f:.1f} Hz")
+    times = []
+    for note in (40, 64, 88):
+        x = render(note, hold=3.5, seconds=4, mode=2, plDecay=0.5, plDamp=0)       # 0.5 on the knob is 1 s
+        env = np.array([rms(x[i:i + 2205]) for i in range(0, len(x) - 2205, 2205)])
+        times.append(np.argmax(env < env[1] * 0.001) * 0.05)
+    check("Decay sets the time to fade, the same for low and high notes", all(0.6 < t < 1.4 for t in times), " ".join(f"{t:.2f} s" for t in times))
+    x = render(52, mode=2, plDamp=0.0, plDecay=0.8); y = render(52, mode=2, plDamp=1.0, plDecay=0.8)
+    hi = lambda z: rms(np.diff(part(z, 0.5))) / rms(part(z, 0.5))
+    check("Damping takes the high frequencies away faster", hi(y) < 0.5 * hi(x), f"brightness {hi(x):.3f} against {hi(y):.3f}")
+    x = render(52, mode=2, plTone=1.0); y = render(52, mode=2, plTone=0.1)
+    hi = lambda z: rms(np.diff(part(z, 0.0, 0.05))) / rms(part(z, 0.0, 0.05))
+    check("Pick tone makes the pick duller", hi(y) < 0.5 * hi(x), f"{hi(x):.3f} against {hi(y):.3f}")
+    check("the pick is about as loud at any tone", 0.5 < rms(part(y, 0, 0.05)) / rms(part(x, 0, 0.05)) < 2, f"{rms(part(y, 0, 0.05)) / rms(part(x, 0, 0.05)):.2f}")
+    x = render(52, mode=2)
+    check("level is in line with the other sources", 0.03 < np.abs(x).max() < 0.5, f"peak {np.abs(x).max():.3f}")
+    x = render(52, hold=0.3, seconds=1.5, mode=2, release=0.2)
+    check("letting go stops the string", rms(part(x, 1.0, 0.3)) < 0.001, f"{rms(part(x, 1.0, 0.3)):.5f}")
+
+
+def fm():
+    print("FM")
+    A = 440.0
+    one = dict(mode=1, fmAlgo=0, f2Level=0, f3Level=0, f4Level=0)
+    x = part(render(**one), 0.5)
+    f = loudest(x)
+    others = max(at(x, A * h) for h in range(2, 9)) / at(x, A)
+    check("one operator is a pure sine at the note", abs(cents(f, A)) < 1 and others < 0.003, f"{f:.2f} Hz, harmonics {others:.4f}")
+    # Operator 2 at 4 times the pitch and level 50% swings the phase by 0.5 cycle = pi: the
+    # harmonics 1, 3 and 5, 7 and 9 are then J0, J1, J2 of pi = 0.304, 0.285, 0.485.
+    x = part(render(**{**one, "f2Ratio": 4, "f2Level": 0.5, "f2Sustain": 1}), 0.5)
+    h = [at(x, A * n) / at(x, A) for n in (3, 5, 7, 9)]
+    want = [0.2846 / 0.3042, 0.2846 / 0.3042, 0.4854 / 0.3042, 0.4854 / 0.3042]
+    check("modulation gives the sidebands the arithmetic says", all(abs(a / b - 1) < 0.05 for a, b in zip(h, want)), " ".join(f"{v:.2f}" for v in h) + " want " + " ".join(f"{v:.2f}" for v in want))
+    x = render(**{**one, "f2Ratio": 4, "f2Level": 0.5, "f2Sustain": 0, "f2Decay": 0.3})
+    early, late = part(x, 0.0, 0.1), part(x, 1.0)
+    check("an operator's envelope fades its modulation", at(early, 5 * A) > 0.3 * at(early, A) and at(late, 5 * A) < 0.01 * at(late, A),
+          f"5th harmonic {at(early, 5 * A) / at(early, A):.2f} then {at(late, 5 * A) / at(late, A):.4f}")
+    x = part(render(**{**one, "f1Fine": 0.5, "f1Ratio": 2}), 0.5)
+    check("Ratio and Fine set an operator's pitch (2 x 1.5)", abs(cents(loudest(x), 3 * A)) < 1, f"{loudest(x):.2f} Hz")
+    x = part(render(**{**one, "f1Ratio": 0}), 0.5)
+    check("the first Ratio is a half", abs(cents(loudest(x), A / 2)) < 1, f"{loudest(x):.2f} Hz")
+    x = part(render(mode=1, fmAlgo=7, f1Level=0, f2Level=0, f3Level=0, f4Level=1, fmFeedback=0.6), 0.5)
+    h = [at(x, A * n) / at(x, A) for n in (2, 3, 4)]
+    check("feedback turns operator 4 towards a saw", h[0] > 0.2 and h[0] > h[1] > h[2] > 0.02, " ".join(f"{v:.2f}" for v in h))
+    # Every algorithm: who is heard. Operators at ratios 1, 2, 3, 4 and level 100%, no modulation depth
+    # (FM amount -100% through the matrix), so only the carriers are in the output.
+    heard = []
+    for algo in range(8):
+        x = part(render(mode=1, fmAlgo=algo, f1Ratio=1, f2Ratio=2, f3Ratio=3, f4Ratio=4, f2Level=1, f3Level=1, f4Level=1,
+                        f2Sustain=1, f3Sustain=1, f4Sustain=1, m2Src=5, m2Dst=12, m2Amt=0), 0.5)
+        top = max(at(x, A * n) for n in (1, 2, 3, 4))
+        heard.append("".join(str(n) for n in (1, 2, 3, 4) if at(x, A * n) > 0.3 * top))
+    check("each algorithm's carriers are the ones heard", heard == ["1", "1", "1", "1", "13", "123", "123", "1234"], " ".join(heard))
+    # Who modulates whom: turn up one operator at a time and see whether the sound changes.
+    routes = []
+    for algo in range(8):
+        base = dict(mode=1, fmAlgo=algo, f1Ratio=1, f2Ratio=1, f3Ratio=1, f4Ratio=1, f1Level=1, f2Level=1, f3Level=1, f4Level=1,
+                    f2Sustain=1, f3Sustain=1, f4Sustain=1)
+        full = part(render(**base), 0.5)
+        r = ""
+        for n in (2, 3, 4):
+            without = part(render(**{**base, f"f{n}Level": 0}), 0.5)
+            r += str(n) if rms(full - without) > 0.02 * rms(full) else "-"
+        routes.append(r)
+    check("every operator does something in every algorithm", all("-" not in r for r in routes), " ".join(routes))
+    x = part(render(**{**one, "f2Ratio": 4, "f2Level": 0.5, "f2Sustain": 1, "m2Src": 5, "m2Dst": 12, "m2Amt": 0}), 0.5)
+    check("the matrix can take the FM amount to nothing", at(x, 5 * A) < 0.01 * at(x, A), f"{at(x, 5 * A) / at(x, A):.4f}")
+    x = render(**one)
+    check("level is in line with the other sources", 0.03 < np.abs(x).max() < 0.5, f"peak {np.abs(x).max():.3f}")
+
+
+def analog():
+    print("Analog (unchanged by the new sources)")
+    x = part(render(o1Wave=2, o2Level=0), 0.5)
+    h = [at(x, 440 * n) / at(x, 440) for n in (2, 3, 4)]
+    check("a saw still has harmonics 1/n", all(abs(v * n - 1) < 0.05 for v, n in zip(h, (2, 3, 4))), " ".join(f"{v:.3f}" for v in h))
+
+
+if not EXE.exists() or EXE.stat().st_mtime < max(p.stat().st_mtime for p in (ROOT / "src" / "engine").iterdir()):
+    if subprocess.run([sys.executable, str(ROOT / "tools" / "build.py"), "render"]).returncode:
+        sys.exit(1)
+analog()
+pluck()
+fm()
+print("\nAll engine checks passed." if not failures else f"\n{len(failures)} FAILED: " + "; ".join(failures))
+sys.exit(1 if failures else 0)

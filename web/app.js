@@ -15,6 +15,8 @@ const rowOf = (ch, id) => PARAMS[id].scope === "G" ? 0 : ch;
 // Starting points for a channel's patch. Anything not listed is the parameter's default.
 // Knob positions are 0..1 (.5 is the middle of a two-way knob); choices count from 0.
 // Matrix slot 1 is left alone: by default it makes the mod wheel add vibrato.
+// The drums are tuned for the page's keys (C4 and up) and use slot 3 (velocity to volume) to
+// be as loud as the rest. tools/preset_check.py measures them all.
 const PRESETS = {
   Pad:     {o2Fine:.62, o3Oct:3, o3Level:.4, unison:1, uniDetune:.35, attack:.7, decay:.6, sustain:.8, release:.75,
             cutoff:.45, resonance:.2, filterEnv:.6, fAttack:.8, fDecay:.7, fSustain:.6, fRelease:.7,
@@ -33,11 +35,11 @@ const PRESETS = {
             attack:.05, decay:.2, sustain:1, release:.15, cutoff:.9, resonance:0},
   Bell:    {o1Wave:0, o2Wave:0, o1Level:.4, o2Level:0, o2Fine:.5, o2Oct:3, o2Semi:19/24, ring:1,
             attack:0, decay:.75, sustain:0, release:.75, cutoff:.9, resonance:0},
-  Kick:    {o1Wave:0, o1Oct:1, o2Level:0, attack:0, decay:.52, sustain:0, release:.45, cutoff:1, resonance:0,
-            e1Decay:.27, e1Release:.27, m2Src:3, m2Dst:1, m2Amt:.87},
-  Snare:   {o1Wave:1, o1Level:.6, o2Level:0, noise:.8, attack:0, decay:.42, sustain:0, release:.38,
-            filterType:3, cutoff:.33, resonance:.1, e1Decay:.2, e1Release:.2, m2Src:3, m2Dst:1, m2Amt:.75},
-  Hat:     {o1Level:0, o2Level:0, noise:1, attack:0, decay:.25, sustain:0, release:.25, filterType:3, cutoff:.9, resonance:.3},
+  Kick:    {o1Wave:0, o1Oct:0, o2Wave:0, o2Oct:0, o2Fine:.5, attack:0, decay:.52, sustain:0, release:.45, cutoff:1, resonance:0,
+            e1Decay:.27, e1Release:.27, m2Src:3, m2Dst:1, m2Amt:.87, m3Src:5, m3Dst:7, m3Amt:1},
+  Snare:   {o1Wave:1, o1Oct:1, o1Semi:.75, o2Level:0, noise:1, attack:0, decay:.42, sustain:0, release:.38,
+            filterType:3, cutoff:.33, resonance:.1, e1Decay:.2, e1Release:.2, m2Src:3, m2Dst:1, m2Amt:.75, m3Src:5, m3Dst:7, m3Amt:1},
+  Hat:     {o1Level:0, o2Level:0, noise:1, attack:0, decay:.25, sustain:0, release:.25, filterType:3, cutoff:.9, resonance:.3, m3Src:5, m3Dst:7, m3Amt:1},
 };
 let octave = 4;
 const $ = id => document.getElementById(id);

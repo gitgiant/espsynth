@@ -21,12 +21,17 @@ enum { LFO_SINE, LFO_TRIANGLE, LFO_SAW, LFO_SQUARE, LFO_RANDOM };
 // Matrix sources and destinations, in the order of the choices in param_list.h.
 enum { MS_NONE, MS_LFO1, MS_LFO2, MS_ENV1, MS_ENV2, MS_VELOCITY, MS_WHEEL, MS_LFO1_WHEEL, MS_COUNT };
 enum { MD_NONE, MD_PITCH, MD_PITCH2, MD_PITCH3, MD_WIDTH, MD_CUTOFF, MD_RES, MD_VOLUME,
-       MD_LEVEL1, MD_LEVEL2, MD_LEVEL3, MD_NOISE, MD_COUNT };
+       MD_LEVEL1, MD_LEVEL2, MD_LEVEL3, MD_NOISE, MD_FM, MD_COUNT };
+enum { MODE_ANALOG, MODE_FM, MODE_PLUCK };
 
 // Parameters that the engine reads by position inside a block of param_list.h.
 enum { O_WAVE, O_OCT, O_SEMI, O_FINE, O_WIDTH, O_LEVEL };
 static const uint8_t OSC_PARAM[3] = {P_o1Wave, P_o2Wave, P_o3Wave};
 static const uint8_t LFO_PARAM[2] = {P_l1Wave, P_l2Wave};
+enum { F_RATIO, F_FINE, F_LEVEL, F_ATTACK };
+static const uint8_t FM_PARAM[4] = {P_f1Ratio, P_f2Ratio, P_f3Ratio, P_f4Ratio};
+static_assert(P_f1Release - P_f1Ratio == 6 && P_f2Release - P_f2Ratio == 6 && P_f3Release - P_f3Ratio == 6 &&
+              P_f4Release - P_f4Ratio == 6, "param_list.h: an FM operator's lines are out of order");
 static_assert(P_o1Level - P_o1Wave == O_LEVEL && P_o2Level - P_o2Wave == O_LEVEL && P_o3Level - P_o3Wave == O_LEVEL,
               "param_list.h: an oscillator's lines are out of order");
 static_assert(P_release - P_attack == 3 && P_fRelease - P_fAttack == 3 && P_e1Release - P_e1Attack == 3 &&
@@ -38,6 +43,17 @@ static const float TAB_AMP = 27000.0f;       // wave tables are stored as 16-bit
 static const float GT_PER_OCT = 16.0f, GT_BASE_HZ = 20.0f;
 static const float VOICE_GAIN = 0.15f;       // one voice at full level, 12 dB under a channel's full scale
 static const float MAX_INC = 0.45f;          // highest oscillator pitch, in cycles per sample
+
+// FM. Which operators modulate each operator (bit 0 = operator 1), and which are heard
+// (the carriers), for each Algorithm in param_list.h. Operators run 4, 3, 2, 1, so a
+// modulator is always worked out before the operator it feeds.
+static ENGINE_HOT_DATA const uint8_t FM_MODS[8][4] = {
+  {0x2, 0x4, 0x8, 0}, {0x2, 0xC, 0, 0}, {0xA, 0x4, 0, 0}, {0x6, 0, 0x8, 0},
+  {0x2, 0, 0x8, 0},   {0x8, 0x8, 0x8, 0}, {0, 0, 0x8, 0}, {0, 0, 0, 0}};
+static ENGINE_HOT_DATA const uint8_t FM_CARRIERS[8] = {0x1, 0x1, 0x1, 0x1, 0x5, 0x7, 0x7, 0xF};
+static ENGINE_HOT_DATA const float FM_NORM[8] = {1, 1, 1, 1, 0.70711f, 0.57735f, 0.57735f, 0.5f};   // keeps several carriers level
+static const float FM_DEPTH = 2.0f;          // a modulator at full level swings the phase by 2 cycles each way
+static const float FM_FEEDBACK = 0.15f;      // operator 4's feedback at 100%, same unit, for each of the two samples it adds
 
 // How much oscillator work may run at once. A voice costs 2 plus 1 for every table read
 // per sample (a pulse is two reads; stacked copies multiply), and when the voices together
@@ -98,6 +114,8 @@ void Engine::init(float sampleRate) {
   memset(chanLfo, 0, sizeof(chanLfo));
   for (auto &ch : chanLfoHeld) for (float &x : ch) x = randomUnit();
   if (!scopeBuf) scopeBuf = (int16_t *)engineBigAlloc(SCOPE_LEN * sizeof(int16_t));
+  if (!ksBuf) ksBuf = (float *)engineBigAlloc(NUM_VOICES * KS_LEN * sizeof(float));
+  for (int i = 0; i < NUM_VOICES; i++) voices[i].ks = ksBuf + i * KS_LEN;
   // The cutoff knob is exponential, so it is a straight line in gTab steps.
   cutBase = GT_PER_OCT * log2f(PARAM_INFO[P_cutoff].lo / GT_BASE_HZ);
   cutSpan = GT_PER_OCT * log2f(PARAM_INFO[P_cutoff].hi / PARAM_INFO[P_cutoff].lo);
@@ -174,7 +192,12 @@ void Engine::startNote(uint8_t ch, uint8_t note, uint8_t velocity) {
     }
     v->subPhase = 0;
     for (float &x : v->syncHold) x = 0;
+    for (int o = 0; o < FM_OPS; o++) { v->fmPhase[o] = 0; v->fmLevel[o] = 0; }
+    v->fmOut1 = v->fmOut2 = 0;
   }
+  const ChanCoefs &c = cc[ch];
+  v->mode = c.mode;
+  for (uint8_t &stage : v->fmStage) stage = ATTACK;
   v->active = true;
   v->ch = ch;
   v->note = note;
@@ -186,6 +209,16 @@ void Engine::startNote(uint8_t ch, uint8_t note, uint8_t velocity) {
   float x = velocity / 127.0f;
   v->velRaw = x;
   v->vel = 0.25f + 0.75f * x * x;  // soft keys stay audible
+  if (v->mode == MODE_PLUCK) {
+    // Pick the string: one cycle of noise goes in, and until it has, nothing comes round.
+    // Each trip round the string keeps `ksKeep` of the sound, set so that any note takes the
+    // same time to fade.
+    const float hz = v->inc * c.ratio[0] * sr;
+    int cycle = (int)(sr / hz);
+    v->ksFill = cycle < 2 ? 2 : cycle >= KS_LEN ? KS_LEN - 1 : cycle;
+    v->ksKeep = expf(-6.9f / (c.plDecay * hz));
+    v->ksIn1 = v->ksOut1 = v->ksPrev = v->ksPick = 0;
+  }
   v->started = ++noteCounter;
 }
 
@@ -247,6 +280,16 @@ void Engine::updateChannel(int ch, bool steps) {
       c.wave[o] = (uint8_t)p[first + O_WAVE];
       c.semis[o] = (p[first + O_OCT] - 2.0f) * 12.0f + roundf(paramReal(first + O_SEMI, p[first + O_SEMI]));
     }
+    c.mode = (uint8_t)p[P_mode];
+    c.fmAlgo = (uint8_t)p[P_fmAlgo] & 7;
+    for (int o = 0; o < FM_OPS; o++) {
+      const int first = FM_PARAM[o];
+      c.fmCoarse[o] = p[first + F_RATIO] < 0.5f ? 0.5f : p[first + F_RATIO];   // the first choice is 0.5, then 1, 2, 3 ...
+      c.fmEnv[o] = env(first + F_ATTACK);
+    }
+    c.plDecay = paramReal(P_plDecay, p[P_plDecay]);
+    c.plTone = 0.02f + 0.98f * p[P_plTone] * p[P_plTone];
+    c.plGain = 0.6f * sqrtf((2.0f - c.plTone) / c.plTone);        // the filtered noise is quieter: turn it back up
     c.sync = p[P_o2Sync] >= 0.5f;
     c.subWave = p[P_subWave] >= 0.5f;
     c.unison = 1 + (uint8_t)p[P_unison];
@@ -291,6 +334,17 @@ void Engine::updateChannel(int ch, bool steps) {
   int cost = 2 + reads * c.unison;
   if (c.sub > 0) cost += c.subWave ? 2 : 1;
   if (c.noise > 0 || (targets & (1u << MD_NOISE))) cost++;
+  c.plDamp = 0.5f * p[P_plDamp];
+  c.fmFeedback = p[P_fmFeedback] * FM_FEEDBACK;
+  int ops = 0;
+  for (int o = 0; o < FM_OPS; o++) {
+    const int first = FM_PARAM[o];
+    c.fmRatio[o] = c.fmCoarse[o] * (1.0f + p[first + F_FINE]);
+    c.fmLevel[o] = p[first + F_LEVEL] * p[first + F_LEVEL];
+    if (c.fmLevel[o] > 0) ops++;
+  }
+  if (c.mode == MODE_FM) cost = 2 + ops + ops / 2;
+  else if (c.mode == MODE_PLUCK) cost = 4;
   c.cost = (uint8_t)cost;
 
   // Filter. The cutoff is kept as a position in gTab (16 steps per octave), so that the
@@ -540,28 +594,10 @@ ENGINE_INLINE float Engine::lfoStep(int wave, uint32_t &phase, uint32_t inc, flo
 
 static ENGINE_INLINE float clamp(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
 
-// One block of one voice, added to its channel's buffer:
-// matrix -> oscillators -> filter -> amp envelope.
-ENGINE_HOT void Engine::renderVoice(Voice &v, float *out) {
-  const ChanCoefs &c = cc[v.ch];
-  const float *p = cur[v.ch];
+// Analog source: three oscillators (stacked for unison), ring, sub and noise, added to tmp.
+ENGINE_HOT void Engine::analogSource(Voice &v, const ChanCoefs &c, float base, const float *mod, float *tmp) {
   const float PER_SAMPLE = 1.0f / BLOCK;
-
-  // Matrix: work out each source, then add up what reaches each destination.
-  float src[MS_COUNT], mod[MD_COUNT];
-  src[MS_NONE] = 0;
-  for (int l = 0; l < 2; l++)
-    src[MS_LFO1 + l] = c.lfoKey[l] ? lfoStep(c.lfoWave[l], v.lfoPhase[l], c.lfoInc[l], v.lfoHeld[l]) : chanLfo[v.ch][l];
-  for (int e = 0; e < 2; e++) src[MS_ENV1 + e] = v.mLevel[e] = envStep(v.mStage[e], v.mLevel[e], c.mod[e]);
-  src[MS_VELOCITY] = v.velRaw;
-  src[MS_WHEEL] = p[P_modWheel];
-  src[MS_LFO1_WHEEL] = src[MS_LFO1] * p[P_modWheel];
-  for (float &m : mod) m = 0;
-  for (int i = 0; i < c.slots; i++) mod[c.slot[i].dst] += src[c.slot[i].src] * c.slot[i].amt;
-
   // Where each oscillator's pitch, level and pulse width should be when this block ends.
-  float base = v.inc * bendRatio[v.ch].load(std::memory_order_relaxed);
-  if (mod[MD_PITCH] != 0) base *= fastExp2(mod[MD_PITCH]);
   float incEnd[OSCS], gainEnd[OSCS];
   uint32_t widthEnd[OSCS];
   for (int o = 0; o < OSCS; o++) {
@@ -580,9 +616,7 @@ ENGINE_HOT void Engine::renderVoice(Voice &v, float *out) {
   for (int o = 0; o < OSCS; o++) dwidth[o] = (int32_t)(widthEnd[o] - v.widthNow[o]) / BLOCK;
 
   // Oscillators, once for each stacked copy.
-  float tmp[BLOCK];
-  for (int i = 0; i < BLOCK; i++) tmp[i] = 0;
-  const bool ringOn = v.ringGain > 0 || ringEnd > 0;
+    const bool ringOn = v.ringGain > 0 || ringEnd > 0;
   for (int u = 0; u < c.unison; u++) {
     const float scale = c.uniRatio[u] * 4294967296.0f;
     uint32_t inc[OSCS];
@@ -652,6 +686,143 @@ ENGINE_HOT void Engine::renderVoice(Voice &v, float *out) {
   }
   for (int o = 0; o < OSCS; o++) { v.incNow[o] = incEnd[o]; v.oscGain[o] = gainEnd[o]; v.widthNow[o] = widthEnd[o]; }
   v.ringGain = ringEnd; v.subGain = subEnd; v.noiseGain = noiseEnd;
+}
+
+// A phase offset in cycles (any size, either sign) as the oscillators count phase.
+static ENGINE_INLINE uint32_t cyclesToPhase(float x) { return (uint32_t)(int32_t)(x * 16777216.0f) << 8; }
+
+// FM source: four sine operators. An operator's output, at its own level and envelope, either
+// pushes the phase of the operators it modulates back and forth or is heard (a carrier).
+// Operator 4 can also modulate itself (feedback), which turns its sine towards a saw.
+ENGINE_HOT void Engine::fmSource(Voice &v, const ChanCoefs &c, float base, const float *mod, float *tmp) {
+  const float PER_SAMPLE = 1.0f / BLOCK;
+  const float depth = FM_DEPTH * clamp(1.0f + mod[MD_FM], 0.0f, 2.0f);
+  const uint8_t *mods = FM_MODS[c.fmAlgo];
+  const uint8_t carriers = FM_CARRIERS[c.fmAlgo];
+  float op[FM_OPS][BLOCK];
+  uint32_t live = 0;                           // operators that made a sound in this block
+  for (int o = FM_OPS - 1; o >= 0; o--) {
+    const float gEnd = (v.fmLevel[o] = envStep(v.fmStage[o], v.fmLevel[o], c.fmEnv[o])) * c.fmLevel[o];
+    float f = base * c.fmRatio[o];
+    if (f > MAX_INC) f = MAX_INC;
+    if (!v.primed) { v.fmInc[o] = f; v.fmGain[o] = gEnd; }
+    uint32_t inc = (uint32_t)(v.fmInc[o] * 4294967296.0f);
+    const int32_t dinc = (int32_t)((uint32_t)(f * 4294967296.0f) - inc) / BLOCK;
+    float g = v.fmGain[o];
+    const float dg = (gEnd - g) * PER_SAMPLE;
+    v.fmInc[o] = f;
+    v.fmGain[o] = gEnd;
+    uint32_t ph = v.fmPhase[o];
+    if (g == 0 && gEnd == 0) {                 // silent: only keep its phase moving
+      v.fmPhase[o] = ph + inc * BLOCK + (uint32_t)dinc * (BLOCK * (BLOCK - 1) / 2);
+      continue;
+    }
+    float *out = op[o];
+    const uint32_t from = mods[o] & live;
+    if (o == FM_OPS - 1 && c.fmFeedback > 0) {
+      float y1 = v.fmOut1, y2 = v.fmOut2;
+      const float fb = c.fmFeedback;
+      for (int i = 0; i < BLOCK; i++) {
+        const float y = tabRead(sineTab, ph + cyclesToPhase((y1 + y2) * fb)) * (1.0f / TAB_AMP) * g;
+        y2 = y1; y1 = y;
+        out[i] = y;
+        g += dg; ph += inc; inc += dinc;
+      }
+      v.fmOut1 = y1; v.fmOut2 = y2;
+    } else if (from) {
+      float pm[BLOCK];
+      for (int i = 0; i < BLOCK; i++) pm[i] = 0;
+      for (int m = o + 1; m < FM_OPS; m++)
+        if (from & (1u << m)) for (int i = 0; i < BLOCK; i++) pm[i] += op[m][i];
+      for (int i = 0; i < BLOCK; i++) {
+        out[i] = tabRead(sineTab, ph + cyclesToPhase(pm[i] * depth)) * (1.0f / TAB_AMP) * g;
+        g += dg; ph += inc; inc += dinc;
+      }
+    } else {
+      for (int i = 0; i < BLOCK; i++) {
+        out[i] = tabRead(sineTab, ph) * (1.0f / TAB_AMP) * g;
+        g += dg; ph += inc; inc += dinc;
+      }
+    }
+    v.fmPhase[o] = ph;
+    live |= 1u << o;
+  }
+  const float norm = FM_NORM[c.fmAlgo];
+  for (int o = 0; o < FM_OPS; o++)
+    if (carriers & live & (1u << o)) for (int i = 0; i < BLOCK; i++) tmp[i] += op[o][i] * norm;
+}
+
+// Pluck source (Karplus-Strong): a burst of noise, one cycle long, goes round a delay line
+// that is as long as one cycle of the note. On each trip it loses a little, the high
+// frequencies fastest (Damping), like a string that has been plucked. The line can only be a
+// whole number of samples long, so a small all-pass filter adds the fraction that tunes it.
+ENGINE_HOT void Engine::pluckSource(Voice &v, const ChanCoefs &c, float base, float *tmp) {
+  float f = base * c.ratio[0];                 // oscillator 1's octave, semitone and fine tune the string
+  if (f > MAX_INC) f = MAX_INC; else if (f < 1.0f / (KS_LEN - 2)) f = 1.0f / (KS_LEN - 2);
+  const float damp = c.plDamp, bright = 1.0f - damp;
+  const float total = 1.0f / f - damp;         // the damping filter is itself `damp` samples long
+  int n = (int)(total - 0.2f);
+  if (n < 1) n = 1;
+  const float frac = total - n;                // 0.2 to 1.2 samples, made by the all-pass
+  const float ap = (1.0f - frac) / (1.0f + frac);
+  float *buf = v.ks;
+  int w = v.ksPos, fill = v.ksFill;
+  float in1 = v.ksIn1, out1 = v.ksOut1, prev = v.ksPrev, pick = v.ksPick;
+  uint32_t x = v.noise;
+  const float keep = v.ksKeep, tone = c.plTone, gain = c.plGain;
+  for (int i = 0; i < BLOCK; i++) {
+    float in = 0, burst = 0;
+    if (fill > 0) {
+      fill--;
+      x = x * 1664525u + 1013904223u;
+      pick += tone * ((float)(int32_t)x * (1.0f / 2147483648.0f) - pick);
+      burst = pick * gain;
+    } else {
+      in = buf[(w - n) & (KS_LEN - 1)];
+    }
+    const float y = ap * in + in1 - ap * out1;
+    in1 = in; out1 = y;
+    const float s = (bright * y + damp * prev) * keep + burst;
+    prev = y;
+    buf[w] = s;
+    w = (w + 1) & (KS_LEN - 1);
+    tmp[i] = s;
+  }
+  v.ksPos = w; v.ksFill = fill;
+  v.ksIn1 = in1; v.ksOut1 = out1; v.ksPrev = prev; v.ksPick = pick;
+  v.noise = x;
+}
+
+// One block of one voice, added to its channel's buffer:
+// matrix -> oscillators -> filter -> amp envelope.
+ENGINE_HOT void Engine::renderVoice(Voice &v, float *out) {
+  const ChanCoefs &c = cc[v.ch];
+  const float *p = cur[v.ch];
+  const float PER_SAMPLE = 1.0f / BLOCK;
+
+  // Matrix: work out each source, then add up what reaches each destination.
+  float src[MS_COUNT], mod[MD_COUNT];
+  src[MS_NONE] = 0;
+  for (int l = 0; l < 2; l++)
+    src[MS_LFO1 + l] = c.lfoKey[l] ? lfoStep(c.lfoWave[l], v.lfoPhase[l], c.lfoInc[l], v.lfoHeld[l]) : chanLfo[v.ch][l];
+  for (int e = 0; e < 2; e++) src[MS_ENV1 + e] = v.mLevel[e] = envStep(v.mStage[e], v.mLevel[e], c.mod[e]);
+  src[MS_VELOCITY] = v.velRaw;
+  src[MS_WHEEL] = p[P_modWheel];
+  src[MS_LFO1_WHEEL] = src[MS_LFO1] * p[P_modWheel];
+  for (float &m : mod) m = 0;
+  for (int i = 0; i < c.slots; i++) mod[c.slot[i].dst] += src[c.slot[i].src] * c.slot[i].amt;
+
+  float base = v.inc * bendRatio[v.ch].load(std::memory_order_relaxed);
+  if (mod[MD_PITCH] != 0) base *= fastExp2(mod[MD_PITCH]);
+
+  // The sound itself, from the source the note started with. If the patch's Mode has changed
+  // since, the note is faded out fast instead of being carried over.
+  float tmp[BLOCK];
+  for (int i = 0; i < BLOCK; i++) tmp[i] = 0;
+  if (v.mode != c.mode) v.stage = CHOKE;
+  if (v.mode == MODE_FM) fmSource(v, c, base, mod, tmp);
+  else if (v.mode == MODE_PLUCK) pluckSource(v, c, base, tmp);
+  else analogSource(v, c, base, mod, tmp);
 
   // Filter: cutoff knob + envelope + key tracking + matrix, looked up as g = tan(pi f / sr).
   v.fLevel = envStep(v.fStage, v.fLevel, c.filt);
@@ -704,8 +875,11 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   auto release = [](Voice &v) __attribute__((always_inline)) {
     if (v.stage != CHOKE) v.stage = RELEASE;
     v.fStage = v.mStage[0] = v.mStage[1] = RELEASE;
+    for (uint8_t &stage : v.fmStage) stage = RELEASE;
   };
   const uint32_t t0 = engineTicks();
+
+  followParams();    // before the notes, so that a note sent right after a patch change starts with it
 
   // Note events.
   uint32_t tail = evTail.load(std::memory_order_relaxed);
@@ -720,8 +894,6 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
     }
   }
   evTail.store(tail, std::memory_order_release);
-
-  followParams();
 
   // Keep the oscillator work inside the budget: fade out voices that are already being
   // released first, then the oldest.

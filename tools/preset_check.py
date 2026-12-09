@@ -1,0 +1,99 @@
+"""Renders every preset of the page on the PC and measures it, so a preset that is silent,
+far too loud, out of tune or never ends is caught without listening.
+
+    python tools/preset_check.py
+
+Builds tools/out/render.exe first (python tools/build.py render) if it is missing.
+Leaves one WAV per preset in tools/out/presets/ to listen to. Needs: pip install numpy
+"""
+import re, subprocess, sys, wave
+from pathlib import Path
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "tools" / "out"
+EXE = OUT / ("render.exe" if sys.platform == "win32" else "render")
+RATE = 44100
+DRUMS = {"Kick": 60, "Snare": 60, "Hat": 60}          # measured at the page's first key
+PITCHED_OFF = {"Bell", "Sync"}                        # tuned, but the loudest partial is not the note
+
+
+def presets():
+    text = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    body = re.search(r"const PRESETS = \{(.*?)\n\};", text, re.S).group(1)
+    out = {}
+    for name, values in re.findall(r"(\w+):\s*\{(.*?)\}", body, re.S):
+        out[name] = {k: eval(v) for k, v in re.findall(r"(\w+):\s*([-\d./]+)", values)}
+    return out
+
+
+def render(path, note, hold, seconds, values):
+    args = [str(EXE), str(path), f"note={note}", f"hold={hold}", f"seconds={seconds}", "echoSend=0", "reverbSend=0"]
+    args += [f"{k}={v}" for k, v in values.items()]
+    r = subprocess.run(args, capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"render failed: {r.stderr.strip()}")
+    with wave.open(str(path)) as w:
+        x = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").reshape(-1, 2).mean(axis=1) / 32768
+    return x
+
+
+def db(x):
+    return 20 * np.log10(max(x, 1e-6))
+
+
+def loudest_hz(x):
+    x = x * np.hanning(len(x))
+    s = np.abs(np.fft.rfft(x, 1 << 17))
+    i = int(np.argmax(s[5:])) + 5
+    a, b, c = s[i - 1], s[i], s[i + 1]
+    return (i + 0.5 * (a - c) / (a - 2 * b + c)) * RATE / (1 << 17)
+
+
+def main():
+    if not EXE.exists():
+        if subprocess.run([sys.executable, str(ROOT / "tools" / "build.py"), "render"]).returncode:
+            sys.exit(1)
+    (OUT / "presets").mkdir(parents=True, exist_ok=True)
+    names = set(re.findall(r"^[PMG]\(\s*(\w+)", (ROOT / "src/engine/param_list.h").read_text(), re.M))
+    failed = []
+    print(f"{'preset':8} {'note':>4} {'peak':>7} {'held':>7} {'loudest':>9} {'bright':>8} {'rise':>7} {'tail':>7}")
+    for name, values in presets().items():
+        problems = [f"unknown parameter {k}" for k in values if k not in names]
+        values = {k: v for k, v in values.items() if k in names}
+        drum = name in DRUMS
+        note = DRUMS.get(name, 60)
+        hold, seconds = (0.1, 2.0) if drum else (1.5, 6.0)
+        x = render(OUT / "presets" / f"{name}.wav", note, hold, seconds, values)
+        n_hold = int(hold * RATE)
+        peak = np.abs(x).max()
+        held = np.sqrt(np.mean(x[n_hold - 8192:n_hold] ** 2)) if not drum else 0   # level just before the key is let go
+        env = np.array([np.abs(x[i:i + 441]).max() for i in range(0, len(x) - 441, 441)])   # 10 ms steps
+        rise = np.argmax(env >= 0.5 * env.max()) * 0.01
+        after = env[int(hold * 100):]
+        quiet = np.nonzero(after > 0.01 * peak)[0]
+        tail = (quiet[-1] + 1) * 0.01 if len(quiet) else 0.0
+        spec = np.abs(np.fft.rfft(x[:n_hold] * np.hanning(n_hold)))
+        bright = float((spec * np.fft.rfftfreq(n_hold, 1 / RATE)).sum() / max(spec.sum(), 1e-9))
+        f = loudest_hz(x[:n_hold]) if not drum else loudest_hz(x[:int(0.3 * RATE)])
+        want = 440 * 2 ** ((note - 69) / 12)
+
+        if peak < 0.05: problems.append("nearly silent")
+        if peak > 0.98: problems.append("hits full scale")
+        if not drum and held < 0.01 and values.get("sustain", 0.7) > 0: problems.append("dies while held")
+        if after[-1] > 0.01 * peak: problems.append(f"still sounding {seconds - hold:.1f} s after release")
+        if not drum and name not in PITCHED_OFF:
+            ratio = f / want
+            octaves = np.log2(ratio)
+            if abs(octaves - round(octaves)) > 0.035 and abs(ratio - 1.5) > 0.03: problems.append(f"loudest partial {f:.0f} Hz is not the note ({want:.0f} Hz)")
+        if drum and tail > 1.0: problems.append("drum rings over a second")
+        print(f"{name:8} {note:4d} {db(peak):6.1f}dB {db(held) if not drum else float('nan'):6.1f}dB {f:7.0f}Hz {bright:6.0f}Hz {rise * 1000:5.0f}ms {tail:6.2f}s"
+              + ("   <-- " + "; ".join(problems) if problems else ""))
+        if problems:
+            failed.append(name)
+    print(f"\nWAV files: {OUT / 'presets'}")
+    print("PRESET CHECK FAILED: " + ", ".join(failed) if failed else "preset check passed")
+    sys.exit(1 if failed else 0)
+
+
+main()

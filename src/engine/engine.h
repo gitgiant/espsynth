@@ -1,8 +1,11 @@
 // The synth engine. Plain C++ with no Arduino includes, so it also builds on a PC
 // (see tools/render.cpp).
 //
-// Signal path: 8 channels share one pool of voices. A voice is three oscillators (each can
-// be stacked up to 4 times, detuned: unison), a sub oscillator, noise and ring modulation,
+// Signal path: 8 channels share one pool of voices. A voice's sound comes from one of
+// three sources, chosen by the patch's Mode: Analog (three oscillators, each can be stacked
+// up to 4 times, detuned: unison; a sub oscillator, noise and ring modulation), FM (four
+// sine operators that modulate each other's phase, each with its own envelope) or Pluck
+// (a short burst of noise going round a delay line: a plucked string). It then goes
 // into its own filter (with a filter envelope) and amp envelope, added to its channel's
 // buffer. Two LFOs, two more envelopes, velocity and the mod wheel can each be sent to
 // pitch, pulse width, cutoff and so on through 8 matrix slots. The mixer gives each channel
@@ -56,7 +59,8 @@ class Engine {
   Stats takeStats();
 
  private:
-  static const int OSCS = 3, UNISON_MAX = 4, SLOTS = 8;
+  static const int OSCS = 3, UNISON_MAX = 4, SLOTS = 8, FM_OPS = 4;
+  static const int KS_LEN = 2048;              // longest string: 21.5 Hz at 44.1 kHz
 
   struct Voice {
     bool active = false, primed = false;        // primed: the ramps below have a starting point
@@ -75,6 +79,17 @@ class Engine {
     float lfoHeld[2] = {0, 0};                  // the "Random" LFO wave's current value
     float ic1 = 0, ic2 = 0, ic3 = 0, ic4 = 0;   // filter state (ic3/ic4: second stage of the 24 dB mode)
     float a1 = 0, a2 = 0, a3 = 0;               // filter coefficients at the end of the last block
+    uint8_t mode = 0;                           // the patch's Mode when the note started
+    // FM: each operator's phase, envelope, and its pitch and level when the last block ended.
+    uint32_t fmPhase[FM_OPS] = {};
+    uint8_t fmStage[FM_OPS] = {};
+    float fmLevel[FM_OPS] = {}, fmInc[FM_OPS] = {}, fmGain[FM_OPS] = {};
+    float fmOut1 = 0, fmOut2 = 0;               // operator 4's last two samples, for its feedback
+    // Pluck: the string (a delay line of KS_LEN samples), where it is being written, how much of
+    // the pick's noise is still to go in, and the state of the three small filters in its loop.
+    float *ks = nullptr;
+    int ksPos = 0, ksFill = 0;
+    float ksIn1 = 0, ksOut1 = 0, ksPrev = 0, ksPick = 0, ksKeep = 0;
     uint32_t started = 0;
   };
   struct Event { uint8_t type, ch, a, b; };
@@ -83,7 +98,12 @@ class Engine {
   struct EnvCoefs { float attackStep, decayCoef, sustain, releaseCoef; };   // rates are per block
   // What a channel's parameters work out to; recalculated only when one of them moves.
   struct ChanCoefs {
+    uint8_t mode;
     uint8_t wave[OSCS], sync, subWave, unison, filterType, lfoWave[2], lfoKey[2];
+    uint8_t fmAlgo;
+    EnvCoefs fmEnv[FM_OPS];
+    float fmCoarse[FM_OPS], fmRatio[FM_OPS], fmLevel[FM_OPS], fmFeedback;
+    float plDecay, plDamp, plTone, plGain;     // seconds to fade; loop damping 0..0.5; pick filter and its make-up gain
     uint8_t cost;                              // what one voice of this channel costs (see OSC_BUDGET)
     uint8_t slots;                             // matrix slots in use
     struct { uint8_t src, dst; float amt; } slot[SLOTS];
@@ -104,6 +124,9 @@ class Engine {
   void followParams();
   void updateChannel(int ch, bool steps);
   void renderVoice(Voice &v, float *out);
+  void analogSource(Voice &v, const ChanCoefs &c, float base, const float *mod, float *tmp);
+  void fmSource(Voice &v, const ChanCoefs &c, float base, const float *mod, float *tmp);
+  void pluckSource(Voice &v, const ChanCoefs &c, float base, float *tmp);
   float lfoStep(int wave, uint32_t &phase, uint32_t inc, float &held);
   float randomUnit() { rng = rng * 1664525u + 1013904223u; return (float)(int32_t)rng * (1.0f / 2147483648.0f); }
   void updateMixer();
@@ -163,6 +186,7 @@ class Engine {
 
   static const int DELAY_MAX = 36000;          // 0.75 s at 48 kHz
   int16_t *echoBuf = nullptr;                  // allocated in init (see engineBigAlloc)
+  float *ksBuf = nullptr;                      // every voice's string, allocated in init
   int echoPos = 0;
 
   float combBuf[8][1617], apBuf[4][556], combStore[8];

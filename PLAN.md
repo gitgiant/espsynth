@@ -48,7 +48,7 @@ Each phase ends with numbers, not just "it works".
 1. **Engine**
    - 1a. **Done 2026-12-09.** 8 channels, per-voice filter and filter envelope, mixer volume/pan/mute/solo, reverb and delay sends, MIDI channel routing, patch save/load. *Done when:* 16 voices play under 60% CPU with the page open, with no underruns in 10 minutes. *Result:* 16 saw voices on 8 channels for 10 minutes: 32% average, 43% highest 0.1 s average, 0 dropouts (see Measurements).
    - 1b. **Built and measured 2026-12-09; the page and a long soak are not checked yet** (see HANDOFF.md). Analog upgrade (3 oscillators, unison, PWM, sync, ring mod, noise, sub) and the mod matrix. *Result so far:* 16 three-saw voices at 51%, every sound check in `device_test.py` passes (see Measurements).
-   - 1c. FM, Wavetable (built-in tables only) and Pluck modes.
+   - 1c. FM, Wavetable (built-in tables only) and Pluck modes. **Started 2026-12-09, on the PC only:** FM (4 operators, 8 algorithms, feedback, an envelope per operator) passes its checks in `tools/engine_check.py`; Pluck works but is up to 16 cents out of tune; the page, the board and Wavetable are still to do (see HANDOFF.md).
    - 1d. Insert effects and the second core, with voice stealing against the measured CPU budget.
 2. **Piano roll** and the on-board pattern sequencer (transport, tempo, loop, note lane, slides, tools, undo). *Done when:* a pattern loops for 10 minutes with zero timing drift against a metronome track and survives edits while playing.
 3. **Playlist**, automation clips, song saving, MIDI file import/export, WAV import, Sampler mode.
@@ -128,6 +128,12 @@ What was learned and chosen:
 - Names starting `DST_` clash with a system header (`sys/time.h`); the matrix enums are `MS_` / `MD_`.
 - The settings file stores only values that differ from the default (88 parameters x 8 channels would be 11 KB). Patch files store everything. Old files' `wave` and `detune` lines are still read.
 - Globals now use 59% of internal RAM (1a: 54%).
+
+## Choices made in 1c so far (2026-12-09)
+- A patch has a **Mode** (Analog, FM, Pluck; Wavetable to come). The mode only replaces where the sound comes from: the filter, amp envelope, matrix, LFOs and mixer are the same for all of them. A voice keeps the mode it started with; if the patch's mode changes under it, it is faded out.
+- FM: operators run 4, 3, 2, 1; an operator's level is squared; a modulator at 100% swings the phase 2 cycles each way (`FM_DEPTH`); only operator 4 has feedback; pitch is Ratio (0.5, 1 to 16) times Fine (1 to 2). Matrix destination "FM amount" scales all modulation from 0 to twice.
+- Pluck: a delay line per voice (2048 samples, in PSRAM), an all-pass for fine tuning, a two-point filter for damping; Decay is the time to fade and is the same for every note; oscillator 1's Octave, Semitone and Fine tune the string. Unison is ignored in FM and Pluck.
+- Tools: zig compiles the engine for the PC, so sound is now checked there first (`engine_check.py`, `preset_check.py`), and on the board afterwards (`device_test.py`, `page_check.py`).
 
 ## Risks to watch
 - **CPU:** FM or wavetable with unison 4, plus 8 insert chains, can exceed both cores. Plan: count voices against a CPU budget (measured by the meter) and steal voices when it runs out. Insert effects are skipped while their channel is silent. If the phase 0 figure is poor, drop to 32 kHz before cutting features (about 38% more headroom; the small speaker will not show the difference).

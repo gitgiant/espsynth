@@ -5,6 +5,8 @@
 //
 // Usage: render [out.wav] [name=value ...]     e.g.  render out.wav o1Wave=3 cutoff=0.4
 // The settings apply to every channel; the phrase plays on channels 1 and 2.
+// note=60 plays that one note instead of the phrase (hold=0.5 seconds held, seconds=2 in all,
+// vel=100). tools/preset_check.py uses this to measure the page's presets.
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -32,9 +34,15 @@ int main(int argc, char **argv) {
   const int SR = 44100, CHUNK = 64;
   const char *path = "out.wav";
   engine.init(SR);
+  int oneNote = -1, vel = 100;
+  float hold = 0.5f, seconds = 5.0f;
   for (int i = 1; i < argc; i++) {
     char name[32]; float value;
     if (sscanf(argv[i], "%31[^=]=%f", name, &value) == 2) {
+      if (!strcmp(name, "note")) { oneNote = (int)value; if (seconds == 5.0f) seconds = 2.0f; continue; }
+      if (!strcmp(name, "hold")) { hold = value; continue; }
+      if (!strcmp(name, "seconds")) { seconds = value; continue; }
+      if (!strcmp(name, "vel")) { vel = (int)value; continue; }
       int id = paramByName(name);
       if (id < 0) { fprintf(stderr, "unknown parameter %s\n", name); return 1; }
       for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) engine.setParam(ch, id, value);
@@ -43,22 +51,24 @@ int main(int argc, char **argv) {
 
   // Test phrase: a rising arpeggio, then a held chord, then silence for the tails.
   struct Step { float at; int note; int vel; };   // vel 0 = note off, note -1 = all off
-  const Step steps[] = {
+  const Step phrase[] = {
     {0.00f, 48, 110}, {0.25f, 48, 0}, {0.25f, 55, 90}, {0.50f, 55, 0}, {0.50f, 60, 100}, {0.75f, 60, 0},
     {0.75f, 64, 70},  {1.00f, 64, 0}, {1.00f, 48, 100}, {1.00f, 60, 100}, {1.00f, 64, 100}, {1.00f, 67, 100},
     {1.00f, 72, 100}, {2.50f, -1, 0},
   };
-  const float seconds = 5.0f;
+  const Step single[] = {{0.0f, oneNote, vel}, {hold, oneNote, 0}};
+  const Step *steps = oneNote >= 0 ? single : phrase;
+  const size_t stepCount = oneNote >= 0 ? 2 : sizeof(phrase) / sizeof(phrase[0]);
 
   std::vector<int16_t> pcm;
   int16_t out[CHUNK * 2];
   size_t next = 0;
   const auto t0 = std::chrono::steady_clock::now();
   for (int frame = 0; frame < seconds * SR; frame += CHUNK) {
-    while (next < sizeof(steps) / sizeof(steps[0]) && steps[next].at * SR <= frame) {
+    while (next < stepCount && steps[next].at * SR <= frame) {
       const Step &s = steps[next++];
       if (s.note < 0) engine.allNotesOff();
-      else if (s.vel) engine.noteOn(s.at < 1.0f ? 0 : 1, s.note, s.vel);
+      else if (s.vel) engine.noteOn(s.at < 1.0f || oneNote >= 0 ? 0 : 1, s.note, s.vel);
       else engine.noteOff(0, s.note);
     }
     engine.render(out, CHUNK);
