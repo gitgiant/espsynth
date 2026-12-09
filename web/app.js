@@ -192,7 +192,7 @@ function addControl(parent, boxes, id, ch) {
     bindSelect(row.lastChild, id, ch);
     fs.appendChild(row);
   } else if (p.curve === "ENUM") {
-    const row = el("div", "choice", `<span>${p.label}</span><span class="row"></span>`);
+    const row = el("div", p.choices.join("").length > 10 ? "choice tall" : "choice", `<span>${p.label}</span><span class="seg"></span>`);
     const buttons = p.choices.map((name, i) => {
       const b = el("button", "", name);
       b.onclick = () => setParam(ch === null ? CH : ch, id, i);
@@ -207,17 +207,17 @@ function addControl(parent, boxes, id, ch) {
     fs.appendChild(l);
   }
 }
-// The Synth tab has three pages of boxes. A group that is not listed lands on the first.
+// The Synth tab has a Patch page (presets, saved patches, MIDI; it is in index.html) and three
+// pages of boxes. A group that is not listed lands on the first of those.
 const PAGES = {
   "Oscillators": ["Oscillator 1", "Oscillator 2", "Oscillator 3", "Mix", "Unison"],
   "Filter and amp": ["Filter", "Filter envelope", "Amp envelope"],
   "Modulation": ["LFO 1", "LFO 2", "Mod envelope 1", "Mod envelope 2", "Mod matrix"],
 };
-const pageEls = {}, pageButtons = {};
+const pageEls = {Patch: $("pagePatch")}, pageButtons = {};
 function selectPage(name) { for (const k in pageEls) { pageEls[k].hidden = k !== name; pageButtons[k].classList.toggle("sel", k === name); } }
-for (const name in PAGES) {
-  pageEls[name] = el("div", "groups");
-  $("pages").appendChild(pageEls[name]);
+for (const name of ["Patch", ...Object.keys(PAGES)]) {
+  if (!pageEls[name]) $("pages").appendChild(pageEls[name] = el("div", "groups"));
   pageButtons[name] = el("button", "", name);
   pageButtons[name].onclick = () => selectPage(name);
   $("pageTabs").appendChild(pageButtons[name]);
@@ -243,7 +243,7 @@ PARAMS.forEach((p, id) => {
   if (p.scope === "G") addControl($("globals"), globalBoxes, id, 0);
 });
 addMatrix(pageOf("Mod matrix"));
-selectPage(Object.keys(PAGES)[0]);
+selectPage("Patch");
 bindSlider($("wheel"), $("wheelOut"), ID.modWheel, null);
 
 // ---- channels and the mixer ----

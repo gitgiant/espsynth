@@ -24,6 +24,9 @@
 </nav>
 <main>
   <section id="viewSynth">
+    <div class="row"><span id="pageTabs" class="row"></span><div class="spacer"></div>
+      <span class="label">Wheel</span><input id="wheel" type="range" title="Mod wheel"><output id="wheelOut"></output></div>
+    <div id="pagePatch" class="stack">
     <div class="row"><span class="label">Preset</span><span id="presets" class="row"></span></div>
     <div class="row"><span class="label">Patch</span>
       <select id="patchList" title="Patches saved on the synth"></select><button id="patchLoad">Load</button><button id="patchDelete">Delete</button>
@@ -31,8 +34,7 @@
     <div class="row"><span class="label">MIDI</span><span id="midiLed"></span><button id="midiBtn">Connect MIDI</button>
       <select id="midiChan"><option value="-1">All channels</option></select><span id="midiStatus"></span></div>
     <div id="midiHelp"></div>
-    <div class="row"><span class="label">Wheel</span><input id="wheel" type="range" title="Mod wheel"><output id="wheelOut"></output>
-      <div class="spacer"></div><span id="pageTabs" class="row"></span></div>
+    </div>
     <div id="pages"></div>
   </section>
   <section id="viewMixer" hidden>

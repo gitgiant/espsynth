@@ -1,0 +1,192 @@
+"""Opens the synth's page in headless Chrome and checks it, at a computer and a phone width.
+
+    python tools/page_check.py [host]
+
+It clicks every Synth page, every preset (on channel 8, which it puts back to defaults
+afterwards), changes a matrix slot, reloads to see that the board kept the change, and saves
+screenshots to tools/out/page_*.png. It reports script errors and anything wider than the screen.
+Presets are sent but no notes are played. Needs Chrome and: pip install websockets
+"""
+import asyncio, base64, json, os, shutil, subprocess, sys, tempfile, urllib.request
+from pathlib import Path
+import websockets
+
+HOST = sys.argv[1] if len(sys.argv) > 1 else "synth.local"
+OUT = Path(__file__).resolve().parent / "out"
+PORT = 9347
+SIZES = {"wide": (1280, 800, False), "phone": (390, 844, True)}
+failures = []
+
+
+def check(what, ok, detail=""):
+    print(("  ok    " if ok else "  FAIL  ") + what + (f"  ({detail})" if detail else ""))
+    if not ok:
+        failures.append(what)
+
+
+def find_chrome():
+    for p in (shutil.which("chrome"), r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+              r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+              r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"):
+        if p and os.path.isfile(p):
+            return p
+    sys.exit("Chrome was not found")
+
+
+class Tab:
+    def __init__(self, ws):
+        self.ws, self.n, self.errors, self.waiting = ws, 0, [], {}
+
+    async def pump(self):
+        async for raw in self.ws:
+            m = json.loads(raw)
+            if "id" in m:
+                f = self.waiting.pop(m["id"], None)
+                if f and not f.done():
+                    f.set_result(m)
+            elif m.get("method") == "Runtime.exceptionThrown":
+                d = m["params"]["exceptionDetails"]
+                self.errors.append(d.get("exception", {}).get("description") or d.get("text"))
+            elif m.get("method") == "Runtime.consoleAPICalled" and m["params"]["type"] == "error":
+                self.errors.append(" ".join(str(a.get("value", a.get("description"))) for a in m["params"]["args"]))
+
+    async def call(self, method, **params):
+        self.n += 1
+        f = self.waiting[self.n] = asyncio.get_event_loop().create_future()
+        await self.ws.send(json.dumps({"id": self.n, "method": method, "params": params}))
+        return (await asyncio.wait_for(f, 20)).get("result", {})
+
+    async def js(self, expr):
+        r = await self.call("Runtime.evaluate", expression=expr, returnByValue=True, awaitPromise=True)
+        if "exceptionDetails" in r:
+            raise RuntimeError(expr + " -> " + str(r["exceptionDetails"].get("exception", {}).get("description")))
+        return r["result"].get("value")
+
+    async def wait(self, expr, seconds=15):
+        for _ in range(int(seconds * 10)):
+            if await self.js(expr):
+                return True
+            await asyncio.sleep(0.1)
+        return False
+
+    async def shot(self, name):
+        r = await self.call("Page.captureScreenshot", format="png")
+        (OUT / f"page_{name}.png").write_bytes(base64.b64decode(r["data"]))
+
+
+# Anything in the page that sticks out past the right edge of the screen (scrolling strips excepted).
+TOO_WIDE = """(() => { const bad = []; for (const e of document.querySelectorAll('body *')) {
+  if (!e.offsetParent || e.closest('#strips') || e.closest('#meter') || e.closest('#keys')) continue;
+  const r = e.getBoundingClientRect(); if (r.width && r.right > innerWidth + 1) bad.push(e.tagName + '#' + e.id + '.' + e.className + ' ' + Math.round(r.right)); }
+  return bad.slice(0, 8).join('; '); })()"""
+# Controls squeezed too small to use, or text cut off inside a drop-down or button.
+CRAMPED = """(() => { const bad = []; for (const e of document.querySelectorAll('main input[type=range], main select, main button')) {
+  if (!e.offsetParent) continue; const r = e.getBoundingClientRect();
+  if (r.width < (e.type === 'range' && !e.closest('.strip') ? 70 : 24)) bad.push(e.tagName + '.' + e.className + ' in ' + (e.closest('fieldset,.row,.strip')?.querySelector('legend,.label,.name')?.textContent || '?') + ' ' + Math.round(r.width) + 'px'); }
+  return bad.slice(0, 8).join('; '); })()"""
+
+
+async def look(tab, size):
+    w, h, mobile = SIZES[size]
+    await tab.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=2 if mobile else 1, mobile=mobile)
+    await tab.call("Emulation.setTouchEmulationEnabled", enabled=mobile)
+    await tab.call("Page.navigate", url=f"http://{HOST}/")
+    check(f"{size}: page connects and shows the meter", await tab.wait("document.getElementById('meter')?.textContent.startsWith('CPU')"))
+    pages = await tab.js("Object.keys(pageEls)")
+    for i, name in enumerate(pages):
+        await tab.js(f"pageButtons[{json.dumps(name)}].click()")
+        await tab.js("document.querySelector('main').scrollTop = 0")
+        shown = await tab.js("Object.keys(pageEls).filter(k => !pageEls[k].hidden).join()")
+        check(f"{size}: page '{name}' shows alone", shown == name, shown)
+        for what, expr in (("wider than the screen", TOO_WIDE), ("cramped controls", CRAMPED)):
+            bad = await tab.js(expr)
+            check(f"{size}: '{name}' has nothing {what}" if what.startswith("wider") else f"{size}: '{name}' has no {what}", not bad, bad)
+        await tab.shot(f"{size}_{i + 1}")
+        if await tab.js("(m => m.scrollHeight > m.clientHeight + 4)(document.querySelector('main'))"):
+            await tab.js("(m => m.scrollTop = m.scrollHeight)(document.querySelector('main'))")
+            await tab.shot(f"{size}_{i + 1}_end")
+    await tab.js("document.getElementById('tabMixer').click()")
+    bad = await tab.js(TOO_WIDE)
+    check(f"{size}: mixer has nothing wider than the screen", not bad, bad)
+    await tab.shot(f"{size}_mixer")
+    await tab.js("document.getElementById('tabSynth').click()")
+
+
+async def drive(tab):
+    """Presets and the matrix, on channel 8."""
+    await tab.js("selectChannel(7)")
+    names = await tab.js("Object.keys(PRESETS)")
+    for name in names:
+        await tab.js(f"presetButtons[{json.dumps(name)}].click()")
+        wrong = await tab.js(f"""(() => {{ const want = PRESETS[{json.dumps(name)}], bad = [];
+          PARAMS.forEach((p, id) => {{ if (p.scope !== 'P') return; const v = p.name in want ? want[p.name] : p.def;
+            if (Math.abs(state[7][id] - v) > 1e-6) bad.push(p.name); }});
+          for (const k in want) if (!(k in ID)) bad.push('unknown ' + k);
+          if (!presetButtons[{json.dumps(name)}].classList.contains('sel')) bad.push('button not lit');
+          return bad.join(); }})()""")
+        check(f"preset {name} sets the page", not wrong, wrong)
+    # Out-of-range choices would show as an empty drop-down.
+    empty = await tab.js("[...document.querySelectorAll('main select')].filter(s => s.id !== 'patchList' && s.selectedIndex < 0).length")
+    check("no drop-down is left empty", empty == 0, f"{empty} empty")
+    await tab.js("pageButtons['Modulation'].click()")
+    await tab.js("""(() => { const row = document.querySelectorAll('.slot')[2], [src, dst, amt] = row.children;
+      src.value = 2; src.dispatchEvent(new Event('change')); dst.value = 5; dst.dispatchEvent(new Event('change'));
+      amt.value = 0.8; amt.dispatchEvent(new Event('input')); })()""")
+    await asyncio.sleep(0.5)
+    text = await tab.js("document.querySelectorAll('.slot')[2].querySelector('output').textContent")
+    check("matrix slot 3 shows its amount", text == "60%", text)
+    lit = await tab.js("Object.values(presetButtons).some(b => b.classList.contains('sel'))")
+    check("editing un-lights the preset button", not lit)
+    await tab.call("Page.reload")
+    await tab.wait("document.getElementById('meter')?.textContent.startsWith('CPU')")
+    await asyncio.sleep(0.5)
+    got = await tab.js("[state[7][ID.m3Src], state[7][ID.m3Dst], Math.round(state[7][ID.m3Amt] * 100)].join()")
+    check("the board kept the matrix change across a reload", got == "2,5,80", got)
+    await tab.js("selectChannel(7)")
+    await tab.js("pageButtons['Modulation'].click()")
+    shown = await tab.js("(r => [r.children[0].value, r.children[1].value].join())(document.querySelectorAll('.slot')[2])")
+    check("the reloaded page shows it", shown == "2,5", shown)
+    # Put channel 8 back.
+    await tab.js("PARAMS.forEach((p, id) => { if (p.scope === 'P') setParam(7, id, p.def); })")
+    await asyncio.sleep(0.5)
+    await tab.js("selectChannel(0)")
+
+
+async def main():
+    OUT.mkdir(exist_ok=True)
+    profile = tempfile.mkdtemp(prefix="synth_page_")
+    chrome = subprocess.Popen([find_chrome(), "--headless=new", f"--remote-debugging-port={PORT}", f"--user-data-dir={profile}",
+                               "--no-first-run", "--mute-audio", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(50):
+            try:
+                tabs = json.load(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/json", timeout=1))
+                break
+            except OSError:
+                await asyncio.sleep(0.2)
+        else:
+            sys.exit("Chrome did not start")
+        url = next(t["webSocketDebuggerUrl"] for t in tabs if t["type"] == "page")
+        async with websockets.connect(url, max_size=None) as ws:
+            tab = Tab(ws)
+            pump = asyncio.create_task(tab.pump())
+            await tab.call("Page.enable")
+            await tab.call("Runtime.enable")
+            await look(tab, "wide")
+            await drive(tab)
+            await look(tab, "phone")
+            check("no script errors", not tab.errors, "; ".join(tab.errors[:5]))
+            pump.cancel()
+    finally:
+        chrome.terminate()
+        try:
+            chrome.wait(5)
+        except subprocess.TimeoutExpired:
+            chrome.kill()
+        shutil.rmtree(profile, ignore_errors=True)
+    print(f"\nscreenshots: {OUT}")
+    print("PAGE CHECK FAILED: " + ", ".join(failures) if failures else "page check passed")
+    sys.exit(1 if failures else 0)
+
+
+asyncio.run(main())

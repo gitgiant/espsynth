@@ -15,6 +15,7 @@ import argparse
 import base64
 import gzip
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -111,6 +112,11 @@ def flash_ota(host):
 
 def render(extra):
     compiler = next((c for c in (["g++"], ["clang++"], ["zig", "c++"]) if shutil.which(c[0])), None)
+    if not compiler:
+        # winget puts zig here; a shell opened before the install does not have it on PATH yet
+        zig = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Links" / "zig.exe"
+        if zig.is_file():
+            compiler = [str(zig), "c++"]
     if not compiler:
         sys.exit("No C++ compiler found on this PC (looked for g++, clang++ and zig).")
     out = ROOT / "tools" / "out"
