@@ -22,6 +22,16 @@ static const int CLIENTS = WEBSOCKETS_SERVER_CLIENT_MAX;
 static uint8_t heldBy[CLIENTS][CHANNELS][16];
 static uint8_t bentBy[CLIENTS];   // a bit per channel whose pitch bend this page moved
 static int scopeClient = -1;      // the page waiting for a snapshot of the output
+static uint8_t silentBy;          // a bit per page that asked for silence at the amp (tests)
+
+// Silence at the amp lasts while any page that asked for it is still connected.
+static void setSilent(int client, bool on) {
+  const uint8_t was = silentBy;
+  if (on) silentBy |= 1 << client; else silentBy &= ~(1 << client);
+  if (!was == !silentBy) return;
+  audioSilent(silentBy != 0);
+  Serial.println(silentBy ? "Silent: a test is running" : "Sound back on");
+}
 
 static void releaseClient(int client) {
   for (int ch = 0; ch < CHANNELS; ch++) {
@@ -30,6 +40,7 @@ static void releaseClient(int client) {
   }
   memset(heldBy[client], 0, sizeof(heldBy[client]));
   bentBy[client] = 0;
+  setSilent(client, false);
 }
 
 static void sendToOthers(const uint8_t *msg, size_t len, int exceptClient) {
@@ -101,7 +112,7 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
   if (type == WStype_DISCONNECTED) { releaseClient(client); return; }   // no stuck notes
   if (type != WStype_BIN || len < 1) return;
   const int ch = len >= 2 ? p[1] : 0;
-  if (p[0] != MSG_PANIC && ch >= CHANNELS) return;
+  if (p[0] != MSG_PANIC && p[0] != MSG_SILENT && ch >= CHANNELS) return;
   switch (p[0]) {
     case MSG_NOTE_ON:
       if (len >= 4) {
@@ -147,6 +158,14 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
     case MSG_SCOPE:
       scopeClient = client;
       engine.scopeStart();
+      break;
+    case MSG_SILENT:
+      if (len >= 2) {
+        const bool was = silentBy != 0;
+        setSilent(client, p[1] != 0);
+        // Everyone is told when it changes; the page that asked always gets an answer.
+        sendNotice(was != (silentBy != 0) ? -1 : client, silentBy ? "Silent: a test is running" : "Sound back on");
+      }
       break;
     case MSG_PATCH_SAVE:
     case MSG_PATCH_LOAD:

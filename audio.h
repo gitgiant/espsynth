@@ -12,6 +12,9 @@ struct Meter {
 
 void audioStart();
 bool audioMeter(Meter &m);     // true when a new reading is ready (about 10 a second)
+// Silence at the amp only: the engine renders as usual, so snapshots, meters and the CPU
+// figures are the same as when it is heard. For tests that should not make a sound.
+void audioSilent(bool on);
 void audioMute(bool mute);     // fade the output out (or back in), e.g. while new firmware is written
 
 // Writing to flash stops both cores for longer than the audio buffer lasts. Wrap a write in

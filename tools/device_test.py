@@ -1,20 +1,23 @@
-"""Checks a running synth over the network. It plays notes out loud.
+"""Checks a running synth over the network. Silent: for as long as it runs, the board sends
+silence to the amp while the engine works as usual, so nothing is heard and the figures are
+the same as when it plays.
 
     python tools/device_test.py [host]              the checks (about a minute)
     python tools/device_test.py [host] --soak 600   then hold 16 three-oscillator voices for that
                                                     many seconds and report CPU and dropouts
+    python tools/device_test.py [host] --loud       the same, out loud
 
 host defaults to synth.local. Needs: pip install websockets numpy
-The sound checks ask the board for a snapshot of its output and measure it, so they work
-with nobody listening.
+The sound checks ask the board for a snapshot of its output and measure it.
 """
 import asyncio, gzip, re, struct, sys, urllib.error, urllib.request
 from pathlib import Path
 import numpy as np
 import websockets
 
-args = [a for a in sys.argv[1:] if not a.startswith("--")]
+args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith("--") and sys.argv[i - 1] != "--soak"]
 HOST = args[0] if args else "synth.local"
+LOUD = "--loud" in sys.argv
 SOAK = int(sys.argv[sys.argv.index("--soak") + 1]) if "--soak" in sys.argv else 0
 NAMES = re.findall(r"^[PMG]\(\s*(\w+)", (Path(__file__).resolve().parent.parent / "src/engine/param_list.h").read_text(), re.M)
 ID = {n: i for i, n in enumerate(NAMES)}
@@ -233,8 +236,16 @@ async def main():
 
     print("Connect")
     a, hello, states, patches = await connect()
+    if not LOUD:
+        # Before any note. The silence belongs to connection A and ends when this script does,
+        # even if it is stopped half way.
+        if hello[1] < 3:
+            sys.exit("This board's firmware is too old to test silently. Flash it first, or add --loud.")
+        await a.send(bytes([7, 1]))
+        await recv_until(a, 0x83)
+        print("        silent: the amp gets nothing until this script ends")
     b, _, _, _ = await connect()
-    check("hello: protocol 2, parameter count, 8 channels", list(hello[1:4]) == [2, len(NAMES), CHANNELS], str(list(hello)))
+    check("hello: protocol 3, parameter count, 8 channels", list(hello[1:4]) == [3, len(NAMES), CHANNELS], str(list(hello)))
     print("        channel 1:", states[0])
     print("        saved patches:", patches)
     before = states

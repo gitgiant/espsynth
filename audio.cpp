@@ -12,6 +12,7 @@ Engine engine;
 static i2s_chan_handle_t tx;
 static QueueHandle_t meterQueue;
 static volatile uint32_t dropouts = 0;
+static volatile bool silent = false;
 
 // Called by the I2S driver when it had to send a buffer that we had not refilled in time.
 static bool IRAM_ATTR onLate(i2s_chan_handle_t, i2s_event_data_t *, void *) {
@@ -22,8 +23,22 @@ static bool IRAM_ATTR onLate(i2s_chan_handle_t, i2s_event_data_t *, void *) {
 static void audioTask(void *) {
   static int16_t out[FRAMES * 2];
   int sinceMeter = 0;
+  int ampNow = FRAMES;   // how much of the sound reaches the amp, 0..FRAMES (see audioSilent)
   for (;;) {
     engine.render(out, FRAMES);
+    // Silent mode: what was rendered is thrown away here, after the engine's snapshot and
+    // meters have seen it. Going in and out takes one buffer (1.5 ms), so there is no click.
+    const int ampTarget = silent ? 0 : FRAMES;
+    if (ampNow != ampTarget) {
+      const int step = ampTarget > ampNow ? 1 : -1;
+      for (int i = 0; i < FRAMES; i++) {
+        ampNow += step;
+        out[2 * i] = (int16_t)((int32_t)out[2 * i] * ampNow / FRAMES);
+        out[2 * i + 1] = (int16_t)((int32_t)out[2 * i + 1] * ampNow / FRAMES);
+      }
+    } else if (!ampNow) {
+      memset(out, 0, sizeof(out));
+    }
     size_t written;
     i2s_channel_write(tx, out, sizeof(out), &written, portMAX_DELAY);
     if ((sinceMeter += FRAMES) >= SR / 10) {
@@ -63,6 +78,7 @@ void audioStart() {
 }
 
 bool audioMeter(Meter &m) { return xQueueReceive(meterQueue, &m, 0) == pdTRUE; }
+void audioSilent(bool on) { silent = on; }
 void audioMute(bool mute) { engine.setMuted(mute); }
 
 static uint32_t dropoutsBefore;

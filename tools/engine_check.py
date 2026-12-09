@@ -71,13 +71,18 @@ def hz_of(note):
 
 def pluck():
     print("Pluck")
-    worst = 0
+    worst = left = 0
     for note in (28, 40, 52, 64, 76, 88, 100):
         for damp in (0.0, 0.3, 1.0):
             x = render(note, mode=2, plDamp=damp, plDecay=0.9)
-            off = cents(loudest(part(x, 0.1, 0.6)) / round(loudest(part(x, 0.1, 0.6)) / hz_of(note)), hz_of(note))
+            # Measured over the first 25 cycles or so: a damped high string is gone after that.
+            f = loudest(part(x, 0.02, min(0.6, max(0.1, 25 / hz_of(note)))))
+            off = cents(f / max(round(f / hz_of(note)), 1), hz_of(note))
             worst = max(worst, abs(off))
+            # Once it has faded there must be nothing left, in particular no steady offset.
+            left = max(left, abs(float(np.mean(part(x, 1.2, 0.3)))))
     check("in tune from E1 to E7 at any damping", worst < 3, f"worst {worst:.1f} cents")
+    check("no steady offset is left on the string", left < 0.0005, f"{left:.5f}")
     x = render(64, mode=2, o1Oct=3, o1Semi=0.5 + 7 / 24)
     f = loudest(part(x, 0.1, 0.6))
     check("oscillator 1's octave and semitone tune the string", abs(cents(f / round(f / hz_of(83)), hz_of(83))) < 3, f"{f:.1f} Hz")

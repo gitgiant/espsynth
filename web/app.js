@@ -1,6 +1,6 @@
 // The synth's page. PARAMS (the parameter table) is put in front of this file by
 // tools/build.py, straight from src/engine/param_list.h. Messages mirror protocol.h.
-const PROTOCOL = 2;
+const PROTOCOL = 3;
 const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12,
              HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, METER:0x90, SCOPE_DATA:0x91};
 const CHANNELS = 8;

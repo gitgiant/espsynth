@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 
-const uint8_t PROTOCOL_VERSION = 2;
+const uint8_t PROTOCOL_VERSION = 3;
 
 enum : uint8_t {
   // page -> board
@@ -16,6 +16,9 @@ enum : uint8_t {
   MSG_BEND         = 0x04,  // channel, int16 (-8192..8191 = -2..+2 semitones)
   MSG_PANIC        = 0x05,  // all notes off, every channel
   MSG_SCOPE        = 0x06,  // ask for a snapshot of the output (answered with MSG_SCOPE_DATA)
+  MSG_SILENT       = 0x07,  // 1 or 0: send silence to the amp while everything else carries on (snapshots,
+                            //   meters and CPU load are as if it played). For tests. It lasts until the
+                            //   page that asked says 0 or disconnects.
   MSG_PATCH_SAVE   = 0x10,  // channel, then the patch name: save that channel's patch
   MSG_PATCH_LOAD   = 0x11,  // channel, then the patch name: load it into that channel
   MSG_PATCH_DELETE = 0x12,  // 0, then the patch name

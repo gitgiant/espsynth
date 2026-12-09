@@ -90,6 +90,7 @@ class Engine {
     float *ks = nullptr;
     int ksPos = 0, ksFill = 0;
     float ksIn1 = 0, ksOut1 = 0, ksPrev = 0, ksPick = 0, ksKeep = 0;
+    float ksMean = 0, ksTone = 1;               // the pick noise's average (left out), and the pick filter it was worked out for
     uint32_t started = 0;
   };
   struct Event { uint8_t type, ch, a, b; };

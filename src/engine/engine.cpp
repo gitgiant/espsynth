@@ -218,6 +218,18 @@ void Engine::startNote(uint8_t ch, uint8_t note, uint8_t velocity) {
     v->ksFill = cycle < 2 ? 2 : cycle >= KS_LEN ? KS_LEN - 1 : cycle;
     v->ksKeep = expf(-6.9f / (c.plDecay * hz));
     v->ksIn1 = v->ksOut1 = v->ksPrev = v->ksPick = 0;
+    // The pick's noise must add up to nothing. Whatever it adds up to goes round the string as
+    // a steady offset that no damping takes away, and stays long after the note has faded. So
+    // the same noise is run through once here to find its average, which is then left out.
+    uint32_t n = v->noise;
+    float pick = 0, sum = 0;
+    for (int i = 0; i < v->ksFill; i++) {
+      n = n * 1664525u + 1013904223u;
+      pick += c.plTone * ((float)(int32_t)n * (1.0f / 2147483648.0f) - pick);
+      sum += pick;
+    }
+    v->ksMean = sum / v->ksFill;
+    v->ksTone = c.plTone;
   }
   v->started = ++noteCounter;
 }
@@ -769,14 +781,14 @@ ENGINE_HOT void Engine::pluckSource(Voice &v, const ChanCoefs &c, float base, fl
   int w = v.ksPos, fill = v.ksFill;
   float in1 = v.ksIn1, out1 = v.ksOut1, prev = v.ksPrev, pick = v.ksPick;
   uint32_t x = v.noise;
-  const float keep = v.ksKeep, tone = c.plTone, gain = c.plGain;
+  const float keep = v.ksKeep, tone = v.ksTone, gain = c.plGain, mean = v.ksMean;
   for (int i = 0; i < BLOCK; i++) {
     float in = 0, burst = 0;
     if (fill > 0) {
       fill--;
       x = x * 1664525u + 1013904223u;
       pick += tone * ((float)(int32_t)x * (1.0f / 2147483648.0f) - pick);
-      burst = pick * gain;
+      burst = (pick - mean) * gain;
     } else {
       in = buf[(w - n) & (KS_LEN - 1)];
     }

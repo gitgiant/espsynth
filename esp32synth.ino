@@ -86,10 +86,13 @@ void setup() {
   MDNS.addService("http", "tcp", 80);
   webStart();
 
-  // Startup chime so you know it's ready.
-  for (int n : {60, 64, 67}) { engine.noteOn(0, n, 90); delay(120); }
-  delay(250);
-  engine.allNotesOff();
+  // Startup chime so you know it's ready. Not after a restart the board did itself (a Wi-Fi
+  // firmware update), so that flashing and testing make no sound.
+  if (esp_reset_reason() != ESP_RST_SW) {
+    for (int n : {60, 64, 67}) { engine.noteOn(0, n, 90); delay(120); }
+    delay(250);
+    engine.allNotesOff();
+  }
   Serial.printf("Free internal memory: %u KB (lowest so far %u KB)\n", (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getMinFreeHeap() / 1024));
 }
 
