@@ -1,4 +1,4 @@
-// ESP32-S3 web synth: 8 channels sharing 16 voices, played from a web page and over MIDI.
+// ESP32-S3 web synth: 8 channels sharing 24 voices and a pattern sequencer, played from a web page and over MIDI.
 // Open http://synth.local (or the IP printed on serial) on a device on the same Wi-Fi.
 //
 // Files:

@@ -5,8 +5,10 @@
 #include "audio.h"
 
 static const char *STATE_FILE = "/state.txt", *STATE_TMP = "/state.tmp", *PATCH_DIR = "/patches";
+static const char *SONG_FILE = "/song.bin", *SONG_TMP = "/song.tmp";
+static const char SONG_MAGIC[8] = {'S', 'Y', 'N', 'S', 'O', 'N', 'G', '1'};
 static bool mounted = false;
-static uint32_t savedChanges = 0;
+static uint32_t savedChanges = 0, savedSong = 0;
 
 static String patchPath(const String &name) { return String(PATCH_DIR) + "/" + name + ".txt"; }
 
@@ -32,17 +34,21 @@ static void appendParams(String &text, int ch, ParamScope scope, bool changedOnl
 
 // Writes a whole file with the sound faded out, because a flash write stops the audio.
 // It goes to a second file first, so a power cut cannot leave half a file behind.
+static bool writeFile(const char *path, const char *tmpPath, const uint8_t *data, size_t len);
 static bool writeFile(const char *path, const char *tmpPath, const String &text) {
+  return writeFile(path, tmpPath, (const uint8_t *)text.c_str(), text.length());
+}
+static bool writeFile(const char *path, const char *tmpPath, const uint8_t *data, size_t len) {
   if (!mounted) return false;
   const uint32_t t0 = millis();
   audioQuietBegin();
   File f = LittleFS.open(tmpPath, "w", true);
-  bool ok = f && f.print(text) == text.length();
+  bool ok = f && f.write(data, len) == len;
   if (f) f.close();
   if (ok) ok = LittleFS.rename(tmpPath, path);
   const uint32_t late = audioQuietEnd();
   Serial.printf("%s: %u bytes %s in %u ms, %u late audio buffers (hidden by the fade)\n", path,
-                (unsigned)text.length(), ok ? "written" : "NOT written", (unsigned)(millis() - t0), (unsigned)late);
+                (unsigned)len, ok ? "written" : "NOT written", (unsigned)(millis() - t0), (unsigned)late);
   return ok;
 }
 
@@ -94,6 +100,50 @@ static bool saveState() {
   return ok;
 }
 
+// The patterns: "SYNSONG1", the number of patterns, then for each: uint16 length in ticks,
+// uint16 note count, the notes (10 bytes each, as on the wire). About 20 bytes when empty.
+static bool saveSong() {
+  std::vector<uint8_t> data(SONG_MAGIC, SONG_MAGIC + 8);
+  data.push_back(Song::PATTERNS);
+  for (int p = 0; p < Song::PATTERNS; p++) {
+    const Song::Buf &b = engine.song.get(p);
+    const uint8_t *head = (const uint8_t *)&b;   // len, count
+    data.insert(data.end(), head, head + 4);
+    const uint8_t *notes = (const uint8_t *)b.notes;
+    data.insert(data.end(), notes, notes + b.count * sizeof(SeqNote));
+  }
+  const uint32_t count = engine.song.changes();
+  const bool ok = writeFile(SONG_FILE, SONG_TMP, data.data(), data.size());
+  savedSong = count;
+  return ok;
+}
+
+static void loadSong() {
+  if (!LittleFS.exists(SONG_FILE)) return;
+  File f = LittleFS.open(SONG_FILE, "r");
+  char magic[8];
+  uint8_t patterns = 0;
+  if (!f || f.read((uint8_t *)magic, 8) != 8 || memcmp(magic, SONG_MAGIC, 8) || f.read(&patterns, 1) != 1) {
+    Serial.println("song.bin is not a song file; left alone");
+    return;
+  }
+  std::vector<Song::Op> ops;
+  int notes = 0;
+  for (int p = 0; p < patterns; p++) {
+    uint16_t head[2];
+    if (f.read((uint8_t *)head, 4) != 4) break;
+    ops.resize(head[1]);
+    bool whole = true;
+    for (auto &op : ops) { op.add = 1; whole = whole && f.read((uint8_t *)&op.n, sizeof(SeqNote)) == sizeof(SeqNote); }
+    if (!whole || p >= Song::PATTERNS) break;
+    engine.song.setLength(p, head[0] / Song::BAR);
+    engine.song.edit(p, ops.data(), ops.size());
+    notes += ops.size();
+  }
+  f.close();
+  Serial.printf("Patterns loaded from flash: %d notes\n", notes);
+}
+
 void storeStart() {
   mounted = LittleFS.begin(true);   // true: format the partition the first time
   if (!mounted) { Serial.println("LittleFS did not mount: nothing can be saved"); return; }
@@ -103,20 +153,22 @@ void storeStart() {
     applyText(text, 0, 0xFF, true);
     Serial.println("Settings loaded from flash");
   }
+  loadSong();
   savedChanges = engine.changes();
+  savedSong = engine.song.changes();
   Serial.printf("LittleFS: %u KB used of %u KB\n", (unsigned)(LittleFS.usedBytes() / 1024), (unsigned)(LittleFS.totalBytes() / 1024));
 }
 
-// Saves the settings once they have been left alone for 3 s and the synth has been silent
-// for 3 s, so the write never interrupts playing.
+// Saves the settings and the patterns once they have been left alone for 3 s and the synth has
+// been silent (and stopped) for 3 s, so the write never interrupts playing.
 void storeLoop() {
-  static uint32_t seenChanges = 0, lastChange = 0, lastSound = 0;
-  const uint32_t now = millis(), count = engine.changes();
-  if (count != seenChanges) { seenChanges = count; lastChange = now; }
-  if (!engine.quiet()) lastSound = now;
-  if (mounted && count != savedChanges && now - lastChange > 3000 && now - lastSound > 3000) {
-    saveState();
-  }
+  static uint32_t seenChanges = 0, seenSong = 0, lastChange = 0, lastSound = 0;
+  const uint32_t now = millis(), count = engine.changes(), song = engine.song.changes();
+  if (count != seenChanges || song != seenSong) { seenChanges = count; seenSong = song; lastChange = now; }
+  if (!engine.quiet() || engine.playing()) lastSound = now;
+  if (!mounted || now - lastChange <= 3000 || now - lastSound <= 3000) return;
+  if (count != savedChanges) saveState();
+  if (song != savedSong) saveSong();
 }
 
 bool storeSavePatch(int ch, const String &name) {

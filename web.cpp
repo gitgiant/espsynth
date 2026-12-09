@@ -78,12 +78,49 @@ static void sendNotice(int client, const String &text, bool problem = false) {
   if (client < 0) ws.broadcastBIN(msg, 2 + n); else ws.sendBIN(client, msg, 2 + n);
 }
 
-// A page that connects gets the protocol version, the board's current settings and the patch list.
+// One pattern's notes, in parts of at most 200 (2 KB each), to one page or to all (client = -1).
+static void sendPattern(int client, int pattern) {
+  static uint8_t msg[5 + 200 * sizeof(SeqNote)];
+  const Song::Buf &b = engine.song.get(pattern);
+  int at = 0;
+  do {
+    const int n = min(200, b.count - at);
+    msg[0] = MSG_PATTERN;
+    msg[1] = pattern;
+    memcpy(msg + 2, &b.len, 2);
+    msg[4] = (at == 0 ? 1 : 0) | (at + n >= b.count ? 2 : 0);
+    memcpy(msg + 5, b.notes + at, n * sizeof(SeqNote));
+    if (client < 0) ws.broadcastBIN(msg, 5 + n * sizeof(SeqNote)); else ws.sendBIN(client, msg, 5 + n * sizeof(SeqNote));
+    at += n;
+  } while (at < b.count);
+}
+
+// A page that connects gets the protocol version, the board's current settings, the patch list
+// and the patterns. (Where the sequencer is comes with the next meter, in MSG_PLAYHEAD.)
 static void sendState(uint8_t client) {
   const uint8_t hello[] = {MSG_HELLO, PROTOCOL_VERSION, PARAM_COUNT, CHANNELS};
   ws.sendBIN(client, hello, sizeof(hello));
   for (int ch = 0; ch < CHANNELS; ch++) sendChannel(client, ch);
   sendPatchList(client);
+  for (int p = 0; p < Song::PATTERNS; p++) sendPattern(client, p);
+}
+
+// A pattern edit: applied in parts of up to 128 changes, then passed on to the other pages as it came.
+// If the board refuses one (the pattern is full), every page gets the pattern as it really is.
+static void onSeqEdit(uint8_t client, uint8_t *p, size_t len) {
+  static Song::Op ops[128];
+  const int pattern = p[1];
+  if (pattern >= Song::PATTERNS) return;
+  bool ok = true;
+  int n = 0;
+  for (size_t at = 2; at + 11 <= len; at += 11) {
+    ops[n].add = p[at];
+    memcpy(&ops[n].n, p + at + 1, sizeof(SeqNote));
+    if (++n == 128 || at + 22 > len) { ok = engine.song.edit(pattern, ops, n) && ok; n = 0; }
+  }
+  if (ok) { sendToOthers(p, len, client); return; }
+  sendNotice(client, "Pattern " + String(pattern + 1) + " is full (" + String(Song::MAX_NOTES) + " notes)", true);
+  sendPattern(-1, pattern);
 }
 
 static void onPatchMessage(uint8_t client, uint8_t *p, size_t len) {
@@ -112,7 +149,8 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
   if (type == WStype_DISCONNECTED) { releaseClient(client); return; }   // no stuck notes
   if (type != WStype_BIN || len < 1) return;
   const int ch = len >= 2 ? p[1] : 0;
-  if (p[0] != MSG_PANIC && p[0] != MSG_SILENT && ch >= CHANNELS) return;
+  // Byte 1 is a channel, except in these.
+  if (p[0] != MSG_PANIC && p[0] != MSG_SILENT && (p[0] & 0xF0) != 0x20 && ch >= CHANNELS) return;
   switch (p[0]) {
     case MSG_NOTE_ON:
       if (len >= 4) {
@@ -150,7 +188,21 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
         engine.setBend(ch, constrain(bend, -8192, 8191) / 8192.0f * 2.0f);
       }
       break;
+    case MSG_SEQ_EDIT:
+      if (len >= 2) onSeqEdit(client, p, len);
+      break;
+    case MSG_SEQ_LENGTH:
+      if (len >= 3 && p[1] < Song::PATTERNS && engine.song.setLength(p[1], p[2])) sendToOthers(p, 3, client);
+      break;
+    case MSG_TRANSPORT:
+      if (len >= 3 && p[2] < Song::PATTERNS) {
+        if (p[1] == 0) engine.seqStop();
+        else if (p[1] == 1) engine.seqPlay(p[2], len >= 5 ? p[3] | p[4] << 8 : 0);
+        else engine.seqPattern(p[2]);
+      }
+      break;
     case MSG_PANIC:
+      engine.seqStop();
       engine.allNotesOff();
       for (int c = 0; c < CHANNELS; c++) engine.setBend(c, 0);
       memset(heldBy, 0, sizeof(heldBy));
@@ -189,6 +241,20 @@ static void sendMeter() {
   const uint16_t more[2] = {pct(m.stats.inserts), pct(m.stats.second)};
   memcpy(msg + 15 + CHANNELS, more, 4);
   ws.broadcastBIN(msg, sizeof(msg));
+
+  // The playhead: with every meter while playing; when stopped, once a second, or at once when the
+  // transport or the pattern changed (less to send to a page that is slow to read).
+  static uint8_t quietCount = 0, lastPattern = 255;
+  static bool lastPlaying = false;
+  const bool changed = m.stats.playing != lastPlaying || m.stats.pattern != lastPattern;
+  lastPlaying = m.stats.playing;
+  lastPattern = m.stats.pattern;
+  if (!m.stats.playing && !changed && ++quietCount < 10) return;
+  quietCount = 0;
+  uint8_t head[19] = {MSG_PLAYHEAD, m.stats.playing, m.stats.pattern};
+  const uint32_t seq[4] = {m.stats.tick16, m.stats.playTicks, m.stats.playSamples, m.stats.seqNotes};
+  memcpy(head + 3, seq, 16);
+  ws.broadcastBIN(head, sizeof(head));
 }
 
 static void sendScope() {

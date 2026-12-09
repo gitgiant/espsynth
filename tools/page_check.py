@@ -5,7 +5,9 @@
 It clicks every Synth page, every preset (on channel 8, which it puts back to defaults
 afterwards), changes a matrix slot, reloads to see that the board kept the change, and saves
 screenshots to tools/out/page_*.png. It reports script errors and anything wider than the screen.
-Presets are sent but no notes are played. Needs Chrome and: pip install websockets
+Presets are sent but no notes are played. The piano roll check draws, moves, stretches and
+deletes a note in pattern 16 on channel 8 with the mouse; the notes it previews are silent (the
+page asks the board for silence first). Needs Chrome and: pip install websockets
 """
 import asyncio, base64, json, os, shutil, subprocess, sys, tempfile, urllib.request
 from pathlib import Path
@@ -116,7 +118,72 @@ async def look(tab, size):
     if await tab.js("(m => m.scrollHeight > m.clientHeight + 4)(document.querySelector('main'))"):
         await tab.js("(m => m.scrollTop = m.scrollHeight)(document.querySelector('main'))")
         await tab.shot(f"{size}_mixer_end")
+    await tab.js("document.getElementById('tabRoll').click()")
+    await asyncio.sleep(0.3)
+    bad = await tab.js(TOO_WIDE)
+    check(f"{size}: piano roll has nothing wider than the screen", not bad, bad)
+    wh = await tab.js("[canvas.clientWidth, canvas.clientHeight, innerWidth]")
+    check(f"{size}: the piano roll gets most of the screen", wh[0] > 0.85 * wh[2] - 40 and wh[1] > 280, f"{wh[0]} x {wh[1]}")
+    await tab.shot(f"{size}_roll")
     await tab.js("document.getElementById('tabSynth').click()")
+
+
+async def mouse(tab, kind, x, y, button="left"):
+    await tab.call("Input.dispatchMouseEvent", type=kind, x=x, y=y, button=button, buttons={"left": 1, "right": 2}[button] if kind != "mouseReleased" else 0,
+                   clickCount=1 if kind != "mouseMoved" else 0)
+
+
+async def roll(tab):
+    """The piano roll with a mouse, in pattern 16 on channel 8, silent."""
+    await tab.js("send(Uint8Array.of(7, 1))")       # silence at the amp while this page is connected
+    was = await tab.js("PAT")
+    await tab.js("document.getElementById('tabRoll').click(); selectChannel(7); showPattern(15); transport(2, 15); patPickedAt = performance.now()")
+    saved = await tab.js("JSON.stringify([...patterns[15].notes.values()].filter(n => n.ch === 7))")
+    await tab.js("edit([...patterns[15].notes.values()].filter(n => n.ch === 7).map(n => ({add: 0, n})))")
+    await tab.js("tool = 'draw'; snap = 24; newLen = 24; view.x = 0; view.ppt = 1; view.top = 72; paint()")
+    left, top = await tab.js("(r => [r.left, r.top])(canvas.getBoundingClientRect())")
+    at = lambda tick, key: tab.js(f"[tickX({tick}) + {left}, keyY({key}) + {top} + view.rowH / 2]")
+    mine = "JSON.stringify([...patterns[15].notes.values()].filter(n => n.ch === 7).map(n => [n.start, n.len, n.key]))"
+    x, y = await at(100, 60)
+    await mouse(tab, "mousePressed", x, y)
+    await mouse(tab, "mouseReleased", x, y)
+    got = await tab.js(mine)
+    check("roll: a click adds a note, on the snap", got == "[[96,24,60]]", got)
+    x, y = await at(104, 60)
+    x2, y2 = await at(200, 62)
+    await mouse(tab, "mousePressed", x, y)
+    for i in range(1, 6):
+        await mouse(tab, "mouseMoved", x + (x2 - x) * i / 5, y + (y2 - y) * i / 5)
+    await mouse(tab, "mouseReleased", x2, y2)
+    got = await tab.js(mine)
+    check("roll: dragging moves it (a beat later, two keys up)", got == "[[192,24,62]]", got)
+    x, y = await at(214, 62)                         # its right end
+    x2, _ = await at(264, 62)
+    await mouse(tab, "mousePressed", x, y)
+    for i in range(1, 6):
+        await mouse(tab, "mouseMoved", x + (x2 - x) * i / 5, y)
+    await mouse(tab, "mouseReleased", x2, y)
+    got = await tab.js(mine)
+    check("roll: dragging its end stretches it", got == "[[192,72,62]]", got)
+    await asyncio.sleep(0.5)
+    await tab.call("Page.reload")
+    await tab.wait("document.getElementById('meter')?.textContent.startsWith('CPU')")
+    await asyncio.sleep(0.5)
+    got = await tab.js(mine)
+    check("roll: the board kept the note across a reload", got == "[[192,72,62]]", got)
+    await tab.js("send(Uint8Array.of(7, 1)); document.getElementById('tabRoll').click(); selectChannel(7); showPattern(15); "
+                 "patPickedAt = performance.now(); view.x = 0; view.ppt = 1; view.top = 72; paint()")
+    left, top = await tab.js("(r => [r.left, r.top])(canvas.getBoundingClientRect())")
+    x, y = await at(200, 62)
+    await mouse(tab, "mousePressed", x, y, "right")
+    await mouse(tab, "mouseReleased", x, y, "right")
+    got = await tab.js(mine)
+    check("roll: a right click deletes it", got == "[]", got)
+    await tab.shot("wide_roll_used")
+    # Put back what was there, and the pattern the board had.
+    await tab.js(f"edit({saved}.map(n => ({{add: 1, n}}))); showPattern({was}); transport(2, {was})")
+    await asyncio.sleep(0.5)
+    await tab.js("selectChannel(0); document.getElementById('tabSynth').click()")
 
 
 async def drive(tab):
@@ -198,6 +265,7 @@ async def main():
             await tab.call("Runtime.enable")
             await look(tab, "wide")
             await drive(tab)
+            await roll(tab)
             await look(tab, "phone")
             check("no script errors", not tab.errors, "; ".join(tab.errors[:5]))
             pump.cancel()

@@ -10,6 +10,13 @@
 // this to measure the page's presets. The knobs get a quarter of a second to settle before the
 // recording starts.
 // helper=1 renders the voices on two threads, as the board does on its two cores.
+//
+// The sequencer: pattern=FILE loads pattern 1 from a text file (a line "bars N", then a line
+// "start length channel key velocity" per note, in ticks, 96 to a beat, channels from 1) and plays
+// it from the start instead of the phrase. bpm=137.5 sets the tempo. edit=FILE with edit_at=seconds
+// changes the pattern while it plays: lines "+ start length channel key velocity" add a note,
+// "- start channel key" delete one, "bars N" sets the length. stop_at=seconds stops the transport.
+// At the end it prints the sequencer's figures ("seq: ...").
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -19,9 +26,36 @@
 #include <vector>
 #include "../src/engine/engine.cpp"
 #include "../src/engine/params.cpp"
+#include "../src/engine/song.cpp"
 #include "../src/engine/wavetables.cpp"
 
 static Engine engine;
+
+// Reads a pattern or edit file (see the top of this file) and applies it to pattern 1.
+static void loadPattern(const char *path, bool isEdit) {
+  FILE *f = fopen(path, "r");
+  if (!f) { perror(path); exit(1); }
+  std::vector<Song::Op> ops;
+  char line[128];
+  while (fgets(line, sizeof line, f)) {
+    int a, b, c, d, e, bars;
+    char sign;
+    SeqNote n{};
+    if (sscanf(line, " bars %d", &bars) == 1) { engine.song.setLength(0, bars); continue; }
+    if (isEdit && sscanf(line, " %c %d %d %d %d %d", &sign, &a, &b, &c, &d, &e) == 6 && sign == '+') {
+      n = {(uint16_t)a, (uint16_t)b, (uint8_t)(c - 1), (uint8_t)d, (uint8_t)e, 0, 0, 0};
+      ops.push_back({1, n});
+    } else if (isEdit && sscanf(line, " %c %d %d %d", &sign, &a, &c, &d) == 4 && sign == '-') {
+      n.start = (uint16_t)a; n.ch = (uint8_t)(c - 1); n.key = (uint8_t)d;
+      ops.push_back({0, n});
+    } else if (!isEdit && sscanf(line, " %d %d %d %d %d", &a, &b, &c, &d, &e) == 5) {
+      n = {(uint16_t)a, (uint16_t)b, (uint8_t)(c - 1), (uint8_t)d, (uint8_t)e, 0, 0, 0};
+      ops.push_back({1, n});
+    }
+  }
+  fclose(f);
+  if (!engine.song.edit(0, ops.data(), (int)ops.size())) { fprintf(stderr, "%s: too many notes\n", path); exit(1); }
+}
 static std::atomic<bool> helperWanted{false}, helperStop{false};
 
 static void writeWav(const char *path, const std::vector<int16_t> &pcm, int sr) {
@@ -44,8 +78,12 @@ int main(int argc, char **argv) {
   int oneNote = -1, vel = 100;
   float hold = 0.5f, seconds = 5.0f, again = 0;
   bool useHelper = false;
+  const char *patternFile = nullptr, *editFile = nullptr;
+  float editAt = -1, stopAt = -1;
   for (int i = 1; i < argc; i++) {
     char name[32]; float value;
+    if (!strncmp(argv[i], "pattern=", 8)) { patternFile = argv[i] + 8; continue; }
+    if (!strncmp(argv[i], "edit=", 5)) { editFile = argv[i] + 5; continue; }
     if (sscanf(argv[i], "%31[^=]=%f", name, &value) == 2) {
       if (!strcmp(name, "note")) { oneNote = (int)value; if (seconds == 5.0f) seconds = 2.0f; continue; }
       if (!strcmp(name, "hold")) { hold = value; continue; }
@@ -53,6 +91,13 @@ int main(int argc, char **argv) {
       if (!strcmp(name, "vel")) { vel = (int)value; continue; }
       if (!strcmp(name, "again")) { again = value; continue; }
       if (!strcmp(name, "helper")) { useHelper = value != 0; continue; }
+      if (!strcmp(name, "edit_at")) { editAt = value; continue; }
+      if (!strcmp(name, "stop_at")) { stopAt = value; continue; }
+      if (!strcmp(name, "bpm")) {
+        const ParamInfo &t = PARAM_INFO[P_tempo];
+        engine.setParam(0, P_tempo, (value - t.lo) / (t.hi - t.lo));
+        continue;
+      }
       int id = paramByName(name);
       if (id < 0) { fprintf(stderr, "unknown parameter %s\n", name); return 1; }
       for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) engine.setParam(ch, id, value);
@@ -68,7 +113,8 @@ int main(int argc, char **argv) {
   };
   const Step single[] = {{0.0f, oneNote, vel}, {hold, oneNote, 0}, {again, oneNote, vel}, {again + hold, oneNote, 0}};
   const Step *steps = oneNote >= 0 ? single : phrase;
-  const size_t stepCount = oneNote >= 0 ? (again > 0 ? 4 : 2) : sizeof(phrase) / sizeof(phrase[0]);
+  size_t stepCount = oneNote >= 0 ? (again > 0 ? 4 : 2) : sizeof(phrase) / sizeof(phrase[0]);
+  if (patternFile) { loadPattern(patternFile, false); stepCount = 0; }
 
   // The second audio thread. It spins while it waits, which is fine for a test.
   std::thread helper;
@@ -86,7 +132,10 @@ int main(int argc, char **argv) {
   size_t next = 0;
   for (int frame = 0; frame < SR / 4; frame += CHUNK) engine.render(out, CHUNK);   // the knobs glide to their settings
   const auto t0 = std::chrono::steady_clock::now();
+  if (patternFile) engine.seqPlay(0);
   for (int frame = 0; frame < seconds * SR; frame += CHUNK) {
+    if (editFile && editAt >= 0 && frame >= editAt * SR) { loadPattern(editFile, true); editAt = -1; }
+    if (stopAt >= 0 && frame >= stopAt * SR) { engine.seqStop(); stopAt = -1; }
     while (next < stepCount && steps[next].at * SR <= frame) {
       const Step &s = steps[next++];
       if (s.note < 0) engine.allNotesOff();
@@ -100,6 +149,9 @@ int main(int argc, char **argv) {
   if (useHelper) { helperStop.store(true); helper.join(); }
   writeWav(path, pcm, SR);
   printf("%s: %.1f s of audio rendered in %.3f s (%.0fx real time on this PC)\n", path, seconds, took, seconds / took);
-  if (useHelper) printf("second thread: %.1f%% of the voice work\n", 100.0f * engine.takeStats().helperShare);
+  const Engine::Stats st = engine.takeStats();
+  if (useHelper) printf("second thread: %.1f%% of the voice work\n", 100.0f * st.helperShare);
+  if (patternFile) printf("seq: playing=%d notes=%u ticks=%u samples=%u tick16=%u\n", st.playing, (unsigned)st.seqNotes,
+                          (unsigned)st.playTicks, (unsigned)st.playSamples, (unsigned)st.tick16);
   return 0;
 }

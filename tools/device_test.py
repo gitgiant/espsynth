@@ -5,6 +5,8 @@ the same as when it plays.
     python tools/device_test.py [host]              the checks (about a minute)
     python tools/device_test.py [host] --soak 600   then hold 24 three-oscillator voices for that
                                                     many seconds and report CPU and dropouts
+    python tools/device_test.py [host] --seq-soak 600   then loop a pattern for that many seconds while
+                                                    moving its notes every 5 s, and check its timing
     python tools/device_test.py [host] --loud       the same, out loud
 
 host defaults to synth.local. Needs: pip install websockets numpy
@@ -15,10 +17,14 @@ from pathlib import Path
 import numpy as np
 import websockets
 
-args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith("--") and sys.argv[i - 1] != "--soak"]
+args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith("--") and sys.argv[i - 1] not in ("--soak", "--seq-soak")]
 HOST = args[0] if args else "synth.local"
 LOUD = "--loud" in sys.argv
 SOAK = int(sys.argv[sys.argv.index("--soak") + 1]) if "--soak" in sys.argv else 0
+SEQ_SOAK = int(sys.argv[sys.argv.index("--seq-soak") + 1]) if "--seq-soak" in sys.argv else 0
+RATE = 44100
+TPQ, BAR = 96, 384
+PAT = 15                       # the sequencer checks use pattern 16 and put back what was in it
 NAMES = re.findall(r"^[PMG]\(\s*(\w+)", (Path(__file__).resolve().parent.parent / "src/engine/param_list.h").read_text(), re.M)
 ID = {n: i for i, n in enumerate(NAMES)}
 CHANNELS = 8
@@ -258,8 +264,214 @@ async def sound_checks(ws):
     check("Chorus spreads a pure tone", off_harmonics_db(x, rate, A) > -30 and rms(x) > 0.02, f"{off_harmonics_db(x, rate, A):.0f} dB off the note, level {rms(x):.2f}")
 
 
+# ---- sequencer ----
+def note_bytes(start, length, ch, key, vel=100):
+    return struct.pack("<HHBBBBbb", start, length, ch, key, vel, 0, 0, 0)
+
+
+def seq_edit(pattern, adds=(), deletes=()):
+    """MSG_SEQ_EDIT: deletes (start, ch, key) first, then adds (start, length, ch, key[, vel])."""
+    body = b"".join(b"\x00" + note_bytes(st, 1, ch, key) for st, ch, key in deletes)
+    body += b"".join(b"\x01" + note_bytes(*n) for n in adds)
+    return bytes([0x20, pattern]) + body
+
+
+def notes_in(m):
+    return [struct.unpack("<HHBBBBbb", m[o:o + 10]) for o in range(5, len(m) - 9, 10)]
+
+
+def playhead(m):
+    on, pat, tick16, ticks, samples, notes = struct.unpack("<BBIIII", m[1:19])
+    return dict(on=on, pattern=pat, tick=tick16 / 65536, ticks=ticks, samples=samples, notes=notes)
+
+
+async def read_patterns(ws):
+    """Every pattern a new page is sent: {pattern: (length, notes)}."""
+    pats = {}
+    while len(pats) < 16 or not all(done for _, _, done in pats.values()):
+        m = await recv_until(ws, 0x84, 5)
+        length, flags = struct.unpack("<HB", m[2:5])
+        old = pats.get(m[1], (0, [], False))[1] if not flags & 1 else []
+        pats[m[1]] = (length, old + notes_in(m), bool(flags & 2))
+    return {p: (length, notes) for p, (length, notes, _) in pats.items()}
+
+
+async def head_now(ws):
+    await drain(ws)
+    return playhead(await recv_until(ws, 0x92))
+
+
+def tempo_knob(bpm):
+    return (bpm - 20) / 280
+
+
+async def sequencer_checks(a, b, before):
+    print("Sequencer (pattern 16, channel 8, silent patch)")
+    c = await websockets.connect(f"ws://{HOST}:81/", max_queue=None)
+    pats = await read_patterns(c)
+    await c.close()
+    check("a new page gets all 16 patterns", len(pats) == 16 and all(length % BAR == 0 for length, _ in pats.values()),
+          f"{sum(len(n) for _, n in pats.values())} notes in all")
+    was_len, was_notes = pats[PAT]
+    tempo_was = before[0]["tempo"]
+    pattern_was = (await head_now(a))["pattern"]
+    ch = 7
+    await a.send(setp(ch, **{**DRY, "release": 0, "decay": 0.5, "sustain": 1, "mute": 0, "solo": 0}))
+    # Start from an empty pattern 16, one bar long.
+    await a.send(seq_edit(PAT, deletes=[(n[0], n[2], n[3]) for n in was_notes]))
+    await a.send(bytes([0x21, PAT, 1]))
+    await drain(b)
+    # Four quarter notes, A4 C5 E5 A5.
+    four = [(i * TPQ, TPQ - 8, ch, k) for i, k in enumerate((69, 72, 76, 81))]
+    msg = seq_edit(PAT, adds=four)
+    await a.send(msg)
+    got = await recv_until(b, 0x20)
+    check("an edit reaches the other page as it was sent", got == msg)
+    await a.send(bytes([0x21, PAT, 2]))
+    got = await recv_until(b, 0x21)
+    check("a length change reaches the other page", got[1:3] == bytes([PAT, 2]))
+    c = await websockets.connect(f"ws://{HOST}:81/", max_queue=None)
+    pats = await read_patterns(c)
+    await c.close()
+    check("a new page gets the edited pattern", pats[PAT][0] == 2 * BAR and sorted(n[:4] for n in pats[PAT][1]) == sorted(four), str(pats[PAT]))
+
+    # Play it at 150 bpm (a beat is 0.4 s).
+    bpm = 150
+    await a.send(setp(0, tempo=tempo_knob(bpm)))
+    await asyncio.sleep(0.1)
+    await a.send(bytes([0x22, 1, PAT]))
+    t0 = asyncio.get_event_loop().time()
+    await asyncio.sleep(0.2)
+    h = await head_now(a)
+    check("play: the board says it plays pattern 16", h["on"] == 1 and h["pattern"] == PAT, str(h))
+    # A snapshot inside the second beat hears C5.
+    while (await head_now(a))["tick"] % (2 * BAR) > TPQ + 20:
+        await asyncio.sleep(0.05)
+    while not TPQ + 5 < (h := await head_now(a))["tick"] < TPQ + 35:   # the meter comes every 24 ticks
+        await asyncio.sleep(0.01)
+    await a.send(bytes([6]))
+    m = await recv_until(a, 0x91, 5)
+    x = np.frombuffer(m[3:], dtype="<i2").astype(float) / 30000
+    f = peaks(x, RATE)
+    check("the second beat sounds C5", len(f) >= 1 and abs(f[0][0] - 523.25) < 3, f"{[round(p[0], 1) for p in f[:3]]} Hz")
+    await asyncio.sleep(3)
+    h = await head_now(a)
+    wall = asyncio.get_event_loop().time() - t0
+    want = h["samples"] * bpm * TPQ / 60 / RATE
+    check("its clock: ticks played match samples played", abs(h["ticks"] - want) < 1.01, f"{h['ticks']} ticks against {want:.2f}")
+    check("the position in the pattern agrees with the ticks played", abs((h["ticks"] % (2 * BAR)) - h["tick"]) < 1.01, f"{h['tick']:.2f}")
+    check("its samples keep time with this PC", abs(h["samples"] / RATE - wall) < 0.35, f"{h['samples'] / RATE:.2f} s against {wall:.2f} s")
+    loops = h["ticks"] // (2 * BAR)
+    played = 4 * loops + sum(1 for n in four if n[0] <= h["ticks"] % (2 * BAR))
+    check("every note was played, once", abs(h["notes"] - played) <= 1, f"{h['notes']} notes, want {played}")
+
+    # Edits while it plays: move every note half a beat later, then make them all longer than the
+    # pattern (each is cut at the end); then stop. Nothing must be left sounding.
+    moved = [(st + 48, ln, c_, k) for st, ln, c_, k in four]
+    await a.send(seq_edit(PAT, adds=moved, deletes=[(st, c_, k) for st, _, c_, k in four]))
+    await asyncio.sleep(1.5)
+    await a.send(seq_edit(PAT, adds=[(st, 3000, c_, k) for st, _, c_, k in moved]))
+    await asyncio.sleep(1.5)
+    while not BAR + 50 < (await head_now(a))["tick"] < 2 * BAR - 150:   # in the second bar all four sound
+        await asyncio.sleep(0.05)
+    v = await voices_now(a)
+    check("long notes overlap while playing", v == 4, f"{v} voices")
+    await a.send(bytes([0x22, 0, PAT]))
+    await asyncio.sleep(0.3)
+    h = await head_now(a)
+    check("stop: the board says it stopped", h["on"] == 0)
+    check("stop: nothing is left sounding", await voices_now(a) == 0)
+
+    # A user's own note is not cut by Stop.
+    await a.send(bytes([0x22, 1, PAT]))
+    await asyncio.sleep(0.5)
+    await a.send(bytes([1, 6, 60, 100]))
+    await asyncio.sleep(0.2)
+    await a.send(bytes([0x22, 0, PAT]))
+    await asyncio.sleep(0.3)
+    check("stop leaves a note played by hand alone", await voices_now(a) == 1)
+    await a.send(bytes([2, 6, 60]))
+
+    # A full pattern: the board refuses the edit that goes past 2048 notes and sends the pattern back.
+    await drain(a)
+    many = [(i % 1024 * 12, 6, ch, 20 + i // 1024) for i in range(2100)]
+    await a.send(seq_edit(PAT, adds=many[:1050]))
+    await a.send(seq_edit(PAT, adds=many[1050:]))
+    n = await recv_until(a, 0x83, 5)
+    check("an edit past 2048 notes is refused", n[1] == 1 and b"full" in n[2:], n[2:].decode())
+    m = await recv_until(a, 0x84, 5)
+    check("... and the pattern comes back as it is", m[1] == PAT and m[4] & 1)
+
+    # Put pattern 16 and the tempo back.
+    c = await websockets.connect(f"ws://{HOST}:81/", max_queue=None)
+    now = (await read_patterns(c))[PAT][1]
+    await c.close()
+    for i in range(0, len(now), 1000):
+        await a.send(seq_edit(PAT, deletes=[(n_[0], n_[2], n_[3]) for n_ in now[i:i + 1000]]))
+    await a.send(seq_edit(PAT, adds=[n_[:5] for n_ in was_notes]))
+    await a.send(bytes([0x21, PAT, was_len // BAR]))
+    await a.send(bytes([0x22, 2, pattern_was]))
+    await a.send(setp(0, tempo=tempo_was))
+    await a.send(setp(ch, **before[ch]))
+
+
+async def seq_soak(a, seconds, before):
+    """Loops a two-bar pattern on four channels for `seconds`, moving a note every 5 s, and checks that
+    the sequencer's clock and the samples it played agree to the tick, with no dropouts."""
+    print(f"Sequencer soak: a 2-bar pattern on 4 channels at 133 bpm for {seconds} s, a note moved every 5 s")
+    bpm = 133
+    await a.send(setp(0, tempo=tempo_knob(bpm)))
+    for ch in range(4):
+        await a.send(setp(ch, **{**DRY, "release": 0.1, "decay": 0.3, "sustain": 0.3, "o1Wave": 2, "o2Level": 1, "o2Wave": 2, "o2Fine": 0.57, "mute": 0, "solo": 0}))
+    notes = [(i * 48, 40, i % 4, 48 + (7 * i) % 24, 100) for i in range(16)]
+    c = await websockets.connect(f"ws://{HOST}:81/", max_queue=None)
+    old = (await read_patterns(c))[PAT]
+    await c.close()
+    await a.send(seq_edit(PAT, deletes=[(n[0], n[2], n[3]) for n in old[1]]))
+    await a.send(bytes([0x21, PAT, 2]))
+    await a.send(seq_edit(PAT, adds=notes))
+    pattern_was = (await head_now(a))["pattern"]
+    await drain(a)
+    drops0 = meter(await recv_until(a, 0x90))["drop"]
+    await a.send(bytes([0x22, 1, PAT]))
+    t0 = asyncio.get_event_loop().time()
+    end = t0 + seconds
+    edits, worst, cpus = 0, 0.0, []
+    while asyncio.get_event_loop().time() < end:
+        i = edits % len(notes)
+        st, ln, ch, k, v = notes[i]
+        new = ((st + 24) % (2 * BAR), ln, ch, k, v)
+        await a.send(seq_edit(PAT, adds=[new], deletes=[(st, ch, k)]))
+        notes[i] = new
+        edits += 1
+        for _ in range(50):
+            m = await recv_until(a, 0x90, 3)
+            cpus.append(meter(m)["cpu"])
+            h = playhead(await recv_until(a, 0x92, 3))
+            worst = max(worst, abs(h["ticks"] - h["samples"] * bpm * TPQ / 60 / RATE))
+    h = await head_now(a)
+    wall = asyncio.get_event_loop().time() - t0
+    drops = meter(await recv_until(a, 0x90))["drop"] - drops0
+    await a.send(bytes([0x22, 0, PAT]))
+    expect = h["ticks"] * 16 / (2 * BAR)
+    print(f"        {h['ticks']} ticks in {h['samples']} samples ({h['samples'] / RATE:.1f} s; this PC counted {wall:.1f} s), "
+          f"{h['notes']} notes, {edits} edits, CPU average {sum(cpus) / len(cpus):.1f}%, dropouts {drops}")
+    check("seq soak: ticks and samples agree all along", worst < 1.01, f"largest difference {worst:.2f} ticks")
+    check("seq soak: the notes played are the notes in the pattern", abs(h["notes"] - expect) <= edits + 1, f"{h['notes']} against {expect:.0f}")
+    check("seq soak: the board's clock keeps time with this PC", abs(h["samples"] / RATE - wall) / wall < 0.002, f"{(h['samples'] / RATE / wall - 1) * 1e6:+.0f} ppm")
+    check("seq soak: no dropouts", drops == 0, str(drops))
+    await asyncio.sleep(0.5)
+    await a.send(seq_edit(PAT, deletes=[(n[0], n[2], n[3]) for n in notes]))
+    await a.send(seq_edit(PAT, adds=[n[:5] for n in old[1]]))
+    await a.send(bytes([0x21, PAT, old[0] // BAR]))
+    await a.send(bytes([0x22, 2, pattern_was]))
+    await a.send(setp(0, tempo=before[0]["tempo"]))
+    for ch in range(4):
+        await a.send(setp(ch, **before[ch]))
+
+
 async def connect():
-    ws = await websockets.connect(f"ws://{HOST}:81/")
+    ws = await websockets.connect(f"ws://{HOST}:81/", max_queue=None)
     hello = await recv_until(ws, 0x80)
     states = [state_of(await recv_until(ws, 0x81)) for _ in range(CHANNELS)]
     patches = (await recv_until(ws, 0x82))[1:].decode().split("\n")
@@ -297,7 +509,7 @@ async def main():
         await recv_until(a, 0x83)
         print("        silent: the amp gets nothing until this script ends")
     b, _, _, _ = await connect()
-    check("hello: protocol 4, parameter count, 8 channels", list(hello[1:4]) == [4, len(NAMES), CHANNELS], str(list(hello)))
+    check("hello: protocol 5, parameter count, 8 channels", list(hello[1:4]) == [5, len(NAMES), CHANNELS], str(list(hello)))
     print("        channel 1:", states[0])
     print("        saved patches:", patches)
     before = states
@@ -354,6 +566,8 @@ async def main():
     check("deleting removes it from the list", "device test" not in lst)
     for ch in (2, 6):   # put both channels back
         await a.send(setp(ch, **{k: v for k, v in before[ch].items()}))
+
+    await sequencer_checks(a, b, before)
 
     print("Sound (measured from snapshots of the output, on channel 8)")
     await sound_checks(a)
@@ -488,6 +702,9 @@ async def main():
         print(f"        CPU average {sum(cpus) / len(cpus):.1f}%, highest 0.1 s average {top_cpu:.1f}%, worst single block {top_peak:.1f}%")
         check("soak: CPU stayed under 70%", top_cpu < 70, f"{top_cpu:.1f}%")
         check("soak: no dropouts", drops == 0, f"{drops}")
+
+    if SEQ_SOAK:
+        await seq_soak(a, SEQ_SOAK, before)
 
     await a.close()
     await b.close()

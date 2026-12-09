@@ -101,8 +101,9 @@ static ENGINE_INLINE float fastLog2(float x) {
   return whole + 1.442695f * (-1.7417939f + m * (2.8212026f + m * (-1.4699568f + m * (0.44717955f - m * 0.056570851f))));
 }
 
-void Engine::init(float sampleRate) {
+void Engine::init(float sampleRate, void (*wait)()) {
   sr = sampleRate;
+  song.init(wait);
 
   // Wave tables. The saw tables are built by adding sine harmonics; combBuf is free to use
   // as working space here because it is cleared just below.
@@ -204,6 +205,16 @@ void Engine::noteOff(int ch, uint8_t note) {
   if (channelOk(ch)) push({EV_OFF, (uint8_t)ch, (uint8_t)(note & 127), 0});
 }
 void Engine::allNotesOff(int ch) { push({EV_ALL_OFF, (uint8_t)(channelOk(ch) ? ch : 255), 0, 0}); }
+
+void Engine::seqPlay(int pattern, int fromTick) {
+  if (pattern < 0 || pattern >= Song::PATTERNS) return;
+  if (fromTick < 0 || fromTick > 65535) fromTick = 0;
+  push({EV_PLAY, (uint8_t)pattern, (uint8_t)(fromTick & 255), (uint8_t)(fromTick >> 8)});
+}
+void Engine::seqStop() { push({EV_STOP, 0, 0, 0}); }
+void Engine::seqPattern(int pattern) {
+  if (pattern >= 0 && pattern < Song::PATTERNS) push({EV_PATTERN, (uint8_t)pattern, 0, 0});
+}
 
 void Engine::setBend(int ch, float semitones) {
   if (channelOk(ch)) bendRatio[ch].store(powf(2.0f, semitones / 12.0f), std::memory_order_relaxed);
@@ -482,6 +493,7 @@ void Engine::updateMixer() {
     const float *p = cur[ch];
     ChanCoefs &c = cc[ch];
     const bool on = p[P_mute] < 0.5f && (!anySolo || p[P_solo] >= 0.5f);
+    c.silent = !on;
     const float lv = p[P_level] * 1.25f;                // 0.8 on the knob is unity
     const float gain = on ? lv * lv : 0.0f;
     // Pan keeps left + right constant, so on today's single (mono) amp it changes nothing.
@@ -501,6 +513,14 @@ void Engine::updateGlobal() {
   g.revDamp = p[P_reverbDamp] * 0.4f;
   g.vol = p[P_volume] * p[P_volume] * 1.4f;
   g.cpuLimit = paramReal(P_cpuLimit, p[P_cpuLimit]) * 0.01f;
+  // Tempo in hundredths of a beat per minute exactly, so that 120 is 120 and not 119.99992.
+  const int centiBpm = (int)lroundf(paramReal(P_tempo, p[P_tempo]) * 100.0f);
+  if (centiBpm != seqCentiBpm) {
+    seqCentiBpm = centiBpm;
+    // Ticks per block in 32.32 fixed point. Rounding loses under 2^-32 of a tick a block: less than
+    // a sample in a year.
+    seqInc = (uint64_t)(centiBpm / 100.0 * Song::TPQ * BLOCK / (60.0 * sr) * 4294967296.0 + 0.5);
+  }
 }
 
 // Reverb for one block, in place: 8 parallel damped combs into 4 allpasses in a row.
@@ -1220,29 +1240,112 @@ ENGINE_HOT void Engine::workVoices(float (*bufs)[BLOCK], uint32_t &usedMask, uin
 // The second audio thread, each time it is woken. If it comes late it finds nothing to do.
 ENGINE_HOT void Engine::helperWork() { workVoices(helpBuf, helpUsed, helpTicks, helpCount); }
 
-ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
-  auto release = [](Voice &v) __attribute__((always_inline)) {
+void Engine::releaseNote(int ch, int note) {
+  for (auto &v : voices) {
+    if (!v.active || (ch != 255 && v.ch != ch) || (note != 255 && v.note != note)) continue;
     if (v.stage != CHOKE) v.stage = RELEASE;
     v.fStage = v.mStage[0] = v.mStage[1] = RELEASE;
     for (uint8_t &stage : v.fmStage) stage = RELEASE;
-  };
+  }
+}
+
+// ---------- sequencer (audio thread) ----------
+
+void Engine::seqReleaseAll() {
+  for (int i = 0; i < seqHeldN; i++) releaseNote(seqHeld[i].ch, seqHeld[i].key);
+  seqHeldN = 0;
+}
+
+// The next note to start is the first one at or after the position.
+void Engine::seqSeek() {
+  int lo = 0, hi = seqBuf->count;
+  while (lo < hi) {
+    const int mid = (lo + hi) / 2;
+    if (((uint64_t)seqBuf->notes[mid].start << 32) < seqPos) lo = mid + 1; else hi = mid;
+  }
+  seqCursor = lo;
+}
+
+// Ends the notes whose time is up and starts the ones that fall in [from, to) (pattern ticks,
+// 32.32). Ends come first, so a note can follow another on the same key.
+ENGINE_HOT void Engine::seqRun(uint64_t from, uint64_t to) {
+  (void)from;
+  for (int i = 0; i < seqHeldN;) {
+    if (seqHeld[i].end < to) { releaseNote(seqHeld[i].ch, seqHeld[i].key); seqHeld[i] = seqHeld[--seqHeldN]; }
+    else i++;
+  }
+  const Song::Buf &b = *seqBuf;
+  while (seqCursor < b.count && ((uint64_t)b.notes[seqCursor].start << 32) < to) {
+    const SeqNote &n = b.notes[seqCursor++];
+    if (cc[n.ch].silent) continue;             // muted channels play nothing (and cost nothing)
+    startNote(n.ch, n.key, n.vel);
+    seqStarted++;
+    const uint32_t endTick = (uint32_t)n.start + n.len < b.len ? (uint32_t)n.start + n.len : b.len;
+    const uint64_t end = (uint64_t)endTick << 32;
+    int i = 0;
+    while (i < seqHeldN && !(seqHeld[i].ch == n.ch && seqHeld[i].key == n.key)) i++;   // the same key again: one entry
+    if (i == seqHeldN) {
+      if (seqHeldN == SEQ_HELD) { releaseNote(seqHeld[0].ch, seqHeld[0].key); i = 0; }   // full: end the first one now
+      else seqHeldN++;
+    }
+    seqHeld[i] = {n.ch, n.key, end};
+  }
+}
+
+ENGINE_HOT void Engine::seqBlock() {
+  if (!seqOn) return;
+  const Song::Buf *b = song.live(seqPat);
+  const uint64_t len = (uint64_t)b->len << 32;
+  if (b != seqBuf) {                           // the pattern was edited, or another one picked
+    seqBuf = b;
+    if (seqPos >= len) { seqReleaseAll(); seqPos %= len; }
+    seqSeek();
+  }
+  uint64_t end = seqPos + seqInc;
+  if (end < len) {
+    seqRun(seqPos, end);
+  } else {                                     // the loop comes round inside this block
+    seqRun(seqPos, len);
+    seqReleaseAll();                           // notes are cut at the pattern's end
+    end -= len;
+    seqCursor = 0;
+    seqRun(0, end);
+  }
+  seqPos = end;
+  seqTotal += seqInc;
+  seqSamples += BLOCK;
+}
+
+ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   const uint32_t t0 = engineTicks();
 
   followParams();    // before the notes, so that a note sent right after a patch change starts with it
 
-  // Note events.
+  // Note and transport events.
   uint32_t tail = evTail.load(std::memory_order_relaxed);
   const uint32_t head = evHead.load(std::memory_order_acquire);
   for (; tail != head; tail++) {
     const Event e = evq[tail % EVQ];
-    if (e.type == EV_ON) startNote(e.ch, e.a, e.b);
-    else if (e.type == EV_OFF) {
-      for (auto &v : voices) if (v.active && v.ch == e.ch && v.note == e.a) release(v);
-    } else {
-      for (auto &v : voices) if (v.active && (e.ch == 255 || v.ch == e.ch)) release(v);
+    switch (e.type) {
+      case EV_ON: startNote(e.ch, e.a, e.b); break;
+      case EV_OFF: releaseNote(e.ch, e.a); break;
+      case EV_ALL_OFF: releaseNote(e.ch, 255); break;
+      case EV_PLAY:
+        seqReleaseAll();
+        seqOn = true;
+        seqPat = e.ch;
+        seqBuf = nullptr;                      // seqBlock finds its place in the pattern
+        seqPos = (uint64_t)(e.a | e.b << 8) << 32;
+        seqTotal = 0;
+        seqSamples = seqStarted = 0;
+        break;
+      case EV_STOP: seqReleaseAll(); seqOn = false; break;
+      case EV_PATTERN: seqPat = e.ch; seqBuf = nullptr; break;
     }
   }
   evTail.store(tail, std::memory_order_release);
+  seqBlock();
+  isPlaying.store(seqOn, std::memory_order_relaxed);
   const uint32_t setupTicks = engineTicks() - t0;   // parameters and note starts: left out of the governor's figure
 
   // Keep the oscillator work inside the budget: fade out voices that are already being
@@ -1415,6 +1518,7 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   blocks++;
   voiceBlocks += sounding;
   voicesNow = sounding;
+  song.blockDone();
 }
 
 ENGINE_HOT void Engine::render(int16_t *out, int frames) {
@@ -1450,6 +1554,12 @@ Engine::Stats Engine::takeStats() {
     s.level[ch] = x > 255.0f ? 255 : (uint8_t)x;
     chanPeak[ch] = 0;
   }
+  s.playing = seqOn;
+  s.pattern = seqPat;
+  s.tick16 = (uint32_t)(seqPos >> 16);
+  s.playTicks = (uint32_t)(seqTotal >> 32);
+  s.playSamples = seqSamples;
+  s.seqNotes = seqStarted;
   ticksTotal = ticksVoices = ticksPeak = blocks = voiceBlocks = 0;
   ticksWork = ticksHelper = ticksInserts = 0;
   return s;

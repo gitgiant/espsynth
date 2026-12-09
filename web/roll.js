@@ -1,0 +1,487 @@
+// ---- piano roll and transport ----
+// The board holds the patterns and plays them (src/engine/song.h); this page keeps a copy, shows the
+// selected channel's notes in the selected pattern, and sends every change as a small edit
+// (MSG_SEQ_EDIT: deletes and adds). Other pages' edits come back the same way.
+//
+// Mouse (as in FL Studio), with the Draw tool (the default): left click adds a note, drag moves it, drag its right end stretches it;
+// right click or right drag deletes; Ctrl + drag selects with a box (Ctrl + click adds a note to the
+// selection), then dragging a selected note moves them all; Alt while dragging turns snap off;
+// wheel scrolls up and down, Shift + wheel sideways, Ctrl + wheel zooms. Delete removes the
+// selection, Ctrl + A selects the channel's notes, Escape clears the selection.
+// Touch: the Draw / Select / Erase buttons pick what one finger does; holding a finger still on a
+// note for half a second deletes it; two fingers scroll and pinch to zoom.
+const TPQ = 96, BAR = 4 * TPQ, PATTERNS = 16, MAX_BARS = 64;
+const SNAPS = [["Bar", BAR], ["1/2", 192], ["Beat", 96], ["1/8", 48], ["1/8 triplet", 32], ["1/16", 24], ["1/16 triplet", 16], ["1/32", 12], ["Off", 1]];
+// patterns[p] = {len: ticks, notes: Map("ch,key,start" -> note)}; a note is {start, len, ch, key, vel, flags, pan, fine}.
+const patterns = Array.from({length: PATTERNS}, () => ({len: BAR, notes: new Map()}));
+const spot = n => n.ch + "," + n.key + "," + n.start;
+let PAT = 0;                                   // the pattern shown (and the one the board plays)
+let snap = 24, newLen = 24, tool = "draw";
+const selected = new Set();                    // spots of selected notes (selected channel, shown pattern)
+
+// ---- the board's messages ----
+function readNote(d, o) {
+  return {start: d.getUint16(o, true), len: d.getUint16(o + 2, true), ch: d.getUint8(o + 4), key: d.getUint8(o + 5),
+          vel: d.getUint8(o + 6), flags: d.getUint8(o + 7), pan: d.getInt8(o + 8), fine: d.getInt8(o + 9)};
+}
+function writeNote(d, o, n) {
+  d.setUint16(o, n.start, true); d.setUint16(o + 2, n.len, true); d.setUint8(o + 4, n.ch); d.setUint8(o + 5, n.key);
+  d.setUint8(o + 6, n.vel); d.setUint8(o + 7, n.flags || 0); d.setInt8(o + 8, n.pan || 0); d.setInt8(o + 9, n.fine || 0);
+}
+function rollOnPattern(d) {                    // a pattern, in parts (on connect, or after a refused edit)
+  const p = d.getUint8(1), flags = d.getUint8(4);
+  if (p >= PATTERNS) return;
+  const pat = patterns[p];
+  pat.len = d.getUint16(2, true);
+  if (flags & 1) { pat.notes.clear(); if (p === PAT) selected.clear(); }
+  for (let o = 5; o + 10 <= d.byteLength; o += 10) { const n = readNote(d, o); pat.notes.set(spot(n), n); }
+  if (p === PAT) { showBars(); rollDraw(); }
+}
+function applyOps(p, ops) {                    // ops: [{add, n}], as the board applies them
+  const notes = patterns[p].notes;
+  for (const {add, n} of ops) {
+    if (add) notes.set(spot(n), n);
+    else { notes.delete(spot(n)); if (p === PAT) selected.delete(spot(n)); }
+  }
+}
+function rollOnEdit(d) {                       // another page's edit
+  const p = d.getUint8(1);
+  if (p >= PATTERNS) return;
+  const ops = [];
+  for (let o = 2; o + 11 <= d.byteLength; o += 11) ops.push({add: d.getUint8(o), n: readNote(d, o + 1)});
+  applyOps(p, ops);
+  if (p === PAT) rollDraw();
+}
+function rollOnLength(d) {
+  const p = d.getUint8(1);
+  if (p < PATTERNS) patterns[p].len = d.getUint8(2) * BAR;
+  if (p === PAT) { showBars(); rollDraw(); }
+}
+// Where the sequencer is: sent with the meter (10 times a second); the page moves the line in between.
+const play = {on: false, pattern: 0, tick: 0, at: 0};
+let patPickedAt = -1e9;                        // when this page last picked a pattern (the board's answer lags)
+function rollOnPlayhead(d) {
+  play.on = d.getUint8(1) === 1;
+  play.pattern = d.getUint8(2);
+  play.tick = d.getUint32(3, true) / 65536;
+  play.at = performance.now();
+  $("play").textContent = play.on ? "Stop" : "Play";
+  $("play").classList.toggle("sel", play.on);
+  if (play.pattern !== PAT && performance.now() - patPickedAt > 1000) showPattern(play.pattern);
+  if (play.on && tab === "Roll") animate();
+}
+
+// ---- sending ----
+function sendOps(ops) {                        // in messages of at most 200 changes (2.2 KB)
+  for (let i = 0; i < ops.length; i += 200) {
+    const part = ops.slice(i, i + 200);
+    const d = new DataView(new ArrayBuffer(2 + 11 * part.length));
+    d.setUint8(0, MSG.SEQ_EDIT); d.setUint8(1, PAT);
+    part.forEach((op, j) => { d.setUint8(2 + 11 * j, op.add ? 1 : 0); writeNote(d, 3 + 11 * j, op.n); });
+    send(d.buffer);
+  }
+}
+function edit(ops) { if (!ops.length) return; applyOps(PAT, ops); sendOps(ops); rollDraw(); }
+const bpm = () => Math.round(realValue(PARAMS[ID.tempo], state[0][ID.tempo]) * 100) / 100;
+function transport(cmd, pattern = PAT, tick = 0) {
+  send(Uint8Array.of(MSG.TRANSPORT, cmd, pattern, tick & 255, tick >> 8));
+}
+function transportToggle() { if (play.on) transport(0); else transport(1, PAT, startTick); }
+$("play").onclick = transportToggle;
+
+// ---- header and tool bar ----
+for (let p = 0; p < PATTERNS; p++) $("patSel").add(new Option("Pattern " + (p + 1), p));
+function showPattern(p) {
+  if (p !== PAT) selected.clear();
+  PAT = p;
+  $("patSel").value = p;
+  showBars();
+  rollDraw();
+}
+$("patSel").onchange = () => { patPickedAt = performance.now(); showPattern(+$("patSel").value); transport(2, PAT); };
+// Tempo: a parameter like any other (global, so every page sees it), shown as whole bpm.
+const tempoP = PARAMS[ID.tempo];
+$("tempo").onchange = () => {
+  const x = Math.max(tempoP.lo, Math.min(tempoP.hi, Math.round(+$("tempo").value) || 120));
+  setParam(0, ID.tempo, (x - tempoP.lo) / (tempoP.hi - tempoP.lo));
+};
+$("tempo").addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") e.target.blur(); });
+widgets[ID.tempo].push({ch: 0, show: v => { if (document.activeElement !== $("tempo")) $("tempo").value = Math.round(realValue(tempoP, v)); }});
+refresh(0, ID.tempo);
+
+for (const [name, t] of SNAPS) $("snap").add(new Option(name, t));
+$("snap").value = snap;
+$("snap").onchange = () => { snap = +$("snap").value; if (snap > 1) newLen = snap; rollDraw(); };
+for (const b of [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64]) $("bars").add(new Option(b + (b === 1 ? " bar" : " bars"), b));
+function showBars() {
+  const bars = patterns[PAT].len / BAR;
+  if (![...$("bars").options].some(o => +o.value === bars)) $("bars").add(new Option(bars + " bars", bars));
+  $("bars").value = bars;
+}
+$("bars").onchange = () => {
+  patterns[PAT].len = +$("bars").value * BAR;
+  send(Uint8Array.of(MSG.SEQ_LENGTH, PAT, +$("bars").value));
+  rollDraw();
+};
+for (const b of $("tools").children) b.onclick = () => {
+  tool = b.dataset.tool;
+  for (const x of $("tools").children) x.classList.toggle("sel", x === b);
+};
+$("rollClear").onclick = () => {
+  const mine = [...patterns[PAT].notes.values()].filter(n => n.ch === CH);
+  if (mine.length && confirm(`Delete the ${mine.length} notes of channel ${CH + 1} in pattern ${PAT + 1}?`)) edit(mine.map(n => ({add: 0, n})));
+};
+
+// ---- view ----
+const canvas = $("rollCanvas"), ctx = canvas.getContext("2d");
+const KEYS_W = 46, RULER_H = 22;
+const view = {x: 0, ppt: 0.5, top: 84, rowH: 14};   // first tick shown, pixels per tick, top key, row height
+let startTick = 0;                             // where Play starts (click the ruler)
+let W = 0, H = 0;
+const isBlack = k => [1, 3, 6, 8, 10].includes(k % 12);
+const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const keyName = k => NAMES[k % 12] + (Math.floor(k / 12) - 1);
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+function fit() {
+  const box = $("roll").getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  W = Math.max(100, Math.floor(box.width)); H = Math.max(100, Math.floor(box.height));
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  canvas.style.width = W + "px"; canvas.style.height = H + "px";
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (matchMedia("(pointer: coarse)").matches) view.rowH = Math.max(view.rowH, 18);
+}
+function rollShown() {
+  fit();
+  // First time: put the selected channel's notes (or C4) in the middle.
+  if (!rollShown.done) {
+    rollShown.done = true;
+    const keys = [...patterns[PAT].notes.values()].filter(n => n.ch === CH).map(n => n.key);
+    const mid = keys.length ? (Math.min(...keys) + Math.max(...keys)) / 2 : 60;
+    view.top = Math.min(127, Math.round(mid + (H - RULER_H) / view.rowH / 2));
+    view.ppt = Math.max(0.05, (W - KEYS_W) / patterns[PAT].len);
+  }
+  rollDraw();
+}
+addEventListener("resize", () => { if (tab === "Roll") { fit(); rollDraw(); } });
+
+const tickX = t => KEYS_W + (t - view.x) * view.ppt;
+const keyY = k => RULER_H + (view.top - k) * view.rowH;
+const xTick = x => view.x + (x - KEYS_W) / view.ppt;
+const yKey = y => view.top - Math.floor((y - RULER_H) / view.rowH);
+function clampView() {
+  const pat = patterns[PAT];
+  view.ppt = Math.max(0.03, Math.min(8, view.ppt));
+  view.x = Math.max(0, Math.min(view.x, Math.max(pat.len, 4 * BAR) - (W - KEYS_W) / view.ppt / 2));
+  const rows = Math.floor((H - RULER_H) / view.rowH);
+  view.top = Math.max(Math.min(127, rows - 1), Math.min(127, view.top));
+}
+
+let drawQueued = false;
+function rollDraw() {
+  if (tab !== "Roll" || drawQueued) return;
+  drawQueued = true;
+  requestAnimationFrame(() => { drawQueued = false; paint(); });
+}
+function playTick() {
+  if (!play.on) return startTick;
+  const len = patterns[play.pattern].len;
+  return (play.tick + (performance.now() - play.at) / 60000 * bpm() * TPQ) % len;
+}
+let animating = false;
+function animate() {
+  if (animating) return;
+  animating = true;
+  const step = () => {
+    if (!play.on || tab !== "Roll") { animating = false; rollDraw(); return; }
+    paint();
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function paint() {
+  clampView();
+  const pat = patterns[PAT], accent = css("--accent");
+  ctx.fillStyle = "#101216"; ctx.fillRect(0, 0, W, H);
+  const k0 = view.top, k1 = Math.max(0, view.top - Math.ceil((H - RULER_H) / view.rowH));
+  // Rows: black keys darker, C rows marked.
+  for (let k = k0; k >= k1; k--) {
+    const y = keyY(k);
+    ctx.fillStyle = isBlack(k) ? "#15181d" : "#1b1e24";
+    ctx.fillRect(KEYS_W, y, W - KEYS_W, view.rowH);
+    if (k % 12 === 0) { ctx.fillStyle = "#2c3038"; ctx.fillRect(KEYS_W, y + view.rowH - 1, W - KEYS_W, 1); }
+  }
+  // Past the pattern's end.
+  const endX = tickX(pat.len);
+  if (endX < W) { ctx.fillStyle = "rgba(0,0,0,.45)"; ctx.fillRect(Math.max(KEYS_W, endX), RULER_H, W, H); }
+  // Grid: the snap (when it is wide enough to see), beats, bars.
+  const t0 = Math.max(0, Math.floor(view.x / TPQ) * TPQ), t1 = xTick(W);
+  const fine = snap > 1 && snap * view.ppt >= 6 ? snap : TPQ * view.ppt >= 6 ? TPQ : BAR;
+  for (let t = Math.floor(t0 / fine) * fine; t <= t1; t += fine) {
+    const x = Math.round(tickX(t)) + 0.5;
+    if (x < KEYS_W) continue;
+    ctx.fillStyle = t % BAR === 0 ? "#3a3f49" : t % TPQ === 0 ? "#2a2e36" : "#20232a";
+    ctx.fillRect(x, RULER_H, 1, H - RULER_H);
+  }
+  // Other channels' notes, faint (ghost notes), then the selected channel's.
+  const mine = [];
+  for (const n of pat.notes.values()) {
+    if (n.ch !== CH) {
+      const x = tickX(n.start), y = keyY(n.key);
+      if (x > W || x + n.len * view.ppt < KEYS_W || y > H || y < RULER_H - view.rowH) continue;
+      ctx.fillStyle = "rgba(139,143,152,.22)";
+      ctx.fillRect(x, y + 1, Math.max(2, n.len * view.ppt - 1), view.rowH - 2);
+    } else mine.push(n);
+  }
+  const shown = drag && drag.moved ? drag.preview : null;
+  for (const n of mine) {
+    if (shown && shown.hides.has(spot(n))) continue;
+    drawNote(n, selected.has(spot(n)), accent);
+  }
+  if (shown) for (const n of shown.notes) drawNote(n, true, accent);
+  if (drag && drag.box) {
+    const b = drag.box;
+    ctx.strokeStyle = "#fff"; ctx.setLineDash([4, 3]);
+    ctx.strokeRect(Math.min(b.x0, b.x1) + 0.5, Math.min(b.y0, b.y1) + 0.5, Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
+    ctx.setLineDash([]);
+  }
+  // Ruler: bar numbers, and where Play starts.
+  ctx.fillStyle = "#1d2026"; ctx.fillRect(0, 0, W, RULER_H);
+  ctx.fillStyle = "#8b8f98"; ctx.font = "11px system-ui, sans-serif"; ctx.textBaseline = "middle";
+  const barStep = BAR * view.ppt < 28 ? Math.ceil(28 / (BAR * view.ppt)) : 1;
+  for (let b = Math.floor(view.x / BAR); b * BAR <= t1; b++) {
+    const x = tickX(b * BAR);
+    if (x < KEYS_W - 1) continue;
+    ctx.fillRect(x, RULER_H - 6, 1, 6);
+    if (b % barStep === 0) ctx.fillText(String(b + 1), x + 3, RULER_H / 2);
+  }
+  const sx = tickX(startTick);
+  if (sx >= KEYS_W) { ctx.fillStyle = accent; ctx.beginPath(); ctx.moveTo(sx - 5, 0); ctx.lineTo(sx + 5, 0); ctx.lineTo(sx, 8); ctx.fill(); }
+  // Playhead.
+  if (play.on && play.pattern === PAT) {
+    const x = Math.round(tickX(playTick())) + 0.5;
+    if (x >= KEYS_W) { ctx.fillStyle = "#fff"; ctx.fillRect(x, 0, 1, H); }
+  }
+  // Piano keys on the left (click one to hear it).
+  for (let k = k0; k >= k1; k--) {
+    const y = keyY(k);
+    ctx.fillStyle = isBlack(k) ? "#22252b" : "#d9d6cf";
+    ctx.fillRect(0, y, KEYS_W - 1, view.rowH - 1);
+    if (k % 12 === 0 || view.rowH >= 16) {
+      ctx.fillStyle = isBlack(k) ? "#8b8f98" : "#3a3a3a";
+      ctx.fillText(keyName(k), 4, y + view.rowH / 2);
+    }
+  }
+  ctx.fillStyle = "#1d2026"; ctx.fillRect(0, 0, KEYS_W, RULER_H);
+  $("rollInfo").textContent = `Channel ${CH + 1} · ${mine.length} notes` + (selected.size ? ` · ${selected.size} selected` : "");
+}
+function drawNote(n, sel, accent) {
+  const x = tickX(n.start), y = keyY(n.key), w = Math.max(3, n.len * view.ppt - 1);
+  if (x > W || x + w < KEYS_W || y > H || y < RULER_H - view.rowH) return;
+  ctx.globalAlpha = 0.45 + 0.55 * n.vel / 127;
+  ctx.fillStyle = accent;
+  ctx.fillRect(x, y + 1, w, view.rowH - 2);
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = sel ? "#fff" : "rgba(0,0,0,.5)";
+  ctx.strokeRect(x + 0.5, y + 1.5, w - 1, view.rowH - 3);
+  if (n.start + n.len > patterns[PAT].len) { ctx.fillStyle = "rgba(0,0,0,.4)"; ctx.fillRect(Math.max(x, tickX(patterns[PAT].len)), y + 1, w, view.rowH - 2); }
+}
+
+// ---- pointer ----
+let drag = null;                               // what a press is doing (see onDown)
+const pointers = new Map();                    // touch points, for two-finger scroll and zoom
+let pinch = null, holdTimer = 0, previewKey = -1;
+
+function noteUnder(x, y) {                        // the selected channel's note under a point, and whether it is its right end
+  const t = xTick(x), k = yKey(y);
+  let best = null;
+  for (const n of patterns[PAT].notes.values()) {
+    if (n.ch !== CH || n.key !== k || t < n.start || t >= n.start + n.len) continue;
+    if (!best || n.start > best.start) best = n;   // the later of two overlapping notes is on top
+  }
+  if (!best) return null;
+  const right = tickX(best.start + best.len);
+  return {n: best, edge: x >= right - Math.min(8, (right - tickX(best.start)) / 3)};
+}
+const snapTo = (t, free) => free || snap <= 1 ? Math.round(t) : Math.floor(t / snap) * snap;
+function preview(key) {
+  stopPreview();
+  previewKey = key;
+  sendNoteOn(CH, key, 100);
+}
+function stopPreview() { if (previewKey >= 0) sendNoteOff(CH, previewKey); previewKey = -1; }
+
+function eraseAt(x, y) {
+  const hit = noteUnder(x, y);
+  if (hit) edit([{add: 0, n: hit.n}]);
+}
+
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+canvas.addEventListener("pointerdown", e => {
+  canvas.setPointerCapture(e.pointerId);
+  const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  if (e.pointerType === "touch") {
+    pointers.set(e.pointerId, {x, y});
+    if (pointers.size === 2) {               // a second finger: scroll and zoom; forget what the first one began
+      clearTimeout(holdTimer);
+      drag = null; stopPreview();
+      const [a, b] = [...pointers.values()];
+      pinch = {dist: Math.abs(a.x - b.x) + 1, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, ppt: view.ppt, x: view.x, top: view.top,
+               tick: xTick((a.x + b.x) / 2)};
+      rollDraw();
+      return;
+    }
+    if (pointers.size > 2) return;
+  }
+  if (y < RULER_H) {                           // the ruler: where Play starts; while playing, jump there
+    startTick = Math.max(0, Math.min(patterns[PAT].len - 1, Math.floor(xTick(x) / TPQ) * TPQ));
+    if (play.on) transport(1, PAT, startTick);
+    rollDraw();
+    return;
+  }
+  if (x < KEYS_W) { preview(yKey(y)); drag = {kind: "key"}; return; }
+  const hit = noteUnder(x, y);
+  const mode = e.button === 2 ? "erase" : e.ctrlKey || e.metaKey ? "select" : tool;
+  if (mode === "erase") { eraseAt(x, y); drag = {kind: "erase"}; return; }
+  if (e.pointerType === "touch" && hit) {      // holding still on a note deletes it
+    holdTimer = setTimeout(() => { if (drag && !drag.moved) { stopPreview(); edit([{add: 0, n: hit.n}]); drag = null; } }, 500);
+  }
+  if (mode === "select" && !hit) {
+    if (!e.shiftKey) selected.clear();
+    drag = {kind: "box", box: {x0: x, y0: y, x1: x, y1: y}};
+    rollDraw();
+    return;
+  }
+  if (mode === "select" && hit && (e.ctrlKey || e.metaKey) && !hit.edge) {   // Ctrl + click: in or out of the selection
+    const s = spot(hit.n);
+    if (selected.has(s)) selected.delete(s); else selected.add(s);
+    rollDraw();
+    return;
+  }
+  let notes, added = false;
+  if (hit) {
+    notes = selected.has(spot(hit.n)) ? [...selected].map(s => patterns[PAT].notes.get(s)).filter(Boolean) : [hit.n];
+    if (!selected.has(spot(hit.n))) selected.clear();
+    if (hit.edge) newLen = hit.n.len;
+  } else if (mode === "draw") {                // a new note, which the drag then moves
+    const n = {start: Math.max(0, snapTo(xTick(x), e.altKey)), len: newLen, ch: CH, key: yKey(y), vel: 100, flags: 0, pan: 0, fine: 0};
+    if (n.key < 0 || n.key > 127) return;
+    selected.clear();
+    edit([{add: 1, n}]);
+    notes = [n]; added = true;
+  } else return;
+  const lead = hit ? hit.n : notes[0];
+  preview(lead.key);
+  drag = {kind: hit && hit.edge ? "stretch" : "move", notes, lead, x, y, grab: xTick(x) - lead.start, moved: false, added};
+});
+
+canvas.addEventListener("pointermove", e => {
+  const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  if (pointers.has(e.pointerId)) pointers.set(e.pointerId, {x, y});
+  if (pinch && pointers.size >= 2) {
+    const [a, b] = [...pointers.values()];
+    view.ppt = pinch.ppt * (Math.abs(a.x - b.x) + 1) / pinch.dist;
+    const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+    view.x = pinch.tick - (cx - KEYS_W) / view.ppt;
+    view.top = pinch.top + Math.round((cy - pinch.cy) / view.rowH);
+    rollDraw();
+    return;
+  }
+  if (!drag) {                                 // the mouse cursor tells what a press would do
+    if (e.pointerType === "mouse" && y >= RULER_H && x >= KEYS_W) {
+      const hit = noteUnder(x, y);
+      canvas.style.cursor = hit ? (hit.edge ? "ew-resize" : "move") : "crosshair";
+    } else canvas.style.cursor = "default";
+    return;
+  }
+  if (drag.kind === "key") { const k = yKey(y); if (k !== previewKey && k >= 0 && k <= 127) preview(k); return; }
+  if (drag.kind === "erase") { eraseAt(x, y); return; }
+  if (drag.kind === "box") {
+    Object.assign(drag.box, {x1: x, y1: y});
+    const b = drag.box, ta = xTick(Math.min(b.x0, b.x1)), tb = xTick(Math.max(b.x0, b.x1));
+    const ka = yKey(Math.max(b.y0, b.y1)), kb = yKey(Math.min(b.y0, b.y1));
+    if (!drag.base) drag.base = new Set(selected);
+    selected.clear();
+    for (const s of drag.base) selected.add(s);
+    for (const n of patterns[PAT].notes.values())
+      if (n.ch === CH && n.key >= ka && n.key <= kb && n.start < tb && n.start + n.len > ta) selected.add(spot(n));
+    rollDraw();
+    return;
+  }
+  if (Math.abs(x - drag.x) + Math.abs(y - drag.y) > 3) { drag.moved = true; clearTimeout(holdTimer); }
+  if (!drag.moved) return;
+  let notes;
+  if (drag.kind === "stretch") {
+    // The grabbed note's end goes to the pointer (snapped); the others change by the same amount.
+    const end = Math.max(drag.lead.start + 1, e.altKey || snap <= 1 ? Math.round(xTick(x)) : Math.round(xTick(x) / snap) * snap);
+    const d = end - (drag.lead.start + drag.lead.len);
+    notes = drag.notes.map(n => ({...n, len: Math.max(1, Math.min(65535 - n.start, n.len + d))}));
+    newLen = Math.max(1, drag.lead.len + d);
+  } else {
+    // The grabbed note's start follows the pointer (snapped); the rest keep their places around it.
+    const start = Math.max(0, snapTo(xTick(x) - drag.grab + (snap > 1 && !e.altKey ? snap / 2 : 0), e.altKey));
+    let dt = start - drag.lead.start, dk = yKey(y) - drag.lead.key;
+    const minStart = Math.min(...drag.notes.map(n => n.start)), minKey = Math.min(...drag.notes.map(n => n.key)), maxKey = Math.max(...drag.notes.map(n => n.key));
+    dt = Math.max(dt, -minStart);
+    dk = Math.max(-minKey, Math.min(127 - maxKey, dk));
+    notes = drag.notes.map(n => ({...n, start: Math.min(65535, n.start + dt), key: n.key + dk}));
+    if (notes[drag.notes.indexOf(drag.lead)].key !== previewKey) preview(notes[drag.notes.indexOf(drag.lead)].key);
+  }
+  drag.preview = {notes, hides: new Set(drag.notes.map(spot))};
+  rollDraw();
+});
+
+function onUp(e) {
+  pointers.delete(e.pointerId);
+  clearTimeout(holdTimer);
+  if (pinch) { if (pointers.size < 2) pinch = null; return; }
+  stopPreview();
+  const d = drag;
+  drag = null;
+  if (!d) return;
+  if (d.kind === "box") { rollDraw(); return; }
+  if ((d.kind === "move" || d.kind === "stretch") && d.moved && d.preview) {
+    // One edit: the notes where they were go, the notes where they are now come.
+    const ops = d.notes.map(n => ({add: 0, n})).concat(d.preview.notes.map(n => ({add: 1, n})));
+    const keep = new Set(d.preview.notes.map(spot));
+    const final = ops.filter(op => op.add || !keep.has(spot(op.n)));   // a note that stays in its spot is just replaced
+    if (d.notes.length > 1 || selected.size) { selected.clear(); for (const n of d.preview.notes) selected.add(spot(n)); }
+    edit(final);
+  }
+  rollDraw();
+}
+canvas.addEventListener("pointerup", onUp);
+canvas.addEventListener("pointercancel", onUp);
+
+canvas.addEventListener("wheel", e => {
+  e.preventDefault();
+  const r = canvas.getBoundingClientRect(), x = e.clientX - r.left;
+  const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+  if (e.ctrlKey || e.metaKey) {                // zoom round the pointer
+    const t = xTick(x);
+    view.ppt *= Math.pow(1.0015, -dy);
+    view.ppt = Math.max(0.03, Math.min(8, view.ppt));
+    view.x = t - (x - KEYS_W) / view.ppt;
+  } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+    view.x += (e.shiftKey ? dy : e.deltaX) / view.ppt;
+  } else {
+    view.top += Math.round(-dy / view.rowH / 2) || -Math.sign(dy);
+  }
+  rollDraw();
+}, {passive: false});
+
+addEventListener("keydown", e => {
+  if (tab !== "Roll" || e.target.tagName === "INPUT") return;
+  if (e.key === "Delete" || e.key === "Backspace") {
+    e.preventDefault();
+    edit([...selected].map(s => patterns[PAT].notes.get(s)).filter(Boolean).map(n => ({add: 0, n})));
+    selected.clear();
+    rollDraw();
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+    e.preventDefault();
+    selected.clear();
+    for (const n of patterns[PAT].notes.values()) if (n.ch === CH) selected.add(spot(n));
+    rollDraw();
+  } else if (e.key === "Escape") { selected.clear(); rollDraw(); }
+});

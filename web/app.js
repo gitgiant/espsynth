@@ -1,8 +1,10 @@
 // The synth's page. PARAMS (the parameter table) is put in front of this file by
 // tools/build.py, straight from src/engine/param_list.h. Messages mirror protocol.h.
-const PROTOCOL = 4;
+// The page's script is this file, then roll.js (the piano roll), then start.js.
+const PROTOCOL = 5;
 const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12,
-             HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, METER:0x90, SCOPE_DATA:0x91};
+             SEQ_EDIT:0x20, SEQ_LENGTH:0x21, TRANSPORT:0x22,
+             HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, PATTERN:0x84, METER:0x90, SCOPE_DATA:0x91, PLAYHEAD:0x92};
 const CHANNELS = 8;
 let CH = 0;                                    // the channel being played and edited
 const ID = {};                                 // parameter name -> number
@@ -118,6 +120,10 @@ function connect() {
       case MSG.PATCH_LIST: showPatchList(d.byteLength > 1 ? textFrom(d, 1).split("\n") : []); break;
       case MSG.NOTICE: notice(textFrom(d, 2), d.getUint8(1) === 1); break;
       case MSG.METER: onMeter(d); break;
+      case MSG.PATTERN: rollOnPattern(d); break;
+      case MSG.SEQ_EDIT: rollOnEdit(d); break;
+      case MSG.SEQ_LENGTH: rollOnLength(d); break;
+      case MSG.PLAYHEAD: rollOnPlayhead(d); break;
     }
   };
   ws.onclose = () => { $("dot").classList.remove("on"); showMeter("Not connected"); setTimeout(connect, 1000); };
@@ -273,7 +279,7 @@ const patchBoxes = {}, globalBoxes = {}, insertBoxes = {};
 PARAMS.forEach((p, id) => {
   if (p.scope === "P" && p.group !== "Mod matrix") addControl(pageOf(p.group), patchBoxes, id, null);
   if (p.scope === "M" && p.group !== "Mixer") addControl($("inserts"), insertBoxes, id, null);
-  if (p.scope === "G") addControl($("globals"), globalBoxes, id, 0);
+  if (p.scope === "G" && p.group !== "Transport") addControl($("globals"), globalBoxes, id, 0);   // the tempo is in the header
 });
 addMatrix(pageOf("Mod matrix"));
 
@@ -329,13 +335,18 @@ function selectChannel(ch) {
   $("insertsTitle").textContent = `Channel ${ch + 1} effects (drive, then EQ, compressor, chorus)`;
   PARAMS.forEach((p, id) => { if (p.scope !== "G") refresh(ch, id); });
   selectPreset(null);
+  rollDraw();
 }
-function selectTab(mixer) {
-  $("viewSynth").hidden = mixer; $("viewMixer").hidden = !mixer;
-  $("tabSynth").classList.toggle("sel", !mixer); $("tabMixer").classList.toggle("sel", mixer);
+// Tabs: Synth, Piano roll, Mixer. The piano roll takes the keyboard's place on the screen.
+const TABS = ["Synth", "Roll", "Mixer"];
+let tab = "Synth";
+function selectTab(name) {
+  tab = name;
+  for (const t of TABS) { $("view" + t).hidden = t !== name; $("tab" + t).classList.toggle("sel", t === name); }
+  document.body.classList.toggle("rolling", name === "Roll");
+  if (name === "Roll") rollShown(); else { allOff(); buildKeys(); }
 }
-$("tabSynth").onclick = () => selectTab(false);
-$("tabMixer").onclick = () => selectTab(true);
+for (const t of TABS) $("tab" + t).onclick = () => selectTab(t);
 for (let ch = 0; ch < CHANNELS; ch++) PARAMS.forEach((p, id) => refresh(ch, id));
 
 // ---- presets and saved patches ----
@@ -428,7 +439,7 @@ keysEl.addEventListener("contextmenu", e => e.preventDefault());
 // 1-8 pick the channel.
 const KEYMAP = "awsedftgyhujkolp;'";
 addEventListener("keydown", e => {
-  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === "INPUT") return;
   const key = e.key.toLowerCase(), i = KEYMAP.indexOf(key);
   if (i >= 0) press("k" + key, 12 * (octave + 1) + i);
   else if (key === "z") setOctave(octave - 1);
@@ -436,6 +447,12 @@ addEventListener("keydown", e => {
   else if (key >= "1" && key <= "8") selectChannel(+key - 1);
 });
 addEventListener("keyup", e => release("k" + e.key.toLowerCase()));
+// Space starts and stops the sequencer (not while a button has the focus: Space would press it too).
+addEventListener("keydown", e => {
+  if (e.key !== " " || e.repeat || e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  e.preventDefault();
+  transportToggle();
+});
 addEventListener("blur", allOff);
 document.addEventListener("visibilitychange", () => { if (document.hidden) allOff(); });
 addEventListener("resize", () => { allOff(); buildKeys(); });
@@ -509,6 +526,3 @@ $("midiBtn").onclick = async () => {
 // Reconnect automatically if MIDI was allowed before.
 navigator.permissions?.query({name: "midi"}).then(p => { if (p.state === "granted") $("midiBtn").click(); }).catch(() => {});
 
-selectChannel(0);
-buildKeys();
-connect();

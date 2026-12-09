@@ -22,6 +22,7 @@
 #include <atomic>
 #include <stdint.h>
 #include "params.h"
+#include "song.h"
 #include "wavetables.h"
 
 class Engine {
@@ -30,7 +31,9 @@ class Engine {
   static const int NUM_VOICES = 24;
   static const int NUM_CHANNELS = 8;
 
-  void init(float sampleRate);                 // call once, before anything else
+  // Call once, before anything else. `wait` sleeps about a millisecond on the control thread
+  // (see Song::init); leave it out when one thread both edits and renders.
+  void init(float sampleRate, void (*wait)() = nullptr);
 
   // ---- control thread ----  (channel is 0..7; out-of-range channels and ids are ignored)
   void noteOn(int channel, uint8_t note, uint8_t velocity);
@@ -54,6 +57,16 @@ class Engine {
   // is not in real time.
   void setGovernor(bool on) { governor = on; }
 
+  // The sequencer: plays a pattern of `song` in a loop, at the "Tempo" parameter. Notes start at
+  // the beginning of the block they fall in (32 samples, 0.73 ms); the position is kept in exact
+  // fractions of a tick, so nothing drifts however long it plays. Notes are cut at the pattern's
+  // end. Stopping releases the notes it started (and only those).
+  Song song;                                   // edited by the control thread (see song.h)
+  void seqPlay(int pattern, int fromTick = 0); // starts, or moves to that pattern and tick if playing
+  void seqStop();
+  void seqPattern(int pattern);                // the pattern to play; while playing it switches at once, same position
+  bool playing() const { return isPlaying.load(std::memory_order_relaxed); }
+
   // A snapshot of the output (SCOPE_LEN mono samples), for tests and a scope display.
   // scopeStart() asks for one; scopeTake() returns it once it is complete, else nullptr.
   static const int SCOPE_LEN = 4096;
@@ -74,6 +87,13 @@ class Engine {
     float helperShare;   // the second thread's part of the voice work, 0..1
     uint8_t voices;   // voices sounding now
     uint8_t level[NUM_CHANNELS];   // each channel's loudest moment after its fader, 0..255
+    // Sequencer, at the end of the last block.
+    bool playing;
+    uint8_t pattern;
+    uint32_t tick16;      // position in the pattern, in 1/65536 of a tick
+    uint32_t playTicks;   // whole ticks played since play started (not wrapped by the loop)
+    uint32_t playSamples; // samples rendered since play started
+    uint32_t seqNotes;    // notes the sequencer has started since play started
   };
   Stats takeStats();
 
@@ -114,7 +134,7 @@ class Engine {
     uint32_t started = 0;
   };
   struct Event { uint8_t type, ch, a, b; };
-  enum { EV_ON, EV_OFF, EV_ALL_OFF };
+  enum { EV_ON, EV_OFF, EV_ALL_OFF, EV_PLAY, EV_STOP, EV_PATTERN };   // EV_PLAY: ch = pattern, a + 256 b = tick
 
   // Rates are per block. `seen` is the four knob positions they were worked out from: an
   // envelope is only worked out again when one of its own knobs has moved (expf is slow).
@@ -142,6 +162,7 @@ class Engine {
     float cutIdx, envIdx, keyIdx;              // cutoff, envelope depth and key tracking as steps in gTab
     float res, k;                              // resonance 0..1 and the filter damping it gives
     float gainL, gainR, echoSend, revSend;     // mixer targets
+    bool silent;                               // muted, or another channel is soloed
     // Insert effects (see insertBlock).
     struct {
       uint8_t on;                              // a bit per effect that is switched on (INS_...)
@@ -171,6 +192,11 @@ class Engine {
 
   void push(Event e);
   void startNote(uint8_t ch, uint8_t note, uint8_t velocity);
+  void releaseNote(int ch, int note);          // ch 255 and note 255: every channel / every note
+  void seqBlock();
+  void seqRun(uint64_t from, uint64_t to);
+  void seqSeek();
+  void seqReleaseAll();
   void followParams();
   void updateChannel(int ch, bool steps);
   void renderVoice(Voice &v, float *out);
@@ -200,7 +226,7 @@ class Engine {
   uint32_t moving = 0;                         // channels still gliding to their targets
   std::atomic<uint32_t> changeCount{0};
   std::atomic<float> bendRatio[NUM_CHANNELS];
-  std::atomic<bool> muted{false}, isQuiet{true};
+  std::atomic<bool> muted{false}, isQuiet{true}, isPlaying{false};
   float smoothK = 1;
   float cutBase = 0, cutSpan = 0;              // the cutoff knob's range as steps in gTab
 
@@ -275,6 +301,19 @@ class Engine {
   uint32_t ticksWork = 0, ticksHelper = 0, ticksInserts = 0;   // voice work on both threads; the helper's part; inserts
   uint8_t voicesNow = 0;
   float chanPeak[NUM_CHANNELS];
+
+  // Sequencer state (audio thread). Positions are ticks in 32.32 fixed point.
+  bool seqOn = false;
+  uint8_t seqPat = 0;
+  const Song::Buf *seqBuf = nullptr;           // the version of the pattern being played
+  int seqCursor = 0;                           // the next note to start
+  uint64_t seqPos = 0, seqInc = 0;             // position in the pattern; step per block (from the tempo)
+  uint64_t seqTotal = 0;                       // position since play started, not wrapped
+  uint32_t seqSamples = 0, seqStarted = 0;
+  int seqCentiBpm = 0;                         // the tempo seqInc was worked out for, in 0.01 bpm
+  static const int SEQ_HELD = 64;
+  struct { uint8_t ch, key; uint64_t end; } seqHeld[SEQ_HELD];   // notes it started, and when they end (pattern ticks)
+  int seqHeldN = 0;
 
   std::atomic<int> scopeState{0};              // 0 idle, 1 filling, 2 complete
   int16_t *scopeBuf = nullptr;

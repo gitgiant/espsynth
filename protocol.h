@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 
-const uint8_t PROTOCOL_VERSION = 4;
+const uint8_t PROTOCOL_VERSION = 5;
 
 enum : uint8_t {
   // page -> board
@@ -22,6 +22,15 @@ enum : uint8_t {
   MSG_PATCH_SAVE   = 0x10,  // channel, then the patch name: save that channel's patch
   MSG_PATCH_LOAD   = 0x11,  // channel, then the patch name: load it into that channel
   MSG_PATCH_DELETE = 0x12,  // 0, then the patch name
+  // The sequencer (see src/engine/song.h). A note on the wire is 10 bytes: uint16 start, uint16 length
+  // (ticks, 96 to a beat), uint8 channel, key, velocity (1..127), flags (0), int8 pan (0), fine (0).
+  MSG_SEQ_EDIT     = 0x20,  // pattern, then any number of { uint8 1 = add / 0 = delete, note }. A delete
+                            //   names a note by channel, key and start; an add replaces a note with the same
+                            //   three. Applied together, and passed on to the other pages as it came.
+  MSG_SEQ_LENGTH   = 0x21,  // pattern, bars (1..64). Also board -> page, to the other pages
+  MSG_TRANSPORT    = 0x22,  // command (0 stop, 1 play, 2 pick the pattern), pattern, uint16 start tick
+                            //   (play only; leave it out to start at 0). Every page sees the result in
+                            //   MSG_PLAYHEAD.
 
   // board -> page
   MSG_HELLO        = 0x80,  // protocol version, parameter count, channel count   (sent on connect)
@@ -29,9 +38,15 @@ enum : uint8_t {
                             //   channel; again for a channel after a patch is loaded into it)
   MSG_PATCH_LIST   = 0x82,  // the saved patch names, separated by '\n'    (on connect and when it changes)
   MSG_NOTICE       = 0x83,  // 0 = info or 1 = problem, then a line of text to show the user
+  MSG_PATTERN      = 0x84,  // pattern, uint16 length in ticks, flags (1 = first part: forget the notes you
+                            //   have; 2 = last part), then notes. On connect, every pattern, in parts of
+                            //   at most 200 notes; again for a pattern after an edit the board refused.
   MSG_METER        = 0x90,  // uint16 cpu, peak, perVoice, effects (each in 0.01 % of one core),
                             //   uint8 voices, uint8 max voices, uint32 dropouts,
                             //   then one uint8 level per channel,
                             //   then uint16 inserts, second core (0.01 % of one core)   (10 times a second)
   MSG_SCOPE_DATA   = 0x91,  // uint16 sample rate / 10, then 4096 int16 samples of the output (left side)
+  MSG_PLAYHEAD     = 0x92,  // playing (0/1), pattern, uint32 position in 1/65536 tick, then since play
+                            //   started: uint32 ticks, uint32 samples, uint32 notes started   (with the meter
+                            //   while playing; when stopped once a second, and when it changes)
 };

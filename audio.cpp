@@ -63,7 +63,7 @@ static void audioTask(void *) {
 
 void audioStart() {
   const uint32_t t0 = millis();
-  engine.init(SR);
+  engine.init(SR, [] { vTaskDelay(1); });   // the wait: a pattern edit waiting for the audio task
   Serial.printf("Engine ready in %u ms (most of it is working out the wavetables)\n", (unsigned)(millis() - t0));
   meterQueue = xQueueCreate(1, sizeof(Meter));
 

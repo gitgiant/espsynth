@@ -56,7 +56,8 @@ def read_params():
 
 def build_page():
     web = ROOT / "web"
-    script = "const PARAMS = " + json.dumps(read_params(), separators=(",", ":")) + ";\n" + (web / "app.js").read_text(encoding="utf-8")
+    script = "const PARAMS = " + json.dumps(read_params(), separators=(",", ":")) + ";\n" + \
+        "\n".join((web / name).read_text(encoding="utf-8") for name in ("app.js", "roll.js", "start.js"))
     html = (web / "index.html").read_text(encoding="utf-8")
     html = html.replace("/*STYLE*/", (web / "style.css").read_text(encoding="utf-8"))
     html = html.replace("/*SCRIPT*/", script)

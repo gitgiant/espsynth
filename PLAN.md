@@ -49,8 +49,11 @@ Each phase ends with numbers, not just "it works".
    - 1a. **Done 2026-12-09.** 8 channels, per-voice filter and filter envelope, mixer volume/pan/mute/solo, reverb and delay sends, MIDI channel routing, patch save/load. *Done when:* 16 voices play under 60% CPU with the page open, with no underruns in 10 minutes. *Result:* 16 saw voices on 8 channels for 10 minutes: 32% average, 43% highest 0.1 s average, 0 dropouts (see Measurements).
    - 1b. **Done 2026-12-09.** Analog upgrade (3 oscillators, unison, PWM, sync, ring mod, noise, sub) and the mod matrix. *Result:* 16 three-saw voices at 51%; every sound check in `device_test.py` passes; the page is checked by `page_check.py`; 10-minute soak 52% average, 0 dropouts (see Measurements).
    - 1c. **Done 2026-12-09.** FM (4 operators, 8 algorithms, feedback, an envelope per operator), Pluck and Wavetable (16 built-in tables) modes, each with page controls and presets. *Result:* all checks pass on the PC (`engine_check.py`) and on the board (`device_test.py`, `page_check.py`); every case stays under 60% CPU (see Measurements). Nobody has listened to any of it yet.
-   - 1d. **Done 2026-12-09.** Insert effects (drive, EQ, compressor, chorus) per channel, a second audio thread on core 0, and voice stealing by the clock. *Result:* 24 voices (was 16); 24 three-saw voices at 45.5% of the audio core plus 31% of the other; every check passes on the PC and the board; the 10-minute soak is still to be written in (see Measurements).
-2. **Piano roll** and the on-board pattern sequencer (transport, tempo, loop, note lane, slides, tools, undo). *Done when:* a pattern loops for 10 minutes with zero timing drift against a metronome track and survives edits while playing.
+   - 1d. **Done 2026-12-09.** Insert effects (drive, EQ, compressor, chorus) per channel, a second audio thread on core 0, and voice stealing by the clock. *Result:* 24 voices (was 16); 24 three-saw voices at 45.5% of the audio core plus 31% of the other; every check passes on the PC and the board; 10-minute soak with 24 voices: 46.4% average, 0 dropouts (see Measurements).
+2. **Piano roll** and the on-board pattern sequencer (transport, tempo, loop, note lane, slides, tools, undo). *Done when:* a pattern loops for 10 minutes with zero timing drift against a metronome track and survives edits while playing. In three steps:
+   - 2a. **Done 2026-12-09.** The sequencer on the board (16 patterns, tempo, play/stop, loop), the protocol for pattern edits, patterns saved in flash, the transport bar and a piano roll that draws, moves, stretches, selects and deletes notes with mouse and touch. *Done when:* the 10-minute check above passes (`device_test.py --seq-soak 600`), and a PC render shows no drift over two minutes. *Result:* both pass; 10 minutes with 120 edits while playing: ticks and samples never more than one tick apart, 0 dropouts (see Measurements). Nobody has listened yet.
+   - 2b. The note lane (velocity, pan, fine pitch), slides and portamento, mono/legato mode.
+   - 2c. Tools (quantize, swing, chop, arpeggiate, strum, randomize), undo/redo, copy/paste, keyboard shortcuts.
 3. **Playlist**, automation clips, song saving, MIDI file import/export, WAV import, Sampler mode.
 
 ## Measurements (phase 0, 2026-12-09)
@@ -173,7 +176,7 @@ Same meter; `cpu` is the audio core (core 1), "second core" is the helper's voic
 | All four inserts on 8 channels, 16 three-saw voices | 67% (the inserts: 31%, 3.9% a channel) + 22% |
 | A preset change on 8 channels with 24 voices playing | worst block 136 to 170%, 0 dropouts |
 | Globals / internal memory free at run time | 63% / 64 KB (1c: 60% / 80 KB) |
-| 10-minute soak, 24 three-saw voices | pending (was running at the time of writing) |
+| 10-minute soak, 24 three-saw voices | 46.4% average, 49.2% highest 0.1 s, one block at 130%, 0 dropouts |
 
 Sound checks that pass on the board: Drive at 100% gives odd harmonics only (3rd at 0.28); EQ mid at -15 dB is -15.0 dB at its centre; the compressor at 4:1 turns 7.1 dB into 1.8 dB; the chorus spreads a pure tone. On the PC: two threads give the same sound as one (within 1 step of 16 bits), and every insert check in `engine_check.py`.
 
@@ -189,6 +192,26 @@ Sound checks that pass on the board: Drive at 100% gives odd harmonics only (3rd
 - A voice's Random LFO takes its numbers from the voice's own noise generator, because voices now run on two threads.
 - Protocol 4: `MSG_METER` ends with the inserts' cost and the second core's work.
 - The Sync preset got a plain saw underneath (oscillator 3 at 70%): with oscillator 1 silent it peaked at -27 dB, under the preset check's floor, once the renderer let the knobs settle before the note.
+
+## Measurements (phase 2a, 2026-12-09)
+`python tools/device_test.py <ip> --seq-soak 600` repeats the board figures; `python tools/engine_check.py sequencer` the PC ones.
+
+| What | Result |
+|---|---|
+| PC: a beat at 137.31 bpm for 2 minutes (a beat is 19270.26 samples) | every beat there; starts 28 samples early to 4 late; trend -0.13 samples over 2 minutes |
+| Board: 10 minutes of a 2-bar pattern on 4 channels at 133 bpm, a note moved every 5 s | 127,871 ticks in 26,499,712 samples, never more than 1 tick apart; 2661 notes played against 2664 in the pattern (moved notes can be skipped or played twice in the loop they move in); board clock 9 ppm slow against the PC; 11% CPU; 0 dropouts |
+| The figures of 1d | unchanged (24 three-saw voices 45.5% + 31%) |
+| Internal memory free at run time | 59 KB (1d: 64 KB); globals 64% |
+| Firmware | 1.30 MB of the 3 MB slot |
+
+## Choices made in 2a (2026-12-09)
+- **Patterns** (`src/engine/song.h`): 16 patterns of 1 to 64 bars (4/4), each holding notes for all 8 channels, as in FL Studio. A note is 10 bytes (start, length in ticks, channel, key, velocity, and flags, pan and fine kept for 2b), the same bytes on the wire and in the file. At most 2048 notes a pattern. Notes are kept sorted by start.
+- **Edits are never made in place.** A pattern is copied into a spare buffer, changed, and published with one atomic pointer swap; the audio thread picks up the new version at the start of a block and finds its place again (a binary search on its position). The old buffer is reused only after two more blocks, so the audio thread never reads a buffer being written. 17 buffers of 20 KB in PSRAM. An edit is a list of deletes and adds applied together; a note is named by channel, key and start (an add on the same spot replaces it), so pages need no note ids and every page applies an edit the same way.
+- **Timing:** the position is a 32.32 fixed-point tick count, advanced by a fixed step per 32-sample block worked out from the tempo (in 0.01 bpm). Nothing accumulates, so there is no drift: over two minutes on the PC the error stays within the block and the trend is -0.13 samples. A note starts at the beginning of the block it falls in, so up to 31 samples (0.7 ms) early. That is less than MIDI's own jitter, and the envelopes already move once per block; truly sample-accurate starts would need a voice to begin part-way into a block (possible later: silence the first samples of its first block).
+- Notes are cut at the pattern's end. The sequencer remembers the notes it started (up to 64) and ends them itself, so deleting or moving a note while it sounds never leaves it stuck; Stop ends only its own notes, not ones played by hand. Muted channels start no notes.
+- **Tempo** is a global parameter (`tempo`, 20 to 300 bpm), so it is saved with the settings and every page sees a change. Play, stop and the pattern are not parameters: `MSG_TRANSPORT`; where the sequencer is comes back in `MSG_PLAYHEAD` with every meter (10 a second), and the page moves its line in between. The board's pattern choice is shared: picking a pattern on one page shows it on the others.
+- Patterns are saved to `/song.bin` like the settings: 3 s after the last edit, once the synth has been silent for 3 s and the transport is stopped.
+- The page: a "Piano roll" tab (it takes the on-screen keyboard's place) and a transport bar in the header (Play, pattern, tempo; Space plays and stops). Other channels' notes show faintly behind the selected channel's.
 
 ## Risks to watch
 - **CPU:** FM or wavetable with unison 4, plus 8 insert chains, can exceed both cores. Handled in 1d: voices are counted against a budget and, past the CPU limit, stolen by the clock. Insert effects are skipped while their channel is silent. If the phase 0 figure is poor, drop to 32 kHz before cutting features (about 38% more headroom; the small speaker will not show the difference).

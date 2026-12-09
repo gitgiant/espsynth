@@ -164,3 +164,4 @@ G(reverbSize,   "Size",      "Reverb",   0.6f,  LIN,  0,     100,   "%",        
 G(reverbDamp,   "Damping",   "Reverb",   0.5f,  LIN,  0,     100,   "%",                        SMOOTH, -1)
 G(volume,       "Volume",    "Master",   0.6f,  LIN,  0,     100,   "%",                        SMOOTH, -1)
 G(cpuLimit,     "CPU limit", "Master",   0.6667f, LIN, 40,   100,   "%",                        SMOOTH, -1)
+G(tempo,        "Tempo",     "Transport", 0.357143f, LIN, 20, 300,  "bpm",                      STEP,   -1)

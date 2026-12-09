@@ -310,14 +310,75 @@ def two_threads():
         check(f"{name}: the second thread did some of the work", share > 1, f"{share:.0f}% of the voices")
 
 
+def seq_render(pattern, seconds, edit=None, **values):
+    """Plays a pattern (a list of lines, see render.cpp) with a dry sine; returns (samples, the "seq:" figures)."""
+    (OUT / "pattern.txt").write_text("\n".join(pattern) + "\n")
+    extra = []
+    if edit:
+        (OUT / "edit.txt").write_text("\n".join(edit) + "\n")
+        extra.append(f"edit={OUT / 'edit.txt'}")
+    patch = {**DRY, "o1Wave": 0, "o2Level": 0, "release": 0, "m1Src": 0, **values}
+    x, said = render_phrase(**{f"pattern": OUT / "pattern.txt", "seconds": seconds}, **dict(e.split("=") for e in extra), **patch)
+    figures = dict(kv.split("=") for kv in said.split("seq:")[1].split())
+    return x.reshape(-1, 2).mean(axis=1), {k: int(v) for k, v in figures.items()}
+
+
+def onsets(x, expected, level):
+    """For each expected sample position, the first sample near it that is louder than `level`."""
+    found = []
+    for t in expected:
+        w = np.abs(x[max(0, t - 300):t + 600])
+        i = np.argmax(w > level)
+        found.append(max(0, t - 300) + i if w[i] > level else None)
+    return found
+
+
+def sequencer():
+    print("Sequencer")
+    # A click on every beat at an awkward tempo (a beat is 19270.26 samples), for two minutes.
+    bpm, seconds = 137.31, 120
+    beat = 60 / bpm * RATE
+    x, f = seq_render(["bars 1"] + [f"{b * 96} 24 1 81 127" for b in range(4)], seconds, bpm=bpm)
+    beats = int((seconds - 0.2) * bpm / 60) + 1
+    expected = [round(k * beat) for k in range(beats)]
+    got = onsets(x, expected, 0.02 * np.abs(x).max())
+    missing = sum(g is None for g in got)
+    err = np.array([g - t for g, t in zip(got, expected) if g is not None], float)
+    check("every beat of two minutes is there", missing == 0, f"{beats} beats, {missing} missing")
+    if len(err) > 10:
+        drift = np.polyfit(np.array(expected[:len(err)], float) / RATE, err, 1)[0] * seconds
+        check("notes land within a block of where they belong", err.max() - err.min() <= 40, f"{err.min():+.0f} to {err.max():+.0f} samples from the exact time (a block is 32)")
+        check("no drift over two minutes", abs(drift) < 2, f"{drift:+.2f} samples over {seconds} s")
+    check("the sequencer counted every note it started", f["notes"] == int(seconds * bpm / 60) + 1, f"{f['notes']} notes")
+    want = f["samples"] * bpm * 96 / 60 / RATE
+    check("its clock: ticks played match samples played", abs(f["ticks"] - want) < 1.01, f"{f['ticks']} ticks against {want:.2f}")
+
+    # A note longer than the pattern is cut at the end and starts again with the loop (120 bpm: a bar is 2 s).
+    x, _ = seq_render(["bars 1", "192 1000 1 81 127"], 4.5, bpm=120)
+    on, off = rms(part(x, 3.1, 0.8)), rms(part(x, 2.2, 0.7))
+    check("a note past the pattern's end is cut there", on > 0.01 and off < on / 300, f"level {on:.3f} while on, {20 * np.log10(off / on + 1e-9):.0f} dB while it should be off")
+
+    # Edits while playing: at 2 s the four A5 beats are deleted and four E5 off-beats added; stopping at 4 s
+    # leaves nothing sounding.
+    x, f = seq_render(["bars 1"] + [f"{b * 96} 24 1 81 127" for b in range(4)], 5,
+                      edit=[f"- {b * 96} 1 81" for b in range(4)] + [f"+ {b * 96 + 48} 24 1 76 127" for b in range(4)],
+                      bpm=120, edit_at=2.0, stop_at=4.0)
+    before, after = part(x, 0.0, 1.95), part(x, 2.3, 1.6)
+    check("before the edit: A5 on the beats", at(before, hz_of(81)) > 10 * at(before, hz_of(76)))
+    check("after the edit: E5, and no A5 left", at(after, hz_of(76)) > 30 * at(after, hz_of(81)),
+          f"A5 {20 * np.log10(at(after, hz_of(81)) / at(after, hz_of(76)) + 1e-12):.0f} dB under E5")
+    e5 = onsets(x, [round((2.25 + 0.5 * k) * RATE) for k in range(3)], 0.02 * np.abs(x).max())
+    check("the new notes come on the off-beats", all(g is not None and -32 <= g - round((2.25 + 0.5 * k) * RATE) < 40 for k, g in enumerate(e5)), str(e5))
+    check("stop leaves nothing sounding", rms(part(x, 4.2, 0.7)) < 1e-4, f"{rms(part(x, 4.2, 0.7)):.6f}")
+    check("the stopped sequencer says so", f["playing"] == 0)
+
+
 if not EXE.exists() or EXE.stat().st_mtime < max(p.stat().st_mtime for p in [*(ROOT / "src" / "engine").iterdir(), ROOT / "tools" / "render.cpp"]):
     if subprocess.run([sys.executable, str(ROOT / "tools" / "build.py"), "render"]).returncode:
         sys.exit(1)
-analog()
-pluck()
-fm()
-wavetable()
-inserts()
-two_threads()
+# A section's name on the command line runs only that section (e.g. engine_check.py sequencer).
+for section in (analog, pluck, fm, wavetable, inserts, two_threads, sequencer):
+    if len(sys.argv) < 2 or section.__name__ in sys.argv[1:]:
+        section()
 print("\nAll engine checks passed." if not failures else f"\n{len(failures)} FAILED: " + "; ".join(failures))
 sys.exit(1 if failures else 0)
