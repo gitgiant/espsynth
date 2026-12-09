@@ -15,7 +15,7 @@ OUT = ROOT / "tools" / "out"
 EXE = OUT / ("render.exe" if sys.platform == "win32" else "render")
 RATE = 44100
 DRUMS = {"Kick": 60, "Snare": 60, "Hat": 60}          # measured at the page's first key
-PITCHED_OFF = {"Bell", "Sync"}                        # tuned, but the loudest partial is not the note
+PITCHED_OFF = {"Bell", "Sync", "Chime"}                       # tuned, but the loudest partial is not the note
 
 
 def presets():
@@ -80,9 +80,10 @@ def main():
 
         if peak < 0.05: problems.append("nearly silent")
         if peak > 0.98: problems.append("hits full scale")
-        if not drum and held < 0.01 and values.get("sustain", 0.7) > 0: problems.append("dies while held")
+        fades = values.get("mode", 0) == 2      # a plucked string fades by itself
+        if not drum and not fades and held < 0.01 and values.get("sustain", 0.7) > 0: problems.append("dies while held")
         if after[-1] > 0.01 * peak: problems.append(f"still sounding {seconds - hold:.1f} s after release")
-        if not drum and name not in PITCHED_OFF:
+        if not drum and not fades and name not in PITCHED_OFF:      # (a string's tuning is checked by engine_check.py)
             ratio = f / want
             octaves = np.log2(ratio)
             if abs(octaves - round(octaves)) > 0.035 and abs(ratio - 1.5) > 0.03: problems.append(f"loudest partial {f:.0f} Hz is not the note ({want:.0f} Hz)")

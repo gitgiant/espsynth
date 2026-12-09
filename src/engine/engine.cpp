@@ -51,7 +51,8 @@ static ENGINE_HOT_DATA const uint8_t FM_MODS[8][4] = {
   {0x2, 0x4, 0x8, 0}, {0x2, 0xC, 0, 0}, {0xA, 0x4, 0, 0}, {0x6, 0, 0x8, 0},
   {0x2, 0, 0x8, 0},   {0x8, 0x8, 0x8, 0}, {0, 0, 0x8, 0}, {0, 0, 0, 0}};
 static ENGINE_HOT_DATA const uint8_t FM_CARRIERS[8] = {0x1, 0x1, 0x1, 0x1, 0x5, 0x7, 0x7, 0xF};
-static ENGINE_HOT_DATA const float FM_NORM[8] = {1, 1, 1, 1, 0.70711f, 0.57735f, 0.57735f, 0.5f};   // keeps several carriers level
+// Keeps several carriers level. One carrier is 1.5: about as loud as an Analog patch's two oscillators.
+static ENGINE_HOT_DATA const float FM_NORM[8] = {1.5f, 1.5f, 1.5f, 1.5f, 1.06f, 0.866f, 0.866f, 0.75f};
 static const float FM_DEPTH = 2.0f;          // a modulator at full level swings the phase by 2 cycles each way
 static const float FM_FEEDBACK = 0.15f;      // operator 4's feedback at 100%, same unit, for each of the two samples it adds
 
@@ -301,7 +302,7 @@ void Engine::updateChannel(int ch, bool steps) {
     }
     c.plDecay = paramReal(P_plDecay, p[P_plDecay]);
     c.plTone = 0.02f + 0.98f * p[P_plTone] * p[P_plTone];
-    c.plGain = 0.6f * sqrtf((2.0f - c.plTone) / c.plTone);        // the filtered noise is quieter: turn it back up
+    c.plGain = 1.2f * sqrtf((2.0f - c.plTone) / c.plTone);        // the filtered noise is quieter: turn it back up
     c.sync = p[P_o2Sync] >= 0.5f;
     c.subWave = p[P_subWave] >= 0.5f;
     c.unison = 1 + (uint8_t)p[P_unison];

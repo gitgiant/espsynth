@@ -125,6 +125,19 @@ async def drive(tab):
           if (!presetButtons[{json.dumps(name)}].classList.contains('sel')) bad.push('button not lit');
           return bad.join(); }})()""")
         check(f"preset {name} sets the page", not wrong, wrong)
+    # The Oscillators page shows the boxes of the patch's Mode and no others.
+    await tab.js("pageButtons['Oscillators'].click()")
+    want = {"Pad": "Voice,Oscillator 1,Oscillator 2,Oscillator 3,Mix,Unison", "EPiano": "Voice,FM,Operator 1,Operator 2,Operator 3,Operator 4",
+            "Guitar": "Voice,Tuning,Pluck"}
+    for name, boxes in want.items():
+        await tab.js(f"presetButtons[{json.dumps(name)}].click()")
+        got = await tab.js("[...pageEls['Oscillators'].children].filter(f => !f.hidden).map(f => f.firstChild.textContent).join()")
+        check(f"mode of {name}: its boxes show", got == boxes, got)
+    rows = await tab.js("[...patchBoxes['Oscillator 1'].children].filter(r => r.dataset.param && !r.hidden).map(r => r.dataset.param).join()")
+    check("a string's tuning box has octave, semitone and fine", rows == "o1Oct,o1Semi,o1Fine", rows)
+    await tab.shot("wide_pluck")
+    await tab.js("presetButtons['EPiano'].click()")
+    await tab.shot("wide_fm")
     # Out-of-range choices would show as an empty drop-down.
     empty = await tab.js("[...document.querySelectorAll('main select')].filter(s => s.id !== 'patchList' && s.selectedIndex < 0).length")
     check("no drop-down is left empty", empty == 0, f"{empty} empty")

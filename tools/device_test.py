@@ -83,7 +83,9 @@ DRY = dict(o1Wave=0, o1Oct=2, o1Semi=0.5, o1Fine=0.5, o1Width=0.5, o1Level=1, o2
            o2Wave=2, o2Oct=2, o2Semi=0.5, o2Fine=0.5, o2Width=0.5, o3Wave=2, o3Oct=2, o3Semi=0.5, o3Fine=0.5,
            ring=0, sub=0, noise=0, unison=0, attack=0, decay=0.5, sustain=1, release=0, filterType=0, cutoff=1,
            resonance=0, keyTrack=0, filterEnv=0.5, echoSend=0, reverbSend=0, level=0.8, modWheel=0,
-           m1Src=0, m2Src=0, m3Src=0)
+           m1Src=0, m2Src=0, m3Src=0, mode=0,
+           fmAlgo=0, fmFeedback=0, f1Ratio=1, f1Fine=0, f1Level=1, f1Attack=0, f1Sustain=1, f2Ratio=1, f2Fine=0, f2Level=0,
+           f2Attack=0, f2Sustain=1, f3Level=0, f4Level=0, plDecay=0.9, plDamp=0, plTone=0.7)
 
 
 async def snapshot(ws, ch, note=69, vel=127, wait=0.25, **values):
@@ -204,6 +206,18 @@ async def sound_checks(ws):
     x, rate = await snapshot(ws, ch, o1Wave=3, m2Src=5, m2Dst=4, m2Amt=0.25)              # velocity -> width: 50% - 25% = 25%
     h = [harmonic(x, rate, A * n) for n in range(1, 6)]
     check("matrix: velocity to pulse width", h[3] < 0.05 * h[0] and h[1] > 0.5 * h[0], " ".join(f"{v / h[0]:.2f}" for v in h))
+
+
+    # The other two sources (tools/engine_check.py checks them in full on the PC).
+    x, rate = await snapshot(ws, ch, mode=1)
+    pk = peaks(x, rate)
+    check("FM, one operator: a sine at the note", near(pk[0][0], A) and len(pk) == 1, f"{pk[0][0]:.1f} Hz, level {np.abs(x).max():.2f}, {len(pk)} peak(s)")
+    x, rate = await snapshot(ws, ch, mode=1, f2Ratio=4, f2Level=0.5)     # phase swing of pi: J1/J0 = 0.94, J2/J0 = 1.60
+    h = [harmonic(x, rate, A * n) / harmonic(x, rate, A) for n in (3, 5, 7, 9)]
+    check("FM, operator 2 on operator 1: the sidebands the arithmetic says", all(abs(a / b - 1) < 0.1 for a, b in zip(h, (0.94, 0.94, 1.6, 1.6))), " ".join(f"{v:.2f}" for v in h))
+    x, rate = await snapshot(ws, ch, mode=2, wait=0.15)
+    f = peaks(x, rate)[0][0]
+    check("Pluck: a string in tune with the note", near(f / max(round(f / A), 1), A), f"{f:.1f} Hz, level {np.abs(x).max():.2f}")
 
 
 async def connect():
@@ -348,6 +362,12 @@ async def main():
     for n, (src, dst) in enumerate([(1, 1), (2, 4), (3, 5), (4, 6), (5, 7), (6, 2), (7, 3), (2, 8)], 1):
         busy.update({f"m{n}Src": src, f"m{n}Dst": dst, f"m{n}Amt": 0.56})
     await play("3 x saw, all 8 matrix slots in use", limit=70, o1Wave=2, o2Wave=2, o3Wave=2, **three, **busy)
+    fm = dict(mode=1, f2Level=1, f2Ratio=2)
+    await play("FM, 2 operators", limit=70, **fm)
+    await play("FM, 4 operators in a row, feedback", limit=70, **fm, f3Level=1, f3Ratio=3, f3Sustain=1, f4Level=1, f4Sustain=1, fmFeedback=0.5)
+    await play("FM, 4 carriers", limit=70, **fm, fmAlgo=7, f3Level=1, f3Ratio=3, f3Sustain=1, f4Level=1, f4Sustain=1)
+    m = await play("Pluck", limit=70, mode=2, plDecay=1)
+    check("16 plucked strings all sound", m["voices"] == 16, str(m["voices"]))
     for ch in range(CHANNELS):
         await a.send(setp(ch, **saved[ch]))
 

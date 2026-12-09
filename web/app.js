@@ -39,6 +39,19 @@ const PRESETS = {
             e1Decay:.27, e1Release:.27, m2Src:3, m2Dst:1, m2Amt:.87, m3Src:5, m3Dst:7, m3Amt:1},
   Snare:   {o1Wave:1, o1Oct:1, o1Semi:.75, o2Level:0, noise:1, attack:0, decay:.42, sustain:0, release:.38,
             filterType:3, cutoff:.33, resonance:.1, e1Decay:.2, e1Release:.2, m2Src:3, m2Dst:1, m2Amt:.75, m3Src:5, m3Dst:7, m3Amt:1},
+  // FM (mode 1): Ratio counts choices (0 is a half, then 1, 2, 3 ...); velocity makes them brighter.
+  EPiano:  {mode:1, fmAlgo:4, f2Level:.32, f2Decay:.8, f2Sustain:.15,
+            f3Level:.7, f3Decay:.7, f3Sustain:0, f4Ratio:14, f4Level:.35, f4Decay:.45, f4Sustain:0,
+            attack:0, decay:1, sustain:0, release:.4, cutoff:1, resonance:0, m2Src:5, m2Dst:12, m2Amt:.85},
+  Slap:    {mode:1, fmAlgo:0, f1Ratio:0, f2Ratio:0, f2Level:.5, f2Decay:.5, f2Sustain:.3, f3Level:.4, f3Decay:.35, f3Sustain:0,
+            fmFeedback:.3, f4Level:.3, f4Decay:.3, f4Sustain:0,
+            attack:0, decay:.6, sustain:.6, release:.2, cutoff:1, resonance:0, m2Src:5, m2Dst:12, m2Amt:.8},
+  Chime:   {mode:1, fmAlgo:4, f1Decay:.95, f1Sustain:0, f2Ratio:3, f2Fine:.1667, f2Level:.45, f2Decay:.9, f2Sustain:0,
+            f3Ratio:4, f3Level:.55, f3Decay:.8, f3Sustain:0, f4Ratio:11, f4Level:.35, f4Decay:.7, f4Sustain:0,
+            attack:0, decay:1, sustain:0, release:.85, cutoff:1, resonance:0},
+  // Pluck (mode 2): the string fades by itself, so the amp envelope only stops it when the key is let go.
+  Guitar:  {mode:2, plDecay:.75, plDamp:.35, plTone:.6, o1Oct:1, attack:0, sustain:1, release:.3, cutoff:.85, resonance:0, keyTrack:.5},
+  Harp:    {mode:2, plDecay:.85, plDamp:.12, plTone:.35, attack:0, sustain:1, release:.65, cutoff:.9, resonance:0},
   Hat:     {o1Level:0, o2Level:0, noise:1, attack:0, decay:.25, sustain:0, release:.25, filterType:3, cutoff:.9, resonance:.3, m3Src:5, m3Dst:7, m3Amt:1},
 };
 let octave = 4;
@@ -135,6 +148,7 @@ function valueText(p, v) {
   if (p.unit === "Hz") return x < 10 ? x.toFixed(2) + " Hz" : x < 1000 ? Math.round(x) + " Hz" : (x / 1000).toFixed(1) + " kHz";
   if (p.unit === "st") return (x > 0 ? "+" : "") + Math.round(x) + " st";
   if (p.unit === "%") return Math.round(x) + "%";
+  if (p.unit === "x") return "x " + x.toFixed(3);
   if (p.unit === "pan") return Math.abs(x) < 1 ? "C" : (x < 0 ? "L" : "R") + Math.round(Math.abs(x));
   return x.toFixed(1) + " " + p.unit;
 }
@@ -189,6 +203,7 @@ function addControl(parent, boxes, id, ch) {
   const p = PARAMS[id];
   let fs = boxes[p.group];
   if (!fs) { fs = boxes[p.group] = el("fieldset", "", `<legend>${p.group}</legend>`); parent.appendChild(fs); }
+  const added = fs.childElementCount;
   if (p.curve === "ENUM" && p.choices.join("").length > 20) {
     const row = el("div", "choice", `<span>${p.label}</span><select></select>`);
     bindSelect(row.lastChild, id, ch);
@@ -208,11 +223,13 @@ function addControl(parent, boxes, id, ch) {
     bindSlider(l.querySelector("input"), l.querySelector("output"), id, ch);
     fs.appendChild(l);
   }
+  fs.children[added].dataset.param = p.name;
 }
 // The Synth tab has a Patch page (presets, saved patches, MIDI; it is in index.html) and three
 // pages of boxes. A group that is not listed lands on the first of those.
 const PAGES = {
-  "Oscillators": ["Oscillator 1", "Oscillator 2", "Oscillator 3", "Mix", "Unison"],
+  "Oscillators": ["Voice", "Oscillator 1", "Oscillator 2", "Oscillator 3", "Mix", "Unison", "FM", "Operator 1", "Operator 2",
+                  "Operator 3", "Operator 4", "Pluck"],
   "Filter and amp": ["Filter", "Filter envelope", "Amp envelope"],
   "Modulation": ["LFO 1", "LFO 2", "Mod envelope 1", "Mod envelope 2", "Mod matrix"],
 };
@@ -245,6 +262,20 @@ PARAMS.forEach((p, id) => {
   if (p.scope === "G") addControl($("globals"), globalBoxes, id, 0);
 });
 addMatrix(pageOf("Mod matrix"));
+
+// The Oscillators page shows only the boxes that the patch's Mode uses. A plucked string has
+// no oscillators, but oscillator 1's Octave, Semitone and Fine tune it, so those three stay.
+const MODE_BOXES = [["Oscillator 1", "Oscillator 2", "Oscillator 3", "Mix", "Unison"],
+                    ["FM", "Operator 1", "Operator 2", "Operator 3", "Operator 4"], ["Pluck", "Oscillator 1"]];
+const STRING_TUNING = ["o1Oct", "o1Semi", "o1Fine"];
+function showMode(mode) {
+  mode = Math.round(mode);
+  for (const group of new Set(MODE_BOXES.flat())) patchBoxes[group].hidden = !MODE_BOXES[mode].includes(group);
+  const osc1 = patchBoxes["Oscillator 1"];
+  osc1.firstChild.textContent = mode === 2 ? "Tuning" : "Oscillator 1";
+  for (const row of osc1.children) if (row.dataset.param) row.hidden = mode === 2 && !STRING_TUNING.includes(row.dataset.param);
+}
+widgets[ID.mode].push({ch: null, show: showMode});
 selectPage("Patch");
 bindSlider($("wheel"), $("wheelOut"), ID.modWheel, null);
 
