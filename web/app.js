@@ -27,7 +27,7 @@ const PRESETS = {
   Bass:    {o1Wave:3, o2Wave:3, o2Fine:.53, sub:.6, attack:0, decay:.35, sustain:.5, release:.2,
             filterType:1, cutoff:.25, resonance:.45, filterEnv:.75, fDecay:.35, fSustain:.15, fRelease:.2},
   Lead:    {o2Fine:.56, attack:.05, decay:.4, sustain:.75, release:.35, cutoff:.6, resonance:.35, keyTrack:.5, filterEnv:.6, fDecay:.5},
-  Sync:    {o1Level:0, o2Sync:1, o2Fine:.5, o2Semi:19/24, attack:.02, decay:.5, sustain:.8, release:.3, cutoff:.85, resonance:.1,
+  Sync:    {o1Level:0, o2Sync:1, o2Fine:.5, o2Semi:19/24, o3Level:.7, attack:.02, decay:.5, sustain:.8, release:.3, cutoff:.85, resonance:.1,
             e1Decay:.6, e1Sustain:.25, m2Src:3, m2Dst:2, m2Amt:.82},
   Pluck:   {o2Fine:.53, attack:0, decay:.3, sustain:0, release:.35, cutoff:.35, resonance:.4, keyTrack:.5,
             filterEnv:.8, fDecay:.3, fSustain:0, fRelease:.35},

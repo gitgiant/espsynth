@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 
-const uint8_t PROTOCOL_VERSION = 3;
+const uint8_t PROTOCOL_VERSION = 4;
 
 enum : uint8_t {
   // page -> board
@@ -31,6 +31,7 @@ enum : uint8_t {
   MSG_NOTICE       = 0x83,  // 0 = info or 1 = problem, then a line of text to show the user
   MSG_METER        = 0x90,  // uint16 cpu, peak, perVoice, effects (each in 0.01 % of one core),
                             //   uint8 voices, uint8 max voices, uint32 dropouts,
-                            //   then one uint8 level per channel                  (10 times a second)
+                            //   then one uint8 level per channel,
+                            //   then uint16 inserts, second core (0.01 % of one core)   (10 times a second)
   MSG_SCOPE_DATA   = 0x91,  // uint16 sample rate / 10, then 4096 int16 samples of the output (left side)
 };

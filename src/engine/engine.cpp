@@ -1243,6 +1243,7 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
     }
   }
   evTail.store(tail, std::memory_order_release);
+  const uint32_t setupTicks = engineTicks() - t0;   // parameters and note starts: left out of the governor's figure
 
   // Keep the oscillator work inside the budget: fade out voices that are already being
   // released first, then the oldest.
@@ -1388,16 +1389,22 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   // Voice stealing by the clock. The budget above is a guess at what fits; this is the check.
   // When the last few blocks took longer than the CPU limit allows, the budget drops to a
   // little under what is playing, which fades out the oldest voices in the next block. It
-  // comes back slowly (1 every 23 ms) while there is room again.
+  // comes back (1 every 6 ms, all of it in under a second) while the load is well under the limit.
+  // Parameter changes and note starts are left out: they come in short bursts (a preset makes
+  // one heavy block) that the output buffer rides out, and taking voices away cannot make them
+  // cheaper; counted, they made the budget fall far below what the voices needed.
   if (governor) {
-    loadAvg += ((float)total * blockShare - loadAvg) * 0.125f;
+    loadAvg += ((float)(total - setupTicks) * blockShare - loadAvg) * 0.125f;
     if (budgetHold > 0) budgetHold--;
-    if (loadAvg > g.cpuLimit && !budgetHold) {
+    // Not while nothing plays: a heavy block then is parameter work (a preset arriving), and a cut
+    // from nothing would drop the budget to the bottom just before the notes come.
+    if (loadAvg > g.cpuLimit && !budgetHold && wanted) {
       const int now = wanted < budgetNow ? wanted : budgetNow;
-      budgetNow = now - (now >> 3) - 2;
+      budgetNow = now - (now >> 4) - 1;        // small steps: running over the limit for a moment is harmless, cutting too far is not
       if (budgetNow < BUDGET_MIN) budgetNow = BUDGET_MIN;
-      budgetHold = 12;                         // let the faded voices go before judging again
-    } else if (budgetNow < OSC_BUDGET && loadAvg < g.cpuLimit * 0.85f && ++budgetWait >= 32) {
+      budgetHold = 24;                         // judge again only once the cut shows: the faded voices take 6 blocks
+                                               // to go and the average 16 more to follow (12 cut twice too often)
+    } else if (budgetNow < OSC_BUDGET && loadAvg < g.cpuLimit * 0.85f && ++budgetWait >= 8) {
       budgetWait = 0;
       budgetNow++;
     }

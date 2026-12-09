@@ -3,7 +3,7 @@ silence to the amp while the engine works as usual, so nothing is heard and the 
 the same as when it plays.
 
     python tools/device_test.py [host]              the checks (about a minute)
-    python tools/device_test.py [host] --soak 600   then hold 16 three-oscillator voices for that
+    python tools/device_test.py [host] --soak 600   then hold 24 three-oscillator voices for that
                                                     many seconds and report CPU and dropouts
     python tools/device_test.py [host] --loud       the same, out loud
 
@@ -53,13 +53,15 @@ async def drain(ws):
 
 def meter(m):
     cpu, peak, pv, fx, v, mv, drop = struct.unpack("<HHHHBBI", m[1:15])
-    return dict(cpu=cpu / 100, peak=peak / 100, perVoice=pv / 100, fx=fx / 100, voices=v, max=mv, drop=drop, levels=list(m[15:]))
+    ins, second = struct.unpack("<HH", m[15 + CHANNELS:19 + CHANNELS])
+    return dict(cpu=cpu / 100, peak=peak / 100, perVoice=pv / 100, fx=fx / 100, voices=v, max=mv, drop=drop,
+                levels=list(m[15:15 + CHANNELS]), inserts=ins / 100, second=second / 100)
 
 
 async def avg_meter(ws, n=15):
     await drain(ws)
     ms = [meter(await recv_until(ws, 0x90)) for _ in range(n)][3:]
-    a = {k: round(sum(m[k] for m in ms) / len(ms), 2) for k in ("cpu", "perVoice", "fx")}
+    a = {k: round(sum(m[k] for m in ms) / len(ms), 2) for k in ("cpu", "perVoice", "fx", "inserts", "second")}
     a["peak"] = max(m["peak"] for m in ms)
     a["voices"] = ms[-1]["voices"]
     a["drop"] = ms[-1]["drop"]
@@ -85,7 +87,8 @@ DRY = dict(o1Wave=0, o1Oct=2, o1Semi=0.5, o1Fine=0.5, o1Width=0.5, o1Level=1, o2
            resonance=0, keyTrack=0, filterEnv=0.5, echoSend=0, reverbSend=0, level=0.8, modWheel=0,
            m1Src=0, m2Src=0, m3Src=0, mode=0,
            fmAlgo=0, fmFeedback=0, f1Ratio=1, f1Fine=0, f1Level=1, f1Attack=0, f1Sustain=1, f2Ratio=1, f2Fine=0, f2Level=0,
-           f2Attack=0, f2Sustain=1, f3Level=0, f4Level=0, plDecay=0.9, plDamp=0, plTone=0.7, wtTable=0, wtPos=0)
+           f2Attack=0, f2Sustain=1, f3Level=0, f4Level=0, plDecay=0.9, plDamp=0, plTone=0.7, wtTable=0, wtPos=0,
+           drvOn=0, eqOn=0, cpOn=0, choOn=0)
 
 
 async def snapshot(ws, ch, note=69, vel=127, wait=0.25, **values):
@@ -137,6 +140,13 @@ def off_harmonics_db(x, rate, f0):
 async def sound_checks(ws):
     ch = 7
     A = 440.0
+    # Wait for the tails of the earlier sections (release, echo, reverb) to die away first.
+    for _ in range(50):
+        await ws.send(bytes([6]))
+        m = await recv_until(ws, 0x91, 5)
+        if np.abs(np.frombuffer(m[3:], dtype="<i2")).max() < 30:
+            break
+        await asyncio.sleep(0.2)
     near = lambda got, want, cents=12: abs(1200 * np.log2(got / want)) < cents
 
     x, rate = await snapshot(ws, ch)
@@ -227,6 +237,26 @@ async def sound_checks(ws):
     x, rate = await snapshot(ws, ch, mode=3, wtTable=1, wtPos=1)
     check("Wavetable, Saw sweep at 100%: no aliasing to speak of", off_harmonics_db(x, rate, A) < -45, f"{off_harmonics_db(x, rate, A):.0f} dB off the harmonics")
 
+    # Insert effects (the same ideas as engine_check.py, on the board's output).
+    rms = lambda z: float(np.sqrt(np.mean(z ** 2)))
+    x, rate = await snapshot(ws, ch, drvOn=1, drvAmt=1, drvTone=1)
+    h = [harmonic(x, rate, A * n) for n in (1, 2, 3)]
+    check("Drive at 100%: odd harmonics, no even ones", h[2] > 0.15 * h[0] and h[1] < 0.02 * h[0], " ".join(f"{v / h[0]:.3f}" for v in h))
+    B5 = 987.77
+    x, rate = await snapshot(ws, ch, note=83)
+    y, rate = await snapshot(ws, ch, note=83, eqOn=1, eqMid=0)
+    g = 20 * np.log10(harmonic(y, rate, B5) / harmonic(x, rate, B5))
+    check("EQ mid at -15 dB: 15 dB less at its centre", abs(g + 15) < 1, f"{g:+.1f} dB")
+    lv = {}
+    for on in (0, 1):
+        for vel in (127, 64):
+            z, rate = await snapshot(ws, ch, vel=vel, cpOn=on, cpThresh=0)
+            lv[on, vel] = 20 * np.log10(rms(z))
+    apart, squeezed = lv[0, 127] - lv[0, 64], lv[1, 127] - lv[1, 64]
+    check("Compressor at 4:1 leaves a quarter of a level difference", abs(apart / squeezed - 4) < 0.6, f"{apart:.1f} dB becomes {squeezed:.1f} dB")
+    x, rate = await snapshot(ws, ch, choOn=1, choDepth=1, choMix=1, choRate=1)
+    check("Chorus spreads a pure tone", off_harmonics_db(x, rate, A) > -30 and rms(x) > 0.02, f"{off_harmonics_db(x, rate, A):.0f} dB off the note, level {rms(x):.2f}")
+
 
 async def connect():
     ws = await websockets.connect(f"ws://{HOST}:81/")
@@ -267,7 +297,7 @@ async def main():
         await recv_until(a, 0x83)
         print("        silent: the amp gets nothing until this script ends")
     b, _, _, _ = await connect()
-    check("hello: protocol 3, parameter count, 8 channels", list(hello[1:4]) == [3, len(NAMES), CHANNELS], str(list(hello)))
+    check("hello: protocol 4, parameter count, 8 channels", list(hello[1:4]) == [4, len(NAMES), CHANNELS], str(list(hello)))
     print("        channel 1:", states[0])
     print("        saved patches:", patches)
     before = states
@@ -345,7 +375,8 @@ async def main():
             await a.send(bytes([1, i % CHANNELS, 36 + 3 * i, 100]))
         await asyncio.sleep(0.4)
         m = await avg_meter(a)
-        print(f"        {label:42} {m['voices']:2} voices  {m['cpu']:5.1f}%  peak {m['peak']:5.1f}%  per voice {m['perVoice']:.2f}%  dropouts {m['drop']}")
+        print(f"        {label:42} {m['voices']:2} voices  {m['cpu']:5.1f}%  peak {m['peak']:5.1f}%  second core {m['second']:5.1f}%  "
+              f"per voice {m['perVoice']:.2f}%  inserts {m['inserts']:4.1f}%  dropouts {m['drop']}")
         await a.send(bytes([5]))
         await asyncio.sleep(0.8)
         if limit:
@@ -360,10 +391,13 @@ async def main():
         await play(f"16 voices, 2 x {name}", o1Wave=wave, o2Wave=wave, **two)
     m = await play("16 voices, 3 x saw", limit=70, o1Wave=2, o2Wave=2, o3Wave=2, **three)
     check("16 three-saw voices all sound", m["voices"] == 16, str(m["voices"]))
-    m = await play("3 x pulse (budget trims the voices)", limit=70, o1Wave=3, o2Wave=3, o3Wave=3, **three)
-    check("three-pulse voices are held to the budget", 8 <= m["voices"] < 16, str(m["voices"]))
+    m = await play("24 voices, 3 x saw", voices=24, limit=70, o1Wave=2, o2Wave=2, o3Wave=2, **three)
+    check("24 three-saw voices all sound", m["voices"] == 24, str(m["voices"]))
+    check("the second core takes a good share of 24 voices", m["second"] > 10, f"{m['second']}%")
+    await play("3 x pulse", limit=70, o1Wave=3, o2Wave=3, o3Wave=3, **three)
     await play("3 x saw, unison 4", limit=70, o1Wave=2, o2Wave=2, o3Wave=2, unison=3, uniDetune=0.5, **three)
-    await play("3 x pulse, unison 4", limit=70, o1Wave=3, o2Wave=3, o3Wave=3, unison=3, uniDetune=0.5, **three)
+    m = await play("3 x pulse, unison 4 (budget trims the voices)", limit=70, o1Wave=3, o2Wave=3, o3Wave=3, unison=3, uniDetune=0.5, **three)
+    check("three-pulse unison-4 voices are held to the budget", 3 <= m["voices"] < 16, str(m["voices"]))
     await play("saw + synced saw", limit=70, o1Wave=2, o2Wave=2, o2Sync=1, o2Semi=19 / 24, **two)
     await play("2 x saw + ring", limit=70, o1Wave=2, o2Wave=2, ring=1, **two)
     await play("3 x saw + sub + noise", limit=70, o1Wave=2, o2Wave=2, o3Wave=2, sub=1, noise=0.5, **three)
@@ -377,13 +411,29 @@ async def main():
     await play("FM, 4 operators in a row, feedback", limit=70, **fm, f3Level=1, f3Ratio=3, f3Sustain=1, f4Level=1, f4Sustain=1, fmFeedback=0.5)
     await play("FM, 4 carriers", limit=70, **fm, fmAlgo=7, f3Level=1, f3Ratio=3, f3Sustain=1, f4Level=1, f4Sustain=1)
     m = await play("Pluck", limit=70, mode=2, plDecay=1)
+    every = dict(drvOn=1, drvAmt=0.5, eqOn=1, eqLow=0.7, eqMid=0.3, eqHigh=0.6, cpOn=1, choOn=1)
+    m = await play("3 x saw, all 4 inserts on 8 channels", limit=70, o1Wave=2, o2Wave=2, o3Wave=2, **three, **every)
+    check("all 4 inserts on 8 channels: all 16 voices sound", m["voices"] == 16, str(m["voices"]))
+
+    # Voice stealing by the clock: with the CPU limit at 40% a heavy patch must lose voices until
+    # the audio core is near 40%; with the limit back, the voices come back.
+    limit_was = saved[0]["cpuLimit"]
+    fm4 = dict(mode=1, f2Level=1, f2Ratio=2, f3Level=1, f3Ratio=3, f3Sustain=1, f4Level=1, f4Sustain=1, fmFeedback=0.5)
+    await a.send(setp(0, cpuLimit=0))
+    await asyncio.sleep(0.2)
+    low = await play("FM 4 in a row, 24 notes, CPU limit 40%", voices=24, limit=0, **fm4)
+    await a.send(setp(0, cpuLimit=limit_was))
+    await asyncio.sleep(3)
+    high = await play(f"the same, CPU limit back at {40 + 60 * limit_was:.0f}%", voices=24, limit=0, **fm4)
+    check("CPU limit 40%: voices are taken away and the load settles near it", low["voices"] < high["voices"] and 28 < low["cpu"] < 45,
+          f"{low['voices']} voices at {low['cpu']}%, against {high['voices']} at {high['cpu']}%")
     check("16 plucked strings all sound", m["voices"] == 16, str(m["voices"]))
-    # A preset arriving while 16 voices play: every envelope of a channel changes in one block.
+    # A preset arriving while 24 voices play: every envelope of a channel changes in one block.
     for ch in range(CHANNELS):
         await a.send(setp(ch, **{**DRY, "release": 0.2, "o1Wave": 2, "o2Wave": 2, "o3Wave": 2, **three}))
     await asyncio.sleep(0.1)
-    for i in range(16):
-        await a.send(bytes([1, i % CHANNELS, 36 + 3 * i, 100]))
+    for i in range(24):
+        await a.send(bytes([1, i % CHANNELS, 36 + 2 * i, 100]))
     await asyncio.sleep(0.5)
     await drain(a)
     drops, top = meter(await recv_until(a, 0x90))["drop"], 0
@@ -396,8 +446,8 @@ async def main():
             top = max(top, m["peak"])
     await a.send(bytes([5]))
     await asyncio.sleep(0.8)
-    print(f"        a preset change with 16 voices playing: worst block {top:.1f}%, dropouts {m['drop'] - drops}")
-    check("a preset change with 16 voices playing causes no dropout", m["drop"] == drops, f"worst block {top:.1f}%")
+    print(f"        a preset change with 24 voices playing: worst block {top:.1f}%, dropouts {m['drop'] - drops}")
+    check("a preset change with 24 voices playing causes no dropout", m["drop"] == drops, f"worst block {top:.1f}%")
 
     # Wavetable. The tables are in PSRAM, which is only fast for what its small cache holds, so the
     # cost depends on how many different waves are being read at once: one table at rest is the
@@ -411,7 +461,7 @@ async def main():
         await a.send(setp(ch, **saved[ch]))
 
     if SOAK:
-        print(f"Soak: 16 three-saw voices on 8 channels for {SOAK} s, vibrato and a filter LFO running")
+        print(f"Soak: 24 three-saw voices on 8 channels for {SOAK} s, vibrato and a filter LFO running")
         soak = dict(DRY, o1Wave=2, o2Wave=2, o3Wave=2, **three, release=0.3, cutoff=0.6, modWheel=0.5,
                     m1Src=7, m1Dst=1, m1Amt=0.55, m2Src=2, m2Dst=5, m2Amt=0.6)
         for ch in range(CHANNELS):
@@ -425,8 +475,8 @@ async def main():
         while asyncio.get_event_loop().time() < end:
             # retrigger a different chord every 4 s so envelopes, stealing and tails all run
             await a.send(bytes([5]))
-            for i in range(16):
-                await a.send(bytes([1, i % CHANNELS, 36 + (3 * i + 5 * step) % 48, 100]))
+            for i in range(24):
+                await a.send(bytes([1, i % CHANNELS, 36 + (2 * i + 5 * step) % 48, 100]))
             step += 1
             for _ in range(40):
                 m = meter(await recv_until(a, 0x90))

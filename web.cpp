@@ -180,12 +180,14 @@ static void sendMeter() {
   if (!audioMeter(m) || !ws.connectedClients()) return;
   auto pct = [](float x) { return (uint16_t)constrain(x * 10000.0f, 0.0f, 65535.0f); };
   const uint16_t v[4] = {pct(m.stats.cpu), pct(m.stats.peak), pct(m.stats.perVoice), pct(m.stats.effects)};
-  uint8_t msg[15 + CHANNELS] = {MSG_METER};
+  uint8_t msg[19 + CHANNELS] = {MSG_METER};
   memcpy(msg + 1, v, 8);
   msg[9] = m.stats.voices;
   msg[10] = Engine::NUM_VOICES;
   memcpy(msg + 11, &m.dropouts, 4);
   memcpy(msg + 15, m.stats.level, CHANNELS);
+  const uint16_t more[2] = {pct(m.stats.inserts), pct(m.stats.second)};
+  memcpy(msg + 15 + CHANNELS, more, 4);
   ws.broadcastBIN(msg, sizeof(msg));
 }
 

@@ -49,7 +49,7 @@ Each phase ends with numbers, not just "it works".
    - 1a. **Done 2026-12-09.** 8 channels, per-voice filter and filter envelope, mixer volume/pan/mute/solo, reverb and delay sends, MIDI channel routing, patch save/load. *Done when:* 16 voices play under 60% CPU with the page open, with no underruns in 10 minutes. *Result:* 16 saw voices on 8 channels for 10 minutes: 32% average, 43% highest 0.1 s average, 0 dropouts (see Measurements).
    - 1b. **Done 2026-12-09.** Analog upgrade (3 oscillators, unison, PWM, sync, ring mod, noise, sub) and the mod matrix. *Result:* 16 three-saw voices at 51%; every sound check in `device_test.py` passes; the page is checked by `page_check.py`; 10-minute soak 52% average, 0 dropouts (see Measurements).
    - 1c. **Done 2026-12-09.** FM (4 operators, 8 algorithms, feedback, an envelope per operator), Pluck and Wavetable (16 built-in tables) modes, each with page controls and presets. *Result:* all checks pass on the PC (`engine_check.py`) and on the board (`device_test.py`, `page_check.py`); every case stays under 60% CPU (see Measurements). Nobody has listened to any of it yet.
-   - 1d. Insert effects and the second core, with voice stealing against the measured CPU budget.
+   - 1d. **Done 2026-12-09.** Insert effects (drive, EQ, compressor, chorus) per channel, a second audio thread on core 0, and voice stealing by the clock. *Result:* 24 voices (was 16); 24 three-saw voices at 45.5% of the audio core plus 31% of the other; every check passes on the PC and the board; the 10-minute soak is still to be written in (see Measurements).
 2. **Piano roll** and the on-board pattern sequencer (transport, tempo, loop, note lane, slides, tools, undo). *Done when:* a pattern loops for 10 minutes with zero timing drift against a metronome track and survives edits while playing.
 3. **Playlist**, automation clips, song saving, MIDI file import/export, WAV import, Sampler mode.
 
@@ -157,8 +157,41 @@ Sound checks that pass on the PC: FM sidebands match the Bessel figures within 2
 - Tools: zig compiles the engine for the PC, so sound is checked there first (`engine_check.py`, `preset_check.py`), and on the board afterwards (`device_test.py`, `page_check.py`).
 - `OSC_BUDGET` stays at 96: the soak's average would allow more, but single blocks already reach 95%.
 
+## Measurements (phase 1d, 2026-12-09)
+Same meter; `cpu` is the audio core (core 1), "second core" is the helper's voice work on core 0, both in % of one core. `python tools/device_test.py <ip>` repeats all of it.
+
+| What | Cost |
+|---|---|
+| Idle | 7% (unchanged) |
+| 16 voices, 3 x saw | 35% + 21% on the second core (1c, one core: 51%) |
+| **24 voices, 3 x saw** | 45.5% + 31% |
+| 16 voices, 2 x saw / 2 x pulse | 31% / 36% |
+| 3 x saw, unison 4 (budget leaves 11 voices) | 56% + 36% |
+| 3 x pulse, unison 4 (6 voices) | 44% + 32% |
+| FM, 4 operators in a row with feedback, 16 voices | 58% + 44% (the heaviest case) |
+| Wavetable, 8 tables all sweeping, 16 voices | 47.5% + 32% |
+| All four inserts on 8 channels, 16 three-saw voices | 67% (the inserts: 31%, 3.9% a channel) + 22% |
+| A preset change on 8 channels with 24 voices playing | worst block 136 to 170%, 0 dropouts |
+| Globals / internal memory free at run time | 63% / 64 KB (1c: 60% / 80 KB) |
+| 10-minute soak, 24 three-saw voices | pending (was running at the time of writing) |
+
+Sound checks that pass on the board: Drive at 100% gives odd harmonics only (3rd at 0.28); EQ mid at -15 dB is -15.0 dB at its centre; the compressor at 4:1 turns 7.1 dB into 1.8 dB; the chorus spreads a pure tone. On the PC: two threads give the same sound as one (within 1 step of 16 bits), and every insert check in `engine_check.py`.
+
+## Choices made in 1d (2026-12-09)
+- **Insert effects** are mixer parameters (loading a patch leaves them alone), in the order Drive, EQ, Compressor, Chorus, the chorus last so it can go stereo when a second amp arrives. They run on the audio core only, and only on channels with sound (and for 40 blocks after a channel's last voice).
+  - Drive: up to 30 dB into the cubic soft clip, half of it (in dB) taken off after, then a 6 dB low-pass (Tone). No oversampling.
+  - EQ: shelves at 200 Hz and 4 kHz are 6 dB filters whose corner moves with the gain (a cut is the exact opposite of a boost); the mid band is a state-variable bell, Q 0.8, 200 Hz to 6 kHz. A band at 0 dB is skipped.
+  - Compressor: works once per block on the block's peak, in powers of two, hard knee, gain ramped across the block.
+  - Chorus: two taps at 9 and 14 ms, each moved up to 4 ms by a sine a quarter cycle apart; 16-bit lines in PSRAM.
+- **Second core**: a task on core 0 (`audio2`, priority `configMAX_PRIORITIES - 1`, above Wi-Fi) is woken by a task notification each block that has at least 2 voices and a budget load of 12 (`HELPER_FROM`). Both cores take voices from one list; the audio core then waits for the voice the helper is on. Measured: the helper does about 45% of the voice work.
+- **`NUM_VOICES` = 24, `OSC_BUDGET` = 160** (1c: 16 and 96). With these, every case above stays under 60% on the audio core without the governor, which leaves about 20 points for inserts before the default CPU limit (80%).
+- **Voice stealing by the clock** (the governor, `cpuLimit`, default 80%): when the audio core's block time, averaged over about 8 blocks, passes the limit, the budget drops by a sixteenth of what is playing, which fades out the oldest voices; it judges again 24 blocks later, and comes back by 1 every 6 ms while the load is under 85% of the limit. Parameter changes and note starts are left out of the figure: they come in bursts (a preset is one block of up to 170%) that the output buffer rides out, and counting them dropped the budget to the bottom. Measured with the limit at 40%: 24 notes of the heaviest FM patch settle at 8 voices and 35% (adding notes one by one also gives 8); at 60%, 14 voices at 52%.
+- A voice's Random LFO takes its numbers from the voice's own noise generator, because voices now run on two threads.
+- Protocol 4: `MSG_METER` ends with the inserts' cost and the second core's work.
+- The Sync preset got a plain saw underneath (oscillator 3 at 70%): with oscillator 1 silent it peaked at -27 dB, under the preset check's floor, once the renderer let the knobs settle before the note.
+
 ## Risks to watch
-- **CPU:** FM or wavetable with unison 4, plus 8 insert chains, can exceed both cores. Plan: count voices against a CPU budget (measured by the meter) and steal voices when it runs out. Insert effects are skipped while their channel is silent. If the phase 0 figure is poor, drop to 32 kHz before cutting features (about 38% more headroom; the small speaker will not show the difference).
+- **CPU:** FM or wavetable with unison 4, plus 8 insert chains, can exceed both cores. Handled in 1d: voices are counted against a budget and, past the CPU limit, stolen by the clock. Insert effects are skipped while their channel is silent. If the phase 0 figure is poor, drop to 32 kHz before cutting features (about 38% more headroom; the small speaker will not show the difference).
 - **Core 0 also runs Wi-Fi.** Handled by the shared voice list above.
 - **Saving to flash stops the audio.** Tested in 1a: it does, sometimes. Every write fades the master out first (`audioQuietBegin/End`); phase 2 must not save while the transport runs.
 - **PSRAM is slower than internal RAM.** Keep voice state, filter state and delay lines in internal RAM where they fit; put wavetables, samples and song data in PSRAM. Measured in 1c: wavetables play from PSRAM at little extra cost as long as few different ones are in use at once (see Choices made in 1c); samples (phase 3) are read in order, which is the easy case.

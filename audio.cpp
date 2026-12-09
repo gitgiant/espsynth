@@ -20,6 +20,18 @@ static bool IRAM_ATTR onLate(i2s_chan_handle_t, i2s_event_data_t *, void *) {
   return false;
 }
 
+// The second audio thread: a task on core 0 that renders voices alongside the audio task
+// (Engine::setHelper). It sits above the Wi-Fi task, because the audio task waits for it to
+// finish the voice it is on, and it never runs for longer than one block's voices.
+static TaskHandle_t helperTask;
+static void helperLoop(void *) {
+  for (;;) {
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    engine.helperWork();
+  }
+}
+static void IRAM_ATTR wakeHelper(void *) { xTaskNotifyGive(helperTask); }
+
 static void audioTask(void *) {
   static int16_t out[FRAMES * 2];
   int sinceMeter = 0;
@@ -76,6 +88,9 @@ void audioStart() {
   callbacks.on_send_q_ovf = onLate;
   i2s_channel_register_event_callback(tx, &callbacks, nullptr);
   i2s_channel_enable(tx);
+  xTaskCreatePinnedToCore(helperLoop, "audio2", 4096, nullptr, configMAX_PRIORITIES - 1, &helperTask, 0);
+  engine.setHelper(wakeHelper, nullptr);
+  engine.setGovernor(true);
   xTaskCreatePinnedToCore(audioTask, "audio", 8192, nullptr, configMAX_PRIORITIES - 2, nullptr, 1);
 }
 

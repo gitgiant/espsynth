@@ -108,7 +108,14 @@ async def look(tab, size):
     await tab.js("document.getElementById('tabMixer').click()")
     bad = await tab.js(TOO_WIDE)
     check(f"{size}: mixer has nothing wider than the screen", not bad, bad)
+    bad = await tab.js(CRAMPED)
+    check(f"{size}: mixer has no cramped controls", not bad, bad)
+    boxes = await tab.js("Object.keys(insertBoxes).filter(k => insertBoxes[k].offsetParent).join()")
+    check(f"{size}: mixer shows the channel's effect boxes", boxes == "Drive,EQ,Compressor,Chorus", boxes)
     await tab.shot(f"{size}_mixer")
+    if await tab.js("(m => m.scrollHeight > m.clientHeight + 4)(document.querySelector('main'))"):
+        await tab.js("(m => m.scrollTop = m.scrollHeight)(document.querySelector('main'))")
+        await tab.shot(f"{size}_mixer_end")
     await tab.js("document.getElementById('tabSynth').click()")
 
 
