@@ -9,22 +9,38 @@ The user handed over ownership of the synth on 2026-12-09: make the technical de
 ## Start here (next session)
 
 ### Where things stand
-**Phase 1c is finished and on the board (192.168.0.89).** The board runs the commit "Synth phase 1c: Wavetable mode"; the one commit after it (the preset-change fix, item 1 below) is checked on the PC only and **not flashed**. All four modes (Analog, FM, Pluck, Wavetable) are built, on the page, measured on the PC and on the board, and every check passes: `engine_check.py` (PC), `preset_check.py` (PC, 20 presets), `device_test.py` and `page_check.py` (board). Figures are in PLAN.md under "Measurements (phase 1c)".
+**Phase 1d is half built: the engine side is written and passes on the PC; the firmware side is not written, and nothing of 1d is on the board.**
 
-Done in the 2026-12-09 session that wrote this:
-- **The split** into this repository; the sketch is now `esp32synth.ino` (arduino-cli wants the folder's name) and the firmware file `build/esp32synth.ino.bin`. The board is still called `synth` on the network.
-- **Silent tests.** `MSG_SILENT` (protocol 3): the board sends silence to the amp while the engine, snapshots and meters carry on, until the page that asked disconnects (so a test that is killed cannot leave the board mute). No chime after a Wi-Fi update. `page_check.py` never played notes.
-- **Pluck's "15 cents out of tune" was not tuning.** The string is within 1.5 cents; the check was measuring a steady offset left on the string by the pick's noise after a damped high note had faded. The noise now adds up to nothing, and the check looks for a leftover.
-- **The page knows the modes:** the Oscillators page shows only the boxes and controls of the patch's Mode. New presets: EPiano, Slap, Chime (FM), Guitar, Harp (Pluck), Sweep, Vox, Glass (Wavetable).
-- **Wavetable mode**, as sketched: 16 generated tables x 8 frames, about 1 MB in PSRAM, worked out at start-up in 2.8 s. The PSRAM worry is settled (PLAN.md, "Choices made in 1c").
-- FM costs more in the voice budget than first guessed (2 + 2 per operator); FM and Pluck were turned up to match two-oscillator analog patches.
-- The 10-minute soak of 1b that was running at the last handoff: 52% average, 0 dropouts. A 10-minute silent soak of the 1c firmware (`device_test.py --soak 600`, started from the session before this handoff) writes to `tools/out/soak.log`; the file is empty until the run ends, so read it first thing. If it is still empty the run was cut off: run it again.
+The board (192.168.0.89) runs the commit before 1d ("Envelopes are worked out again only when their own knobs move"). It was flashed on 2026-12-09 and `device_test.py` and `page_check.py` both pass on it (idle 7%, 16 three-saw voices 51%, a preset change with 16 voices playing: worst block 107%, 0 dropouts). The 10-minute soak of 1c that was pending: 52% average, 0 dropouts, but one single block at 229%.
+
+**Do not flash the current tree as it is**: the page says protocol 4 and the firmware still says 3, so the page would refuse to talk to the board.
+
+Done for 1d (in the last commit, marked work in progress):
+- **Insert effects** per channel, in `engine.cpp` (`insertBlock`): Drive, then EQ, Compressor, Chorus, each with an Off/On switch. 18 new `M` parameters in `param_list.h` (groups Drive, EQ, Compressor, Chorus) and one global, `cpuLimit`. They run only on channels with sound, and for 40 blocks after a channel's last voice. The chorus lines are 16-bit, in PSRAM.
+- **Second thread**: voices go on a list (`jobs`, `jobsLeft`, `jobsDone`); `workVoices` takes from it on both threads, the helper into buffers of its own (`helpBuf`). `Engine::setHelper(wake, arg)` and `helperWork()` are the two calls the firmware needs.
+- **Voice stealing by the clock** (`setGovernor`): when blocks average over the CPU limit, the budget drops and the oldest voices fade; it comes back by 1 every 23 ms. Off on the PC.
+- `NUM_VOICES` is 24 and `OSC_BUDGET` 160. **Both are guesses**, to be set from measurements on the board.
+- The meter has three new figures (`inserts`, `second`, `helperShare` in `Engine::Stats`).
+- The page: boxes for the selected channel's effects under the mixer strips; the meter line shows inserts and the second core; `PROTOCOL = 4`.
+- PC: `render.cpp` takes `helper=1` (a second thread) and `again=<s>` (the note a second time), and now lets the knobs settle for a quarter of a second before recording. `engine_check.py` has sections "Insert effects" and "Two threads". **All of `engine_check.py` passes.**
 
 ### To do next
-1. **Flash and check the preset-change fix** (committed, PC checks pass, not on the board). While the page check clicked through presets with no notes playing, the meter showed a worst block of 78% (idle is 9%). The likely cause: `updateChannel(steps = true)` redid every envelope's `expf`/`powf` (8 envelopes since FM) whenever any STEP parameter changed. Now each envelope, LFO rate and the Pluck decay is redone only when its own knobs moved (`seen` in `EnvCoefs`). `device_test.py` has a new check for it ("a preset change with 16 voices playing causes no dropout", which also prints the worst block). To do: `python.exe tools/build.py ota --host 192.168.0.89`, then `device_test.py` and `page_check.py`. If the worst block is still high, a preset that moves every envelope at once still does all the work in one block: spread it over a few blocks.
-2. **Ask the user to listen.** Nothing made since phase 0 has been heard by anyone: every preset (the FM, Pluck and Wavetable ones were set by measurement and guesswork), the filter types, the effects, saving a patch while holding a chord. Also the page on a real phone, and whether to add the second amp (stereo). Fix what they report before 1d.
-3. **Phase 1d:** insert effects and the second core (PLAN.md). Internal memory is down to 80 KB free at run time, so new buffers go to PSRAM.
-4. Small things: read the serial log once after a settings save for the file size and write time (still not done); the first run after the very first silent flash showed 5 dropouts at idle that have not come back (0 in the runs since), cause unknown, probably the boot.
+1. **Firmware side of 1d:**
+   - `audio.cpp`: a helper task pinned to core 0 that waits for a notification and calls `engine.helperWork()`; `engine.setHelper(...)` with a wake function that gives the notification; `engine.setGovernor(true)`. Planned priority: `configMAX_PRIORITIES - 1`, above the Wi-Fi task, because the audio thread waits for the helper to finish the voice it is on, and a helper at Wi-Fi's priority can be switched out for a whole 1 ms tick in the middle of one. Not tried yet.
+   - `protocol.h`: `PROTOCOL_VERSION = 4`; `MSG_METER` gets, after the 8 channel levels, uint16 inserts and uint16 second core (0.01% of a core). `web.cpp` `sendMeter` must send them (the page already reads them at offset 23 and 25).
+2. **Tests to update before flashing:** `device_test.py`: the hello check expects protocol 3; `meter()` should read the two new figures; `DRY` needs `drvOn=0, eqOn=0, cpOn=0, choOn=0`; "three-pulse voices are held to the budget" assumes 16 voices and budget 96. New checks wanted: a snapshot per effect, CPU with all four effects on 8 channels, the second core's share, and the governor (lower `cpuLimit`, see voices drop and the load settle, restore it). `page_check.py`: the effect boxes on the mixer at both widths.
+3. Run `python.exe tools/preset_check.py` (not rerun since the renderer got its quarter second of settling).
+4. Flash, measure, then set `NUM_VOICES`, `OSC_BUDGET` and `HELPER_FROM` from the figures; 10-minute soak; write "Measurements (phase 1d)" and the choices into `PLAN.md` (not touched yet for 1d).
+5. **Ask the user to listen.** Still nothing since phase 0 has been heard: presets, filter types, effects, and now the inserts (Drive's level and the chorus were set by measurement only). Also the page on a real phone, and the second amp.
+6. Small things: the serial log after a settings save (file size and write time); the 229% block in the soak (one block, no dropout, cause unknown).
+
+**Choices made so far in 1d** (to go into PLAN.md)
+- Inserts are mixer parameters: loading a patch leaves them alone. Order Drive, EQ, Compressor, Chorus, with the chorus last so it can go stereo when a second amp arrives.
+- Drive: up to 30 dB into the cubic soft clip, half of it (in dB) taken off after, then a 6 dB low-pass (Tone). No oversampling.
+- EQ: shelves at 200 Hz and 4 kHz are 6 dB filters whose corner moves with the gain (a cut is the exact opposite of a boost); the mid band is a state-variable bell, Q 0.8, 200 Hz to 6 kHz. A band at 0 dB is skipped.
+- Compressor: works once per block on the block's peak, in powers of two (`fastLog2`, `fastExp2`), hard knee, gain ramped across the block.
+- Chorus: two taps at 9 and 14 ms, each moved up to 4 ms by a sine a quarter cycle apart.
+- A voice's Random LFO takes its numbers from the voice's own noise generator, because voices now run on two threads.
 
 **Known gaps**
 - A page that stops reading (not one that closes) can make the board's web loop wait on it until the heartbeat drops it after about 10 s. Audio is not affected (separate task); key presses from other pages could lag meanwhile. Seen only with test scripts.
@@ -44,7 +60,7 @@ Done in the 2026-12-09 session that wrote this:
 ## Reference
 A second S3 (MAC c4:9e:7e:14:ae:b0, CH343 port = COM11, 16 MB flash, 8 MB octal PSRAM, both confirmed on the board), with a MAX98357A amp (BCLK -> GPIO 5, LRC -> GPIO 6, DIN -> GPIO 7, power from 3V3, GND). It runs this folder's sketch (Arduino, `esp32synth.ino`): 8 channels sharing up to 16 voices; each channel's patch has a Mode (Analog: 3 oscillators plus sub, noise, ring, sync, unison; FM: 4 operators; Pluck: a string; Wavetable: 16 morphing tables) into a filter per voice, 2 LFOs and a mod matrix, a mixer, shared echo and reverb, and patches saved on the board. It's played from a web page at **http://synth.local** (192.168.0.89) and over MIDI.
 
-**Where it is going:** `PLAN.md` (an 8-channel groovebox). Phases 0, 1a, 1b and 1c are built; 1d (insert effects, second core) is next.
+**Where it is going:** `PLAN.md` (an 8-channel groovebox). Phases 0, 1a, 1b and 1c are built; 1d (insert effects, second core) is half built (see Start here).
 
 **Build and flash** (from this folder, with the PC's Python, not WSL's):
 ```

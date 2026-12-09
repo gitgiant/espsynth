@@ -5,7 +5,8 @@
 //   P(id, "Label", "Group", default, CURVE, lo, hi, "unit", SMOOTH|STEP, midiCC)
 //
 // P: part of a channel's patch (each of the 8 channels has its own; saved in patch files).
-// M: a channel's mixer strip (each channel has its own; not part of a patch).
+// M: a channel's mixer strip (each channel has its own; not part of a patch). The groups other
+//    than "Mixer" are the channel's insert effects.
 // G: global, one value for the whole synth (shared effects and master).
 //
 // LIN / EXP: the stored value is a 0..1 knob position; lo..hi is the real range it maps to.
@@ -139,8 +140,27 @@ M(solo,         "Solo",      "Mixer",    0,     ENUM, 0,     1,     "Off|On",   
 M(echoSend,     "Echo",      "Mixer",    0.2f,  LIN,  0,     100,   "%",                        SMOOTH, 94)
 M(reverbSend,   "Reverb",    "Mixer",    0.25f, LIN,  0,     100,   "%",                        SMOOTH, 91)
 M(modWheel,     "Mod wheel", "Mixer",    0,     LIN,  0,     100,   "%",                        SMOOTH,  1)
+M(drvOn,        "Effect",    "Drive",    0,     ENUM, 0,     1,     "Off|On",                   STEP,   -1)
+M(drvAmt,       "Amount",    "Drive",    0.4f,  LIN,  0,     100,   "%",                        SMOOTH, -1)
+M(drvTone,      "Tone",      "Drive",    0.8f,  EXP,  500,   16000, "Hz",                       SMOOTH, -1)
+M(eqOn,         "Effect",    "EQ",       0,     ENUM, 0,     1,     "Off|On",                   STEP,   -1)
+M(eqLow,        "Low",       "EQ",       0.5f,  LIN,  -15,   15,    "dB",                       SMOOTH, -1)
+M(eqMid,        "Mid",       "EQ",       0.5f,  LIN,  -15,   15,    "dB",                       SMOOTH, -1)
+M(eqMidHz,      "Mid at",    "EQ",       0.47f, EXP,  200,   6000,  "Hz",                       SMOOTH, -1)
+M(eqHigh,       "High",      "EQ",       0.5f,  LIN,  -15,   15,    "dB",                       SMOOTH, -1)
+M(cpOn,         "Effect",    "Compressor", 0,   ENUM, 0,     1,     "Off|On",                   STEP,   -1)
+M(cpThresh,     "Threshold", "Compressor", 0.55f, LIN, -40,  0,     "dB",                       SMOOTH, -1)
+M(cpRatio,      "Ratio",     "Compressor", 0.46f, EXP, 1,    20,    ":1",                       SMOOTH, -1)
+M(cpAttack,     "Attack",    "Compressor", 0.5f, EXP, 0.001f, 0.1f, "s",                        STEP,   -1)
+M(cpRelease,    "Release",   "Compressor", 0.5f, EXP, 0.02f, 1,     "s",                        STEP,   -1)
+M(cpGain,       "Gain",      "Compressor", 0,   LIN,  0,     24,    "dB",                       SMOOTH, -1)
+M(choOn,        "Effect",    "Chorus",   0,     ENUM, 0,     1,     "Off|On",                   STEP,   -1)
+M(choRate,      "Rate",      "Chorus",   0.45f, EXP,  0.1f,  8,     "Hz",                       STEP,   -1)
+M(choDepth,     "Depth",     "Chorus",   0.5f,  LIN,  0,     100,   "%",                        SMOOTH, -1)
+M(choMix,       "Mix",       "Chorus",   0.5f,  LIN,  0,     100,   "%",                        SMOOTH, -1)
 G(echoTime,     "Time",      "Echo",     0.45f, EXP,  0.06f, 0.74f, "s",                        STEP,   -1)
 G(echoFeedback, "Feedback",  "Echo",     0.35f, LIN,  0,     100,   "%",                        SMOOTH, -1)
 G(reverbSize,   "Size",      "Reverb",   0.6f,  LIN,  0,     100,   "%",                        SMOOTH, -1)
 G(reverbDamp,   "Damping",   "Reverb",   0.5f,  LIN,  0,     100,   "%",                        SMOOTH, -1)
 G(volume,       "Volume",    "Master",   0.6f,  LIN,  0,     100,   "%",                        SMOOTH, -1)
+G(cpuLimit,     "CPU limit", "Master",   0.6667f, LIN, 40,   100,   "%",                        SMOOTH, -1)

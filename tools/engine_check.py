@@ -1,5 +1,5 @@
-"""Checks the engine's FM, Pluck and Wavetable sources on the PC: renders single notes with
-tools/out/render.exe and measures the result. No board needed.
+"""Checks the engine's FM, Pluck and Wavetable sources, the insert effects and the two-thread
+rendering on the PC: renders notes with tools/out/render.exe and measures the result. No board needed.
 
     python tools/engine_check.py
 
@@ -33,6 +33,16 @@ def render(note=69, hold=1.5, seconds=2.0, vel=127, **values):
         sys.exit(f"render failed: {r.stderr.strip()}")
     with wave.open(str(path)) as w:
         return np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").reshape(-1, 2).mean(axis=1) / 32768
+
+
+def render_phrase(**values):
+    """The test phrase (an arpeggio, then a five-note chord on a second channel); returns (samples, what render printed)."""
+    path = OUT / "check.wav"
+    r = subprocess.run([str(EXE), str(path)] + [f"{k}={v}" for k, v in values.items()], capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"render failed: {r.stderr.strip()}")
+    with wave.open(str(path)) as w:
+        return np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype(float) / 32768, r.stdout
 
 
 def part(x, start, length=0.37):
@@ -219,12 +229,95 @@ def analog():
     check("a saw still has harmonics 1/n", all(abs(v * n - 1) < 0.05 for v, n in zip(h, (2, 3, 4))), " ".join(f"{v:.3f}" for v in h))
 
 
-if not EXE.exists() or EXE.stat().st_mtime < max(p.stat().st_mtime for p in (ROOT / "src" / "engine").iterdir()):
+def db(ratio):
+    return 20 * np.log10(ratio + 1e-12)
+
+
+def inserts():
+    print("Insert effects")
+    sine = dict(o1Wave=0, o2Level=0)
+    tone = lambda note, **v: part(render(note, **{**sine, **v}), 0.5)
+    gain = lambda note, **v: db(at(tone(note, **v), hz_of(note)) / at(tone(note), hz_of(note)))
+    every = dict(drvOn=1, eqOn=1, cpOn=1, choOn=1)
+
+    x, y = tone(69), tone(69, eqOn=1)
+    check("EQ with every band at 0 dB changes nothing", rms(x - y) < 1e-4 * rms(x), f"{rms(x - y) / rms(x):.6f}")
+    # A shelf is half way (7.5 of 15 dB) at its corner, 200 Hz and 4 kHz; G3 is 196 Hz, C8 4186 Hz.
+    g = [gain(55, eqOn=1, eqLow=1), gain(55, eqOn=1, eqLow=0), gain(31, eqOn=1, eqLow=1), gain(91, eqOn=1, eqLow=1)]
+    check("EQ low shelf: +/-7.5 dB at 200 Hz, nearly all 15 dB at 49 Hz, nothing at 1.6 kHz",
+          abs(g[0] - 7.5) < 0.7 and abs(g[1] + 7.5) < 0.7 and 12.5 < g[2] < 15.2 and abs(g[3]) < 0.5, " ".join(f"{v:+.1f}" for v in g) + " dB")
+    g = [gain(108, eqOn=1, eqHigh=1), gain(108, eqOn=1, eqHigh=0), gain(57, eqOn=1, eqHigh=1)]
+    check("EQ high shelf: +/-7.5 dB at 4 kHz, nothing at 220 Hz", abs(g[0] - 7.5) < 0.8 and abs(g[1] + 7.5) < 0.8 and abs(g[2]) < 0.5, " ".join(f"{v:+.1f}" for v in g) + " dB")
+    # The mid band's default centre is 989 Hz (B5 is 988 Hz); two octaves away it does little.
+    g = [gain(83, eqOn=1, eqMid=1), gain(83, eqOn=1, eqMid=0), gain(59, eqOn=1, eqMid=1), gain(107, eqOn=1, eqMid=1)]
+    check("EQ mid: +/-15 dB at its centre, little two octaves away", abs(g[0] - 15) < 0.5 and abs(g[1] + 15) < 0.5 and g[2] < 3 and g[3] < 3, " ".join(f"{v:+.1f}" for v in g) + " dB")
+    g = [gain(59, eqOn=1, eqMid=1, eqMidHz=0.0613), gain(83, eqOn=1, eqMid=1, eqMidHz=0.0613)]   # centre at 246 Hz (B3)
+    check("EQ mid: 'Mid at' moves the centre", abs(g[0] - 15) < 0.7 and g[1] < 3, " ".join(f"{v:+.1f}" for v in g) + " dB")
+
+    harm = lambda z: [at(z, 440 * n) / at(z, 440) for n in (2, 3, 5)]
+    x, low, mid, full, dull = tone(69), tone(69, drvOn=1, drvAmt=0, drvTone=1), tone(69, drvOn=1, drvAmt=0.5, drvTone=1), tone(69, drvOn=1, drvAmt=1, drvTone=1), tone(69, drvOn=1, drvAmt=1, drvTone=0)
+    check("Drive at 0% is nearly clean", harm(low)[1] < 0.01, f"3rd harmonic {harm(low)[1]:.4f}")
+    check("Drive adds odd harmonics, more as it is turned up", harm(full)[1] > harm(mid)[1] > 0.02 and harm(full)[1] > 0.15 and harm(full)[0] < 0.01,
+          f"3rd harmonic {harm(mid)[1]:.3f} at 50%, {harm(full)[1]:.3f} at 100%; 2nd {harm(full)[0]:.4f}")
+    check("Drive: Tone takes the top off", harm(dull)[2] < 0.5 * harm(full)[2], f"5th harmonic {harm(dull)[2]:.3f} against {harm(full)[2]:.3f}")
+    r = [rms(z) / rms(x) for z in (low, mid, full)]
+    check("Drive does not run away with the level", all(0.5 < v < 3.5 for v in r), "x" + " x".join(f"{v:.2f}" for v in r) + " of clean at 0, 50, 100%")
+
+    # Two notes 7.1 dB apart (velocity 127 and 64), both far over the threshold: 4:1 leaves a quarter of that.
+    level = lambda vel, **v: db(rms(part(render(69, vel=vel, **{**sine, **v}), 0.8)))
+    apart = level(127) - level(64)
+    squeezed = level(127, cpOn=1, cpThresh=0) - level(64, cpOn=1, cpThresh=0)
+    check("Compressor at 4:1 leaves a quarter of a level difference", abs(apart / squeezed - 4) < 0.5, f"{apart:.1f} dB becomes {squeezed:.1f} dB")
+    same = level(127, cpOn=1, cpThresh=0, cpRatio=0) - level(127)
+    check("Compressor at 1:1 changes nothing", abs(same) < 0.05, f"{same:+.2f} dB")
+    under = level(64, cpOn=1, cpThresh=1) - level(64)
+    check("Compressor leaves alone what is under the threshold", abs(under) < 0.05, f"{under:+.2f} dB")
+    up = level(64, cpOn=1, cpThresh=1, cpGain=0.5) - level(64)
+    check("Compressor: Gain 12 dB is 12 dB", abs(up - 12) < 0.2, f"{up:+.1f} dB")
+    z = render(69, **sine, cpOn=1, cpThresh=0, cpRatio=1, cpAttack=1)
+    check("Compressor: a slow attack lets the start of the note through", rms(part(z, 0.0, 0.02)) > 2 * rms(part(z, 1.0, 0.2)), f"x{rms(part(z, 0.0, 0.02)) / rms(part(z, 1.0, 0.2)):.1f} of the settled level")
+
+    spread = lambda z: off_harmonics_db(part(z, 0.3, 1.0), 440)
+    x, y, still = render(69, **sine), render(69, **sine, choOn=1, choDepth=1, choMix=1, choRate=0.7), render(69, **sine, choOn=1, choDepth=0, choMix=1)
+    check("Chorus spreads a pure tone; with Depth 0 it does not", spread(y) > -30 and spread(still) < -50 and spread(x) < -50, f"{spread(y):.0f} dB, {spread(still):.0f} dB, dry {spread(x):.0f} dB")
+    z = render(69, **sine, choOn=1, choMix=0)
+    check("Chorus at Mix 0 changes nothing", rms(z - x) < 1e-3 * rms(x), f"{rms(z - x) / rms(x):.5f}")
+    check("Chorus is about as loud as dry", 0.5 < rms(part(y, 0.3, 1.0)) / rms(part(x, 0.3, 1.0)) < 1.6, f"x{rms(part(y, 0.3, 1.0)) / rms(part(x, 0.3, 1.0)):.2f}")
+    # A channel's effects stop a moment after its last voice (they are not worked out for a silent
+    # channel). The same note again must then sound exactly as it did the first time: nothing of
+    # the first is left in the chorus. (Notes start on a 64-sample boundary.)
+    z = render(69, hold=0.2, again=0.6, seconds=1.2, release=0, **sine, **every, choDepth=0, choMix=1, cpThresh=1)
+    second = -(-int(np.float32(0.6) * RATE) // 64) * 64
+    a, b = z[:4410], z[second:second + 4410]
+    check("after a note the channel's effects come to rest", np.abs(part(z, 0.35, 0.2)).max() == 0 and rms(a) > 0.01, f"{np.abs(part(z, 0.35, 0.2)).max():.6f}")
+    check("the same note again sounds the same: nothing is left in the chorus", rms(a - b) < 2e-4 * rms(a), f"difference {rms(a - b) / rms(a):.6f}")
+    z = render(69, **{**sine, **every, "o1Wave": 2, "o2Level": 1, "drvAmt": 1, "eqLow": 1, "eqMid": 1, "eqHigh": 1, "cpGain": 1})
+    check("everything turned up stays finite and inside full scale", np.all(np.isfinite(z)) and np.abs(z).max() <= 1.0, f"peak {np.abs(z).max():.3f}")
+
+
+def two_threads():
+    print("Two threads")
+    busy = dict(o3Level=1, unison=2, uniDetune=0.5, l2Wave=4, l2Key=1, l2Rate=0.9, m2Src=2, m2Dst=5, m2Amt=0.6, noise=0.2, sub=0.5)
+    for name, patch in (("analog", busy), ("FM", dict(mode=1, f2Level=0.7, f3Level=0.5, f4Level=0.5, fmFeedback=0.4)), ("pluck", dict(mode=2)),
+                        ("wavetable", dict(mode=3, wtTable=3, wtPos=0.4, o3Level=1))):
+        one, _ = render_phrase(**patch)
+        worst, share = 0, 0
+        for _ in range(4):
+            two, said = render_phrase(**patch, helper=1)
+            worst = max(worst, float(np.abs(one - two).max()))
+            share = max(share, float(said.split("second thread:")[1].split("%")[0]))
+        check(f"{name}: two threads give the same sound as one", worst <= 2.5 / 32768, f"biggest difference {worst * 32768:.1f} steps of 16 bits")
+        check(f"{name}: the second thread did some of the work", share > 1, f"{share:.0f}% of the voices")
+
+
+if not EXE.exists() or EXE.stat().st_mtime < max(p.stat().st_mtime for p in [*(ROOT / "src" / "engine").iterdir(), ROOT / "tools" / "render.cpp"]):
     if subprocess.run([sys.executable, str(ROOT / "tools" / "build.py"), "render"]).returncode:
         sys.exit(1)
 analog()
 pluck()
 fm()
 wavetable()
+inserts()
+two_threads()
 print("\nAll engine checks passed." if not failures else f"\n{len(failures)} FAILED: " + "; ".join(failures))
 sys.exit(1 if failures else 0)

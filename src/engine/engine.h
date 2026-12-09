@@ -9,12 +9,15 @@
 // but the three oscillators play a wave that the Position knob morphs). It then goes
 // into its own filter (with a filter envelope) and amp envelope, added to its channel's
 // buffer. Two LFOs, two more envelopes, velocity and the mod wheel can each be sent to
-// pitch, pulse width, cutoff and so on through 8 matrix slots. The mixer gives each channel
-// a level, pan, mute/solo and sends to the shared echo and reverb, then a master volume,
-// limiter and soft clip.
+// pitch, pulse width, cutoff and so on through 8 matrix slots. A channel's buffer then goes
+// through its insert effects (drive, EQ, compressor, chorus; each can be switched off), and the
+// mixer gives it a level, pan, mute/solo and sends to the shared echo and reverb, then a
+// master volume, limiter and soft clip.
 //
 // Threads: one control thread calls noteOn/noteOff/setParam/...; one audio thread calls
 // render() and takeStats(). Nothing here blocks or allocates.
+// A second audio thread is optional (setHelper): it renders voices at the same time as the
+// first, from the same list, so whichever thread is free takes the next voice.
 #pragma once
 #include <atomic>
 #include <stdint.h>
@@ -24,7 +27,7 @@
 class Engine {
  public:
   static const int BLOCK = 32;        // frames per render block; modulation updates once per block
-  static const int NUM_VOICES = 16;
+  static const int NUM_VOICES = 24;
   static const int NUM_CHANNELS = 8;
 
   void init(float sampleRate);                 // call once, before anything else
@@ -40,6 +43,17 @@ class Engine {
   void setMuted(bool on) { muted.store(on, std::memory_order_relaxed); }   // fades the output out/in over 3 ms
   bool quiet() const { return isQuiet.load(std::memory_order_relaxed); }   // no voices and no effect tails
 
+  // A second thread that helps with the voices (on the board: a task on the other core).
+  // `wake` is called from the audio thread when there is work, and must make the second thread
+  // call helperWork() soon; it may be late or not come at all, the audio thread then does the
+  // work itself. Without setHelper everything runs on the audio thread.
+  void setHelper(void (*wake)(void *), void *arg) { wakeArg = arg; wakeHelper = wake; }
+  void helperWork();
+  // Voice stealing by the clock: when blocks take longer than the "CPU limit" parameter allows,
+  // the oldest voices are faded out until they fit. Off unless asked for, because a PC render
+  // is not in real time.
+  void setGovernor(bool on) { governor = on; }
+
   // A snapshot of the output (SCOPE_LEN mono samples), for tests and a scope display.
   // scopeStart() asks for one; scopeTake() returns it once it is complete, else nullptr.
   static const int SCOPE_LEN = 4096;
@@ -54,7 +68,10 @@ class Engine {
     float cpu;        // share of real time spent rendering, 0..1, averaged since the last call
     float peak;       // the slowest single block, same scale
     float perVoice;   // average cost of one sounding voice, same scale
-    float effects;    // everything that is not voices (mixer, echo, reverb, limiter)
+    float effects;    // everything that is not voices (inserts, mixer, echo, reverb, limiter)
+    float inserts;    // the insert effects' part of `effects`
+    float second;     // work done by the second thread, same scale (cpu is the audio thread alone)
+    float helperShare;   // the second thread's part of the voice work, 0..1
     uint8_t voices;   // voices sounding now
     uint8_t level[NUM_CHANNELS];   // each channel's loudest moment after its fader, 0..255
   };
@@ -125,18 +142,45 @@ class Engine {
     float cutIdx, envIdx, keyIdx;              // cutoff, envelope depth and key tracking as steps in gTab
     float res, k;                              // resonance 0..1 and the filter damping it gives
     float gainL, gainR, echoSend, revSend;     // mixer targets
+    // Insert effects (see insertBlock).
+    struct {
+      uint8_t on;                              // a bit per effect that is switched on (INS_...)
+      float drvPre, drvPost, drvK;             // gain into the clipper, gain after it, tone filter
+      float lowG, lowK, highG, highK;          // shelves: gain - 1 and the filter coefficient
+      float a1, a2, a3, m1;                    // the mid band
+      float cpThr, cpSlope, cpAtk, cpRel, cpMakeup, cpSeen[2];
+      uint32_t choInc;
+      float choSwing, choMix, choRateSeen;
+    } ins;
   };
   struct MixGains { float l = 0, r = 0, echo = 0, rev = 0; };
+  // A channel's insert effects: what the block is ramping away from, and what the effects remember.
+  struct InsState {
+    uint8_t was = 0;                           // the effects that ran in the last block
+    int tail = 0;                              // blocks still to run after the channel's last voice (the chorus rings on)
+    float drvPre = 0, drvPost = 0, drvK = 0, drvLp = 0;
+    float lowG = 0, lowK = 0, lowS = 0, highG = 0, highK = 0, highS = 0;
+    float a1 = 0, a2 = 0, a3 = 0, m1 = 0, ic1 = 0, ic2 = 0;
+    float cpGr = 0, cpGain = 1;                // gain reduction (in octaves of level, 0 or less) and the gain in use
+    uint32_t choPhase = 0;
+    float choD1 = 0, choD2 = 0, choMix = 0;
+    int choPos = 0;
+    bool choDirty = false;                     // the chorus's delay line may hold old sound
+    int16_t *cho = nullptr;
+  };
 
   void push(Event e);
   void startNote(uint8_t ch, uint8_t note, uint8_t velocity);
   void followParams();
   void updateChannel(int ch, bool steps);
   void renderVoice(Voice &v, float *out);
+  void workVoices(float (*bufs)[BLOCK], uint32_t &usedMask, uint32_t &ticks, uint32_t &count);
+  void insertBlock(int ch, float *x);
+  float gAt(float idx) const;
   void analogSource(Voice &v, const ChanCoefs &c, float base, const float *mod, float *tmp);
   void fmSource(Voice &v, const ChanCoefs &c, float base, const float *mod, float *tmp);
   void pluckSource(Voice &v, const ChanCoefs &c, float base, float *tmp);
-  float lfoStep(int wave, uint32_t &phase, uint32_t inc, float &held);
+  float lfoStep(int wave, uint32_t &phase, uint32_t inc, float &held, uint32_t &random);
   float randomUnit() { rng = rng * 1664525u + 1013904223u; return (float)(int32_t)rng * (1.0f / 2147483648.0f); }
   void updateMixer();
   void updateGlobal();
@@ -169,7 +213,7 @@ class Engine {
   MixGains mix[NUM_CHANNELS];                  // mixer gains in use (they ramp to the targets)
   struct {
     int echoLen;
-    float echoFb, revFb, revDamp, vol;
+    float echoFb, revFb, revDamp, vol, cpuLimit;
   } g;
   float volNow = 0, muteNow = 1, limiterGain = 1, limiterRelease = 0;
 
@@ -186,6 +230,29 @@ class Engine {
   int gtN = 0;
 
   float chanBuf[NUM_CHANNELS][BLOCK];
+  InsState ins[NUM_CHANNELS];
+  static const int CHO_LEN = 1024;             // a chorus delay line (23 ms at 44.1 kHz), a power of two
+  int16_t *choBuf = nullptr;                   // every channel's chorus line, allocated in init
+  float choBase[2] = {0, 0};                   // the chorus's two delays at rest, in samples
+  float toneBase = 0, toneSpan = 0, midBase = 0, midSpan = 0;   // knob ranges as steps in gTab, like cutBase
+  float eqLowIdx = 0, eqHighIdx = 0;
+  float ratioBase = 0, ratioSpan = 0;          // the compressor's Ratio knob as powers of two
+
+  // The voices of one block, shared by the two audio threads. The audio thread lists them,
+  // sets jobsLeft, and both threads take voices by counting it down; jobsDone counts the
+  // finished ones. The helper adds its voices to buffers of its own, so that the two never
+  // write to the same place; everything else the helper touches belongs to its voice.
+  Voice *jobs[NUM_VOICES];
+  std::atomic<int32_t> jobsLeft{0}, jobsDone{0};
+  float helpBuf[NUM_CHANNELS][BLOCK];
+  uint32_t helpUsed = 0, helpTicks = 0, helpCount = 0;   // written by the helper; read once it has finished
+  void (*wakeHelper)(void *) = nullptr;
+  void *wakeArg = nullptr;
+
+  // Voice stealing by the clock (setGovernor).
+  bool governor = false;
+  int budgetNow = 0, budgetHold = 0, budgetWait = 0;
+  float loadAvg = 0, blockShare = 0;           // recent block time as a share of real time; 1 / a block's ticks
   // Each channel's own two LFOs. They never stop, and every voice whose LFO is set to
   // "Restart: Never" reads them, so a chord's vibrato moves together.
   uint32_t chanLfoPhase[NUM_CHANNELS][2];
@@ -205,6 +272,7 @@ class Engine {
 
   // Meter accumulators (audio thread only).
   uint32_t ticksTotal = 0, ticksVoices = 0, ticksPeak = 0, blocks = 0, voiceBlocks = 0;
+  uint32_t ticksWork = 0, ticksHelper = 0, ticksInserts = 0;   // voice work on both threads; the helper's part; inserts
   uint8_t voicesNow = 0;
   float chanPeak[NUM_CHANNELS];
 

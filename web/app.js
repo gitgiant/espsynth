@@ -1,6 +1,6 @@
 // The synth's page. PARAMS (the parameter table) is put in front of this file by
 // tools/build.py, straight from src/engine/param_list.h. Messages mirror protocol.h.
-const PROTOCOL = 3;
+const PROTOCOL = 4;
 const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12,
              HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, METER:0x90, SCOPE_DATA:0x91};
 const CHANNELS = 8;
@@ -130,10 +130,12 @@ function onMeter(d) {
   const pct = o => d.getUint16(o, true) / 100;
   const cpu = pct(1), peak = pct(3), perVoice = pct(5), fx = pct(7);
   const voices = d.getUint8(9), maxVoices = d.getUint8(10), dropouts = d.getUint32(11, true);
-  showMeter(`CPU ${cpu.toFixed(0)}% (peak ${peak.toFixed(0)}%) · ${voices}/${maxVoices} voices` +
-    (voices ? ` · ${perVoice.toFixed(2)}% per voice` : "") +
-    ` · mixer and effects ${fx.toFixed(1)}% · dropouts ${dropouts}`, peak >= 90);
-  for (let ch = 0; ch < CHANNELS && 15 + ch < d.byteLength; ch++) {
+  // After the channel levels: what the insert effects cost, and the second core's share of the work.
+  const more = 15 + CHANNELS, inserts = pct(more), second = pct(more + 2);
+  showMeter(`CPU ${cpu.toFixed(0)}% (peak ${peak.toFixed(0)}%)` + (second >= 0.5 ? ` + ${second.toFixed(0)}% on the second core` : "") +
+    ` · ${voices}/${maxVoices} voices` + (voices ? ` · ${perVoice.toFixed(2)}% per voice` : "") +
+    ` · mixer and effects ${fx.toFixed(1)}%` + (inserts >= 0.05 ? ` (inserts ${inserts.toFixed(1)}%)` : "") + ` · dropouts ${dropouts}`, peak >= 90);
+  for (let ch = 0; ch < CHANNELS; ch++) {
     const level = Math.min(1, d.getUint8(15 + ch) / 255);
     for (const b of levelBars[ch] || []) {
       if (b.parentNode.className === "bar") b.style.height = level * 100 + "%"; else b.style.opacity = level ? .35 + .65 * level : 0;
@@ -156,6 +158,8 @@ function valueText(p, v) {
   if (p.unit === "st") return (x > 0 ? "+" : "") + Math.round(x) + " st";
   if (p.unit === "%") return Math.round(x) + "%";
   if (p.unit === "x") return "x " + x.toFixed(3);
+  if (p.unit === "dB") return (x > 0.05 ? "+" : "") + x.toFixed(1) + " dB";
+  if (p.unit === ":1") return x.toFixed(x < 10 ? 1 : 0) + ":1";
   if (p.unit === "pan") return Math.abs(x) < 1 ? "C" : (x < 0 ? "L" : "R") + Math.round(Math.abs(x));
   return x.toFixed(1) + " " + p.unit;
 }
@@ -263,9 +267,12 @@ function addMatrix(parent) {
   parent.appendChild(fs);
 }
 
-const patchBoxes = {}, globalBoxes = {};
+// A channel's insert effects are the mixer parameters outside the strip itself. Their boxes sit
+// under the strips and show the selected channel.
+const patchBoxes = {}, globalBoxes = {}, insertBoxes = {};
 PARAMS.forEach((p, id) => {
   if (p.scope === "P" && p.group !== "Mod matrix") addControl(pageOf(p.group), patchBoxes, id, null);
+  if (p.scope === "M" && p.group !== "Mixer") addControl($("inserts"), insertBoxes, id, null);
   if (p.scope === "G") addControl($("globals"), globalBoxes, id, 0);
 });
 addMatrix(pageOf("Mod matrix"));
@@ -319,6 +326,7 @@ function selectChannel(ch) {
   CH = ch;
   chanButtons.forEach((b, i) => b.classList.toggle("sel", i === ch));
   strips.forEach((s, i) => s.classList.toggle("cur", i === ch));
+  $("insertsTitle").textContent = `Channel ${ch + 1} effects (drive, then EQ, compressor, chorus)`;
   PARAMS.forEach((p, id) => { if (p.scope !== "G") refresh(ch, id); });
   selectPreset(null);
 }

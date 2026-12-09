@@ -59,8 +59,20 @@ static const float FM_FEEDBACK = 0.15f;      // operator 4's feedback at 100%, s
 
 // How much oscillator work may run at once. A voice costs 2 plus 1 for every table read
 // per sample (a pulse is two reads; stacked copies multiply), and when the voices together
-// pass the budget the oldest are faded out. See "Measurements (phase 1b)" in PLAN.md.
-static const int OSC_BUDGET = 96;
+// pass the budget the oldest are faded out. See "Measurements (phase 1d)" in PLAN.md.
+// This is the most that two cores carry; with setGovernor the budget in use also follows
+// the clock, down to BUDGET_MIN, when blocks take too long (the other core is busy, or the
+// insert effects are).
+static const int OSC_BUDGET = 160, BUDGET_MIN = 16;
+// The second thread is only woken for this much work: under it, waking costs more than it saves.
+static const int HELPER_FROM = 12;
+
+// Insert effects, in the order they run.
+enum : uint8_t { INS_DRIVE = 1, INS_EQ = 2, INS_COMP = 4, INS_CHORUS = 8 };
+static const int INS_TAIL = 40;              // blocks an idle channel's effects keep running: longer than a chorus line
+static const float DB_TO_LOG2 = 0.16609640f; // decibels to powers of two (20 dB is a factor 10)
+static const float EQ_LOW_HZ = 200.0f, EQ_HIGH_HZ = 4000.0f, EQ_MID_K = 1.25f;   // shelf corners; 1 / the mid band's Q
+static const float CHO_SCALE = 24000.0f;     // the chorus line holds 16-bit numbers: 1.0 is stored as this
 
 // Stacked copies are detuned by these shares of the Detune knob, and turned down to keep
 // the loudness about level.
@@ -77,6 +89,16 @@ static ENGINE_INLINE float fastExp2(float x) {
   r.f = 1.0f + f * (0.693147f + f * (0.240227f + f * (0.0555041f + f * (0.00961813f + f * 0.00150563f))));
   r.u += (uint32_t)whole << 23;
   return r.f;
+}
+
+// The base-2 logarithm of a positive number, good to 0.0001.
+static ENGINE_INLINE float fastLog2(float x) {
+  union { float f; uint32_t u; } v;
+  v.f = x;
+  const float whole = (float)((int)((v.u >> 23) & 255) - 127);
+  v.u = (v.u & 0x7FFFFFu) | 0x3F800000u;
+  const float m = v.f;                         // 1 to 2
+  return whole + 1.442695f * (-1.7417939f + m * (2.8212026f + m * (-1.4699568f + m * (0.44717955f - m * 0.056570851f))));
 }
 
 void Engine::init(float sampleRate) {
@@ -118,6 +140,9 @@ void Engine::init(float sampleRate) {
   if (!scopeBuf) scopeBuf = (int16_t *)engineBigAlloc(SCOPE_LEN * sizeof(int16_t));
   if (!ksBuf) ksBuf = (float *)engineBigAlloc(NUM_VOICES * KS_LEN * sizeof(float));
   for (int i = 0; i < NUM_VOICES; i++) voices[i].ks = ksBuf + i * KS_LEN;
+  if (!choBuf) choBuf = (int16_t *)engineBigAlloc(NUM_CHANNELS * CHO_LEN * sizeof(int16_t));
+  memset(choBuf, 0, NUM_CHANNELS * CHO_LEN * sizeof(int16_t));
+  for (int ch = 0; ch < NUM_CHANNELS; ch++) { ins[ch] = InsState(); ins[ch].cho = choBuf + ch * CHO_LEN; }
   if (!wtBuf) {
     wtBuf = (int16_t *)engineBigAlloc(WT_SAMPLES * sizeof(int16_t));
     float *work = (float *)engineBigAlloc(2562 * sizeof(float));
@@ -127,6 +152,21 @@ void Engine::init(float sampleRate) {
   // The cutoff knob is exponential, so it is a straight line in gTab steps.
   cutBase = GT_PER_OCT * log2f(PARAM_INFO[P_cutoff].lo / GT_BASE_HZ);
   cutSpan = GT_PER_OCT * log2f(PARAM_INFO[P_cutoff].hi / PARAM_INFO[P_cutoff].lo);
+  // The same for the other knobs that set a filter's frequency, and for the fixed ones.
+  auto knob = [](int id, float &base, float &span) {
+    base = GT_PER_OCT * log2f(PARAM_INFO[id].lo / GT_BASE_HZ);
+    span = GT_PER_OCT * log2f(PARAM_INFO[id].hi / PARAM_INFO[id].lo);
+  };
+  knob(P_drvTone, toneBase, toneSpan);
+  knob(P_eqMidHz, midBase, midSpan);
+  eqLowIdx = GT_PER_OCT * log2f(EQ_LOW_HZ / GT_BASE_HZ);
+  eqHighIdx = GT_PER_OCT * log2f(EQ_HIGH_HZ / GT_BASE_HZ);
+  ratioBase = log2f(PARAM_INFO[P_cpRatio].lo);
+  ratioSpan = log2f(PARAM_INFO[P_cpRatio].hi / PARAM_INFO[P_cpRatio].lo);
+  choBase[0] = 0.009f * sr;
+  choBase[1] = 0.014f * sr;
+  blockShare = sr / (BLOCK * engineTicksPerSecond());
+  budgetNow = OSC_BUDGET;
   smoothK = 1.0f - expf(-BLOCK / (0.010f * sr));          // 10 ms glide
   limiterRelease = 1.0f - expf(-BLOCK / (0.150f * sr));   // 150 ms
 
@@ -137,6 +177,7 @@ void Engine::init(float sampleRate) {
   for (auto &c : cc) {      // nothing has been worked out yet (knob positions are never negative)
     for (EnvCoefs *e : {&c.amp, &c.filt, &c.mod[0], &c.mod[1], &c.fmEnv[0], &c.fmEnv[1], &c.fmEnv[2], &c.fmEnv[3]}) e->seen[0] = -1;
     c.lfoRateSeen[0] = c.lfoRateSeen[1] = c.plDecaySeen = -1;
+    c.ins.cpSeen[0] = c.ins.cpSeen[1] = c.ins.choRateSeen = -1;
   }
   for (int ch = 0; ch < NUM_CHANNELS; ch++) updateChannel(ch, true);
   updateGlobal();
@@ -386,6 +427,52 @@ void Engine::updateChannel(int ch, bool steps) {
   c.res = p[P_resonance];
   c.k = 2.0f - 1.9f * c.res;
   if (c.filterType == LP24) c.k = sqrtf(c.k);                      // two stages: each needs half the peak (in dB)
+
+  // Insert effects. Gains are worked out as powers of two, so that none of this needs a slow function.
+  auto &n = c.ins;
+  n.on = (p[P_drvOn] >= 0.5f ? INS_DRIVE : 0) | (p[P_eqOn] >= 0.5f ? INS_EQ : 0) |
+         (p[P_cpOn] >= 0.5f ? INS_COMP : 0) | (p[P_choOn] >= 0.5f ? INS_CHORUS : 0);
+  // Drive: up to 30 dB into the clipper, and half of that (in dB) taken off again after it,
+  // so that turning it up makes the sound dirtier rather than just louder.
+  n.drvPre = fastExp2(p[P_drvAmt] * 5.0f);
+  n.drvPost = fastExp2(p[P_drvAmt] * -2.5f);
+  auto pole = [&](float idx) { const float gg = gAt(idx); return gg / (1.0f + gg); };   // a 6 dB filter's coefficient
+  n.drvK = pole(toneBase + toneSpan * p[P_drvTone]);
+  // EQ. A shelf's corner moves with its gain (by half the gain), which makes a cut the exact
+  // opposite of the same boost.
+  const float lowDb = paramReal(P_eqLow, p[P_eqLow]), midDb = paramReal(P_eqMid, p[P_eqMid]), highDb = paramReal(P_eqHigh, p[P_eqHigh]);
+  const float half = GT_PER_OCT * DB_TO_LOG2 * 0.5f;
+  n.lowG = fastExp2(lowDb * DB_TO_LOG2) - 1.0f;
+  n.lowK = pole(eqLowIdx - lowDb * half);
+  n.highG = fastExp2(highDb * DB_TO_LOG2) - 1.0f;
+  n.highK = pole(eqHighIdx + highDb * half);
+  const float gm = gAt(midBase + midSpan * p[P_eqMidHz]);
+  const float amp = fastExp2(midDb * (DB_TO_LOG2 * 0.5f)), km = EQ_MID_K * fastExp2(midDb * (DB_TO_LOG2 * -0.5f));
+  n.a1 = 1.0f / (1.0f + gm * (gm + km));
+  n.a2 = gm * n.a1;
+  n.a3 = gm * n.a2;
+  n.m1 = km * (amp * amp - 1.0f);
+  // Compressor: levels are counted in powers of two (6 dB each).
+  n.cpThr = paramReal(P_cpThresh, p[P_cpThresh]) * DB_TO_LOG2;
+  n.cpSlope = 1.0f - fastExp2(-(ratioBase + ratioSpan * p[P_cpRatio]));
+  n.cpMakeup = fastExp2(paramReal(P_cpGain, p[P_cpGain]) * DB_TO_LOG2);
+  n.choSwing = p[P_choDepth] * 0.004f * sr;                        // up to 4 ms either way
+  n.choMix = p[P_choMix];
+  if (steps) {
+    if (n.cpSeen[0] != p[P_cpAttack]) { n.cpSeen[0] = p[P_cpAttack]; n.cpAtk = 1.0f - expf(-BLOCK / (paramReal(P_cpAttack, p[P_cpAttack]) * sr)); }
+    if (n.cpSeen[1] != p[P_cpRelease]) { n.cpSeen[1] = p[P_cpRelease]; n.cpRel = 1.0f - expf(-BLOCK / (paramReal(P_cpRelease, p[P_cpRelease]) * sr)); }
+    if (n.choRateSeen != p[P_choRate]) {
+      n.choRateSeen = p[P_choRate];
+      n.choInc = (uint32_t)(paramReal(P_choRate, p[P_choRate]) * BLOCK / sr * 4294967296.0f);
+    }
+  }
+}
+
+// g = tan(pi f / sr) for a position in gTab (16 steps per octave from 20 Hz).
+float Engine::gAt(float idx) const {
+  if (idx < 0) idx = 0; else if (idx > gtN - 1.001f) idx = gtN - 1.001f;
+  const int i = (int)idx;
+  return gTab[i] + (gTab[i + 1] - gTab[i]) * (idx - i);
 }
 
 void Engine::updateMixer() {
@@ -413,6 +500,7 @@ void Engine::updateGlobal() {
   g.revFb = 0.7f + p[P_reverbSize] * 0.28f;
   g.revDamp = p[P_reverbDamp] * 0.4f;
   g.vol = p[P_volume] * p[P_volume] * 1.4f;
+  g.cpuLimit = paramReal(P_cpuLimit, p[P_cpuLimit]) * 0.01f;
 }
 
 // Reverb for one block, in place: 8 parallel damped combs into 4 allpasses in a row.
@@ -642,7 +730,9 @@ static ENGINE_INLINE float envStep(uint8_t &stage, float level, const Env &e) {
 }
 
 // Moves an LFO on by one block and returns its value, -1..1.
-ENGINE_INLINE float Engine::lfoStep(int wave, uint32_t &phase, uint32_t inc, float &held) {
+// `random` is where the Random wave's numbers come from: the caller's own, because voices
+// are rendered on two threads.
+ENGINE_INLINE float Engine::lfoStep(int wave, uint32_t &phase, uint32_t inc, float &held, uint32_t &random) {
   const uint32_t before = phase;
   phase += inc;
   switch (wave) {
@@ -651,7 +741,10 @@ ENGINE_INLINE float Engine::lfoStep(int wave, uint32_t &phase, uint32_t inc, flo
     case LFO_SAW: return 1.0f - (float)phase * (2.0f / 4294967296.0f);                                       // falling
     case LFO_SQUARE: return (int32_t)phase >= 0 ? 1.0f : -1.0f;
     default:
-      if (phase < before) held = randomUnit();   // a new random value every cycle
+      if (phase < before) {                      // a new random value every cycle
+        random = random * 1664525u + 1013904223u;
+        held = (float)(int32_t)random * (1.0f / 2147483648.0f);
+      }
       return held;
   }
 }
@@ -897,8 +990,10 @@ ENGINE_HOT void Engine::pluckSource(Voice &v, const ChanCoefs &c, float base, fl
   v.noise = x;
 }
 
-// One block of one voice, added to its channel's buffer:
+// One block of one voice, added to `out` (its channel's buffer, or the helper's copy of it):
 // matrix -> oscillators -> filter -> amp envelope.
+// This runs on either audio thread, several voices at once: it may only write to its voice
+// and to `out`.
 ENGINE_HOT void Engine::renderVoice(Voice &v, float *out) {
   const ChanCoefs &c = cc[v.ch];
   const float *p = cur[v.ch];
@@ -908,7 +1003,7 @@ ENGINE_HOT void Engine::renderVoice(Voice &v, float *out) {
   float src[MS_COUNT], mod[MD_COUNT];
   src[MS_NONE] = 0;
   for (int l = 0; l < 2; l++)
-    src[MS_LFO1 + l] = c.lfoKey[l] ? lfoStep(c.lfoWave[l], v.lfoPhase[l], c.lfoInc[l], v.lfoHeld[l]) : chanLfo[v.ch][l];
+    src[MS_LFO1 + l] = c.lfoKey[l] ? lfoStep(c.lfoWave[l], v.lfoPhase[l], c.lfoInc[l], v.lfoHeld[l], v.noise) : chanLfo[v.ch][l];
   for (int e = 0; e < 2; e++) src[MS_ENV1 + e] = v.mLevel[e] = envStep(v.mStage[e], v.mLevel[e], c.mod[e]);
   src[MS_VELOCITY] = v.velRaw;
   src[MS_WHEEL] = p[P_modWheel];
@@ -975,6 +1070,156 @@ static ENGINE_INLINE float softClip(float s) {
   return s - s * s * s * (4.0f / 27.0f);
 }
 
+// A channel's insert effects, in place on one block of its buffer: drive, EQ, compressor,
+// chorus, each only if it is switched on. Every setting moves in a straight line across the
+// block from where the last block left it. An effect that did not run in the last block
+// starts from rest.
+ENGINE_HOT void Engine::insertBlock(int ch, float *x) {
+  const auto &c = cc[ch].ins;
+  InsState &s = ins[ch];
+  const float PER_SAMPLE = 1.0f / BLOCK;
+  const uint8_t fresh = c.on & ~s.was;
+  s.was = c.on;
+
+  // Drive: gain into a soft clipper, then a 6 dB low-pass (Tone) to take the edge off.
+  if (c.on & INS_DRIVE) {
+    if (fresh & INS_DRIVE) { s.drvPre = c.drvPre; s.drvPost = c.drvPost; s.drvK = c.drvK; s.drvLp = 0; }
+    float pre = s.drvPre, post = s.drvPost, k = s.drvK, lp = s.drvLp;
+    const float dpre = (c.drvPre - pre) * PER_SAMPLE, dpost = (c.drvPost - post) * PER_SAMPLE, dk = (c.drvK - k) * PER_SAMPLE;
+    for (int i = 0; i < BLOCK; i++) {
+      pre += dpre; post += dpost; k += dk;
+      const float y = softClip(x[i] * pre) * post;
+      const float v = (y - lp) * k;
+      const float out = v + lp;
+      lp = out + v;
+      x[i] = out;
+    }
+    s.drvPre = c.drvPre; s.drvPost = c.drvPost; s.drvK = c.drvK; s.drvLp = lp;
+  }
+
+  // EQ: a low shelf and a high shelf (6 dB filters: the sound plus more or less of its low or
+  // high part) and a mid band (a state-variable filter, as in the voices). A band at 0 dB is skipped.
+  if (c.on & INS_EQ) {
+    if (fresh & INS_EQ) {
+      s.lowG = c.lowG; s.lowK = c.lowK; s.highG = c.highG; s.highK = c.highK;
+      s.a1 = c.a1; s.a2 = c.a2; s.a3 = c.a3; s.m1 = c.m1;
+      s.lowS = s.highS = s.ic1 = s.ic2 = 0;
+    }
+    if (s.lowG != 0 || c.lowG != 0) {
+      float gain = s.lowG, k = s.lowK, z = s.lowS;
+      const float dgain = (c.lowG - gain) * PER_SAMPLE, dk = (c.lowK - k) * PER_SAMPLE;
+      for (int i = 0; i < BLOCK; i++) {
+        gain += dgain; k += dk;
+        const float v = (x[i] - z) * k;
+        const float low = v + z;
+        z = low + v;
+        x[i] += low * gain;
+      }
+      s.lowS = z;
+    } else s.lowS = 0;
+    if (s.m1 != 0 || c.m1 != 0) {
+      float a1 = s.a1, a2 = s.a2, a3 = s.a3, m1 = s.m1, ic1 = s.ic1, ic2 = s.ic2;
+      const float d1 = (c.a1 - a1) * PER_SAMPLE, d2 = (c.a2 - a2) * PER_SAMPLE, d3 = (c.a3 - a3) * PER_SAMPLE, dm = (c.m1 - m1) * PER_SAMPLE;
+      for (int i = 0; i < BLOCK; i++) {
+        a1 += d1; a2 += d2; a3 += d3; m1 += dm;
+        const float v3 = x[i] - ic2;
+        const float v1 = a1 * ic1 + a2 * v3;      // band-pass
+        const float v2 = ic2 + a2 * ic1 + a3 * v3;
+        ic1 = 2.0f * v1 - ic1;
+        ic2 = 2.0f * v2 - ic2;
+        x[i] += v1 * m1;
+      }
+      s.ic1 = ic1; s.ic2 = ic2;
+    } else s.ic1 = s.ic2 = 0;
+    if (s.highG != 0 || c.highG != 0) {
+      float gain = s.highG, k = s.highK, z = s.highS;
+      const float dgain = (c.highG - gain) * PER_SAMPLE, dk = (c.highK - k) * PER_SAMPLE;
+      for (int i = 0; i < BLOCK; i++) {
+        gain += dgain; k += dk;
+        const float in = x[i];
+        const float v = (in - z) * k;
+        const float low = v + z;
+        z = low + v;
+        x[i] = in + (in - low) * gain;
+      }
+      s.highS = z;
+    } else s.highS = 0;
+    s.lowG = c.lowG; s.lowK = c.lowK; s.highG = c.highG; s.highK = c.highK;
+    s.a1 = c.a1; s.a2 = c.a2; s.a3 = c.a3; s.m1 = c.m1;
+  }
+
+  // Compressor: once per block, the block's loudest sample is compared with the threshold;
+  // what is over it is turned down by the ratio. The gain follows that at the attack and
+  // release speeds and is ramped across the block.
+  if (c.on & INS_COMP) {
+    if (fresh & INS_COMP) { s.cpGr = 0; s.cpGain = c.cpMakeup; }
+    float peak = 0;
+    for (int i = 0; i < BLOCK; i++) { const float mag = fabsf(x[i]); if (mag > peak) peak = mag; }
+    const float over = fastLog2(peak + 1e-9f) - c.cpThr;
+    const float want = over > 0 ? -over * c.cpSlope : 0.0f;
+    s.cpGr += (want - s.cpGr) * (want < s.cpGr ? c.cpAtk : c.cpRel);
+    const float end = fastExp2(s.cpGr) * c.cpMakeup;
+    float gain = s.cpGain;
+    const float dgain = (end - gain) * PER_SAMPLE;
+    for (int i = 0; i < BLOCK; i++) { gain += dgain; x[i] *= gain; }
+    s.cpGain = end;
+  }
+
+  // Chorus: two copies of the sound, each delayed by a time that an LFO keeps moving (a
+  // quarter cycle apart), mixed with the original.
+  if (c.on & INS_CHORUS) {
+    int16_t *buf = s.cho;
+    if (fresh & INS_CHORUS) {
+      if (s.choDirty) memset(buf, 0, CHO_LEN * sizeof(int16_t));
+      s.choMix = c.choMix;
+    }
+    s.choDirty = true;
+    s.choPhase += c.choInc;
+    const float end1 = choBase[0] + c.choSwing * tabRead(sineTab, s.choPhase) * (1.0f / TAB_AMP);
+    const float end2 = choBase[1] + c.choSwing * tabRead(sineTab, s.choPhase + 0x40000000u) * (1.0f / TAB_AMP);
+    if (fresh & INS_CHORUS) { s.choD1 = end1; s.choD2 = end2; }
+    float t1 = s.choD1, t2 = s.choD2, mix = s.choMix;
+    const float dt1 = (end1 - t1) * PER_SAMPLE, dt2 = (end2 - t2) * PER_SAMPLE, dmix = (c.choMix - mix) * PER_SAMPLE;
+    int w = s.choPos;
+    const int MASK = CHO_LEN - 1;
+    for (int i = 0; i < BLOCK; i++) {
+      const float in = x[i];
+      float keep = in * CHO_SCALE;
+      if (keep > 32767.0f) keep = 32767.0f; else if (keep < -32767.0f) keep = -32767.0f;
+      buf[w] = (int16_t)keep;
+      t1 += dt1; t2 += dt2; mix += dmix;
+      const int i1 = (int)t1, i2 = (int)t2;
+      const int a1 = buf[(w - i1) & MASK], b1 = buf[(w - i1 - 1) & MASK];
+      const int a2 = buf[(w - i2) & MASK], b2 = buf[(w - i2 - 1) & MASK];
+      const float wet = (float)(a1 + a2) + (float)(b1 - a1) * (t1 - i1) + (float)(b2 - a2) * (t2 - i2);
+      x[i] = in * (1.0f - 0.3f * mix) + wet * mix * (0.35f / CHO_SCALE);
+      w = (w + 1) & MASK;
+    }
+    s.choPos = w;
+    s.choD1 = end1; s.choD2 = end2; s.choMix = c.choMix;
+  }
+}
+
+// Renders voices from the block's list until none are left. Both audio threads run this at
+// the same time, each with channel buffers of its own.
+ENGINE_HOT void Engine::workVoices(float (*bufs)[BLOCK], uint32_t &usedMask, uint32_t &ticks, uint32_t &count) {
+  for (;;) {
+    const int32_t i = jobsLeft.fetch_sub(1, std::memory_order_acq_rel) - 1;
+    if (i < 0) return;
+    Voice &v = *jobs[i];
+    float *cb = bufs[v.ch];
+    if (!(usedMask & (1u << v.ch))) { memset(cb, 0, sizeof(float) * BLOCK); usedMask |= 1u << v.ch; }
+    const uint32_t t0 = engineTicks();
+    renderVoice(v, cb);
+    ticks += engineTicks() - t0;
+    count++;
+    jobsDone.fetch_add(1, std::memory_order_release);
+  }
+}
+
+// The second audio thread, each time it is woken. If it comes late it finds nothing to do.
+ENGINE_HOT void Engine::helperWork() { workVoices(helpBuf, helpUsed, helpTicks, helpCount); }
+
 ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   auto release = [](Voice &v) __attribute__((always_inline)) {
     if (v.stage != CHOKE) v.stage = RELEASE;
@@ -1001,9 +1246,11 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
 
   // Keep the oscillator work inside the budget: fade out voices that are already being
   // released first, then the oldest.
+  const int budget = governor ? budgetNow : OSC_BUDGET;
   int load = 0;
   for (auto &v : voices) if (v.active && v.stage != CHOKE) load += cc[v.ch].cost;
-  while (load > OSC_BUDGET) {
+  const int wanted = load;
+  while (load > budget) {
     Voice *drop = nullptr;
     for (auto &v : voices) {
       if (!v.active || v.stage == CHOKE) continue;
@@ -1016,20 +1263,54 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   }
 
   for (int ch = 0; ch < NUM_CHANNELS; ch++)
-    for (int l = 0; l < 2; l++) chanLfo[ch][l] = lfoStep(cc[ch].lfoWave[l], chanLfoPhase[ch][l], cc[ch].lfoInc[l], chanLfoHeld[ch][l]);
+    for (int l = 0; l < 2; l++) chanLfo[ch][l] = lfoStep(cc[ch].lfoWave[l], chanLfoPhase[ch][l], cc[ch].lfoInc[l], chanLfoHeld[ch][l], rng);
 
-  // Voices, each added to its channel's buffer.
-  const uint32_t tv = engineTicks();
-  uint32_t used = 0;       // channels with something in their buffer
+  // Voices, each added to its channel's buffer. They go on a list that this thread and the
+  // helper both take from; then this thread waits for the helper to finish the voice it is on.
   int sounding = 0;
-  for (auto &v : voices) {
-    if (!v.active) continue;
-    sounding++;
-    float *cb = chanBuf[v.ch];
-    if (!(used & (1u << v.ch))) { memset(cb, 0, sizeof(float) * BLOCK); used |= 1u << v.ch; }
-    renderVoice(v, cb);
+  for (auto &v : voices) if (v.active) jobs[sounding++] = &v;
+  uint32_t used = 0;       // channels with something in their buffer
+  uint32_t mainTicks = 0, mainCount = 0;
+  const uint32_t tv = engineTicks();
+  if (sounding) {
+    helpUsed = 0;
+    jobsDone.store(0, std::memory_order_relaxed);
+    jobsLeft.store(sounding, std::memory_order_release);
+    if (wakeHelper && sounding >= 2 && load >= HELPER_FROM) wakeHelper(wakeArg);
+    workVoices(chanBuf, used, mainTicks, mainCount);
+    while (jobsDone.load(std::memory_order_acquire) != sounding) {}
+    for (int ch = 0; helpUsed >> ch; ch++) {
+      if (!(helpUsed & (1u << ch))) continue;
+      if (used & (1u << ch)) for (int i = 0; i < BLOCK; i++) chanBuf[ch][i] += helpBuf[ch][i];
+      else memcpy(chanBuf[ch], helpBuf[ch], sizeof(float) * BLOCK);
+    }
+    used |= helpUsed;
+    ticksHelper += helpTicks;
+    ticksWork += mainTicks + helpTicks;
+    helpTicks = helpCount = 0;
   }
   const uint32_t voiceTicks = engineTicks() - tv;
+
+  // Insert effects, on each channel that has sound in it. After a channel's last voice they
+  // run on for a moment (the chorus is still sounding), then stop until the next note.
+  const uint32_t ti = engineTicks();
+  for (int ch = 0; ch < NUM_CHANNELS; ch++) {
+    InsState &st = ins[ch];
+    const uint8_t on = cc[ch].ins.on;
+    if (!on) { st.was = 0; st.tail = 0; continue; }
+    if (used & (1u << ch)) st.tail = INS_TAIL;
+    else if (st.tail > 0) {
+      st.tail--;
+      memset(chanBuf[ch], 0, sizeof(float) * BLOCK);
+      used |= 1u << ch;
+    } else {
+      if (st.was & on & INS_CHORUS) st.choDirty = false;   // it ran through the whole tail: its line is empty again
+      st.was = 0;
+      continue;
+    }
+    insertBlock(ch, chanBuf[ch]);
+  }
+  ticksInserts += engineTicks() - ti;
 
   // Mixer: each channel to the left/right bus and to the echo and reverb sends.
   memset(left, 0, sizeof(float) * BLOCK);
@@ -1104,6 +1385,23 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
 
   // Meter.
   const uint32_t total = engineTicks() - t0;
+  // Voice stealing by the clock. The budget above is a guess at what fits; this is the check.
+  // When the last few blocks took longer than the CPU limit allows, the budget drops to a
+  // little under what is playing, which fades out the oldest voices in the next block. It
+  // comes back slowly (1 every 23 ms) while there is room again.
+  if (governor) {
+    loadAvg += ((float)total * blockShare - loadAvg) * 0.125f;
+    if (budgetHold > 0) budgetHold--;
+    if (loadAvg > g.cpuLimit && !budgetHold) {
+      const int now = wanted < budgetNow ? wanted : budgetNow;
+      budgetNow = now - (now >> 3) - 2;
+      if (budgetNow < BUDGET_MIN) budgetNow = BUDGET_MIN;
+      budgetHold = 12;                         // let the faded voices go before judging again
+    } else if (budgetNow < OSC_BUDGET && loadAvg < g.cpuLimit * 0.85f && ++budgetWait >= 32) {
+      budgetWait = 0;
+      budgetNow++;
+    }
+  }
   ticksTotal += total;
   ticksVoices += voiceTicks;
   if (total > ticksPeak) ticksPeak = total;
@@ -1135,7 +1433,10 @@ Engine::Stats Engine::takeStats() {
     s.cpu = ticksTotal / (blockTicks * blocks);
     s.peak = ticksPeak / blockTicks;
     s.effects = (ticksTotal - ticksVoices) / (blockTicks * blocks);
-    if (voiceBlocks) s.perVoice = ticksVoices / (blockTicks * voiceBlocks);
+    s.inserts = ticksInserts / (blockTicks * blocks);
+    s.second = ticksHelper / (blockTicks * blocks);
+    if (voiceBlocks) s.perVoice = ticksWork / (blockTicks * voiceBlocks);
+    if (ticksWork) s.helperShare = (float)ticksHelper / (float)ticksWork;
   }
   for (int ch = 0; ch < NUM_CHANNELS; ch++) {
     const float x = sqrtf(chanPeak[ch]) * 255.0f;   // square root: quiet sounds still show
@@ -1143,5 +1444,6 @@ Engine::Stats Engine::takeStats() {
     chanPeak[ch] = 0;
   }
   ticksTotal = ticksVoices = ticksPeak = blocks = voiceBlocks = 0;
+  ticksWork = ticksHelper = ticksInserts = 0;
   return s;
 }
