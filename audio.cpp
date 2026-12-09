@@ -4,7 +4,7 @@
 
 // Wiring (MAX98357A): BCLK -> GPIO 5, LRC -> GPIO 6, DIN -> GPIO 7.
 static const int PIN_BCLK = 5, PIN_LRC = 6, PIN_DIN = 7;
-static const int SR = 44100;
+static const int SR = AUDIO_SAMPLE_RATE;
 static const int FRAMES = 64;   // frames per I2S write (two engine blocks)
 
 Engine engine;

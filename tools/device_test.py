@@ -1,13 +1,16 @@
 """Checks a running synth over the network. It plays notes out loud.
 
     python tools/device_test.py [host]              the checks (about a minute)
-    python tools/device_test.py [host] --soak 600   then hold 16 voices for that many seconds and
-                                                    report CPU and dropouts (the phase 1a finish line)
+    python tools/device_test.py [host] --soak 600   then hold 16 three-oscillator voices for that
+                                                    many seconds and report CPU and dropouts
 
-host defaults to synth.local. Needs: pip install websockets
+host defaults to synth.local. Needs: pip install websockets numpy
+The sound checks ask the board for a snapshot of its output and measure it, so they work
+with nobody listening.
 """
 import asyncio, gzip, re, struct, sys, urllib.error, urllib.request
 from pathlib import Path
+import numpy as np
 import websockets
 
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
@@ -70,6 +73,134 @@ def params_in(m):
 
 def state_of(m):
     return dict(zip(NAMES, (round(x, 3) for x in struct.unpack(f"<{len(NAMES)}f", m[2:]))))
+
+
+# ---- sound checks: a snapshot of the board's output, and what is in it ----
+DRY = dict(o1Wave=0, o1Oct=2, o1Semi=0.5, o1Fine=0.5, o1Width=0.5, o1Level=1, o2Level=0, o3Level=0, o2Sync=0,
+           o2Wave=2, o2Oct=2, o2Semi=0.5, o2Fine=0.5, o2Width=0.5, o3Wave=2, o3Oct=2, o3Semi=0.5, o3Fine=0.5,
+           ring=0, sub=0, noise=0, unison=0, attack=0, decay=0.5, sustain=1, release=0, filterType=0, cutoff=1,
+           resonance=0, keyTrack=0, filterEnv=0.5, echoSend=0, reverbSend=0, level=0.8, modWheel=0,
+           m1Src=0, m2Src=0, m3Src=0)
+
+
+async def snapshot(ws, ch, note=69, vel=127, wait=0.25, **values):
+    """Plays one note on a plain, dry patch changed by `values`; returns (samples, rate)."""
+    await ws.send(setp(ch, **{**DRY, **values}))
+    await asyncio.sleep(0.1)
+    await ws.send(bytes([1, ch, note, vel]))
+    await asyncio.sleep(wait)
+    await ws.send(bytes([6]))
+    m = await recv_until(ws, 0x91, 5)
+    await ws.send(bytes([2, ch, note]))
+    await asyncio.sleep(0.15)
+    return np.frombuffer(m[3:], dtype="<i2").astype(float) / 30000, struct.unpack("<H", m[1:3])[0] * 10
+
+
+def spectrum(x, rate):
+    mag = np.abs(np.fft.rfft(x * np.hanning(len(x)))) / (len(x) / 4)
+    return mag, rate / len(x)
+
+
+def peaks(x, rate, floor=0.05):
+    """(frequency, level) of each spectral peak above `floor` times the biggest, strongest first."""
+    mag, hz = spectrum(x, rate)
+    out = []
+    for i in range(2, len(mag) - 1):
+        if mag[i] > mag[i - 1] and mag[i] >= mag[i + 1] and mag[i] > floor * mag.max():
+            a, b, c = np.log(mag[i - 1:i + 2] + 1e-12)
+            out.append(((i + 0.5 * (a - c) / (a - 2 * b + c)) * hz, mag[i]))
+    return sorted(out, key=lambda p: -p[1])
+
+
+def harmonic(x, rate, f):
+    mag, hz = spectrum(x, rate)
+    i = int(round(f / hz))
+    return mag[max(i - 2, 0):i + 3].max()
+
+
+def off_harmonics_db(x, rate, f0):
+    """Energy that is not on a harmonic of f0, against the whole (aliasing shows up here)."""
+    mag, hz = spectrum(x, rate)
+    keep = np.ones(len(mag), bool)
+    keep[:4] = False
+    for h in range(1, int(rate / 2 / f0) + 1):
+        i = int(round(h * f0 / hz))
+        keep[max(i - 4, 0):i + 5] = False
+    return 10 * np.log10(np.sum(mag[keep] ** 2) / np.sum(mag ** 2) + 1e-12)
+
+
+async def sound_checks(ws):
+    ch = 7
+    A = 440.0
+    near = lambda got, want, cents=12: abs(1200 * np.log2(got / want)) < cents
+
+    x, rate = await snapshot(ws, ch)
+    pk = peaks(x, rate)
+    check("sine, A4: 440 Hz and nothing else", near(pk[0][0], A) and len(pk) == 1, f"{pk[0][0]:.1f} Hz, level {np.abs(x).max():.2f}, {len(pk)} peak(s)")
+    x, rate = await snapshot(ws, ch, o1Oct=3, o1Semi=19 / 24, o1Fine=1.0)
+    want = A * 2 ** (1 + 7 / 12 + 50 / 1200)
+    f = peaks(x, rate)[0][0]
+    check("octave +1, semitone +7, fine +50", near(f, want), f"{f:.1f} Hz, want {want:.1f}")
+
+    x, rate = await snapshot(ws, ch, o1Wave=2)
+    h = [harmonic(x, rate, A * n) for n in range(1, 6)]
+    check("saw: harmonics fall as 1/n", all(abs(h[n - 1] / h[0] * n - 1) < 0.15 for n in range(2, 6)), " ".join(f"{v / h[0]:.2f}" for v in h))
+    check("saw: no aliasing to speak of", off_harmonics_db(x, rate, A) < -45, f"{off_harmonics_db(x, rate, A):.0f} dB off the harmonics")
+    x, rate = await snapshot(ws, ch, o1Wave=3)
+    h = [harmonic(x, rate, A * n) for n in range(1, 6)]
+    check("pulse at 50%: no even harmonics", h[1] < 0.03 * h[0] and h[3] < 0.03 * h[0] and abs(h[2] / h[0] * 3 - 1) < 0.15, " ".join(f"{v / h[0]:.2f}" for v in h))
+    x, rate = await snapshot(ws, ch, o1Wave=3, o1Width=(25 - 5) / 90)
+    h = [harmonic(x, rate, A * n) for n in range(1, 6)]
+    check("pulse at 25%: the 4th harmonic is gone", h[3] < 0.03 * h[0] and h[1] > 0.5 * h[0], " ".join(f"{v / h[0]:.2f}" for v in h))
+    x, rate = await snapshot(ws, ch, o1Wave=1)
+    h = [harmonic(x, rate, A * n) for n in range(1, 6)]
+    check("triangle: odd harmonics falling as 1/n^2", h[1] < 0.03 * h[0] and abs(h[2] / h[0] * 9 - 1) < 0.2, " ".join(f"{v / h[0]:.3f}" for v in h))
+
+    x, rate = await snapshot(ws, ch, o1Level=0, sub=1)
+    f = peaks(x, rate)[0][0]
+    check("sub: one octave under oscillator 1", near(f, A / 2, 25), f"{f:.1f} Hz")
+    x, rate = await snapshot(ws, ch, o1Level=0, noise=1)
+    mag, hz = spectrum(x, rate)
+    lo, hi = np.mean(mag[20:400] ** 2), np.mean(mag[500:880] ** 2)
+    check("noise: about as much high as low", 0.4 < hi / lo < 2.5 and np.abs(x).max() > 0.05, f"high/low {hi / lo:.2f}")
+
+    x, rate = await snapshot(ws, ch, o2Wave=0, o1Level=0, o2Level=0, o2Fine=0.5, o2Semi=19 / 24, ring=1)
+    pk = sorted(f for f, _ in peaks(x, rate, 0.2)[:2])
+    r = 2 ** (7 / 12)
+    check("ring: the sum and the difference of the two pitches", len(pk) == 2 and near(pk[0], A * (r - 1), 30) and near(pk[1], A * (r + 1)),
+          " and ".join(f"{f:.0f} Hz" for f in pk) + f", want {A * (r - 1):.0f} and {A * (r + 1):.0f}")
+
+    for wave, name in ((2, "saw"), (3, "pulse"), (0, "sine")):
+        x, rate = await snapshot(ws, ch, o1Level=0, o2Level=1, o2Wave=wave, o2Fine=0.5, o2Oct=3, o2Semi=17 / 24, o2Sync=1)
+        f0 = min(f for f, _ in peaks(x, rate, 0.1))
+        off = off_harmonics_db(x, rate, A)
+        check(f"sync ({name}): repeats at oscillator 1's pitch, clean", near(f0, A, 25) and off < -35, f"lowest peak {f0:.0f} Hz, {off:.0f} dB off the harmonics")
+
+    x, rate = await snapshot(ws, ch, o1Wave=2, unison=3, uniDetune=1.0)
+    mag, hz = spectrum(x, rate)
+    i = int(round(A / hz))
+    width = np.sum(mag[i - 4:i + 5] > 0.3 * mag[i - 4:i + 5].max())
+    check("unison 4, detune 50: the fundamental is spread out", width >= 4, f"{width} bins wide")
+
+    x, rate = await snapshot(ws, ch, m2Src=5, m2Dst=1, m2Amt=0.75)        # velocity -> pitch, 50% = 1 octave
+    f = peaks(x, rate)[0][0]
+    check("matrix: velocity to pitch at 50% is one octave", near(f, 2 * A), f"{f:.1f} Hz")
+    x, rate = await snapshot(ws, ch, modWheel=1.0, m2Src=6, m2Dst=1, m2Amt=0.25)   # wheel -> pitch, -50%
+    f = peaks(x, rate)[0][0]
+    check("matrix: mod wheel to pitch at -50% is one octave down", near(f, A / 2, 25), f"{f:.1f} Hz")
+    x, rate = await snapshot(ws, ch, wait=0.5, e1Attack=0, e1Decay=0, e1Sustain=1, m2Src=3, m2Dst=2, m2Amt=0.75, o2Level=1, o2Fine=0.5, o1Level=0, o2Wave=0)
+    f = peaks(x, rate)[0][0]
+    check("matrix: envelope 1 to oscillator 2's pitch", near(f, 2 * A), f"{f:.1f} Hz")
+    x, rate = await snapshot(ws, ch, l2Wave=3, l2Rate=0.94, l2Key=1, m2Src=2, m2Dst=7, m2Amt=1.0)   # square LFO, about 20 Hz -> volume
+    rms = np.sqrt(np.mean(x[:4000].reshape(-1, 100) ** 2, axis=1))
+    check("matrix: a square LFO on volume gates the sound", rms.min() < 0.05 * rms.max() and 0.3 < np.mean(rms > 0.5 * rms.max()) < 0.7,
+          f"quietest {rms.min() / rms.max():.2f} of loudest, loud {np.mean(rms > 0.5 * rms.max()) * 100:.0f}% of the time")
+    x, rate = await snapshot(ws, ch, o1Wave=2, cutoff=0.3, m2Src=5, m2Dst=5, m2Amt=1.0)   # velocity opens the filter
+    y, rate = await snapshot(ws, ch, o1Wave=2, cutoff=0.3)
+    check("matrix: velocity to cutoff opens the filter", harmonic(x, rate, 5 * A) > 5 * harmonic(y, rate, 5 * A), f"5th harmonic x{harmonic(x, rate, 5 * A) / harmonic(y, rate, 5 * A):.0f}")
+    x, rate = await snapshot(ws, ch, o1Wave=3, m2Src=5, m2Dst=4, m2Amt=0.25)              # velocity -> width: 50% - 25% = 25%
+    h = [harmonic(x, rate, A * n) for n in range(1, 6)]
+    check("matrix: velocity to pulse width", h[3] < 0.05 * h[0] and h[1] > 0.5 * h[0], " ".join(f"{v / h[0]:.2f}" for v in h))
 
 
 async def connect():
@@ -141,15 +272,15 @@ async def main():
 
     print("Patches")
     name = b"device test"
-    await a.send(setp(2, wave=3, cutoff=0.22, filterType=1, fDecay=0.6, level=0.5))
+    await a.send(setp(2, o1Wave=3, cutoff=0.22, filterType=1, fDecay=0.6, m8Dst=5, level=0.5))
     await a.send(bytes([0x10, 2]) + name)
     lst = (await recv_until(b, 0x82, 5))[1:].decode().split("\n")
     check("saving a patch puts it in everyone's list", "device test" in lst, str(lst))
-    await a.send(setp(2, wave=0, cutoff=0.9, filterType=0, fDecay=0.1))
+    await a.send(setp(2, o1Wave=0, cutoff=0.9, filterType=0, fDecay=0.1, m8Dst=0))
     await a.send(bytes([0x11, 6]) + name)                         # load it into channel 7
     st = await recv_until(b, 0x81, 5)
     s = state_of(st)
-    check("loading it into channel 7 restores the patch", st[1] == 6 and (s["wave"], s["cutoff"], s["filterType"], s["fDecay"]) == (3, 0.22, 1, 0.6), f"ch {st[1]}")
+    check("loading it into channel 7 restores the patch", st[1] == 6 and (s["o1Wave"], s["cutoff"], s["filterType"], s["fDecay"], s["m8Dst"]) == (3, 0.22, 1, 0.6, 5), f"ch {st[1]}")
     check("loading a patch leaves the mixer alone", s["level"] == before[6]["level"])
     await drain(a)
     await a.send(bytes([0x11, 2]) + b"../state")
@@ -161,37 +292,60 @@ async def main():
     for ch in (2, 6):   # put both channels back
         await a.send(setp(ch, **{k: v for k, v in before[ch].items()}))
 
+    print("Sound (measured from snapshots of the output, on channel 8)")
+    await sound_checks(a)
+    await a.send(setp(7, **before[7]))
+
     print("CPU meter (% of one core)")
-    await asyncio.sleep(0.5)
+    await asyncio.sleep(1.5)
     print("        idle:", await avg_meter(a))
-    waves = ["sine", "triangle", "saw", "square"]
-    for wave in range(4):
+    saved = [dict(s) for s in before]
+
+    async def play(label, voices=16, limit=60, **values):
+        """Sets every channel to a plain patch changed by `values`, plays `voices` notes and reads the meter."""
         for ch in range(CHANNELS):
-            await a.send(setp(ch, wave=wave))
-        for nv in (1, 16):
-            for i in range(nv):
-                await a.send(bytes([1, i % CHANNELS, 36 + 3 * i, 100]))
-            await asyncio.sleep(0.3)
-            m = await avg_meter(a)
-            print(f"        {waves[wave]:8} {nv:2} voices:", m)
-            if nv == 16:
-                check(f"16 {waves[wave]} voices under 60% CPU", m["voices"] == 16 and m["cpu"] < 60, f"{m['cpu']}%")
-            await a.send(bytes([5]))
-            await asyncio.sleep(1.5)   # let the releases finish
+            await a.send(setp(ch, **{**DRY, "echoSend": saved[ch]["echoSend"], "reverbSend": saved[ch]["reverbSend"], "release": 0.2, **values}))
+        await asyncio.sleep(0.1)
+        for i in range(voices):
+            await a.send(bytes([1, i % CHANNELS, 36 + 3 * i, 100]))
+        await asyncio.sleep(0.4)
+        m = await avg_meter(a)
+        print(f"        {label:42} {m['voices']:2} voices  {m['cpu']:5.1f}%  peak {m['peak']:5.1f}%  per voice {m['perVoice']:.2f}%  dropouts {m['drop']}")
+        await a.send(bytes([5]))
+        await asyncio.sleep(0.8)
+        if limit:
+            check(f"{label}: under {limit}% CPU", m["cpu"] < limit, f"{m['cpu']}%")
+        return m
+
+    two = dict(o2Level=1, o2Fine=0.57)
+    three = dict(o2Level=1, o2Fine=0.57, o3Level=1, o3Fine=0.43)
+    for wave, name in enumerate(["sine", "triangle", "saw", "pulse"]):
+        await play(f"1 voice, 2 x {name}", voices=1, limit=0, o1Wave=wave, o2Wave=wave, **two)
+    for wave, name in enumerate(["sine", "triangle", "saw", "pulse"]):
+        await play(f"16 voices, 2 x {name}", o1Wave=wave, o2Wave=wave, **two)
+    m = await play("16 voices, 3 x saw", limit=70, o1Wave=2, o2Wave=2, o3Wave=2, **three)
+    check("16 three-saw voices all sound", m["voices"] == 16, str(m["voices"]))
+    m = await play("3 x pulse (budget trims the voices)", limit=70, o1Wave=3, o2Wave=3, o3Wave=3, **three)
+    check("three-pulse voices are held to the budget", 8 <= m["voices"] < 16, str(m["voices"]))
+    await play("3 x saw, unison 4", limit=70, o1Wave=2, o2Wave=2, o3Wave=2, unison=3, uniDetune=0.5, **three)
+    await play("3 x pulse, unison 4", limit=70, o1Wave=3, o2Wave=3, o3Wave=3, unison=3, uniDetune=0.5, **three)
+    await play("saw + synced saw", limit=70, o1Wave=2, o2Wave=2, o2Sync=1, o2Semi=19 / 24, **two)
+    await play("2 x saw + ring", limit=70, o1Wave=2, o2Wave=2, ring=1, **two)
+    await play("3 x saw + sub + noise", limit=70, o1Wave=2, o2Wave=2, o3Wave=2, sub=1, noise=0.5, **three)
+    await play("3 x saw, 24 dB filter", limit=70, o1Wave=2, o2Wave=2, o3Wave=2, filterType=1, **three)
+    busy = dict(l1Key=1, l2Key=1, modWheel=0.5)
+    for n, (src, dst) in enumerate([(1, 1), (2, 4), (3, 5), (4, 6), (5, 7), (6, 2), (7, 3), (2, 8)], 1):
+        busy.update({f"m{n}Src": src, f"m{n}Dst": dst, f"m{n}Amt": 0.56})
+    await play("3 x saw, all 8 matrix slots in use", limit=70, o1Wave=2, o2Wave=2, o3Wave=2, **three, **busy)
     for ch in range(CHANNELS):
-        await a.send(setp(ch, filterType=1, wave=3))
-    for i in range(16):
-        await a.send(bytes([1, i % CHANNELS, 36 + 3 * i, 100]))
-    await asyncio.sleep(0.3)
-    print("        square, 24 dB filter, 16 voices:", await avg_meter(a))
-    await a.send(bytes([5]))
-    for ch in range(CHANNELS):
-        await a.send(setp(ch, wave=before[ch]["wave"], filterType=before[ch]["filterType"]))
+        await a.send(setp(ch, **saved[ch]))
 
     if SOAK:
-        print(f"Soak: 16 saw voices on 8 channels for {SOAK} s")
+        print(f"Soak: 16 three-saw voices on 8 channels for {SOAK} s, vibrato and a filter LFO running")
+        soak = dict(DRY, o1Wave=2, o2Wave=2, o3Wave=2, **three, release=0.3, cutoff=0.6, modWheel=0.5,
+                    m1Src=7, m1Dst=1, m1Amt=0.55, m2Src=2, m2Dst=5, m2Amt=0.6)
         for ch in range(CHANNELS):
-            await a.send(setp(ch, wave=2))
+            await a.send(setp(ch, **{**soak, "echoSend": saved[ch]["echoSend"], "reverbSend": saved[ch]["reverbSend"]}))
         await drain(a)
         start = meter(await recv_until(a, 0x90))["drop"]
         end = asyncio.get_event_loop().time() + SOAK
@@ -210,9 +364,9 @@ async def main():
         drops = m["drop"] - start
         await a.send(bytes([5]))
         for ch in range(CHANNELS):
-            await a.send(setp(ch, wave=before[ch]["wave"]))
+            await a.send(setp(ch, **saved[ch]))
         print(f"        CPU average {sum(cpus) / len(cpus):.1f}%, highest 0.1 s average {top_cpu:.1f}%, worst single block {top_peak:.1f}%")
-        check("soak: CPU stayed under 60%", top_cpu < 60, f"{top_cpu:.1f}%")
+        check("soak: CPU stayed under 70%", top_cpu < 70, f"{top_cpu:.1f}%")
         check("soak: no dropouts", drops == 0, f"{drops}")
 
     await a.close()

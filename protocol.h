@@ -15,6 +15,7 @@ enum : uint8_t {
                             //   also board -> page, to tell the other open pages about a change
   MSG_BEND         = 0x04,  // channel, int16 (-8192..8191 = -2..+2 semitones)
   MSG_PANIC        = 0x05,  // all notes off, every channel
+  MSG_SCOPE        = 0x06,  // ask for a snapshot of the output (answered with MSG_SCOPE_DATA)
   MSG_PATCH_SAVE   = 0x10,  // channel, then the patch name: save that channel's patch
   MSG_PATCH_LOAD   = 0x11,  // channel, then the patch name: load it into that channel
   MSG_PATCH_DELETE = 0x12,  // 0, then the patch name
@@ -28,4 +29,5 @@ enum : uint8_t {
   MSG_METER        = 0x90,  // uint16 cpu, peak, perVoice, effects (each in 0.01 % of one core),
                             //   uint8 voices, uint8 max voices, uint32 dropouts,
                             //   then one uint8 level per channel                  (10 times a second)
+  MSG_SCOPE_DATA   = 0x91,  // uint16 sample rate / 10, then 4096 int16 samples of the output (left side)
 };

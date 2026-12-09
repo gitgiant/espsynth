@@ -1,8 +1,8 @@
 // The synth's page. PARAMS (the parameter table) is put in front of this file by
 // tools/build.py, straight from src/engine/param_list.h. Messages mirror protocol.h.
 const PROTOCOL = 2;
-const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12,
-             HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, METER:0x90};
+const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12,
+             HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, METER:0x90, SCOPE_DATA:0x91};
 const CHANNELS = 8;
 let CH = 0;                                    // the channel being played and edited
 const ID = {};                                 // parameter name -> number
@@ -13,12 +13,31 @@ const state = Array.from({length: CHANNELS}, () => PARAMS.map(p => p.def));
 const rowOf = (ch, id) => PARAMS[id].scope === "G" ? 0 : ch;
 
 // Starting points for a channel's patch. Anything not listed is the parameter's default.
+// Knob positions are 0..1 (.5 is the middle of a two-way knob); choices count from 0.
+// Matrix slot 1 is left alone: by default it makes the mod wheel add vibrato.
 const PRESETS = {
-  Pad:   {wave:2, detune:.6, attack:.7, decay:.6, sustain:.8, release:.75, cutoff:.45, resonance:.2, filterEnv:.6, fAttack:.8, fDecay:.7, fSustain:.6, fRelease:.7},
-  Bass:  {wave:3, detune:.15, attack:0, decay:.35, sustain:.5, release:.2, filterType:1, cutoff:.25, resonance:.45, filterEnv:.75, fDecay:.35, fSustain:.15, fRelease:.2},
-  Lead:  {wave:2, detune:.3, attack:.05, decay:.4, sustain:.75, release:.35, cutoff:.6, resonance:.35, keyTrack:.5, filterEnv:.6, fDecay:.5},
-  Pluck: {wave:2, detune:.1, attack:0, decay:.3, sustain:0, release:.35, cutoff:.35, resonance:.4, keyTrack:.5, filterEnv:.8, fDecay:.3, fSustain:0, fRelease:.35},
-  Organ: {wave:0, detune:.4, attack:.05, decay:.2, sustain:1, release:.15, cutoff:.9, resonance:0},
+  Pad:     {o2Fine:.62, o3Oct:3, o3Level:.4, unison:1, uniDetune:.35, attack:.7, decay:.6, sustain:.8, release:.75,
+            cutoff:.45, resonance:.2, filterEnv:.6, fAttack:.8, fDecay:.7, fSustain:.6, fRelease:.7,
+            l2Rate:.25, m2Src:2, m2Dst:5, m2Amt:.53},
+  Strings: {o1Wave:3, o2Wave:3, o2Fine:.58, attack:.6, decay:.6, sustain:.85, release:.65, cutoff:.6, resonance:.1,
+            l2Rate:.4, m2Src:2, m2Dst:4, m2Amt:.8},
+  Super:   {o2Fine:.5, o2Oct:3, o2Level:.6, unison:3, uniDetune:.5, attack:.1, decay:.5, sustain:.8, release:.5, cutoff:.7, resonance:.15},
+  Bass:    {o1Wave:3, o2Wave:3, o2Fine:.53, sub:.6, attack:0, decay:.35, sustain:.5, release:.2,
+            filterType:1, cutoff:.25, resonance:.45, filterEnv:.75, fDecay:.35, fSustain:.15, fRelease:.2},
+  Lead:    {o2Fine:.56, attack:.05, decay:.4, sustain:.75, release:.35, cutoff:.6, resonance:.35, keyTrack:.5, filterEnv:.6, fDecay:.5},
+  Sync:    {o1Level:0, o2Sync:1, o2Fine:.5, o2Semi:19/24, attack:.02, decay:.5, sustain:.8, release:.3, cutoff:.85, resonance:.1,
+            e1Decay:.6, e1Sustain:.25, m2Src:3, m2Dst:2, m2Amt:.82},
+  Pluck:   {o2Fine:.53, attack:0, decay:.3, sustain:0, release:.35, cutoff:.35, resonance:.4, keyTrack:.5,
+            filterEnv:.8, fDecay:.3, fSustain:0, fRelease:.35},
+  Organ:   {o1Wave:0, o2Wave:0, o2Fine:.5, o2Oct:3, o2Level:.6, o3Wave:0, o3Oct:4, o3Level:.3,
+            attack:.05, decay:.2, sustain:1, release:.15, cutoff:.9, resonance:0},
+  Bell:    {o1Wave:0, o2Wave:0, o1Level:.4, o2Level:0, o2Fine:.5, o2Oct:3, o2Semi:19/24, ring:1,
+            attack:0, decay:.75, sustain:0, release:.75, cutoff:.9, resonance:0},
+  Kick:    {o1Wave:0, o1Oct:1, o2Level:0, attack:0, decay:.52, sustain:0, release:.45, cutoff:1, resonance:0,
+            e1Decay:.27, e1Release:.27, m2Src:3, m2Dst:1, m2Amt:.87},
+  Snare:   {o1Wave:1, o1Level:.6, o2Level:0, noise:.8, attack:0, decay:.42, sustain:0, release:.38,
+            filterType:3, cutoff:.33, resonance:.1, e1Decay:.2, e1Release:.2, m2Src:3, m2Dst:1, m2Amt:.75},
+  Hat:     {o1Level:0, o2Level:0, noise:1, attack:0, decay:.25, sustain:0, release:.25, filterType:3, cutoff:.9, resonance:.3},
 };
 let octave = 4;
 const $ = id => document.getElementById(id);
@@ -111,7 +130,8 @@ function realValue(p, v) { return p.curve === "EXP" ? p.lo * Math.pow(p.hi / p.l
 function valueText(p, v) {
   const x = realValue(p, v);
   if (p.unit === "s") return x < 1 ? Math.round(x * 1000) + " ms" : x.toFixed(2) + " s";
-  if (p.unit === "Hz") return x < 1000 ? Math.round(x) + " Hz" : (x / 1000).toFixed(1) + " kHz";
+  if (p.unit === "Hz") return x < 10 ? x.toFixed(2) + " Hz" : x < 1000 ? Math.round(x) + " Hz" : (x / 1000).toFixed(1) + " kHz";
+  if (p.unit === "st") return (x > 0 ? "+" : "") + Math.round(x) + " st";
   if (p.unit === "%") return Math.round(x) + "%";
   if (p.unit === "pan") return Math.abs(x) < 1 ? "C" : (x < 0 ? "L" : "R") + Math.round(Math.abs(x));
   return x.toFixed(1) + " " + p.unit;
@@ -143,7 +163,7 @@ function setParam(ch, id, v) {                 // a change made here: show it, t
 // Wires a slider to a parameter. Double-click puts it back to its default.
 function bindSlider(input, out, id, ch) {
   const p = PARAMS[id], at = () => ch === null ? CH : ch;
-  input.min = 0; input.max = 1; input.step = 0.001;
+  input.min = 0; input.max = 1; input.step = p.unit === "st" ? 1 / (p.hi - p.lo) : 0.001;   // "st": whole semitones
   input.oninput = () => setParam(at(), id, +input.value);
   input.ondblclick = () => setParam(at(), id, p.def);
   widgets[id].push({ch, show: v => { if (+input.value !== v) input.value = v; if (out) out.textContent = valueText(p, v); input.title = p.label + " " + valueText(p, v); }});
@@ -154,12 +174,24 @@ function bindToggle(button, id, ch) {
   widgets[id].push({ch, show: v => button.classList.toggle("sel", v >= .5)});
 }
 
-// A labelled control inside a group box (one box per parameter group).
+// Wires a drop-down list to a parameter with choices.
+function bindSelect(select, id, ch) {
+  PARAMS[id].choices.forEach((name, i) => select.add(new Option(name, i)));
+  select.onchange = () => setParam(ch === null ? CH : ch, id, +select.value);
+  widgets[id].push({ch, show: v => { select.value = Math.round(v); }});
+}
+
+// A labelled control inside a group box (one box per parameter group). A few choices
+// become a row of buttons, many become a drop-down list.
 function addControl(parent, boxes, id, ch) {
   const p = PARAMS[id];
   let fs = boxes[p.group];
   if (!fs) { fs = boxes[p.group] = el("fieldset", "", `<legend>${p.group}</legend>`); parent.appendChild(fs); }
-  if (p.curve === "ENUM") {
+  if (p.curve === "ENUM" && p.choices.join("").length > 20) {
+    const row = el("div", "choice", `<span>${p.label}</span><select></select>`);
+    bindSelect(row.lastChild, id, ch);
+    fs.appendChild(row);
+  } else if (p.curve === "ENUM") {
     const row = el("div", "choice", `<span>${p.label}</span><span class="row"></span>`);
     const buttons = p.choices.map((name, i) => {
       const b = el("button", "", name);
@@ -175,11 +207,44 @@ function addControl(parent, boxes, id, ch) {
     fs.appendChild(l);
   }
 }
+// The Synth tab has three pages of boxes. A group that is not listed lands on the first.
+const PAGES = {
+  "Oscillators": ["Oscillator 1", "Oscillator 2", "Oscillator 3", "Mix", "Unison"],
+  "Filter and amp": ["Filter", "Filter envelope", "Amp envelope"],
+  "Modulation": ["LFO 1", "LFO 2", "Mod envelope 1", "Mod envelope 2", "Mod matrix"],
+};
+const pageEls = {}, pageButtons = {};
+function selectPage(name) { for (const k in pageEls) { pageEls[k].hidden = k !== name; pageButtons[k].classList.toggle("sel", k === name); } }
+for (const name in PAGES) {
+  pageEls[name] = el("div", "groups");
+  $("pages").appendChild(pageEls[name]);
+  pageButtons[name] = el("button", "", name);
+  pageButtons[name].onclick = () => selectPage(name);
+  $("pageTabs").appendChild(pageButtons[name]);
+}
+const pageOf = group => pageEls[Object.keys(PAGES).find(k => PAGES[k].includes(group)) || Object.keys(PAGES)[0]];
+
+// The matrix is a box of its own: one line per slot (source, destination, amount).
+function addMatrix(parent) {
+  const fs = el("fieldset", "matrix", "<legend>Mod matrix</legend>");
+  for (let n = 1; ID["m" + n + "Src"] !== undefined; n++) {
+    const row = el("div", "slot", `<select title="Source"></select><select title="Destination"></select><input type="range"><output></output>`);
+    bindSelect(row.children[0], ID["m" + n + "Src"], null);
+    bindSelect(row.children[1], ID["m" + n + "Dst"], null);
+    bindSlider(row.children[2], row.children[3], ID["m" + n + "Amt"], null);
+    fs.appendChild(row);
+  }
+  parent.appendChild(fs);
+}
+
 const patchBoxes = {}, globalBoxes = {};
 PARAMS.forEach((p, id) => {
-  if (p.scope === "P") addControl($("groups"), patchBoxes, id, null);
+  if (p.scope === "P" && p.group !== "Mod matrix") addControl(pageOf(p.group), patchBoxes, id, null);
   if (p.scope === "G") addControl($("globals"), globalBoxes, id, 0);
 });
+addMatrix(pageOf("Mod matrix"));
+selectPage(Object.keys(PAGES)[0]);
+bindSlider($("wheel"), $("wheelOut"), ID.modWheel, null);
 
 // ---- channels and the mixer ----
 const chanButtons = [], strips = [];
@@ -211,7 +276,7 @@ function selectChannel(ch) {
   CH = ch;
   chanButtons.forEach((b, i) => b.classList.toggle("sel", i === ch));
   strips.forEach((s, i) => s.classList.toggle("cur", i === ch));
-  PARAMS.forEach((p, id) => { if (p.scope === "P") refresh(ch, id); });
+  PARAMS.forEach((p, id) => { if (p.scope !== "G") refresh(ch, id); });
   selectPreset(null);
 }
 function selectTab(mixer) {
@@ -326,10 +391,9 @@ addEventListener("resize", () => { allOff(); buildKeys(); });
 
 // ---- MIDI in (Web MIDI: Chrome / Edge / Firefox; not Safari) ----
 // A controller plugged into this device plays the selected channel. Its knobs follow the
-// parameter table (CC74 cutoff, CC71 resonance, CC7 level, CC10 pan, CC73 attack, CC72 release,
-// CC91 reverb send, CC94 echo send), plus CC1 mod wheel -> cutoff. CC64 sustain pedal,
-// pitch bend +/-2 semitones.
-const CC_MAP = {1: ID.cutoff};
+// parameter table (CC1 mod wheel, CC74 cutoff, CC71 resonance, CC7 level, CC10 pan, CC73 attack,
+// CC72 release, CC91 reverb send, CC94 echo send). CC64 sustain pedal, pitch bend +/-2 semitones.
+const CC_MAP = {};
 PARAMS.forEach((p, id) => { if (p.cc >= 0) CC_MAP[p.cc] = id; });
 const midiChan = $("midiChan");
 for (let c = 1; c <= 16; c++) midiChan.add(new Option("Channel " + c, c - 1));

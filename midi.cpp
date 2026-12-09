@@ -11,8 +11,8 @@ static bool sustainPedal[CHANNELS];
 static bool sustainedNotes[CHANNELS][128];
 
 // MIDI channels 1-8 play synth channels 1-8; channels 9-16 are ignored.
-// Controllers come from the parameter table (param_list.h). Also: CC1 mod wheel -> cutoff,
-// CC64 sustain pedal, CC120/123 all notes off, pitch bend +/-2 semitones.
+// Controllers come from the parameter table (param_list.h; CC1 is the mod wheel, which the
+// patch's matrix sends wherever it likes). Also: CC64 sustain pedal, CC120/123 all notes off, pitch bend +/-2 semitones.
 static void handleMidi(uint8_t status, uint8_t d1, uint8_t d2) {
   const uint8_t type = status & 0xF0;
   const int ch = status & 0x0F;
@@ -35,7 +35,7 @@ static void handleMidi(uint8_t status, uint8_t d1, uint8_t d2) {
       engine.allNotesOff(ch);
       return;
     }
-    const int id = d1 == 1 ? (int)P_cutoff : paramByCc(d1);
+    const int id = paramByCc(d1);
     if (id < 0) return;
     const ParamInfo &p = PARAM_INFO[id];
     engine.setParam(ch, id, p.curve == PC_ENUM ? roundf(d2 / 127.0f * p.hi) : d2 / 127.0f);

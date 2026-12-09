@@ -1,10 +1,13 @@
 // The synth engine. Plain C++ with no Arduino includes, so it also builds on a PC
 // (see tools/render.cpp).
 //
-// Signal path: 8 channels share one pool of voices. A voice is two oscillators into its own
-// filter (with a filter envelope) and amp envelope, added to its channel's buffer. The mixer
-// gives each channel a level, pan, mute/solo and sends to the shared echo and reverb, then a
-// master volume, limiter and soft clip.
+// Signal path: 8 channels share one pool of voices. A voice is three oscillators (each can
+// be stacked up to 4 times, detuned: unison), a sub oscillator, noise and ring modulation,
+// into its own filter (with a filter envelope) and amp envelope, added to its channel's
+// buffer. Two LFOs, two more envelopes, velocity and the mod wheel can each be sent to
+// pitch, pulse width, cutoff and so on through 8 matrix slots. The mixer gives each channel
+// a level, pan, mute/solo and sends to the shared echo and reverb, then a master volume,
+// limiter and soft clip.
 //
 // Threads: one control thread calls noteOn/noteOff/setParam/...; one audio thread calls
 // render() and takeStats(). Nothing here blocks or allocates.
@@ -32,6 +35,12 @@ class Engine {
   void setMuted(bool on) { muted.store(on, std::memory_order_relaxed); }   // fades the output out/in over 3 ms
   bool quiet() const { return isQuiet.load(std::memory_order_relaxed); }   // no voices and no effect tails
 
+  // A snapshot of the output (SCOPE_LEN mono samples), for tests and a scope display.
+  // scopeStart() asks for one; scopeTake() returns it once it is complete, else nullptr.
+  static const int SCOPE_LEN = 4096;
+  void scopeStart() { int idle = 0; scopeState.compare_exchange_strong(idle, 1); }
+  const int16_t *scopeTake() { int full = 2; return scopeState.compare_exchange_strong(full, 0) ? scopeBuf : nullptr; }
+
   // ---- audio thread ----
   // Fills `out` with interleaved stereo 16-bit frames. `frames` must be a multiple of BLOCK.
   void render(int16_t *out, int frames);
@@ -47,28 +56,45 @@ class Engine {
   Stats takeStats();
 
  private:
+  static const int OSCS = 3, UNISON_MAX = 4, SLOTS = 8;
+
   struct Voice {
-    bool active = false, filterReady = false;
+    bool active = false, primed = false;        // primed: the ramps below have a starting point
     uint8_t ch = 0, note = 0;
-    uint8_t stage = 0, fStage = 0;                // envelope stages (attack, decay, release)
-    uint32_t phase1 = 0, phase2 = 0;           // oscillator phases; the whole 32-bit range is one cycle
-    float inc = 0;                             // cycles per sample before pitch bend
-    float level = 0, vel = 1.0f;               // amp envelope
-    float fLevel = 0;                          // filter envelope
-    float ic1 = 0, ic2 = 0, ic3 = 0, ic4 = 0;  // filter state (ic3/ic4: second stage of the 24 dB mode)
-    float a1 = 0, a2 = 0, a3 = 0;              // filter coefficients at the end of the last block
+    uint8_t stage = 0, fStage = 0, mStage[2] = {0, 0};   // envelope stages: amp, filter, mod 1 and 2
+    uint32_t phase[OSCS][UNISON_MAX] = {};      // oscillator phases; the whole 32-bit range is one cycle
+    uint32_t subPhase = 0, noise = 1, lfoPhase[2] = {0, 0};
+    float inc = 0;                              // the note's cycles per sample, before bend and modulation
+    float incNow[OSCS] = {};                    // each oscillator's cycles per sample when the last block ended
+    float oscGain[OSCS] = {}, subGain = 0, noiseGain = 0, ringGain = 0;   // mix gains when the last block ended
+    uint32_t widthNow[OSCS] = {};               // pulse widths when the last block ended
+    float syncHold[UNISON_MAX] = {};            // synced oscillator 2: its output runs one sample late
+    float level = 0, gain = 0;                  // amp envelope; the gain in use when the last block ended
+    float vel = 1.0f, velRaw = 1.0f;            // loudness from velocity; velocity 0..1 for the matrix
+    float fLevel = 0, mLevel[2] = {0, 0};       // filter and mod envelopes
+    float lfoHeld[2] = {0, 0};                  // the "Random" LFO wave's current value
+    float ic1 = 0, ic2 = 0, ic3 = 0, ic4 = 0;   // filter state (ic3/ic4: second stage of the 24 dB mode)
+    float a1 = 0, a2 = 0, a3 = 0;               // filter coefficients at the end of the last block
     uint32_t started = 0;
   };
   struct Event { uint8_t type, ch, a, b; };
   enum { EV_ON, EV_OFF, EV_ALL_OFF };
 
+  struct EnvCoefs { float attackStep, decayCoef, sustain, releaseCoef; };   // rates are per block
   // What a channel's parameters work out to; recalculated only when one of them moves.
   struct ChanCoefs {
-    int wave, filterType;
-    float attackStep, decayCoef, releaseCoef, sustain, detune;
-    float fAttackStep, fDecayCoef, fReleaseCoef, fSustain;
+    uint8_t wave[OSCS], sync, subWave, unison, filterType, lfoWave[2], lfoKey[2];
+    uint8_t cost;                              // what one voice of this channel costs (see OSC_BUDGET)
+    uint8_t slots;                             // matrix slots in use
+    struct { uint8_t src, dst; float amt; } slot[SLOTS];
+    uint32_t lfoInc[2];                        // LFO phase step per block
+    EnvCoefs amp, filt, mod[2];
+    float semis[OSCS];                         // octave + semitone knobs, in semitones
+    float ratio[OSCS], level[OSCS], width[OSCS];
+    float ring, sub, noise;
+    float uniRatio[UNISON_MAX], uniGain;       // each stacked copy's detune; gain that keeps loudness level
     float cutIdx, envIdx, keyIdx;              // cutoff, envelope depth and key tracking as steps in gTab
-    float k;                                   // filter damping (less = more resonance)
+    float res, k;                              // resonance 0..1 and the filter damping it gives
     float gainL, gainR, echoSend, revSend;     // mixer targets
   };
   struct MixGains { float l = 0, r = 0, echo = 0, rev = 0; };
@@ -76,7 +102,10 @@ class Engine {
   void push(Event e);
   void startNote(uint8_t ch, uint8_t note, uint8_t velocity);
   void followParams();
-  void updateChannel(int ch);
+  void updateChannel(int ch, bool steps);
+  void renderVoice(Voice &v, float *out);
+  float lfoStep(int wave, uint32_t &phase, uint32_t inc, float &held);
+  float randomUnit() { rng = rng * 1664525u + 1013904223u; return (float)(int32_t)rng * (1.0f / 2147483648.0f); }
   void updateMixer();
   void updateGlobal();
   void renderBlock(float *left, float *right);
@@ -97,6 +126,7 @@ class Engine {
   std::atomic<float> bendRatio[NUM_CHANNELS];
   std::atomic<bool> muted{false}, isQuiet{true};
   float smoothK = 1;
+  float cutBase = 0, cutSpan = 0;              // the cutoff knob's range as steps in gTab
 
   // Note events, control thread -> audio thread (single writer, single reader).
   static const uint32_t EVQ = 128;
@@ -124,6 +154,11 @@ class Engine {
   int gtN = 0;
 
   float chanBuf[NUM_CHANNELS][BLOCK];
+  // Each channel's own two LFOs. They never stop, and every voice whose LFO is set to
+  // "Restart: Never" reads them, so a chord's vibrato moves together.
+  uint32_t chanLfoPhase[NUM_CHANNELS][2];
+  float chanLfo[NUM_CHANNELS][2], chanLfoHeld[NUM_CHANNELS][2];
+  uint32_t rng = 12345;
   float echoIn[BLOCK], revIn[BLOCK];
 
   static const int DELAY_MAX = 36000;          // 0.75 s at 48 kHz
@@ -137,4 +172,8 @@ class Engine {
   uint32_t ticksTotal = 0, ticksVoices = 0, ticksPeak = 0, blocks = 0, voiceBlocks = 0;
   uint8_t voicesNow = 0;
   float chanPeak[NUM_CHANNELS];
+
+  std::atomic<int> scopeState{0};              // 0 idle, 1 filling, 2 complete
+  int16_t *scopeBuf = nullptr;
+  int scopeFill = 0;
 };

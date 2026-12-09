@@ -2,8 +2,9 @@
 // synth so that they survive a restart.
 //
 //   /patches/<name>.txt   one channel's patch: a line "name=value" per patch parameter
-//   /state.txt            every parameter of every channel, written by itself a few seconds
-//                         after the last change, once nothing is sounding
+//   /state.txt            every parameter of every channel that is not at its default,
+//                         written by itself a few seconds after the last change, once
+//                         nothing is sounding
 //
 // Parameters are stored by name, so files keep working when parameters are added or reordered.
 #pragma once

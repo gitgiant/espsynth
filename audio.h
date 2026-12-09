@@ -3,6 +3,7 @@
 #include "src/engine/engine.h"
 
 extern Engine engine;
+const int AUDIO_SAMPLE_RATE = 44100;
 
 struct Meter {
   Engine::Stats stats;

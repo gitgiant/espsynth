@@ -47,7 +47,7 @@ Each phase ends with numbers, not just "it works".
 0. **Foundations (no new sounds), done 2026-12-09:** git repository with `secrets.h` ignored; split files; `sketch.yaml` with PSRAM, 16 MB flash, partitions, OTA; page build script; parameter table; binary protocol with state download on connect; block rendering; CPU and underrun meter on the page. *Done when:* the current synth sounds the same, two pages stay in sync, and the meter shows the cost of one voice. That figure sets the polyphony targets for everything after.
 1. **Engine**
    - 1a. **Done 2026-12-09.** 8 channels, per-voice filter and filter envelope, mixer volume/pan/mute/solo, reverb and delay sends, MIDI channel routing, patch save/load. *Done when:* 16 voices play under 60% CPU with the page open, with no underruns in 10 minutes. *Result:* 16 saw voices on 8 channels for 10 minutes: 32% average, 43% highest 0.1 s average, 0 dropouts (see Measurements).
-   - 1b. Analog upgrade (3 oscillators, unison, PWM, sync, ring mod, noise, sub) and the mod matrix.
+   - 1b. **Built and measured 2026-12-09; the page and a long soak are not checked yet** (see HANDOFF.md). Analog upgrade (3 oscillators, unison, PWM, sync, ring mod, noise, sub) and the mod matrix. *Result so far:* 16 three-saw voices at 51%, every sound check in `device_test.py` passes (see Measurements).
    - 1c. FM, Wavetable (built-in tables only) and Pluck modes.
    - 1d. Insert effects and the second core, with voice stealing against the measured CPU budget.
 2. **Piano roll** and the on-board pattern sequencer (transport, tempo, loop, note lane, slides, tools, undo). *Done when:* a pattern loops for 10 minutes with zero timing drift against a metronome track and survives edits while playing.
@@ -96,6 +96,38 @@ Choices made in 1a that later phases should know:
 - Pan keeps left + right constant, so it is inaudible on the single mono amp. Revisit the pan law when a second amp arrives (hard left is +6 dB on that side today).
 - Limiter threshold is full scale, release 150 ms, then a cubic soft clip.
 - USB/serial MIDI channel n plays synth channel n (1 to 8). A controller on the page (Web MIDI) plays the selected channel.
+
+## Measurements (phase 1b, 2026-12-09)
+Same meter. `python tools/device_test.py <ip>` repeats all of it. The sound itself is checked from snapshots of the board's output (message `MSG_SCOPE`, 4096 samples), so the checks need nobody listening.
+
+| What | Cost |
+|---|---|
+| Idle | 7% |
+| One voice, 2 oscillators: triangle / sine / saw / pulse | 1.7% / 2.05% / 2.05% / 2.65% (1a: 1.0 / 1.3 / 1.3 / 2.0) |
+| 16 voices, 2 x saw / 2 x pulse | 44% / 53% |
+| 16 voices, 3 x saw | 51% average, 54% worst block |
+| 3 x saw with the 24 dB filter, 16 voices | 59% |
+| 3 x saw with all 8 matrix slots used, 16 voices | 55% |
+| Saw + synced saw, 16 voices | 48% |
+| 2 x saw + ring, 16 voices | 51% |
+| 3 x pulse (budget leaves 12 voices) | 52% |
+| 3 x saw, unison 4 (budget leaves 6 voices) | 52% |
+| 3 x pulse, unison 4 (budget leaves 3 voices) | 40% |
+
+Sound checks that pass: pitch (octave, semitone, fine) within a cent; saw harmonics 1/n with everything off the harmonics 53 dB down; pulse at 50% and 25% has the right harmonics missing; triangle; sub at half the pitch; noise flat; ring gives the sum and difference; a synced saw, pulse and sine repeat at oscillator 1's pitch with 41 to 48 dB of cleanliness; unison spreads the fundamental; matrix routes from velocity, wheel, envelope and LFO to pitch, oscillator 2 pitch, volume, cutoff and pulse width land where the arithmetic says.
+
+What was learned and chosen:
+- **A voice costs about 0.75% more than in 1a before any new feature is used** (2 saws: 1.3% to 2.05%). That is the price of the per-voice matrix, two more envelopes, and pitch, level and width all ramping across the block. Not yet looked at for savings; the first thing to try is skipping the ramps when start and end are equal.
+- **Voice count is set by a budget, not a fixed number** (`OSC_BUDGET` = 96 in `engine.cpp`). A voice costs 2 plus 1 per table read per sample (pulse and a synced oscillator count 2; unison multiplies). Over budget, voices already releasing are faded out first (4 ms), then the oldest. With today's figures the budget holds every case at 40 to 59%, so it could be raised to about 110; left alone until the soak has run.
+- Unison stacks the oscillators inside one voice (one filter), not several voices. Copies start at random phases, except the first, which starts at 0 so drums are the same every hit.
+- Sync is oscillator 2 only, worked out directly with PolyBLEP steps (its output runs one sample late). Everything else reads tables.
+- LFOs are per channel when "Restart: Never" (a chord's vibrato moves together) and per voice when "Each note".
+- Matrix amounts: pitch is squared (10% = half a semitone, 50% = one octave, 100% = four octaves); cutoff +/-8 octaves; pulse width +/-50%; levels and volume +/-100%. Source "LFO 1 x Wheel" exists so the wheel can bring vibrato in; slot 1 does that by default.
+- The mod wheel is a parameter (`modWheel`, CC1, per channel), shown as a slider on the page and not saved. CC1 no longer moves the cutoff.
+- `updateChannel` runs on the audio thread in every block while a knob glides, so it is split: STEP parameters (which need `expf`/`powf`) are redone only when one changed; the SMOOTH part uses `fastExp2` and plain arithmetic.
+- Names starting `DST_` clash with a system header (`sys/time.h`); the matrix enums are `MS_` / `MD_`.
+- The settings file stores only values that differ from the default (88 parameters x 8 channels would be 11 KB). Patch files store everything. Old files' `wave` and `detune` lines are still read.
+- Globals now use 59% of internal RAM (1a: 54%).
 
 ## Risks to watch
 - **CPU:** FM or wavetable with unison 4, plus 8 insert chains, can exceed both cores. Plan: count voices against a CPU budget (measured by the meter) and steal voices when it runs out. Insert effects are skipped while their channel is silent. If the phase 0 figure is poor, drop to 32 kHz before cutting features (about 38% more headroom; the small speaker will not show the difference).

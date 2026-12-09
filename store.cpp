@@ -16,9 +16,13 @@ bool storeNameOk(const String &name) {
   return true;
 }
 
-static void appendParams(String &text, int ch, ParamScope scope) {
+// Adds a channel's "name=value" lines. With changedOnly, values still at their default are
+// left out (the settings file: 8 channels of 80 parameters would be 11 KB otherwise).
+static void appendParams(String &text, int ch, ParamScope scope, bool changedOnly) {
   for (int i = 0; i < PARAM_COUNT; i++) {
     if (PARAM_INFO[i].scope != scope) continue;
+    if (i == P_modWheel) continue;   // where the wheel was left is not a setting
+    if (changedOnly && engine.getParam(ch, i) == PARAM_INFO[i].def) continue;
     text += PARAM_INFO[i].name;
     text += '=';
     text += String(engine.getParam(ch, i), 5);
@@ -55,9 +59,15 @@ static void applyText(const String &text, int ch, uint8_t scopes, bool sections)
     if (sections && line.startsWith("[")) { ch = line.substring(1).toInt() - 1; continue; }
     const int eq = line.indexOf('=');
     if (eq < 1) continue;
-    const int id = paramByName(line.substring(0, eq).c_str());
+    const String name = line.substring(0, eq);
+    const float value = line.substring(eq + 1).toFloat();
+    // Files from before the three-oscillator voice: one wave for both oscillators, and
+    // "detune" (0 to 30 cents) for the second one.
+    if (name == "wave" && (scopes & (1 << PS_PATCH))) { engine.setParam(ch, P_o1Wave, value); engine.setParam(ch, P_o2Wave, value); continue; }
+    if (name == "detune" && (scopes & (1 << PS_PATCH))) { engine.setParam(ch, P_o2Fine, 0.5f + 0.3f * value); continue; }
+    const int id = paramByName(name.c_str());
     if (id < 0 || !(scopes & (1 << PARAM_INFO[id].scope))) continue;
-    engine.setParam(ch, id, line.substring(eq + 1).toFloat());
+    engine.setParam(ch, id, value);
   }
 }
 
@@ -72,11 +82,11 @@ static bool readFile(const String &path, String &text) {
 
 static bool saveState() {
   String text = "synth settings 1\n";
-  appendParams(text, 0, PS_GLOBAL);
+  appendParams(text, 0, PS_GLOBAL, true);
   for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) {
     text += "[" + String(ch + 1) + "]\n";
-    appendParams(text, ch, PS_PATCH);
-    appendParams(text, ch, PS_MIXER);
+    appendParams(text, ch, PS_PATCH, true);
+    appendParams(text, ch, PS_MIXER, true);
   }
   const uint32_t count = engine.changes();
   const bool ok = writeFile(STATE_FILE, STATE_TMP, text);
@@ -112,7 +122,7 @@ void storeLoop() {
 bool storeSavePatch(int ch, const String &name) {
   if (!storeNameOk(name)) return false;
   String text = "synth patch 1\n";
-  appendParams(text, ch, PS_PATCH);
+  appendParams(text, ch, PS_PATCH, false);
   return writeFile(patchPath(name).c_str(), "/patch.tmp", text);
 }
 

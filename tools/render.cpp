@@ -3,7 +3,7 @@
 //
 //   python tools/build.py render          (needs a C++ compiler on the PC: g++, clang++ or zig)
 //
-// Usage: render [out.wav] [name=value ...]     e.g.  render out.wav wave=3 cutoff=0.4
+// Usage: render [out.wav] [name=value ...]     e.g.  render out.wav o1Wave=3 cutoff=0.4
 // The settings apply to every channel; the phrase plays on channels 1 and 2.
 #include <chrono>
 #include <cstdio>

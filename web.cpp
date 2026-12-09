@@ -21,6 +21,7 @@ static const int CLIENTS = WEBSOCKETS_SERVER_CLIENT_MAX;
 // and nobody else's (one bit per note).
 static uint8_t heldBy[CLIENTS][CHANNELS][16];
 static uint8_t bentBy[CLIENTS];   // a bit per channel whose pitch bend this page moved
+static int scopeClient = -1;      // the page waiting for a snapshot of the output
 
 static void releaseClient(int client) {
   for (int ch = 0; ch < CHANNELS; ch++) {
@@ -143,6 +144,10 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
       for (int c = 0; c < CHANNELS; c++) engine.setBend(c, 0);
       memset(heldBy, 0, sizeof(heldBy));
       break;
+    case MSG_SCOPE:
+      scopeClient = client;
+      engine.scopeStart();
+      break;
     case MSG_PATCH_SAVE:
     case MSG_PATCH_LOAD:
     case MSG_PATCH_DELETE:
@@ -163,6 +168,18 @@ static void sendMeter() {
   memcpy(msg + 11, &m.dropouts, 4);
   memcpy(msg + 15, m.stats.level, CHANNELS);
   ws.broadcastBIN(msg, sizeof(msg));
+}
+
+static void sendScope() {
+  if (scopeClient < 0) return;
+  const int16_t *samples = engine.scopeTake();
+  if (!samples) return;
+  static uint8_t msg[3 + 2 * Engine::SCOPE_LEN] = {MSG_SCOPE_DATA};
+  const uint16_t rate = AUDIO_SAMPLE_RATE / 10;
+  memcpy(msg + 1, &rate, 2);
+  memcpy(msg + 3, samples, 2 * Engine::SCOPE_LEN);
+  if (ws.clientIsConnected(scopeClient)) ws.sendBIN(scopeClient, msg, sizeof(msg));
+  scopeClient = -1;
 }
 
 // ---------- firmware update over Wi-Fi ----------
@@ -226,5 +243,6 @@ void webLoop() {
   http.handleClient();
   ws.loop();
   sendMeter();
+  sendScope();
   storeLoop();
 }
