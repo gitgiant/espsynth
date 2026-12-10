@@ -1,0 +1,197 @@
+// roll_view.js: part of the piano roll, after roll_tools.js (the page's scripts are joined in order: tools/build.py).
+// ---- view ----
+const canvas = $("rollCanvas"), ctx = canvas.getContext("2d");
+const KEYS_W = 46, RULER_H = 22;
+const view = {x: 0, ppt: 0.5, top: 84, rowH: 14};   // first tick shown, pixels per tick, top key, row height
+let LANE_H = 84;                               // the note lane at the bottom
+let startTick = 0;                             // where Play starts (click the ruler)
+let W = 0, H = 0;
+const isBlack = k => [1, 3, 6, 8, 10].includes(k % 12);
+const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const keyName = k => NAMES[k % 12] + (Math.floor(k / 12) - 1);
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+function fit() {
+  const box = $("roll").getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  W = Math.max(100, Math.floor(box.width)); H = Math.max(100, Math.floor(box.height));
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  canvas.style.width = W + "px"; canvas.style.height = H + "px";
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (matchMedia("(pointer: coarse)").matches) view.rowH = Math.max(view.rowH, 18);
+  LANE_H = Math.max(60, Math.min(110, Math.round(H * 0.18)));
+}
+function rollShown() {
+  fit();
+  // First time: put the selected channel's notes (or C4) in the middle.
+  if (!rollShown.done) {
+    rollShown.done = true;
+    const keys = [...patterns[PAT].notes.values()].filter(n => n.ch === CH).map(n => n.key);
+    const mid = keys.length ? (Math.min(...keys) + Math.max(...keys)) / 2 : 60;
+    view.top = Math.min(127, Math.round(mid + (H - RULER_H - LANE_H) / view.rowH / 2));
+    view.ppt = Math.max(0.05, (W - KEYS_W) / patterns[PAT].len);
+  }
+  rollDraw();
+}
+addEventListener("resize", () => { if (tab === "Roll") { fit(); rollDraw(); } });
+
+const tickX = t => KEYS_W + (t - view.x) * view.ppt;
+const keyY = k => RULER_H + (view.top - k) * view.rowH;
+const xTick = x => view.x + (x - KEYS_W) / view.ppt;
+const yKey = y => view.top - Math.floor((y - RULER_H) / view.rowH);
+const laneY = v => { const L = LANES[lane]; return H - LANE_H + 8 + (1 - (v - L.lo) / (L.hi - L.lo)) * (LANE_H - 16); };
+const yLane = y => { const L = LANES[lane]; return Math.round(Math.max(L.lo, Math.min(L.hi, L.lo + (1 - (y - (H - LANE_H + 8)) / (LANE_H - 16)) * (L.hi - L.lo)))); };
+function clampView() {
+  const pat = patterns[PAT];
+  view.ppt = Math.max(0.03, Math.min(8, view.ppt));
+  view.x = Math.max(0, Math.min(view.x, Math.max(pat.len, 4 * BAR) - (W - KEYS_W) / view.ppt / 2));
+  const rows = Math.floor((H - RULER_H - LANE_H) / view.rowH);
+  view.top = Math.max(Math.min(127, rows - 1), Math.min(127, view.top));
+}
+
+let drawQueued = false;
+function rollDraw() {
+  if (tab !== "Roll" || drawQueued) return;
+  drawQueued = true;
+  requestAnimationFrame(() => { drawQueued = false; paint(); });
+}
+function playTick() {
+  if (!play.on) return play.song ? songStart : startTick;
+  const len = play.song ? songEnd() || BAR : patterns[play.pattern].len;
+  return (play.tick + (performance.now() - play.at) / 60000 * bpm() * TPQ) % len;
+}
+let animating = false;
+function animate() {
+  if (animating) return;
+  animating = true;
+  const step = () => {
+    if (!play.on || tab !== "Roll") { animating = false; rollDraw(); return; }
+    paint();
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function paint() {
+  clampView();
+  const pat = patterns[PAT], accent = css("--accent");
+  ctx.fillStyle = "#101216"; ctx.fillRect(0, 0, W, H);
+  const k0 = view.top, k1 = Math.max(0, view.top - Math.ceil((H - RULER_H) / view.rowH));
+  // Rows: black keys darker, C rows marked.
+  for (let k = k0; k >= k1; k--) {
+    const y = keyY(k);
+    ctx.fillStyle = isBlack(k) ? "#15181d" : "#1b1e24";
+    ctx.fillRect(KEYS_W, y, W - KEYS_W, view.rowH);
+    if (k % 12 === 0) { ctx.fillStyle = "#2c3038"; ctx.fillRect(KEYS_W, y + view.rowH - 1, W - KEYS_W, 1); }
+  }
+  // Past the pattern's end.
+  const endX = tickX(pat.len);
+  if (endX < W) { ctx.fillStyle = "rgba(0,0,0,.45)"; ctx.fillRect(Math.max(KEYS_W, endX), RULER_H, W, H); }
+  // Grid: the snap (when it is wide enough to see), beats, bars.
+  const t0 = Math.max(0, Math.floor(view.x / TPQ) * TPQ), t1 = xTick(W);
+  const fine = snap > 1 && snap * view.ppt >= 6 ? snap : TPQ * view.ppt >= 6 ? TPQ : BAR;
+  for (let t = Math.floor(t0 / fine) * fine; t <= t1; t += fine) {
+    const x = Math.round(tickX(t)) + 0.5;
+    if (x < KEYS_W) continue;
+    ctx.fillStyle = t % BAR === 0 ? "#3a3f49" : t % TPQ === 0 ? "#2a2e36" : "#20232a";
+    ctx.fillRect(x, RULER_H, 1, H - RULER_H);
+  }
+  // Other channels' notes, faint (ghost notes), then the selected channel's.
+  const mine = [];
+  for (const n of pat.notes.values()) {
+    if (n.ch !== CH) {
+      if (!ghosts) continue;
+      const x = tickX(n.start), y = keyY(n.key);
+      if (x > W || x + n.len * view.ppt < KEYS_W || y > H || y < RULER_H - view.rowH) continue;
+      ctx.fillStyle = "rgba(139,143,152,.22)";
+      ctx.fillRect(x, y + 1, Math.max(2, n.len * view.ppt - 1), view.rowH - 2);
+    } else mine.push(n);
+  }
+  const shown = drag && drag.moved ? drag.preview : null;
+  for (const n of mine) {
+    if (shown && shown.hides.has(spot(n))) continue;
+    drawNote(n, selected.has(spot(n)), accent);
+  }
+  if (shown) for (const n of shown.notes) drawNote(n, true, accent);
+  if (drag && drag.box) {
+    const b = drag.box;
+    ctx.strokeStyle = "#fff"; ctx.setLineDash([4, 3]);
+    ctx.strokeRect(Math.min(b.x0, b.x1) + 0.5, Math.min(b.y0, b.y1) + 0.5, Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
+    ctx.setLineDash([]);
+  }
+  // Ruler: bar numbers, and where Play starts.
+  ctx.fillStyle = "#1d2026"; ctx.fillRect(0, 0, W, RULER_H);
+  ctx.fillStyle = "#8b8f98"; ctx.font = "11px system-ui, sans-serif"; ctx.textBaseline = "middle";
+  const barStep = BAR * view.ppt < 28 ? Math.ceil(28 / (BAR * view.ppt)) : 1;
+  for (let b = Math.floor(view.x / BAR); b * BAR <= t1; b++) {
+    const x = tickX(b * BAR);
+    if (x < KEYS_W - 1) continue;
+    ctx.fillRect(x, RULER_H - 6, 1, 6);
+    if (b % barStep === 0) ctx.fillText(String(b + 1), x + 3, RULER_H / 2);
+  }
+  const sx = tickX(startTick);
+  if (sx >= KEYS_W) { ctx.fillStyle = accent; ctx.beginPath(); ctx.moveTo(sx - 5, 0); ctx.lineTo(sx + 5, 0); ctx.lineTo(sx, 8); ctx.fill(); }
+  // Piano keys on the left (click one to hear it).
+  for (let k = k0; k >= k1; k--) {
+    const y = keyY(k);
+    ctx.fillStyle = isBlack(k) ? "#22252b" : "#d9d6cf";
+    ctx.fillRect(0, y, KEYS_W - 1, view.rowH - 1);
+    if (k % 12 === 0 || view.rowH >= 16) {
+      ctx.fillStyle = isBlack(k) ? "#8b8f98" : "#3a3a3a";
+      ctx.fillText(keyName(k), 4, y + view.rowH / 2);
+    }
+  }
+  ctx.fillStyle = "#1d2026"; ctx.fillRect(0, 0, KEYS_W, RULER_H);
+  paintLane(mine, accent);
+  // Playhead.
+  if (play.on && !play.song && play.pattern === PAT) {
+    const x = Math.round(tickX(playTick())) + 0.5;
+    if (x >= KEYS_W) { ctx.fillStyle = "#fff"; ctx.fillRect(x, 0, 1, H); }
+  }
+  $("rollInfo").textContent = `Channel ${CH + 1} · ${mine.length} notes` + (selected.size ? ` · ${selected.size} selected` : "");
+}
+// The lane: a stem per note of the selected channel, from the middle (pan, fine) or the bottom (velocity).
+function paintLane(mine, accent) {
+  const L = LANES[lane], top = H - LANE_H;
+  const changed = drag && drag.kind === "lane" ? drag.changed : null;
+  ctx.fillStyle = "#121418"; ctx.fillRect(0, top, W, LANE_H);
+  ctx.fillStyle = "#2c3038"; ctx.fillRect(0, top, W, 2);
+  ctx.fillStyle = "#1d2026"; ctx.fillRect(0, top + 2, KEYS_W - 1, LANE_H - 2);
+  ctx.fillStyle = "#8b8f98"; ctx.fillText(L.short, 6, top + 14);
+  const base = Math.round(laneY(L.both ? 0 : L.lo)) + 0.5;
+  if (L.both) { ctx.fillStyle = "#2a2e36"; ctx.fillRect(KEYS_W, base - 0.5, W - KEYS_W, 1); }
+  ctx.lineWidth = 2;
+  for (const n0 of mine) {
+    const n = changed && changed.has(spot(n0)) ? changed.get(spot(n0)) : n0;
+    const x = Math.round(tickX(n.start)) + 1;
+    if (x < KEYS_W || x > W) continue;
+    const y = Math.round(laneY(n[lane] || 0));
+    ctx.strokeStyle = ctx.fillStyle = selected.has(spot(n)) ? "#fff" : accent;
+    ctx.beginPath(); ctx.moveTo(x, base); ctx.lineTo(x, y); ctx.stroke();
+    ctx.fillRect(x - 3, y - 3, 7, 6);
+  }
+  ctx.lineWidth = 1;
+  if (drag && drag.kind === "lane" && drag.hint) {
+    ctx.fillStyle = "#fff"; ctx.textAlign = "right"; ctx.fillText(drag.hint, W - 8, top + 14); ctx.textAlign = "left";
+  }
+}
+function drawNote(n, sel, accent) {
+  const x = tickX(n.start), y = keyY(n.key), w = Math.max(3, n.len * view.ppt - 1);
+  if (x > W || x + w < KEYS_W || y > H || y < RULER_H - view.rowH) return;
+  const slide = n.flags & 1;
+  ctx.globalAlpha = (slide ? 0.2 : 0.45) + (slide ? 0.3 : 0.55) * n.vel / 127;
+  ctx.fillStyle = accent;
+  ctx.fillRect(x, y + 1, w, view.rowH - 2);
+  ctx.globalAlpha = 1;
+  if (slide) {                                 // a slide note: hollow, with a wedge at its start
+    const h = view.rowH - 4;
+    ctx.fillStyle = "#fff";
+    ctx.beginPath(); ctx.moveTo(x + 2, y + 2 + h); ctx.lineTo(x + 2 + Math.min(h, w - 3), y + 2 + h / 2); ctx.lineTo(x + 2, y + 2); ctx.fill();
+    ctx.strokeStyle = sel ? "#fff" : accent;
+    ctx.strokeRect(x + 0.5, y + 1.5, w - 1, view.rowH - 3);
+    if (n.start + n.len > patterns[PAT].len) { ctx.fillStyle = "rgba(0,0,0,.4)"; ctx.fillRect(Math.max(x, tickX(patterns[PAT].len)), y + 1, w, view.rowH - 2); }
+    return;
+  }
+  ctx.strokeStyle = sel ? "#fff" : "rgba(0,0,0,.5)";
+  ctx.strokeRect(x + 0.5, y + 1.5, w - 1, view.rowH - 3);
+  if (n.start + n.len > patterns[PAT].len) { ctx.fillStyle = "rgba(0,0,0,.4)"; ctx.fillRect(Math.max(x, tickX(patterns[PAT].len)), y + 1, w, view.rowH - 2); }
+}

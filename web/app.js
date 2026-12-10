@@ -1,6 +1,6 @@
 // The synth's page. PARAMS (the parameter table) is put in front of this file by
 // tools/build.py, straight from src/engine/param_list.h. Messages mirror protocol.h.
-// The page's script is this file, then roll.js (the piano roll), playlist.js, then start.js.
+// The page's script is this file, then the piano roll (roll.js, roll_tools.js, roll_view.js, roll_pointer.js), the playlist (playlist.js, playlist_view.js), then start.js (the order is in tools/build.py).
 const PROTOCOL = 6;
 const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12,
              SEQ_EDIT:0x20, SEQ_LENGTH:0x21, TRANSPORT:0x22, PL_EDIT:0x23, PL_MUTE:0x24,
