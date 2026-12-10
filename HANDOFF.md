@@ -1,6 +1,6 @@
 # ESP32 web synth (esp32synth): Handoff
 
-_Last updated 2026-12-09 (phase 3d done)_
+_Last updated 2026-12-09 (phase 3 done; phase 4 planned)_
 
 A web-controlled synth on an ESP32-S3, on its way to an 8-channel groovebox (`PLAN.md`). This folder (`C:\Users\giant\Desktop\esp32synth`) is its own git repository on `main` with no remote; commit straight to main. It was split out of `Desktop\esp32` on 2026-12-09 (that folder is now only the voice assistant; the synth's earlier history came along). `secrets.h` is ignored and must stay out.
 
@@ -38,7 +38,7 @@ The playhead goes to the pages 10 times a second while playing and once a second
 
 ### To do next
 1. Ask the user to try the Sampler (reload the synth page first: older pages refuse protocol 9): upload a drum hit or a sustained note, set Root key, try Loop, and a Serum wavetable in the Wavetable box. Also the Song tab and automation clips from 3b/3c, still not tried by hand.
-2. Phase 3 is done: phase 4 has no steps written yet (only "record live playing into a pattern"); plan it in PLAN.md first.
+2. **Build phase 4a (recording)**, planned with the user in PLAN.md phase 4 (4a recording, 4b hearing / moving around the roll, 4c editing, 4d seeing more: FL Studio parity). Work out first: how page notes carry their time so the board can take off the Wi-Fi lag; the metronome as a board sound that obeys MSG_SILENT; how Song-mode recording makes a new pattern and clip; automation clips playing in Pattern mode. Before 4b-4d, check FL's exact mouse and keys in Image-Line's manual (the plan names a few to confirm: Alt + wheel vertical zoom, C slice tool, T mute tool).
 3. Possible: notes that start part-way into a block (today up to 0.7 ms early; see PLAN "Choices made in 2a").
 4. Small things: the serial log after a pattern save (`/song.bin`: size and write time); the 229% block in the 1c soak; the 5 dropouts seen once in 1d.
 5. Possible savings, if CPU gets tight: the inserts cost 3.9% a channel with all four on, all on the audio core (the chorus and EQ could move to the helper); a voice's ramps could be skipped when start and end are equal (1b note).
