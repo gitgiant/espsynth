@@ -21,6 +21,7 @@ from pc_sampler import sampler_box
 from pc_rec import recording
 from pc_roll4b import navigation
 from pc_roll4c import editing4c
+from pc_roll4d import seeing4d
 sys.stdout.reconfigure(encoding="utf-8")   # the page's texts have arrows
 import websockets
 
@@ -590,6 +591,9 @@ async def main():
             if ONLY == "4c":                    # page_check.py HOST --only 4c: just the 4c editing checks
                 await look(tab, "wide")
                 await editing4c(tab, check)
+            elif ONLY == "4d":                  # page_check.py HOST --only 4d: just the 4d checks
+                await look(tab, "wide")
+                await seeing4d(tab, check)
             else:
                 await look(tab, "wide")
                 await drive(tab)
@@ -600,6 +604,7 @@ async def main():
                 await recording(tab, check)
                 await navigation(tab, check)
                 await editing4c(tab, check)
+                await seeing4d(tab, check)
                 await midi_files(tab, check)
                 await look(tab, "phone")
             check("no script errors", not tab.errors, "; ".join(tab.errors[:5]))

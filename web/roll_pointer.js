@@ -37,7 +37,7 @@ function scrubNote(n) {
 function scrubSpan(a, b) {                     // a === b: the notes sounding at a; else those starting in (a, b]
   const lo = Math.min(a, b), hi = Math.max(a, b);
   for (const n of patterns[PAT].notes.values()) {
-    if (n.ch !== CH && !ghosts) continue;
+    if (n.ch !== CH && !ghosts || n.flags & 2) continue;   // muted notes stay quiet
     if (a === b ? n.start <= a && a < n.start + n.len : n.start > lo && n.start <= hi) scrubNote(n);
   }
 }
@@ -91,7 +91,7 @@ function laneAt(xa, xb, y) {
 // Paint (the Paint tool, or Shift + drag on empty space): one note (or chord) on every step the pointer
 // passes, counted from where the drag began; going back over a step puts it at the new key.
 function paintAt(x, y) {
-  const step = Math.max(grid(), newLen), t = xTick(x), k = yKey(y);
+  const step = Math.max(grid(), newLen), t = xTick(x), k = scaleKey(yKey(y));
   const i = Math.floor((t - drag.origin) / step), start = drag.origin + i * step;
   if (start < 0 || start > 65535 - 1 || k < 0 || k > 127) return;
   const had = drag.notes.get(i);
@@ -103,7 +103,7 @@ function paintAt(x, y) {
   rollDraw();
 }
 // The notes a click at (start, key) places: the key, or the chord picked in Chord built on it.
-const chordAt = (start, key, len) => chord.map(d => key + d).filter(k => k <= 127)
+const chordAt = (start, key, len) => [...new Set(chord.map(d => scaleKey(key + d)))].filter(k => k >= 0 && k <= 127)
   .map(k => ({start, len, ch: CH, key: k, vel: newVel, flags: slideMode ? 1 : 0, pan: 0, fine: 0}));
 // Slice: cuts the selected channel's notes where the line from (x0, y0) to (x1, y1) crosses their row
 // (a click: the note under it, at the pointer), at the grid (free: to the tick).
@@ -120,6 +120,25 @@ function sliceLine(x0, y0, x1, y1, free) {
     news.push({...n, len: t - n.start}, {...n, start: t, len: n.start + n.len - t});
   }
   if (olds.length) replace(olds, news, false);
+}
+
+// Ghost notes: another channel's note under a point (the latest starting), if ghosts are shown.
+function ghostUnder(x, y) {
+  if (!ghosts) return null;
+  const t = xTick(x), k = yKey(y);
+  let best = null;
+  for (const n of patterns[PAT].notes.values())
+    if (n.ch !== CH && n.key === k && t >= n.start && t < n.start + n.len && (!best || n.start > best.start)) best = n;
+  return best;
+}
+let lastRight = null;                          // {ch, at}: the last right press on a ghost, for a double right-click
+// The Mute tool: the first note pressed decides (muted: unmute, else mute); every note passed gets the same.
+function muteAt(x, y) {
+  const hit = noteUnder(x, y);
+  if (!hit) return;
+  if (drag.on === null) drag.on = !(hit.n.flags & 2);
+  const s = spot(hit.n);
+  if (!drag.changed.has(s)) { drag.changed.set(s, {...hit.n, flags: drag.on ? hit.n.flags | 2 : hit.n.flags & ~2}); rollDraw(); }
 }
 
 function eraseAt(x, y) {
@@ -169,8 +188,14 @@ canvas.addEventListener("pointerdown", e => {
   }
   if (x < KEYS_W) { preview(yKey(y)); drag = {kind: "key"}; return; }
   const hit = noteUnder(x, y);
+  if (e.button === 2 && !hit) {                // double right-click on a ghost note: go to its channel (FL)
+    const g = ghostUnder(x, y), now = performance.now();
+    if (g && lastRight && lastRight.ch === g.ch && now - lastRight.at < 450) { lastRight = null; selectChannel(g.ch); return; }
+    lastRight = g ? {ch: g.ch, at: now} : null;
+  }
   const mode = e.button === 2 ? "erase" : e.ctrlKey || e.metaKey ? "select" : tool;
   if (mode === "erase") { eraseAt(x, y); drag = {kind: "erase"}; return; }
+  if (mode === "mute") { drag = {kind: "mute", changed: new Map(), on: null}; muteAt(x, y); return; }
   if (mode === "slice") { drag = {kind: "slice", x0: x, y0: y, x1: x, y1: y, moved: false}; return; }
   if (!hit && (mode === "paint" || mode === "draw" && e.shiftKey)) {
     selected.clear();
@@ -232,7 +257,7 @@ canvas.addEventListener("pointermove", e => {
     if (e.pointerType === "mouse" && y >= H - LANE_H) canvas.style.cursor = x >= KEYS_W ? "ns-resize" : "pointer";
     else if (e.pointerType === "mouse" && y >= RULER_H && x >= KEYS_W) {
       const hit = noteUnder(x, y);
-      canvas.style.cursor = tool === "slice" ? "crosshair" : hit ? (hit.edge ? "ew-resize" : e.shiftKey ? "copy" : "move") : "crosshair";
+      canvas.style.cursor = tool === "slice" ? "crosshair" : tool === "mute" ? (hit ? "pointer" : "default") : hit ? (hit.edge ? "ew-resize" : e.shiftKey ? "copy" : "move") : "crosshair";
     } else canvas.style.cursor = "default";
     return;
   }
@@ -255,6 +280,7 @@ canvas.addEventListener("pointermove", e => {
   }
   if (drag.kind === "key") { const k = yKey(y); if (k !== previewKey && k >= 0 && k <= 127) preview(k); return; }
   if (drag.kind === "erase") { eraseAt(x, y); return; }
+  if (drag.kind === "mute") { muteAt(x, y); return; }
   if (drag.kind === "paint") { paintAt(x, y); return; }
   if (drag.kind === "slice") {
     Object.assign(drag, {x1: x, y1: y});
@@ -287,7 +313,7 @@ canvas.addEventListener("pointermove", e => {
   } else {
     // The grabbed note's start follows the pointer (snapped); the rest keep their places around it.
     const start = Math.max(0, snapTo(xTick(x) - drag.grab + (snap > 1 && !e.altKey ? snap / 2 : 0), e.altKey));
-    let dt = start - drag.lead.start, dk = yKey(y) - drag.lead.key;
+    let dt = start - drag.lead.start, dk = scaleKey(yKey(y)) - drag.lead.key;   // with Lock, the grabbed note lands on the scale
     const minStart = Math.min(...drag.notes.map(n => n.start)), minKey = Math.min(...drag.notes.map(n => n.key)), maxKey = Math.max(...drag.notes.map(n => n.key));
     dt = Math.max(dt, -minStart);
     dk = Math.max(-minKey, Math.min(127 - maxKey, dk));
@@ -318,6 +344,11 @@ function onUp(e) {
   }
   if (d.kind === "lane") {                     // an add on a note's spot replaces it
     edit([...d.changed.values()].filter(n => n[lane] !== patterns[PAT].notes.get(spot(n))?.[lane]).map(n => ({add: 1, n})));
+    rollDraw();
+    return;
+  }
+  if (d.kind === "mute") {                     // one edit, one undo step
+    if (d.changed.size) edit([...d.changed.values()].map(n => ({add: 1, n})));
     rollDraw();
     return;
   }
@@ -390,7 +421,8 @@ canvas.addEventListener("dblclick", e => {
   openNoteBox(hit.n);
 });
 
-// Keys (on the Piano roll tab): B the Paint tool, C the Slice tool (again: back to Draw), Ctrl + Z undo, Ctrl + Y or Ctrl + Shift + Z redo, Ctrl + C copy,
+// Keys (on the Piano roll tab): B the Paint tool, C the Slice tool (again: back to Draw), Alt + M mute the selection (Alt + Shift + M unmute; no
+// selection: the channel's notes; FL's Mute tool key T plays a note here, so the Mute tool is the button), Ctrl + Z undo, Ctrl + Y or Ctrl + Shift + Z redo, Ctrl + C copy,
 // Ctrl + X cut, Ctrl + V paste (see "copy and paste"), Ctrl + B duplicate, Ctrl + Q quantize (with the
 // Tools panel's settings), Ctrl + A select all, Delete, Escape; arrow keys move the selection a
 // semitone or a grid step, with Shift an octave or a bar.
@@ -404,6 +436,7 @@ addEventListener("keydown", e => {
   else if (ctrl && k === "v") { e.preventDefault(); paste(); }
   else if (ctrl && k === "b") { e.preventDefault(); duplicate(); }
   else if (ctrl && k === "q") { e.preventDefault(); runTool("Quantize"); }
+  else if (e.altKey && !ctrl && e.code === "KeyM") { e.preventDefault(); setMuted(chosen(), !e.shiftKey); }   // Alt + M mute, Alt + Shift + M unmute (FL)
   else if (!ctrl && !e.altKey && (k === "b" || k === "c")) { const t = k === "b" ? "paint" : "slice"; setTool(tool === t ? "draw" : t); }
   else if (arrow && !ctrl && e.target.tagName !== "SELECT" && selected.size) {
     e.preventDefault();

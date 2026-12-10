@@ -67,7 +67,7 @@ ENGINE_HOT void Engine::seqPart(const Song::Buf &b, int64_t start, int64_t offse
     }
     for (int i = lo; i < b.count && ((int64_t)b.notes[i].start << 32) < sb; i++) {
       const SeqNote &n = b.notes[i];
-      if (cc[n.ch].silent) continue;           // muted channels play nothing (and cost nothing)
+      if (cc[n.ch].silent || (n.flags & NOTE_MUTED)) continue;   // muted channels and muted notes play nothing
       if (slides) {
         // The slide's length is turned into blocks at the tempo of the moment.
         if ((n.flags & NOTE_SLIDE) && seqInc) slideTo(n.ch, notePitch(n), (int)(((uint64_t)n.len << 32) / seqInc));

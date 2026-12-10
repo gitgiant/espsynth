@@ -194,7 +194,7 @@ function openNoteBox(n) {
   stopPreview();
   $("noteBoxWhat").textContent = ` ${keyName(n.key)} at ${barBeat(n.start)}, channel ${n.ch + 1}`;
   $("nbStart").value = fmtStart(n.start); $("nbLen").value = fmtLen(n.len); $("nbKey").value = keyName(n.key);
-  $("nbVel").value = n.vel; $("nbPan").value = n.pan || 0; $("nbFine").value = n.fine || 0; $("nbSlide").checked = !!(n.flags & 1);
+  $("nbVel").value = n.vel; $("nbPan").value = n.pan || 0; $("nbFine").value = n.fine || 0; $("nbSlide").checked = !!(n.flags & 1); $("nbMute").checked = !!(n.flags & 2);
   $("nbErr").textContent = "";
   $("noteBox").hidden = false;
   $("nbStart").focus(); $("nbStart").select();
@@ -210,7 +210,7 @@ function noteBoxOk() {
   if (bad) { $("nbErr").textContent = `${bad}?`; return; }
   const now = patterns[PAT].notes.get(spot(n));
   if (!now) { closeNoteBox(); return notice("That note is gone (changed elsewhere)"); }
-  replace([now], [{...now, start, len, key, vel, pan, fine, flags: $("nbSlide").checked ? now.flags | 1 : now.flags & ~1}]);
+  replace([now], [{...now, start, len, key, vel, pan, fine, flags: now.flags & ~3 | ($("nbSlide").checked ? 1 : 0) | ($("nbMute").checked ? 2 : 0)}]);
   closeNoteBox();
 }
 $("nbOk").onclick = noteBoxOk;

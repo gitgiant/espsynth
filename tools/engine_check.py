@@ -398,6 +398,11 @@ def notes():
     check("after the slide: A5, still the same note", abs(cents(p1, 880)) < 2 and f["notes"] == 1, f"{p1:.1f} Hz, {f['notes']} note started")
     x, f = seq_render(["bars 1", "0 96 1 81 127 1"], 1.0, bpm=120)
     check("a slide note on its own plays nothing", rms(x) < 1e-4 and f["notes"] == 0, f"level {rms(x):.5f}")
+    x, f = seq_render(["bars 1", "0 96 1 69 127 2", "96 96 1 72 127"], 1.2, bpm=120)
+    check("a muted note plays nothing (phase 4d)", f["notes"] == 1 and rms(part(x, 0.05, 0.4)) < 1e-4 and abs(cents(pitch_at(x, 0.6, 0.35), hz_of(72))) < 2,
+          f"{f['notes']} notes started")
+    x, f = seq_render(["bars 1", "0 384 1 69 127", "96 96 1 81 127 3"], 1.9, bpm=120)
+    check("a muted slide note bends nothing (phase 4d)", abs(cents(pitch_at(x, 1.1, 0.7), 440)) < 2, f"{pitch_at(x, 1.1, 0.7):.1f} Hz")
     x, _ = seq_render(["bars 1", "0 384 1 69 127", "0 384 1 76 127", "96 48 1 74 127 1"], 1.9, bpm=120)
     seg = part(x, 1.0, 0.8)
     check("a chord slides together: A4 + E5 to G4 + D5", at(seg, hz_of(67)) > 10 * at(seg, 440) and at(seg, hz_of(74)) > 10 * at(seg, hz_of(76)),

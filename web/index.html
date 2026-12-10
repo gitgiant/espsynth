@@ -46,7 +46,7 @@
   </section>
   <section id="viewRoll" hidden>
     <div class="row" id="rollBar">
-      <span class="seg" id="tools"><button data-tool="draw" class="sel" title="Draw: click to add a note, drag to move or stretch it">Draw</button><button data-tool="select" title="Select: drag a box round notes, then move them together">Select</button><button data-tool="erase" title="Erase: click or drag over notes">Erase</button><button data-tool="paint" title="Paint (B): drag to lay a note on every grid step (Shift + drag does it with any tool)">Paint</button><button data-tool="slice" title="Slice (C): drag a line across notes to cut them where it crosses; a click cuts the note under it">Slice</button></span>
+      <span class="seg" id="tools"><button data-tool="draw" class="sel" title="Draw: click to add a note, drag to move or stretch it">Draw</button><button data-tool="select" title="Select: drag a box round notes, then move them together">Select</button><button data-tool="erase" title="Erase: click or drag over notes">Erase</button><button data-tool="paint" title="Paint (B): drag to lay a note on every grid step (Shift + drag does it with any tool)">Paint</button><button data-tool="slice" title="Slice (C): drag a line across notes to cut them where it crosses; a click cuts the note under it">Slice</button><button data-tool="mute" title="Mute: click a note to mute it (or unmute it), drag over notes to do the same to each. A muted note is drawn grey and does not play. Alt + M mutes the selection, Alt + Shift + M unmutes it">Mute</button></span>
       <button id="slide" title="Slide: new notes are slide notes. A slide note plays nothing itself: it bends the notes sounding on its channel to its pitch, arriving at its end. With notes selected, this turns them into slide notes (or back)">Slide</button>
       <span class="label">Chord</span><select id="chord" title="Chord stamp: a click (or paint) places the whole chord, the clicked key as its root"></select>
       <span class="label">Snap</span><select id="snap" title="Snap"></select>
@@ -55,7 +55,8 @@
       <button id="rollClear" title="Delete this channel's notes in this pattern">Clear</button>
       <button id="undo" title="Undo (Ctrl+Z)" disabled>Undo</button><button id="redo" title="Redo (Ctrl+Y)" disabled>Redo</button>
       <button id="toolsBtn" title="Quantize, humanize, swing, chop, arpeggiate, strum, randomize; copy and paste">Tools</button>
-      <button id="ghosts" class="sel" title="Show other channels' notes faintly">Ghosts</button>
+      <button id="ghosts" class="sel" title="Show other channels' notes faintly, in their channel's colour. Double right-click one to go to its channel">Ghosts</button>
+      <span class="label">Scale</span><select id="scaleRoot" title="The scale's root"></select><select id="scale" title="Scale: rows outside it are shaded"></select><button id="scaleLock" title="Lock to scale: new, painted and dragged notes go to the nearest key in the scale">Lock</button>
       <div class="spacer"></div>
       <span id="rollInfo"></span>
     </div>
@@ -69,6 +70,7 @@
         <span class="label">Pan</span><input id="nbPan" type="number" min="-100" max="100" title="-100 left, 0 centre, 100 right">
         <span class="label">Fine pitch</span><input id="nbFine" type="number" min="-100" max="100" title="cents">
         <span class="label">Slide</span><input id="nbSlide" type="checkbox">
+        <span class="label">Muted</span><input id="nbMute" type="checkbox">
       </div>
       <div class="row"><span id="nbErr"></span><div class="spacer"></div><button id="nbCancel">Cancel</button><button id="nbOk" class="sel">OK</button></div>
     </div>

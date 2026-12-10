@@ -45,7 +45,7 @@ function midiWrite(notes, bpm, name) {
     d.push(0, 0xff, 0x2f, 0);
     return d;
   };
-  const used = [...new Set(notes.filter(n => !(n.flags & 1)).map(n => n.ch))].sort();
+  const used = [...new Set(notes.filter(n => !(n.flags & 3)).map(n => n.ch))].sort();
   chunk("MThd", [0, 1, 0, 1 + used.length, 0, TPQ]);
   const us = Math.round(60e6 / bpm), title = str(name).slice(0, 100);
   chunk("MTrk", track([[0, [0xff, 0x03, title.length, ...title], 0], [0, [0xff, 0x51, 3, us >> 16 & 255, us >> 8 & 255, us & 255], 0],
@@ -53,7 +53,7 @@ function midiWrite(notes, bpm, name) {
   for (const ch of used) {
     const tn = str("Channel " + (ch + 1)), ev = [[0, [0xff, 0x03, tn.length, ...tn], 0]];
     for (const n of notes) {
-      if (n.ch !== ch || (n.flags & 1)) continue;
+      if (n.ch !== ch || (n.flags & 3)) continue;   // slides and muted notes stay out
       ev.push([n.start, [0x90 | ch, n.key, n.vel], 2], [n.start + n.len, [0x80 | ch, n.key, 64], 1]);   // offs before ons at a tick
     }
     chunk("MTrk", track(ev));

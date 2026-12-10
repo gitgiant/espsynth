@@ -356,9 +356,12 @@ bindSlider($("wheel"), $("wheelOut"), ID.modWheel, null);
 
 // ---- channels and the mixer ----
 const chanButtons = [], strips = [];
+const chHue = ch => [210, 25, 130, 285, 50, 335, 170, 95][ch];   // each channel's colour (its button, its ghost notes)
+const chColor = (ch, a = 1) => `hsl(${chHue(ch)} 65% 62% / ${a})`;
 for (let ch = 0; ch < CHANNELS; ch++) {
   const b = el("button", "", `${ch + 1}<i></i>`);
   b.onclick = () => selectChannel(ch);
+  b.style.boxShadow = `inset 0 3px 0 ${chColor(ch)}`;
   $("chans").appendChild(b); chanButtons.push(b);
 
   const s = el("div", "strip",

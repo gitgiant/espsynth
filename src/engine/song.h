@@ -18,12 +18,13 @@
 struct SeqNote {
   uint16_t start, len;     // ticks from the start of the pattern; length in ticks (at least 1)
   uint8_t ch, key, vel;    // channel 0..7, MIDI note 0..127, velocity 1..127
-  uint8_t flags;           // NOTE_SLIDE, or 0. Other bits are kept but mean nothing yet
+  uint8_t flags;           // NOTE_SLIDE, NOTE_MUTED. Other bits are kept but mean nothing yet
   int8_t pan, fine;        // pan -100..100 (kept for a stereo amp; not heard yet); fine pitch in cents, -100..100
 };
 // A slide note starts no voice of its own: it bends the notes sounding on its channel to its pitch,
 // arriving when it ends (as in FL Studio). Several notes sounding move together, keeping their intervals.
 static const uint8_t NOTE_SLIDE = 1;
+static const uint8_t NOTE_MUTED = 2;   // kept and shown (grey) but not played, slide or not (FL's muted notes)
 static_assert(sizeof(SeqNote) == 10, "SeqNote must be 10 bytes: it is the wire format");
 
 // A clip in the playlist, 12 bytes (also the wire format). It plays pattern `index` from `offset`

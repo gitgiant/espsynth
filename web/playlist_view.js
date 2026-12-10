@@ -135,7 +135,7 @@ function drawClip(c, sel) {
       if (base + L <= c.start) continue;
       for (const n of pat.notes.values()) {
         const t = base + n.start;
-        if (t < c.start || t >= c.start + c.len || n.flags & 1) continue;
+        if (t < c.start || t >= c.start + c.len || n.flags & 3) continue;   // not slides, not muted notes
         const nx = pTickX(t), nw = Math.max(1, Math.min(n.len, c.start + c.len - t, base + L - t) * pv.ppt);
         if (nx > PW) break;
         g.fillRect(nx, top + (hi - n.key) / Math.max(1, hi - lo) * (room - kh), nw, kh);

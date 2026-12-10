@@ -29,7 +29,11 @@
 // (only the selected ones, if any are); right-drag puts them back to the default.
 // Undo / Redo, Tools (quantize, swing, chop, arpeggiate, strum, randomize), copy, cut, paste and
 // duplicate: see "tools" and "copy and paste" below, and the keys at the end of this file.
-// Ghosts (button): other channels' notes, shown faintly.
+// Ghosts (button): other channels' notes, shown faintly in their channel's colour; double right-click one
+// to go to its channel (FL). Mute tool: click or drag over notes to mute or unmute them (drawn grey, not
+// played: NOTE_MUTED); Alt + M mutes the selection (all the channel's notes if none), Alt + Shift + M unmutes.
+// Scale: a root and scale shade the rows outside it; Lock puts new, painted and dragged notes on it.
+// Notes wide enough show their name; a note's brightness follows its velocity.
 // Slide (button): new notes are slide notes, drawn hollow with a mark at the start; they bend the
 // notes sounding on the channel (see NOTE_SLIDE in src/engine/song.h).
 const TPQ = 96, BAR = 4 * TPQ, PATTERNS = 16, MAX_BARS = 64;
@@ -298,3 +302,35 @@ $("undo").onclick = () => undo(true);
 $("redo").onclick = () => undo(false);
 $("ghosts").onclick = () => { ghosts = !ghosts; $("ghosts").classList.toggle("sel", ghosts); rollDraw(); };
 let ghosts = true;                             // other channels' notes shown faintly
+// Scale highlight and lock (this page only; kept in the browser).
+const SCALES = [["No scale", null], ["Major", [0, 2, 4, 5, 7, 9, 11]], ["Minor", [0, 2, 3, 5, 7, 8, 10]],
+  ["Harmonic minor", [0, 2, 3, 5, 7, 8, 11]], ["Melodic minor", [0, 2, 3, 5, 7, 9, 11]], ["Dorian", [0, 2, 3, 5, 7, 9, 10]],
+  ["Phrygian", [0, 1, 3, 5, 7, 8, 10]], ["Lydian", [0, 2, 4, 6, 7, 9, 11]], ["Mixolydian", [0, 2, 4, 5, 7, 9, 10]],
+  ["Locrian", [0, 1, 3, 5, 6, 8, 10]], ["Major pentatonic", [0, 2, 4, 7, 9]], ["Minor pentatonic", [0, 3, 5, 7, 10]],
+  ["Blues", [0, 3, 5, 6, 7, 10]], ["Whole tone", [0, 2, 4, 6, 8, 10]]];
+let scaleRoot = 0, scale = null, scaleLock = false;
+const inScale = k => !scale || scale.includes(((k - scaleRoot) % 12 + 12) % 12);
+function scaleKey(k) {                         // with Lock: the nearest key in the scale (the lower of two as near)
+  if (!scale || !scaleLock) return k;
+  for (let d = 0; d < 12; d++) for (const c of [k - d, k + d]) if (c >= 0 && c <= 127 && inScale(c)) return c;
+  return k;
+}
+function showScale(draw = true) {
+  $("scaleRoot").value = scaleRoot; $("scale").value = SCALES.findIndex(s => s[1] === scale);
+  $("scaleLock").classList.toggle("sel", scaleLock); $("scaleLock").disabled = !scale;
+  try { localStorage.setItem("rollScale", JSON.stringify([scaleRoot, $("scale").value, scaleLock])); } catch (e) {}
+  if (draw) rollDraw();
+}
+NAMES.forEach((n, i) => $("scaleRoot").add(new Option(n, i)));
+SCALES.forEach(([name], i) => $("scale").add(new Option(name, i)));
+$("scaleRoot").onchange = () => { scaleRoot = +$("scaleRoot").value; showScale(); };
+$("scale").onchange = () => { scale = SCALES[+$("scale").value][1]; if (!scale) scaleLock = false; showScale(); };
+$("scaleLock").onclick = () => { scaleLock = !scaleLock && !!scale; showScale(); };
+try { const [r, s, l] = JSON.parse(localStorage.getItem("rollScale")) || []; if (SCALES[s]) { scaleRoot = r | 0; scale = SCALES[s][1]; scaleLock = !!l && !!scale; } } catch (e) {}
+showScale(false);
+// Mute or unmute notes: one undo step.
+function setMuted(notes, on) {
+  const ch = notes.filter(n => !!(n.flags & 2) !== on);
+  if (ch.length) edit(ch.map(n => ({add: 1, n: {...n, flags: on ? n.flags | 2 : n.flags & ~2}})));
+  rollDraw();
+}

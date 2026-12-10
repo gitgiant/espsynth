@@ -1,6 +1,6 @@
 # ESP32 web synth (esp32synth): Handoff
 
-_Last updated 2026-12-09 (phase 4c done and checked on the board)_
+_Last updated 2026-12-10 (phase 4d done and checked on the board)_
 
 A web-controlled synth on an ESP32-S3, on its way to an 8-channel groovebox (`PLAN.md`). This folder (`C:\Users\giant\Desktop\esp32synth`) is its own git repository on `main` with no remote; commit straight to main. It was split out of `Desktop\esp32` on 2026-12-09 (that folder is now only the voice assistant; the synth's earlier history came along). `secrets.h` is ignored and must stay out.
 
@@ -16,6 +16,8 @@ The user handed over ownership of the synth on 2026-12-09: make the technical de
 ## Start here (next session)
 
 ### Where things stand
+**Phase 4d (seeing more) is done and on the board** (protocol still 11; firmware changed: note flag 2 = muted, not played). Mute tool button (click / drag; Alt + M, Alt + Shift + M; a Muted tick in the note box), ghosts in their channel's colour (each channel button has its colour stripe; double right-click a ghost to go to its channel, as FL), Scale root / scale / Lock in the roll bar (shading; Lock puts new, painted, dragged notes and chord keys on the scale), note names on wide notes, wider velocity brightness. Choices: PLAN "Choices made in 4d". Checks: `engine_check.py notes` (2 new), `tools/pc_roll4d.py` (29, `page_check.py 192.168.0.89 --only 4d`); full `page_check.py` (222 ok) and `device_test.py` (178) pass. `tools/out/pat1.py` puts the board back on pattern 1 (a failed `--only` run once left it on 16).
+
 **Phase 4c (editing the roll) is done and on the board** (page only, protocol still 11). Shift + drag on a note clones it; Shift + drag on empty space, or the Paint tool (B), paints a note per grid step; the Slice tool (C) cuts notes along a dragged line or at a click; new notes take the last touched note's length and velocity; double-click a note for a typed properties box; a Chord list stamps chords; Humanize in the Tools panel. Choices: PLAN "Choices made in 4c". Checks: `tools/pc_roll4c.py` (23, in `page_check.py`; `page_check.py 192.168.0.89 --only 4c` runs just them). Full `page_check.py` (193) and `device_test.py` pass. Learned: a test section that ends the run must wait about a second after its clean-up, or the page closes before its last messages reach the board (an `--only` run once left notes and a 2-bar length in pattern 16; `tools/out/pat16.py` lists the patterns' notes, `tools/out/pat16len.py` puts pattern 16 back to 1 bar).
 
 **Phase 4b (hearing and moving around the roll) is done and on the board** (protocol 11). Alt + right-drag scrubs, a loop region dragged on the ruler (right click clears it; the board loops it, recording follows it), middle-drag on the keys zooms vertically, Alt + wheel on a note changes velocity (Ctrl + Alt: fine pitch), elsewhere zooms vertically. FL's manual said Alt + wheel is not a zoom; see PLAN "Choices made in 4b". Checks: `tools/pc_roll4b.py` (in `page_check.py`), `engine_check.py record` "Loop region"; `device_test.py` passes.
@@ -45,9 +47,9 @@ Paste in the piano roll was fixed this session (the user found it): it put the c
 The playhead goes to the pages 10 times a second while playing and once a second when stopped. A restart after a Wi-Fi flash loads `/song.bin` (serial: "Song loaded from flash: N notes, M clips").
 
 ### To do next
-0. Ask the user to try 4c by hand (reload the page): Shift + drag a note, Paint (B), Slice (C), double-click a note, Chord, Humanize. And 4b (reload the synth page: protocol 11): scrub, a loop region, vertical zoom, Alt + wheel. And recording: Rec, Play, play keys or a MIDI keyboard over a looping pattern, undo a pass; Song mode; move a knob while recording.
+0. Ask the user to try 4d by hand (reload the page): Mute button and Alt + M, coloured ghosts and double right-click, Scale + Lock, names on notes. Also 4c by hand (reload the page): Shift + drag a note, Paint (B), Slice (C), double-click a note, Chord, Humanize. And 4b (reload the synth page: protocol 11): scrub, a loop region, vertical zoom, Alt + wheel. And recording: Rec, Play, play keys or a MIDI keyboard over a looping pattern, undo a pass; Song mode; move a knob while recording.
 1. Ask the user to try the Sampler (reload the synth page first: older pages refuse protocol 9): upload a drum hit or a sustained note, set Root key, try Loop, and a Serum wavetable in the Wavetable box. Also the Song tab and automation clips from 3b/3c, still not tried by hand.
-2. **Build phase 4d** (seeing more; PLAN.md phase 4): channel-coloured ghosts (double-click one to jump to its channel), scale highlight and lock, note names and velocity brightness, muted notes (FL's Mute tool is T, but T plays a note here: pick another way).
+2. Phase 4 is done. Next: whatever the user picks (PLAN.md has no phase 5 yet; ask).
 3. Possible: notes that start part-way into a block (today up to 0.7 ms early; see PLAN "Choices made in 2a").
 4. Small things: the serial log after a pattern save (`/song.bin`: size and write time); the 229% block in the 1c soak; the 5 dropouts seen once in 1d.
 5. Possible savings, if CPU gets tight: the inserts cost 3.9% a channel with all four on, all on the audio core (the chorus and EQ could move to the helper); a voice's ramps could be skipped when start and end are equal (1b note).
