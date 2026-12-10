@@ -6,3 +6,8 @@ void webStart();
 void webLoop();
 // Tell open pages that a parameter changed. `exceptClient` is the page that made the change.
 void webSendParam(int channel, int id, float value, int exceptClient = -1);
+
+// Called by web_files.cpp (songs and patches as files over HTTP).
+class WebServer;
+void webFilesStart(WebServer &http);
+void webSendLists();                            // the patch and song lists, to every page

@@ -5,10 +5,12 @@
 #include "audio.h"
 
 static const char *STATE_FILE = "/state.txt", *STATE_TMP = "/state.tmp", *PATCH_DIR = "/patches";
-static const char *SONG_FILE = "/song.bin", *SONG_TMP = "/song.tmp";
-static const char SONG_MAGIC[8] = {'S', 'Y', 'N', 'S', 'O', 'N', 'G', '3'};   // '2': without automations, '1': nor the playlist
+static const char *SONG_FILE = "/song.bin", *SONG_TMP = "/song.tmp", *SONG_DIR = "/songs";
+static const size_t SONG_MAX = 512 * 1024;   // 16 full patterns are 328 KB
+static const char SONG_MAGIC[8] = {'S', 'Y', 'N', 'S', 'O', 'N', 'G', '4'};   // the version is set when writing
 static bool mounted = false;
 static uint32_t savedChanges = 0, savedSong = 0;
+static String currentSong;          // the name of the song last saved or loaded ("" after New)
 
 static String patchPath(const String &name) { return String(PATCH_DIR) + "/" + name + ".txt"; }
 
@@ -86,7 +88,9 @@ static bool readFile(const String &path, String &text) {
   return true;
 }
 
-static bool saveState() {
+// The settings of the whole synth as text: global "name=value" lines, then "[n]" and each channel's
+// patch and mixer lines. Values at their default are left out.
+static String settingsText() {
   String text = "synth settings 1\n";
   appendParams(text, 0, PS_GLOBAL, true);
   for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) {
@@ -94,20 +98,26 @@ static bool saveState() {
     appendParams(text, ch, PS_PATCH, true);
     appendParams(text, ch, PS_MIXER, true);
   }
+  return text;
+}
+
+static bool saveState() {
   const uint32_t count = engine.changes();
-  const bool ok = writeFile(STATE_FILE, STATE_TMP, text);
+  const bool ok = writeFile(STATE_FILE, STATE_TMP, settingsText());
   savedChanges = count;   // also when it failed: try again at the next change, not in a loop
   return ok;
 }
 
-// The patterns and the playlist: "SYNSONG2", the number of patterns, then for each: uint16 length in
-// ticks, uint16 note count, the notes (10 bytes each, as on the wire); then uint16 muted tracks,
-// uint16 clip count, the clips (12 bytes each, as on the wire); then (SYNSONG3) uint8 automation count and
-// for each: channel, the parameter's name (uint8 length, then the name: ids change when parameters are
-// added), uint16 length, uint16 point count, the points (4 bytes each). "SYNSONG2" files have no
-// automations, "SYNSONG1" files no playlist either.
-static bool saveSong() {
-  std::vector<uint8_t> data(SONG_MAGIC, SONG_MAGIC + 8);
+// A song: "SYNSONG4", the number of patterns, then for each: uint16 length in ticks, uint16 note
+// count, the notes (10 bytes each, as on the wire); then uint16 muted tracks, uint16 clip count, the
+// clips (12 bytes each, as on the wire); then uint8 automation count and for each: channel, the
+// parameter's name (uint8 length, then the name: ids change when parameters are added), uint16
+// length, uint16 point count, the points (4 bytes each); then uint32 length and the settings text
+// (settingsText: tempo, every channel's patch and mixer). /song.bin is the same without the settings
+// ("SYNSONG3"; state.txt holds them). "SYNSONG2" has no automations, "SYNSONG1" no playlist either.
+static void songBytes(std::vector<uint8_t> &data, bool settings) {
+  data.assign(SONG_MAGIC, SONG_MAGIC + 8);
+  data[7] = settings ? '4' : '3';
   data.push_back(Song::PATTERNS);
   for (int p = 0; p < Song::PATTERNS; p++) {
     const Song::Buf &b = engine.song.get(p);
@@ -123,77 +133,191 @@ static bool saveSong() {
   data.push_back(Song::AUTOS);
   for (int i = 0; i < Song::AUTOS; i++) {
     const Song::Auto &a = engine.song.getAuto(i);
-    const char *name = a.param < PARAM_COUNT ? PARAM_INFO[a.param].name : "";
+    // An empty one is written the same whatever it was set to, so equal songs give equal files.
+    const char *name = a.count && a.param < PARAM_COUNT ? PARAM_INFO[a.param].name : "";
     const uint8_t n = strlen(name);
-    data.push_back(a.ch);
+    data.push_back(a.count ? a.ch : 0);
     data.push_back(n);
     data.insert(data.end(), name, name + n);
-    const uint16_t h[2] = {a.len, a.count};
+    const uint16_t h[2] = {a.count ? a.len : (uint16_t)Song::BAR, a.count};
     data.insert(data.end(), (const uint8_t *)h, (const uint8_t *)h + 4);
     data.insert(data.end(), (const uint8_t *)a.pts, (const uint8_t *)(a.pts + a.count));
   }
+  if (!settings) return;
+  const String text = settingsText();
+  const uint32_t n = text.length();
+  data.insert(data.end(), (const uint8_t *)&n, (const uint8_t *)&n + 4);
+  data.insert(data.end(), (const uint8_t *)text.c_str(), (const uint8_t *)text.c_str() + n);
+}
+
+static bool saveSong() {
+  std::vector<uint8_t> data;
+  songBytes(data, false);
   const uint32_t count = engine.song.changes();
   const bool ok = writeFile(SONG_FILE, SONG_TMP, data.data(), data.size());
   savedSong = count;
   return ok;
 }
 
-static void loadSong() {
-  if (!LittleFS.exists(SONG_FILE)) return;
-  File f = LittleFS.open(SONG_FILE, "r");
+// Empties the patterns (1 bar each), the playlist and the automations.
+static void songClear() {
+  for (int p = 0; p < Song::PATTERNS; p++) { engine.song.clear(p); engine.song.setLength(p, 1); }
+  const Song::List &l = engine.song.list();
+  std::vector<Song::ClipOp> ops(l.count);
+  for (int i = 0; i < l.count; i++) { ops[i].add = 0; ops[i].c = l.clips[i]; }
+  engine.song.editList(ops.data(), ops.size());
+  engine.song.setTrackMute(0);
+  static Song::Auto empty;
+  empty.ch = 0; empty.param = 0; empty.len = Song::BAR; empty.count = 0;
+  for (int i = 0; i < Song::AUTOS; i++) if (engine.song.getAuto(i).count) engine.song.setAuto(i, empty);
+}
+
+struct Reader {
+  const uint8_t *p; size_t n, at = 0; bool ok = true;
+  bool get(void *dst, size_t k) {
+    if (!ok || at + k > n) return ok = false;
+    memcpy(dst, p + at, k);
+    at += k;
+    return true;
+  }
+};
+
+// Reads a song (any of the versions above). With apply false it only checks that the whole file is
+// there; with apply it replaces the song, and a SYNSONG4 file every setting too (parameters it does not
+// mention go to their defaults).
+static bool songParse(const uint8_t *data, size_t len, bool apply, SongInfo &info) {
+  Reader r{data, len};
   char magic[8];
   uint8_t patterns = 0;
-  if (!f || f.read((uint8_t *)magic, 8) != 8 || memcmp(magic, SONG_MAGIC, 7) || magic[7] < '1' || magic[7] > '3' ||
-      f.read(&patterns, 1) != 1) {
-    Serial.println("song.bin is not a song file; left alone");
-    return;
-  }
+  if (!r.get(magic, 8) || memcmp(magic, SONG_MAGIC, 7) || magic[7] < '1' || magic[7] > '4' ||
+      !r.get(&patterns, 1) || patterns > Song::PATTERNS) return false;
+  const char ver = magic[7];
+  info = SongInfo();
+  if (apply) songClear();
   std::vector<Song::Op> ops;
-  int notes = 0;
   for (int p = 0; p < patterns; p++) {
     uint16_t head[2];
-    if (f.read((uint8_t *)head, 4) != 4) break;
+    if (!r.get(head, 4) || head[1] > Song::MAX_NOTES) return false;
     ops.resize(head[1]);
-    bool whole = true;
-    for (auto &op : ops) { op.add = 1; whole = whole && f.read((uint8_t *)&op.n, sizeof(SeqNote)) == sizeof(SeqNote); }
-    if (!whole || p >= Song::PATTERNS) break;
-    engine.song.setLength(p, head[0] / Song::BAR);
-    engine.song.edit(p, ops.data(), ops.size());
-    notes += ops.size();
+    for (auto &op : ops) { op.add = 1; r.get(&op.n, sizeof(SeqNote)); }
+    if (!r.ok) return false;
+    if (apply) { engine.song.setLength(p, head[0] / Song::BAR); engine.song.edit(p, ops.data(), ops.size()); }
+    info.notes += head[1];
   }
-  uint16_t head[2];
-  std::vector<Song::ClipOp> clips;
-  if (magic[7] >= '2' && f.read((uint8_t *)head, 4) == 4) {
-    clips.resize(head[1]);
-    bool whole = true;
-    for (auto &op : clips) { op.add = 1; whole = whole && f.read((uint8_t *)&op.c, sizeof(Clip)) == sizeof(Clip); }
-    if (whole) { engine.song.setTrackMute(head[0]); engine.song.editList(clips.data(), clips.size()); }
-    else clips.clear();
+  if (ver >= '2') {
+    uint16_t head[2];
+    if (!r.get(head, 4) || head[1] > Song::MAX_CLIPS) return false;
+    std::vector<Song::ClipOp> clips(head[1]);
+    for (auto &op : clips) { op.add = 1; r.get(&op.c, sizeof(Clip)); }
+    if (!r.ok) return false;
+    if (apply) { engine.song.setTrackMute(head[0]); engine.song.editList(clips.data(), clips.size()); }
+    info.clips = head[1];
   }
-  int autos = 0;
-  uint8_t count = 0;
-  if (magic[7] >= '3' && f.read(&count, 1) == 1) {
+  if (ver >= '3') {
+    uint8_t count = 0;
+    if (!r.get(&count, 1)) return false;
     static Song::Auto a;
     for (int i = 0; i < count; i++) {
       uint8_t ch = 0, n = 0;
       char name[64] = {0};
       uint16_t h[2];
-      if (f.read(&ch, 1) != 1 || f.read(&n, 1) != 1 || n >= sizeof(name) || f.read((uint8_t *)name, n) != n ||
-          f.read((uint8_t *)h, 4) != 4 || h[1] > Song::MAX_POINTS || f.read((uint8_t *)a.pts, h[1] * sizeof(AutoPoint)) != h[1] * sizeof(AutoPoint)) break;
+      if (!r.get(&ch, 1) || !r.get(&n, 1) || n >= sizeof(name) || !r.get(name, n) || !r.get(h, 4) ||
+          h[1] > Song::MAX_POINTS || !r.get(a.pts, h[1] * sizeof(AutoPoint))) return false;
       const int id = paramByName(name);
-      if (id < 0 || !h[1]) continue;           // empty, or a parameter that no longer exists
+      if (id < 0 || !h[1] || i >= Song::AUTOS) continue;   // empty, or a parameter that no longer exists
       a.ch = ch; a.param = id; a.len = h[0]; a.count = h[1];
-      if (i < Song::AUTOS && engine.song.setAuto(i, a)) autos++;
+      if (apply ? engine.song.setAuto(i, a) : true) info.autos++;
     }
   }
+  if (ver >= '4') {
+    uint32_t n = 0;
+    if (!r.get(&n, 4) || r.at + n > len) return false;
+    info.settings = true;
+    if (apply) {
+      for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++)
+        for (int i = 0; i < PARAM_COUNT; i++)
+          if (PARAM_INFO[i].scope != PS_GLOBAL || ch == 0) engine.setParam(ch, i, PARAM_INFO[i].def);
+      applyText(String((const char *)data + r.at, n), 0, 0xFF, true);
+    }
+  }
+  return true;
+}
+
+static bool readBytes(const String &path, std::vector<uint8_t> &data, size_t max) {
+  if (!mounted || !LittleFS.exists(path)) return false;
+  File f = LittleFS.open(path, "r");
+  if (!f || f.size() > max) return false;
+  data.resize(f.size());
+  const bool ok = f.read(data.data(), data.size()) == data.size();
   f.close();
-  Serial.printf("Song loaded from flash: %d notes, %d clips, %d automations\n", notes, (int)clips.size(), autos);
+  return ok;
+}
+
+static void loadSong() {
+  std::vector<uint8_t> data;
+  SongInfo info;
+  if (!readBytes(SONG_FILE, data, SONG_MAX)) return;
+  if (!songParse(data.data(), data.size(), false, info)) { Serial.println("song.bin is not a whole song file; left alone"); return; }
+  songParse(data.data(), data.size(), true, info);
+  Serial.printf("Song loaded from flash: %d notes, %d clips, %d automations\n", info.notes, info.clips, info.autos);
+}
+
+// ---- named songs: /songs/<name>.sng ----
+
+static String songPath(const String &name) { return String(SONG_DIR) + "/" + name + ".sng"; }
+
+bool storeSongSave(const String &name) {
+  if (!storeNameOk(name)) return false;
+  std::vector<uint8_t> data;
+  songBytes(data, true);
+  if (!writeFile(songPath(name).c_str(), "/songs.tmp", data.data(), data.size())) return false;
+  currentSong = name;
+  return true;
+}
+
+bool storeSongLoad(const String &name, SongInfo &info) {
+  std::vector<uint8_t> data;
+  if (!storeNameOk(name) || !readBytes(songPath(name), data, SONG_MAX) || !songParse(data.data(), data.size(), false, info)) return false;
+  songParse(data.data(), data.size(), true, info);
+  currentSong = name;
+  return true;
+}
+
+bool storeSongDelete(const String &name) {
+  if (!mounted || !storeNameOk(name) || !LittleFS.exists(songPath(name))) return false;
+  audioQuietBegin();
+  const bool ok = LittleFS.remove(songPath(name));
+  audioQuietEnd();
+  if (ok && name == currentSong) currentSong = "";
+  return ok;
+}
+
+void storeSongNew() { songClear(); currentSong = ""; }
+const String &storeSongName() { return currentSong; }
+
+bool storeSongFile(const String &name, std::vector<uint8_t> &data) {
+  if (!name.length()) { songBytes(data, true); return true; }
+  return storeNameOk(name) && readBytes(songPath(name), data, SONG_MAX);
+}
+
+bool storeSongPut(const String &name, const uint8_t *data, size_t len) {
+  SongInfo info;
+  return storeNameOk(name) && len <= SONG_MAX && songParse(data, len, false, info) &&
+         writeFile(songPath(name).c_str(), "/songs.tmp", data, len);
+}
+
+bool storePatchText(const String &name, String &text) { return storeNameOk(name) && readFile(patchPath(name), text); }
+
+bool storePatchPut(const String &name, const String &text) {
+  return storeNameOk(name) && text.startsWith("synth patch") && text.length() <= 16384 &&
+         writeFile(patchPath(name).c_str(), "/patch.tmp", text);
 }
 
 void storeStart() {
   mounted = LittleFS.begin(true);   // true: format the partition the first time
   if (!mounted) { Serial.println("LittleFS did not mount: nothing can be saved"); return; }
   LittleFS.mkdir(PATCH_DIR);
+  LittleFS.mkdir(SONG_DIR);
   String text;
   if (readFile(STATE_FILE, text)) {
     applyText(text, 0, 0xFF, true);
@@ -242,13 +366,14 @@ bool storeDeletePatch(const String &name) {
   return ok;
 }
 
-String storeListPatches() {
+static String listDir(const char *dir, const char *ext) {
   std::vector<String> names;
+  const int e = strlen(ext);
   if (mounted) {
-    File dir = LittleFS.open(PATCH_DIR);
-    for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+    File d = LittleFS.open(dir);
+    for (File f = d.openNextFile(); f; f = d.openNextFile()) {
       String n = f.name();
-      if (n.endsWith(".txt")) names.push_back(n.substring(0, n.length() - 4));
+      if (n.endsWith(ext)) names.push_back(n.substring(0, n.length() - e));
     }
   }
   std::sort(names.begin(), names.end(), [](const String &a, const String &b) { return a.compareTo(b) < 0; });
@@ -256,3 +381,6 @@ String storeListPatches() {
   for (auto &n : names) { if (out.length()) out += '\n'; out += n; }
   return out;
 }
+
+String storeListPatches() { return listDir(PATCH_DIR, ".txt"); }
+String storeListSongs() { return listDir(SONG_DIR, ".sng"); }

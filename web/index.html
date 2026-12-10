@@ -26,7 +26,7 @@
 <nav>
   <span class="label">Channel</span><span id="chans" class="row"></span>
   <div class="spacer"></div>
-  <button id="tabSynth" class="sel">Synth</button><button id="tabRoll">Piano roll</button><button id="tabPlaylist">Playlist</button><button id="tabMixer">Mixer</button>
+  <button id="tabSynth" class="sel">Synth</button><button id="tabRoll">Piano roll</button><button id="tabPlaylist">Playlist</button><button id="tabMixer">Mixer</button><button id="tabSong">Song</button>
 </nav>
 <main>
   <section id="viewSynth">
@@ -97,6 +97,24 @@
     <div class="row"><span id="insertsTitle" class="label wide"></span></div>
     <div class="groups" id="inserts"></div>
     <div class="groups" id="globals"></div>
+  </section>
+  <section id="viewSong" hidden>
+    <div class="stack">
+    <div class="row"><span class="label">Song</span><span id="songNow"></span></div>
+    <div class="row"><span class="label">Saved</span>
+      <select id="songList" title="Songs saved on the synth"></select><button id="songLoad" title="Replace the song and every channel's sound with this one">Load</button><button id="songDelete">Delete</button>
+      <button id="songDown" title="Download this saved song to the computer">Download</button></div>
+    <div class="row"><span class="label">Save as</span>
+      <input id="songName" type="text" maxlength="24" placeholder="Name" autocomplete="off" spellcheck="false"><button id="songSave" title="Save the patterns, playlist, automations, tempo and every channel's patch and mixer on the synth">Save</button>
+      <button id="songNew" title="Empty the patterns, playlist and automations (the channels keep their sounds)">New</button></div>
+    <div class="row"><span class="label">Files</span>
+      <button id="songDownNow" title="Download the song that is open now (.sng)">Download song</button><button id="songUp" title="Send a .sng file to the synth: it is saved there under its file name and loaded">Upload song</button></div>
+    <div class="row"><span class="label">Patches</span>
+      <select id="patchFileList" title="Patches saved on the synth"></select><button id="patchDown">Download</button><button id="patchUp" title="Send a patch file (.txt) to the synth">Upload</button></div>
+    <div class="row"><span class="label">MIDI</span>
+      <button id="midiIn" title="Read a .mid file into empty patterns (and, for a long file, clips on an empty playlist track)">Import MIDI file</button>
+      <button id="midiOutPat" title="The pattern picked in the header, as a .mid file">Export pattern</button><button id="midiOutSong" title="What the playlist plays, as a .mid file">Export song</button></div>
+    </div>
   </section>
 </main>
 <div id="notice"></div>

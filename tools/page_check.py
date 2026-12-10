@@ -16,6 +16,8 @@ Needs Chrome and: pip install websockets
 """
 import asyncio, base64, json, os, shutil, subprocess, sys, tempfile, urllib.request
 from pathlib import Path
+from pc_files import midi_files
+sys.stdout.reconfigure(encoding="utf-8")   # the page's texts have arrows
 import websockets
 
 HOST = sys.argv[1] if len(sys.argv) > 1 else "synth.local"
@@ -583,6 +585,7 @@ async def main():
             await roll(tab)
             await playlist(tab)
             await automation(tab)
+            await midi_files(tab, check)
             await look(tab, "phone")
             check("no script errors", not tab.errors, "; ".join(tab.errors[:5]))
             pump.cancel()

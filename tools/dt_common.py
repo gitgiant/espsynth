@@ -4,11 +4,12 @@ from pathlib import Path
 import numpy as np
 import websockets
 
-args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith("--") and sys.argv[i - 1] not in ("--soak", "--seq-soak", "--song-soak")]
+args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith("--") and sys.argv[i - 1] not in ("--soak", "--seq-soak", "--song-soak", "--only")]
 HOST = args[0] if args else "synth.local"
 LOUD = "--loud" in sys.argv
 SOAK = int(sys.argv[sys.argv.index("--soak") + 1]) if "--soak" in sys.argv else 0
 SEQ_SOAK = int(sys.argv[sys.argv.index("--seq-soak") + 1]) if "--seq-soak" in sys.argv else 0
+ONLY = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else ""   # "files": connect, then only that section
 SONG_SOAK = int(sys.argv[sys.argv.index("--song-soak") + 1]) if "--song-soak" in sys.argv else 0
 TRACK = 15                     # the playlist checks use track 16 and mute the others while they play
 RATE = 44100

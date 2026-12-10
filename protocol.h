@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 
-const uint8_t PROTOCOL_VERSION = 7;
+const uint8_t PROTOCOL_VERSION = 8;
 
 enum : uint8_t {
   // page -> board
@@ -22,6 +22,12 @@ enum : uint8_t {
   MSG_PATCH_SAVE   = 0x10,  // channel, then the patch name: save that channel's patch
   MSG_PATCH_LOAD   = 0x11,  // channel, then the patch name: load it into that channel
   MSG_PATCH_DELETE = 0x12,  // 0, then the patch name
+  // Songs saved on the board (see store.h). A loaded song (and New) reaches every page as on connect:
+  // MSG_HELLO, then every setting, pattern, the playlist and the automations.
+  MSG_SONG_SAVE    = 0x13,  // 0, then the name: save the song and every setting under that name
+  MSG_SONG_LOAD    = 0x14,  // 0, then the name: stop, and replace the song and every setting with it
+  MSG_SONG_DELETE  = 0x15,  // 0, then the name
+  MSG_SONG_NEW     = 0x16,  // 0: stop, and empty the patterns, playlist and automations (sounds stay)
   // The sequencer (see src/engine/song.h). A note on the wire is 10 bytes: uint16 start, uint16 length
   // (ticks, 96 to a beat), uint8 channel, key, velocity (1..127), flags (1 = slide note), int8 pan
   // (-100..100), fine pitch (cents, -100..100).
@@ -48,6 +54,8 @@ enum : uint8_t {
   MSG_STATE        = 0x81,  // channel, then one float32 per parameter            (on connect, one per
                             //   channel; again for a channel after a patch is loaded into it)
   MSG_PATCH_LIST   = 0x82,  // the saved patch names, separated by '\n'    (on connect and when it changes)
+  MSG_SONG_LIST    = 0x86,  // the current song's name ("" if none), then the saved song names, all separated
+                            //   by '\n'   (on connect and when either changes)
   MSG_NOTICE       = 0x83,  // 0 = info or 1 = problem, then a line of text to show the user
   MSG_PLAYLIST     = 0x85,  // flags (as MSG_PATTERN), uint16 muted tracks, then clips. On connect, in parts of at
                             //   most 200 clips; again after an edit the board refused.

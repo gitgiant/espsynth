@@ -78,6 +78,16 @@ static void sendNotice(int client, const String &text, bool problem = false) {
   if (client < 0) ws.broadcastBIN(msg, 2 + n); else ws.sendBIN(client, msg, 2 + n);
 }
 
+static void sendSongList(int client) {
+  String msg;
+  msg += (char)MSG_SONG_LIST;
+  msg += storeSongName() + "\n" + storeListSongs();
+  if (client < 0) ws.broadcastBIN((const uint8_t *)msg.c_str(), msg.length());
+  else ws.sendBIN(client, (const uint8_t *)msg.c_str(), msg.length());
+}
+
+void webSendLists() { sendPatchList(-1); sendSongList(-1); }
+
 // One pattern's notes, in parts of at most 200 (2 KB each), to one page or to all (client = -1).
 static void sendPattern(int client, int pattern) {
   static uint8_t msg[5 + 200 * sizeof(SeqNote)];
@@ -161,6 +171,7 @@ static void sendState(uint8_t client) {
   ws.sendBIN(client, hello, sizeof(hello));
   for (int ch = 0; ch < CHANNELS; ch++) sendChannel(client, ch);
   sendPatchList(client);
+  sendSongList(client);
   for (int p = 0; p < Song::PATTERNS; p++) sendPattern(client, p);
   sendPlaylist(client);
   for (int i = 0; i < Song::AUTOS; i++) if (engine.song.getAuto(i).count) sendAuto(client, i);
@@ -218,6 +229,37 @@ static void onPatchMessage(uint8_t client, uint8_t *p, size_t len) {
   } else {
     if (storeDeletePatch(name)) { sendPatchList(-1); sendNotice(client, "Deleted \"" + name + "\""); }
     else sendNotice(client, "Could not delete \"" + name + "\"", true);
+  }
+}
+
+// Every page gets the whole state again, as on connect (after a song is loaded or New).
+static void sendStateAll() {
+  for (int c = 0; c < CLIENTS; c++) if (ws.clientIsConnected(c)) sendState(c);
+}
+
+static void onSongMessage(uint8_t client, uint8_t *p, size_t len) {
+  String name;
+  for (size_t i = 2; i < len && i < 40; i++) name += (char)p[i];
+  if (p[0] != MSG_SONG_NEW && !storeNameOk(name)) {
+    sendNotice(client, "Song names are 1 to 24 letters, digits, spaces, - or _", true);
+    return;
+  }
+  if (p[0] == MSG_SONG_SAVE) {
+    if (storeSongSave(name)) { sendSongList(-1); sendNotice(client, "Saved the song \"" + name + "\""); }
+    else sendNotice(client, "Could not save the song \"" + name + "\"", true);
+  } else if (p[0] == MSG_SONG_DELETE) {
+    if (storeSongDelete(name)) { sendSongList(-1); sendNotice(client, "Deleted the song \"" + name + "\""); }
+    else sendNotice(client, "Could not delete the song \"" + name + "\"", true);
+  } else {
+    engine.seqStop();
+    engine.allNotesOff();
+    SongInfo info;
+    if (p[0] == MSG_SONG_NEW) storeSongNew();
+    else if (!storeSongLoad(name, info)) { sendNotice(client, "Could not load the song \"" + name + "\"", true); return; }
+    sendStateAll();
+    sendSongList(-1);
+    sendNotice(-1, p[0] == MSG_SONG_NEW ? String("New song") : "Loaded the song \"" + name + "\": " + String(info.notes) + " notes, " +
+               String(info.clips) + " clips, " + String(info.autos) + " automations");
   }
 }
 
@@ -311,6 +353,12 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
     case MSG_PATCH_LOAD:
     case MSG_PATCH_DELETE:
       if (len >= 3) onPatchMessage(client, p, len);
+      break;
+    case MSG_SONG_SAVE:
+    case MSG_SONG_LOAD:
+    case MSG_SONG_DELETE:
+    case MSG_SONG_NEW:
+      if (len >= 2) onSongMessage(client, p, len);
       break;
   }
 }
@@ -409,6 +457,7 @@ void webStart() {
 #ifdef OTA_PASSWORD
   http.on("/update", HTTP_POST, onUpdateDone, onUpdateChunk);
 #endif
+  webFilesStart(http);
   http.begin();
   ws.begin();
   ws.onEvent(onWs);

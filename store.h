@@ -7,10 +7,13 @@
 //                         nothing is sounding
 //   /song.bin             the sequencer's patterns (binary, see store.cpp), saved the same way,
 //                         and only while the transport is stopped
+//   /songs/<name>.sng     a named song: the patterns, playlist and automations as in /song.bin,
+//                         then every setting (tempo, each channel's patch and mixer)
 //
 // Parameters are stored by name, so files keep working when parameters are added or reordered.
 #pragma once
 #include <Arduino.h>
+#include <vector>
 
 void storeStart();                              // mount the file system and load /state.txt
 void storeLoop();                               // saves the settings when they have changed
@@ -19,3 +22,17 @@ bool storeSavePatch(int channel, const String &name);
 bool storeLoadPatch(int channel, const String &name);
 bool storeDeletePatch(const String &name);
 String storeListPatches();                      // names separated by '\n', sorted
+String storeListSongs();                         // the same, for songs
+
+struct SongInfo { int notes = 0, clips = 0, autos = 0; bool settings = false; };
+bool storeSongSave(const String &name);         // the current song and settings, as /songs/<name>.sng
+bool storeSongLoad(const String &name, SongInfo &info);   // replaces the song and every setting
+bool storeSongDelete(const String &name);
+void storeSongNew();                            // empties the patterns, playlist and automations (sounds stay)
+const String &storeSongName();                  // the song last saved or loaded, "" after New
+// For downloads and uploads: a saved song's file (or with "" the current song, built now), and a file
+// from the PC, checked and saved under a name. Patches the same way (text files).
+bool storeSongFile(const String &name, std::vector<uint8_t> &data);
+bool storeSongPut(const String &name, const uint8_t *data, size_t len);
+bool storePatchText(const String &name, String &text);
+bool storePatchPut(const String &name, const String &text);
