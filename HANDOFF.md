@@ -11,6 +11,8 @@ The user handed over ownership of the synth on 2026-12-09: make the technical de
 ### Where things stand
 **Phase 2 is done; 2c is on the board** (192.168.0.89): the piano roll has Undo / Redo (per pattern), a Tools panel (Quantize, Swing, Chop, Arpeggiate, Strum, Randomize), Copy / Cut / Paste (at the play marker) / Duplicate, keyboard shortcuts (listed at the end of `web/roll.js` and in PLAN "Choices made in 2c"), and a Ghosts toggle. Page only: firmware and protocol unchanged. `page_check.py` drives all of it (keys and panel) and passes; `device_test.py` passes.
 
+2c's checks: `page_check.py`, function `editing` (19 checks, pattern 16 channel 8, emptied afterwards): draw, Ctrl+Z / Ctrl+Y, arrows and Shift+arrow, undo three times, copy and paste at the marker (and what is selected), Ctrl+B, Delete, Ctrl+X with nothing selected, paste back, Arpeggiate, undo then Strum, Ctrl+Q, Swing 67%, Chop at 1/32, Randomize within range, undo, then a reload to compare the board with the page. Keys are sent with CDP `Input.dispatchKeyEvent` (`key()` in `page_check.py`). The tools' `run` functions are pure (notes in, notes out), so they can also be tried without the board: cut the text from `function chords(` to `let toolName` out of `web/roll.js` and `eval` it in `node` (WSL has node), as was done for 2c.
+
 **Phase 2b**: on top of 2a's sequencer and piano roll, each note's fine pitch is played, slide notes bend the channel's sounding notes, patches have Play (Poly / Mono / Legato) and Glide, and the roll has a note lane (velocity, pan, fine pitch) and a Slide button. Choices: PLAN.md "Choices made in 2b" (and 2a for the sequencer). Pan is stored and edited but not heard (mono amp).
 
 2b's checks: `engine_check.py notes` (18 checks: fine pitch, slides, glide, mono, legato), `device_test.py` (a new page gets slide/pan/fine; on the board a slide bends A4 to A5, C5 + 50 cents plays at 538.6 Hz, Mono holds one voice), `page_check.py` (the lane sets velocity and fine pitch with the mouse, right click resets, a slide note is drawn, all kept across a reload). All pass; CPU figures unchanged from 1d.
@@ -20,7 +22,7 @@ The user handed over ownership of the synth on 2026-12-09: make the technical de
 The playhead goes to the pages 10 times a second while playing and once a second when stopped. A restart after a Wi-Fi flash loads `/song.bin` (serial: "Patterns loaded from flash").
 
 ### To do next
-1. **Ask the user to listen and try the piano roll** (on a computer and a phone). Still nothing since phase 0 has been heard: presets, filter types, effects, inserts, and now patterns.
+1. **Ask the user to listen and try the piano roll** (on a computer and a phone), now with the 2c tools. Still nothing since phase 0 has been heard: presets, filter types, effects, inserts, patterns. Their reaction may reorder everything below.
 2. Phase 3: playlist, automation clips, song saving, MIDI file import/export, WAV import, Sampler mode (PLAN.md). Plan it in steps first, as phase 2 was.
 3. Possible: notes that start part-way into a block (today up to 0.7 ms early; see PLAN "Choices made in 2a").
 4. Small things: the serial log after a pattern save (`/song.bin`: size and write time); the 229% block in the 1c soak; the 5 dropouts seen once in 1d.
@@ -30,6 +32,7 @@ The playhead goes to the pages 10 times a second while playing and once a second
 - A page that stops reading (not one that closes) can make the board's web loop wait on it until the heartbeat drops it after about 10 s. Audio is not affected (separate task); key presses from other pages could lag meanwhile. Seen only with test scripts: in 2a, with the playhead added, a test page that was never read stalled the loop long enough that the test's other connection was dropped. Test scripts now connect with `max_queue=None` (the client keeps reading everything). The real fix would be the board skipping a page whose socket is full.
 - The page's Stop button does not clear notes held by a USB MIDI sustain pedal's bookkeeping in `midi.cpp` (the notes stop; the pedal list is not cleared).
 - Loading patterns after a restart has only been seen with empty patterns (the tests put pattern 16 back as it was): "Patterns loaded from flash: 0 notes".
+- 2c: the Tools panel has not been looked at on a phone (`page_check.py` opens it only at computer width; on the phone the roll bar already takes three rows, so the panel squeezes the roll). Undo history lives in the page and is lost on reload. An undo can overwrite a spot another page changed since. If the board refuses an edit (pattern full; the page checks the 2048 limit first, so this should not happen), the undo step for it stays in the list; undoing it is harmless.
 - Slide notes affect every held voice of their channel, including notes played by hand at the time.
 - Presets live in the page (`PRESETS` in `web/app.js`); saved patches live on the board. Factory patches as files would unify them.
 
