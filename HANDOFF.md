@@ -1,6 +1,6 @@
 # ESP32 web synth (esp32synth): Handoff
 
-_Last updated 2026-12-09 (phase 3d, nearly done)_
+_Last updated 2026-12-09 (phase 3d done)_
 
 A web-controlled synth on an ESP32-S3, on its way to an 8-channel groovebox (`PLAN.md`). This folder (`C:\Users\giant\Desktop\esp32synth`) is its own git repository on `main` with no remote; commit straight to main. It was split out of `Desktop\esp32` on 2026-12-09 (that folder is now only the voice assistant; the synth's earlier history came along). `secrets.h` is ignored and must stay out.
 
@@ -16,9 +16,9 @@ The user handed over ownership of the synth on 2026-12-09: make the technical de
 ## Start here (next session)
 
 ### Where things stand
-**Phase 3d (samples, Sampler mode, imported wavetables) is on the board** (protocol 9). A fifth Mode, **Sampler**: 16 sample slots on the board, filled from WAV files with the Sampler box's Upload WAV button (any common WAV: 8/16/24/32-bit, float, stereo, any rate), shown as an outline with Start / Loop from / End, with Download and Clear. Root key, Start, End, Loop, Loop from, Plays (While held / To the end); Oscillator 1's Tuning box tunes it. A new filter type **Off**. The Wavetable box can **Import WAV** into User 1-4 (one cycle, or Serum-style 2048-sample cycles). Choices: PLAN.md "Choices made in 3d". New files: `src/engine/wav.*` (WAV reading), `src/engine/sampler.cpp` (the Sampler source, sample slots, table import), `samples.*` (flash and HTTP), `web/sampler.js` (both boxes), `tools/dt_sampler.py`, `tools/pc_sampler.py`.
+**Phase 3d (samples, Sampler mode, imported wavetables) is done** (protocol 9). A fifth Mode, **Sampler**: 16 sample slots on the board, filled from WAV files with the Sampler box's Upload WAV button (any common WAV: 8/16/24/32-bit, float, stereo, any rate), shown as an outline with Start / Loop from / End, with Download and Clear. Root key, Start, End, Loop, Loop from, Plays (While held / To the end); Oscillator 1's Tuning box tunes it. A new filter type **Off**. The Wavetable box can **Import WAV** into User 1-4 (one cycle, or Serum-style 2048-sample cycles). Choices: PLAN.md "Choices made in 3d". New files: `src/engine/wav.*` (WAV reading), `src/engine/sampler.cpp` (the Sampler source, sample slots, table import), `samples.*` (flash and HTTP), `web/sampler.js` (both boxes), `tools/dt_sampler.py`, `tools/pc_sampler.py`.
 
-Checks, all passing: `engine_check.py` (new sections `sampler` and `imported`; every older section still passes), `device_test.py` (152 checks; `--only samples` runs the 3d ones: 15 for samples, 6 for tables), `page_check.py` (the Sampler box: Mode shows its boxes, Root key as a note name, Upload through the real button, list, outline, Clear). One page check failed once, "automation: put back as it was" (the Cutoff knob got one more automation update after Stop: the known Wi-Fi race, see Known gaps); not run again since.
+Checks, all passing: `engine_check.py` (new sections `sampler` and `imported`; every older section still passes), `device_test.py` (152 checks; `--only samples` runs the 3d ones: 15 for samples, 6 for tables), `page_check.py` (148 checks: the Sampler box: Mode shows its boxes, Root key as a note name, Upload through the real button, list, outline, Clear; the Wavetable box: Import into the first empty User table through the real button, list, Clear). An imported table survives a restart (checked with a Wi-Fi flash: serial log and a silent snapshot of its harmonics; `tools/out/persist_table.py`, not in git, does put / check / play / clear on User 3). One page check failed once, "automation: put back as it was" (the Wi-Fi race, see Known gaps); the next full run passed.
 
 **Phase 3c (songs as files, MIDI files) is on the board** (protocol 8). A Song tab: songs saved on the board by name (Save as, Load, Delete, New), Download / Upload of songs (`.sng`) and patches (`.txt`), Import MIDI file, Export pattern / song as MIDI. A song is the patterns, playlist, automations, tempo and every channel's patch and mixer. Choices: PLAN.md "Choices made in 3c". Checks, all passing: `device_test.py` "Songs and files" (`tools/dt_files.py`; `--only files` runs only that section), `page_check.py` `midi_files()` (`tools/pc_files.py`, with `tools/smf.py` as an independent MIDI reader and Windows' `town.mid` / `onestop.mid` as files from another program). The song checks download the open song first and put it back at the end (also after a failure; a copy is kept in `tools/out/song_backup.sng`, and `tools/out/restore_song.py`, not in git, puts it back by hand); the board's current song name is then empty. The user's song (20 notes in pattern 1) came through every run.
 
@@ -37,12 +37,11 @@ Paste in the piano roll was fixed this session (the user found it): it put the c
 The playhead goes to the pages 10 times a second while playing and once a second when stopped. A restart after a Wi-Fi flash loads `/song.bin` (serial: "Song loaded from flash: N notes, M clips").
 
 ### To do next
-1. Finish 3d: (a) add the Wavetable box's Import / Clear to `tools/pc_sampler.py` (the code is in `web/sampler.js`, not yet driven by the page check, nor looked at); (b) check that an imported table is still there after a restart (import one into User 3, flash again over Wi-Fi, play it or read the serial log "Wavetable User 3", then clear it with `POST /table.clear?n=3`); (c) run `page_check.py` again (the automation flake above); then mark 3d done in PLAN.md and commit.
-2. Ask the user to try the Sampler (reload the synth page first: older pages refuse protocol 9): upload a drum hit or a sustained note, set Root key, try Loop, and a Serum wavetable in the Wavetable box. Also the Song tab and automation clips from 3b/3c, still not tried by hand.
-3. After phase 3: phase 4 has no steps written yet (only "record live playing into a pattern"); plan it in PLAN.md first.
-4. Possible: notes that start part-way into a block (today up to 0.7 ms early; see PLAN "Choices made in 2a").
-5. Small things: the serial log after a pattern save (`/song.bin`: size and write time); the 229% block in the 1c soak; the 5 dropouts seen once in 1d.
-6. Possible savings, if CPU gets tight: the inserts cost 3.9% a channel with all four on, all on the audio core (the chorus and EQ could move to the helper); a voice's ramps could be skipped when start and end are equal (1b note).
+1. Ask the user to try the Sampler (reload the synth page first: older pages refuse protocol 9): upload a drum hit or a sustained note, set Root key, try Loop, and a Serum wavetable in the Wavetable box. Also the Song tab and automation clips from 3b/3c, still not tried by hand.
+2. Phase 3 is done: phase 4 has no steps written yet (only "record live playing into a pattern"); plan it in PLAN.md first.
+3. Possible: notes that start part-way into a block (today up to 0.7 ms early; see PLAN "Choices made in 2a").
+4. Small things: the serial log after a pattern save (`/song.bin`: size and write time); the 229% block in the 1c soak; the 5 dropouts seen once in 1d.
+5. Possible savings, if CPU gets tight: the inserts cost 3.9% a channel with all four on, all on the audio core (the chorus and EQ could move to the helper); a voice's ramps could be skipped when start and end are equal (1b note).
 
 **Known gaps**
 - 3d: songs do not carry their samples or tables (a `.sng` names slots by number). Tables cannot be downloaded. A table replaced while it plays may click. Uploading a sound fades the audio out while flash is written (about 0.5 s for a 1 s file; longer files longer). Room for samples is about 68 s at 44.1 kHz (PSRAM). The sample upload in the page has not been tried in a real browser file dialog (the page check stands in for it).
@@ -70,7 +69,7 @@ The playhead goes to the pages 10 times a second while playing and once a second
 ## Reference
 A second S3 (MAC c4:9e:7e:14:ae:b0, CH343 port = COM11, 16 MB flash, 8 MB octal PSRAM, both confirmed on the board), with a MAX98357A amp (BCLK -> GPIO 5, LRC -> GPIO 6, DIN -> GPIO 7, power from 3V3, GND). It runs this folder's sketch (Arduino, `esp32synth.ino`): 8 channels sharing up to 24 voices, rendered on both cores; each channel's patch has a Mode (Analog: 3 oscillators plus sub, noise, ring, sync, unison; FM: 4 operators; Pluck: a string; Wavetable: 16 morphing tables) into a filter per voice, 2 LFOs and a mod matrix, a mixer with insert effects (drive, EQ, compressor, chorus), shared echo and reverb, and patches saved on the board. It's played from a web page at **http://synth.local** (192.168.0.89) and over MIDI.
 
-**Where it is going:** `PLAN.md` (an 8-channel groovebox). Phases 0, 1 and 2 are built, and 3a (the playlist), 3b (automation clips), 3c (songs as files, MIDI files) and most of 3d (samples, Sampler mode, imported wavetables).
+**Where it is going:** `PLAN.md` (an 8-channel groovebox). Phases 0, 1 and 2 are built, and 3a (the playlist), 3b (automation clips), 3c (songs as files, MIDI files) and 3d (samples, Sampler mode, imported wavetables): phase 3 is done.
 
 **Build and flash** (from this folder, with the PC's Python, not WSL's):
 ```

@@ -15,6 +15,38 @@ MAKE_WAV = """(() => { const n = 22050, b = new ArrayBuffer(44 + 2 * n), d = new
   return new File([b], 'pc sine.wav', {type: 'audio/wav'}); })()"""
 
 
+# One 2048-sample cycle of a saw as a 16-bit mono WAV file, made in the page.
+MAKE_TABLE = MAKE_WAV.replace("n = 22050", "n = 2048").replace(
+    "Math.round(16000 * Math.sin(2 * Math.PI * 440 * i / 44100))", "Math.round(16000 * (2 * i / n - 1))").replace(
+    "'pc sine.wav'", "'pc saw.wav'")
+
+
+async def wavetable_import(tab, check):
+    """The Wavetable box: with a built-in table picked, Import goes to the first empty User table and
+    selects it; the list names it; Clear empties it. Skipped if User 1-4 are all taken (the user's)."""
+    print("Wavetable box: Import WAV and Clear (channel 8)")
+    await tab.js("setParam(7, ID.mode, 3); setParam(7, ID.wtTable, 0)")
+    await asyncio.sleep(0.3)
+    u = await tab.js("[0, 1, 2, 3].findIndex(i => !tableNames[i])")
+    if u < 0:
+        print("  (skipped: every User table holds a file)")
+        return
+    label = await tab.js("wtImport.textContent")
+    check(f"Import offers the first empty table (User {u + 1})", label == f"Import WAV into User {u + 1}…", label)
+    check("Clear is off for a built-in table", await tab.js("wtClear.disabled"))
+    await tab.js(f"window._file = {MAKE_TABLE}")
+    await tab.js("wtImport.click()")
+    ok = await tab.wait(f"tableNames[{u}] === 'pc saw' && Math.round(state[7][ID.wtTable]) === USER0 + {u}", 15)
+    check("Import puts the file in the table and selects it", ok)
+    opt = await tab.js(f"wtSelect.options[USER0 + {u}].textContent")
+    check("the Table list names it", opt == f"User {u + 1}: pc saw", opt)
+    check("Clear is offered", await tab.js("!wtClear.disabled"))
+    await tab.shot("wide_wavetable")
+    await tab.js("wtClear.click()")
+    ok = await tab.wait(f"!tableNames[{u}] && wtSelect.options[USER0 + {u}].textContent === 'User {u + 1}: (empty)'", 10)
+    check("Clear empties the table", ok)
+
+
 async def sampler_box(tab, check):
     print("Sampler box (channel 8, slot 16)")
     await tab.js("selectChannel(7)")
@@ -42,6 +74,7 @@ async def sampler_box(tab, check):
     await tab.js("smpClear.click()")
     ok = await tab.wait("!samples[15] && smpSelect.options[15].textContent === '16: (empty)'", 10)
     check("Clear empties the slot", ok, await tab.js("smpInfo.textContent"))
+    await wavetable_import(tab, check)
     await tab.js("pickFile = window._pick")
     await tab.js("PARAMS.forEach((p, id) => { if (p.scope === 'P') setParam(7, id, p.def); })")
     await asyncio.sleep(0.5)
