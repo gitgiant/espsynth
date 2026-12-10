@@ -14,6 +14,7 @@
 // SMOOTH parameters glide over about 10 ms when changed; STEP parameters jump.
 // midiCC is the MIDI controller number that moves it, or -1.
 // "st" as the unit of a LIN parameter means whole steps (semitones).
+// "key" as the unit of a LIN parameter means a MIDI key (whole steps), shown as a note name.
 // Glide is the one knob whose position 0 means Off (the page says so) rather than its lowest time.
 // The order here is the wire order. Saved patches use the id names, not the numbers, so new
 // parameters can go anywhere, except inside a block that the engine reads by position:
@@ -21,7 +22,7 @@
 // lines, a matrix slot's three lines and an FM operator's seven lines must stay together
 // and in this order. Choices are stored by position, so add new ones at the end of a list.
 
-P(mode, "Mode", "Voice", 0, ENUM, 0, 3, "Analog|FM|Pluck|Wavetable", STEP, -1)
+P(mode, "Mode", "Voice", 0, ENUM, 0, 4, "Analog|FM|Pluck|Wavetable|Sampler", STEP, -1)
 P(play, "Play", "Voice", 0, ENUM, 0, 2, "Poly|Mono|Legato", STEP, -1)
 P(glide, "Glide", "Voice", 0, EXP, 0.01f, 2, "s", STEP, 5)
 
@@ -83,13 +84,20 @@ P(f4Release, "Release", "Operator 4", 0.45f, EXP, 0.01f, 3, "s", STEP, -1)
 P(plDecay, "Decay", "Pluck", 0.6f, EXP, 0.1f, 10, "s", STEP, -1)
 P(plDamp, "Damping", "Pluck", 0.3f, LIN, 0, 100, "%", SMOOTH, -1)
 P(plTone, "Pick tone", "Pluck", 0.7f, LIN, 0, 100, "%", STEP, -1)
-P(wtTable, "Table", "Wavetable", 0, ENUM, 0, 15, "Basic|Saw sweep|Pulse width|Resonant|Vowels|Organ|Bell|Hollow|Octaves|Sync|Fold|Phase|Comb|Digital|Crush|Overtone", STEP, -1)
+P(wtTable, "Table", "Wavetable", 0, ENUM, 0, 19, "Basic|Saw sweep|Pulse width|Resonant|Vowels|Organ|Bell|Hollow|Octaves|Sync|Fold|Phase|Comb|Digital|Crush|Overtone|User 1|User 2|User 3|User 4", STEP, -1)
 P(wtPos, "Position", "Wavetable", 0, LIN, 0, 100, "%", SMOOTH, -1)
+P(smpSlot, "Sample", "Sampler", 0, ENUM, 0, 15, "1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16", STEP, -1)
+P(smpRoot, "Root key", "Sampler", 0.472441f, LIN, 0, 127, "key", STEP, -1)
+P(smpStart, "Start", "Sampler", 0, LIN, 0, 100, "%", STEP, -1)
+P(smpEnd, "End", "Sampler", 1, LIN, 0, 100, "%", STEP, -1)
+P(smpLoop, "Loop", "Sampler", 0, ENUM, 0, 1, "Off|On", STEP, -1)
+P(smpLoopAt, "Loop from", "Sampler", 0, LIN, 0, 100, "%", STEP, -1)
+P(smpPlay, "Plays", "Sampler", 0, ENUM, 0, 1, "While held|To the end", STEP, -1)
 P(attack, "Attack", "Amp envelope", 0.15f, EXP, 0.002f, 2, "s", STEP, 73)
 P(decay, "Decay", "Amp envelope", 0.4f, EXP, 0.01f, 2, "s", STEP, -1)
 P(sustain, "Sustain", "Amp envelope", 0.7f, LIN, 0, 100, "%", STEP, -1)
 P(release, "Release", "Amp envelope", 0.45f, EXP, 0.01f, 3, "s", STEP, 72)
-P(filterType, "Type", "Filter", 0, ENUM, 0, 3, "LP 12|LP 24|Band|High", STEP, -1)
+P(filterType, "Type", "Filter", 0, ENUM, 0, 4, "LP 12|LP 24|Band|High|Off", STEP, -1)
 P(cutoff, "Cutoff", "Filter", 0.65f, EXP, 60, 16000, "Hz", SMOOTH, 74)
 P(resonance, "Resonance", "Filter", 0.3f, LIN, 0, 100, "%", SMOOTH, 71)
 P(keyTrack, "Key track", "Filter", 0, LIN, 0, 100, "%", STEP, -1)

@@ -7,8 +7,6 @@ let LANE_H = 84;                               // the note lane at the bottom
 let startTick = 0;                             // where Play starts (click the ruler)
 let W = 0, H = 0;
 const isBlack = k => [1, 3, 6, 8, 10].includes(k % 12);
-const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-const keyName = k => NAMES[k % 12] + (Math.floor(k / 12) - 1);
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 function fit() {

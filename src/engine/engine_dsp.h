@@ -16,14 +16,14 @@ static ENGINE_HOT_DATA const int COMB_LEN[8] = {1116, 1188, 1277, 1356, 1422, 14
 static ENGINE_HOT_DATA const int AP_LEN[4] = {556, 441, 341, 225};
 
 enum { SINE, TRIANGLE, SAW, PULSE };
-enum { LP12, LP24, BAND, HIGH };
+enum { LP12, LP24, BAND, HIGH, FILTER_OFF };
 enum : uint8_t { ATTACK, DECAY, RELEASE, CHOKE };   // CHOKE: fading out fast to make room
 enum { LFO_SINE, LFO_TRIANGLE, LFO_SAW, LFO_SQUARE, LFO_RANDOM };
 // Matrix sources and destinations, in the order of the choices in param_list.h.
 enum { MS_NONE, MS_LFO1, MS_LFO2, MS_ENV1, MS_ENV2, MS_VELOCITY, MS_WHEEL, MS_LFO1_WHEEL, MS_COUNT };
 enum { MD_NONE, MD_PITCH, MD_PITCH2, MD_PITCH3, MD_WIDTH, MD_CUTOFF, MD_RES, MD_VOLUME,
        MD_LEVEL1, MD_LEVEL2, MD_LEVEL3, MD_NOISE, MD_FM, MD_TABLE, MD_COUNT };
-enum { MODE_ANALOG, MODE_FM, MODE_PLUCK, MODE_WAVETABLE };
+enum { MODE_ANALOG, MODE_FM, MODE_PLUCK, MODE_WAVETABLE, MODE_SAMPLER };
 enum { PLAY_POLY, PLAY_MONO, PLAY_LEGATO };
 
 // Parameters that the engine reads by position inside a block of param_list.h.

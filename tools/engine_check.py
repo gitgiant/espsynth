@@ -535,8 +535,134 @@ def automation():
     check("the song loops: the parameter is not reset at the loop", tick.max() < 3840 and target[-1] == target[after][0] if after.any() else False)
 
 
+def write_wav(path, x, rate=RATE, width=2, channels=1, as_float=False):
+    """x in -1..1 (one column per channel, or one column copied to each)."""
+    x = np.asarray(x, dtype=float)
+    if x.ndim == 1:
+        x = np.repeat(x[:, None], channels, axis=1)
+    if as_float:                                   # format 3: written by hand, the wave module only does PCM
+        data = x.astype("<f4").tobytes()
+        fmt = (3).to_bytes(2, "little") + channels.to_bytes(2, "little") + rate.to_bytes(4, "little") + \
+            (rate * 4 * channels).to_bytes(4, "little") + (4 * channels).to_bytes(2, "little") + (32).to_bytes(2, "little")
+        body = b"WAVE" + b"fmt " + (16).to_bytes(4, "little") + fmt + b"data" + len(data).to_bytes(4, "little") + data
+        Path(path).write_bytes(b"RIFF" + len(body).to_bytes(4, "little") + body)
+        return
+    if width == 1:
+        data = np.clip(np.round(x * 127 + 128), 0, 255).astype(np.uint8).tobytes()
+    elif width == 2:
+        data = np.clip(np.round(x * 32767), -32768, 32767).astype("<i2").tobytes()
+    else:
+        v = np.clip(np.round(x * (2 ** (8 * width - 1) - 1)), -2 ** (8 * width - 1), 2 ** (8 * width - 1) - 1).astype("<i4")
+        data = b"".join(int(s).to_bytes(4, "little", signed=True)[:width] for s in v.ravel())
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(channels); w.setsampwidth(width); w.setframerate(rate); w.writeframes(data)
+
+
+SMP = dict(mode=4, filterType=4, o2Level=0, o3Level=0)    # the Sampler with its filter off
+
+
+def key_knob(k):
+    return k / 127
+
+
+def sampler():
+    print("Sampler")
+    rng = np.random.default_rng(7)
+    noise = rng.uniform(-0.9, 0.9, RATE)                   # 1 s of loud noise (the output's 16 bits limit the check)
+    write_wav(OUT / "s_noise.wav", noise)
+    src = np.round(noise * 32767) / 32768
+    x = render(60, hold=1.5, seconds=1.2, sample=OUT / "s_noise.wav", smpRoot=key_knob(60), **SMP)
+    lag = int(np.argmax(np.abs(np.correlate(x[:3000], src[:500], "valid"))))
+    seg = slice(2000, 40000)                               # after the 2 ms attack
+    y, s = x[lag:][seg], src[seg]
+    g = float(np.dot(y, s) / np.dot(s, s))
+    resid = db(rms(y - g * s) / rms(y))
+    check("at the root key the sound comes out sample for sample (after the attack)", resid < -60, f"residual {resid:.1f} dB, {lag} samples late")
+
+    t = np.arange(RATE) / RATE
+    sine = 0.5 * np.sin(2 * np.pi * 440 * t)
+    write_wav(OUT / "s_sine.wav", sine)
+    worst = 0
+    for key in (45, 57, 69, 76, 81, 93):
+        f = loudest(part(render(key, sample=OUT / "s_sine.wav", smpRoot=key_knob(69), **SMP), 0.1, 0.5))
+        worst = max(worst, abs(cents(f, hz_of(key))))
+    check("other keys are in tune within a cent (A2 to A6)", worst < 1, f"worst {worst:.2f} cents")
+    for rate, width, ch, flt, what in ((48000, 2, 1, False, "48 kHz"), (22050, 2, 2, False, "22.05 kHz stereo"),
+                                        (44100, 3, 2, False, "24-bit stereo"), (44100, 1, 1, False, "8-bit"),
+                                        (44100, 4, 1, False, "32-bit"), (96000, 4, 2, True, "96 kHz float stereo")):
+        tt = np.arange(rate) / rate
+        write_wav(OUT / "s_fmt.wav", 0.5 * np.sin(2 * np.pi * 440 * tt), rate, width, ch, flt)
+        x = render(69, sample=OUT / "s_fmt.wav", smpRoot=key_knob(69), **SMP)
+        f = loudest(part(x, 0.1, 0.5))
+        lvl = rms(part(x, 0.1, 0.5))
+        check(f"a {what} file plays at its own pitch and level", abs(cents(f, 440)) < 1 and abs(db(lvl / 0.0240)) < 0.5, f"{f:.2f} Hz, level {lvl:.3f}")
+    ref = rms(part(render(69, sample=OUT / "s_sine.wav", smpRoot=key_knob(69), **SMP), 0.1, 0.5))
+    check("a stereo file is as loud as the same sound in mono", abs(db(lvl / ref)) < 0.5, f"{db(lvl / ref):+.2f} dB")
+    x = render(57, sample=OUT / "s_sine.wav", smpRoot=key_knob(69), o1Semi=0.5 + 12 / 24, **SMP)
+    check("oscillator 1's semitones tune the sample", abs(cents(loudest(part(x, 0.1, 0.4)), 440)) < 1, f"{loudest(part(x, 0.1, 0.4)):.2f} Hz")
+
+    short = 0.4 * np.sin(2 * np.pi * 440 * t[:RATE * 3 // 10])                  # 0.3 s
+    write_wav(OUT / "s_short.wav", short)
+    one = dict(sample=OUT / "s_short.wav", smpRoot=key_knob(69), release=0.05, **SMP)
+    x = render(69, hold=1.0, seconds=1.2, **one)
+    check("without Loop the sound stops at its end", rms(part(x, 0.35, 0.3)) < 1e-4 and rms(part(x, 0.1, 0.1)) > 0.01,
+          f"{rms(part(x, 0.1, 0.1)):.4f} then {rms(part(x, 0.35, 0.3)):.6f}")
+    x = render(69, hold=1.0, seconds=1.4, smpLoop=1, smpLoopAt=0.5, **one)
+    check("with Loop it goes on while the key is held", rms(part(x, 0.8, 0.15)) > 0.5 * rms(part(x, 0.1, 0.1)), f"{rms(part(x, 0.8, 0.15)):.4f}")
+    check("and stops once it is let go", rms(part(x, 1.2, 0.15)) < 1e-4, f"{rms(part(x, 1.2, 0.15)):.6f}")
+    f = loudest(part(x, 0.5, 0.4))
+    check("the loop keeps the pitch", abs(cents(f, 440)) < 3, f"{f:.2f} Hz")
+    x = render(69, hold=0.1, seconds=0.6, **one)
+    y = render(69, hold=0.1, seconds=0.6, smpPlay=1, **one)
+    check("While held: letting go stops it", rms(part(x, 0.2, 0.05)) < 1e-4, f"{rms(part(x, 0.2, 0.05)):.6f}")
+    check("To the end: it plays on after the key comes up, to its end", rms(part(y, 0.2, 0.05)) > 0.01 and rms(part(y, 0.36, 0.2)) < 1e-4,
+          f"{rms(part(y, 0.2, 0.05)):.4f} then {rms(part(y, 0.36, 0.2)):.6f}")
+    ramp = np.linspace(-0.5, 0.5, RATE)
+    write_wav(OUT / "s_ramp.wav", ramp)
+    x = render(60, hold=0.3, seconds=0.4, sample=OUT / "s_ramp.wav", smpRoot=key_knob(60), smpStart=0.5, attack=0, **SMP)
+    first = x[np.argmax(np.abs(x) > 1e-5) + 200]           # 200 samples in: the level is near 0 there
+    check("Start 50% starts half way into the sound", abs(first) < 0.002, f"{first:.5f}")
+    x = render(60, hold=0.3, seconds=0.5, sample=OUT / "s_ramp.wav", smpRoot=key_knob(60), smpStart=0.2, smpEnd=0.3, **SMP)
+    on = np.nonzero(np.abs(x) > 1e-4)[0]
+    check("Start 20%, End 30%: plays 0.1 s", abs((on[-1] - on[0]) / RATE - 0.1) < 0.01, f"{(on[-1] - on[0]) / RATE:.3f} s")
+    x = render(69, sample=OUT / "s_sine.wav", smpRoot=key_knob(69), **{**SMP, "filterType": 0, "cutoff": 0.15})
+    check("the filter works on a sample", rms(part(x, 0.1, 0.5)) < 0.3 * ref, f"{db(rms(part(x, 0.1, 0.5)) / ref):+.1f} dB")
+    x = render(69, smpRoot=key_knob(69), **SMP)
+    check("an empty slot is silent", rms(x) == 0)
+
+
+def imported():
+    print("Imported wavetables")
+    A = 440.0
+    one = dict(mode=3, o2Level=0, o3Level=0, wtTable=16, wtPos=0)
+    n = np.arange(2048)
+    write_wav(OUT / "t_saw.wav", 0.8 * (1 - 2 * n / 2048))                 # one cycle of a saw, harmonics without end
+    x = part(render(table1=OUT / "t_saw.wav", **one), 0.5)
+    h = [at(x, A * k) / at(x, A) for k in (2, 3, 4, 5)]
+    check("a single 2048-sample cycle of a saw plays as a saw at the note", abs(cents(loudest(x), A)) < 1 and all(abs(h[k - 2] * k - 1) < 0.05 for k in (2, 3, 4, 5)),
+          f"{loudest(x):.2f} Hz, harmonics x n: " + " ".join(f"{h[k - 2] * k:.3f}" for k in (2, 3, 4, 5)))
+    saw = rms(x)
+    basic = rms(part(render(**{**one, "wtTable": 0, "wtPos": 2 / 3}), 0.5))
+    check("about as loud as the built-in saw", abs(db(saw / basic)) < 3, f"{db(saw / basic):+.1f} dB")
+    hi = part(render(100, table1=OUT / "t_saw.wav", **one), 0.5)
+    check("a high note has nothing between its harmonics (no aliasing)", off_harmonics_db(hi, hz_of(100)) < -45, f"{off_harmonics_db(hi, hz_of(100)):.1f} dB")
+    write_wav(OUT / "t_sine600.wav", 0.7 * np.sin(2 * np.pi * np.arange(600) / 600))   # a cycle of any length
+    x = part(render(table1=OUT / "t_sine600.wav", **one), 0.5)
+    h = max(at(x, A * k) / at(x, A) for k in (2, 3, 4, 5))
+    check("a single cycle of 600 samples (a sine) plays a pure sine", abs(cents(loudest(x), A)) < 1 and h < 0.003, f"{loudest(x):.2f} Hz, harmonics {h:.4f}")
+    # 64 frames of 2048: frame j is harmonic j // 8 + 1. The 8 frames picked (0, 9, 18 ... 63) are harmonics 1 to 8.
+    write_wav(OUT / "t_frames.wav", np.concatenate([0.6 * np.sin(2 * np.pi * (j // 8 + 1) * n / 2048) for j in range(64)]))
+    got = []
+    for k in range(8):
+        x = part(render(table1=OUT / "t_frames.wav", **{**one, "wtPos": k / 7}), 0.5)
+        got.append(float(round(loudest(x) / A, 2)))
+    check("64 frames of 2048: 8 evenly spaced ones become the table's frames", got == [1, 2, 3, 4, 5, 6, 7, 8], str(got))
+    x = part(render(table2=OUT / "t_saw.wav", **one), 0.5)
+    check("an empty imported table is silent", rms(x) == 0, f"{rms(x):.5f}")
+
+
 # A section's name on the command line runs only that section (e.g. engine_check.py sequencer).
-for section in (analog, pluck, fm, wavetable, inserts, two_threads, sequencer, notes, song, automation):
+for section in (analog, pluck, fm, wavetable, imported, sampler, inserts, two_threads, sequencer, notes, song, automation):
     if len(sys.argv) < 2 or section.__name__ in sys.argv[1:]:
         section()
 print("\nAll engine checks passed." if not failures else f"\n{len(failures)} FAILED: " + "; ".join(failures))

@@ -1,0 +1,139 @@
+// ---- the Sampler box (Mode: Sampler) ----
+// The board keeps 16 sounds (samples.h); a channel's patch picks one by slot (smpSlot). The box shows
+// the slot's sound as an outline with its Start, Loop from and End, and has Upload, Download and Clear.
+// MSG_SAMPLE_LIST tells every page what is in the slots.
+const samples = [];                            // by slot: {len, rate, name}, or undefined when empty
+let sampleRoom = 0;                            // samples a new sound may have
+const peaksOf = new Map();                     // "slot len name" -> Int8Array(1024): the outline, fetched once
+const smpBox = patchBoxes["Sampler"];
+const smpView = el("canvas", "smpView");
+const smpInfo = el("div", "smpInfo");
+const smpBar = el("div", "smpBar", `<button>Upload WAV…</button><button>Download</button><button>Clear</button>`);
+smpBox.insertBefore(smpView, smpBox.children[2]);
+smpBox.insertBefore(smpInfo, smpView);
+smpBox.appendChild(smpBar);
+const [smpUp, smpDown, smpClear] = smpBar.children;
+const smpSelect = smpBox.querySelector("select");
+
+function samplerOnList(d) {
+  samples.length = 0;
+  sampleRoom = d.getUint32(1, true);
+  for (let o = 5; o + 10 <= d.byteLength;) {
+    const slot = d.getUint8(o), len = d.getUint32(o + 1, true), rate = d.getUint32(o + 5, true), n = d.getUint8(o + 9);
+    samples[slot] = {len, rate, name: new TextDecoder().decode(new Uint8Array(d.buffer, o + 10, n))};
+    o += 10 + n;
+  }
+  [...smpSelect.options].forEach((opt, i) => opt.textContent = `${i + 1}: ${samples[i] ? samples[i].name : "(empty)"}`);
+  samplerDraw();
+}
+
+const slotNow = () => Math.round(state[CH][ID.smpSlot]);
+function samplerDraw() {
+  const slot = slotNow(), s = samples[slot];
+  smpDown.disabled = smpClear.disabled = !s;
+  smpInfo.textContent = s ? `${(s.len / s.rate).toFixed(2)} s at ${+(s.rate / 1000).toFixed(2)} kHz` +
+    `  ·  room for ${(sampleRoom / 44100).toFixed(0)} s more` : `Slot ${slot + 1} is empty: upload a WAV file into it`;
+  const w = smpView.clientWidth, h = smpView.clientHeight;
+  if (!w) return;
+  smpView.width = w * devicePixelRatio; smpView.height = h * devicePixelRatio;
+  const g = smpView.getContext("2d");
+  g.scale(devicePixelRatio, devicePixelRatio);
+  g.clearRect(0, 0, w, h);
+  if (!s) return;
+  const key = `${slot} ${s.len} ${s.name}`, pk = peaksOf.get(key);
+  if (!pk) {
+    peaksOf.set(key, null);                    // asked for: draw again once it is here
+    fetch(`/sample.peaks?slot=${slot + 1}`).then(r => r.ok ? r.arrayBuffer() : null)
+      .then(b => { if (b) { peaksOf.set(key, new Int8Array(b)); samplerDraw(); } else peaksOf.delete(key); })
+      .catch(() => peaksOf.delete(key));
+    return;
+  }
+  const st = state[CH], a = st[ID.smpStart], b = Math.max(st[ID.smpEnd], a), loop = st[ID.smpLoop] >= .5;
+  const css = getComputedStyle(document.body), accent = css.getPropertyValue("--accent") || "#4cf";
+  g.fillStyle = "rgba(128,128,128,.12)";
+  g.fillRect(a * w, 0, (b - a) * w, h);
+  g.fillStyle = css.color;
+  for (let x = 0; x < w; x++) {
+    const i = Math.min(511, Math.floor(x / w * 512)), lo = pk[2 * i], hi = pk[2 * i + 1];
+    const y0 = h / 2 - hi / 128 * h / 2, y1 = h / 2 - lo / 128 * h / 2;
+    g.globalAlpha = x / w >= a && x / w <= b ? 0.9 : 0.3;
+    g.fillRect(x, y0, 1, Math.max(1, y1 - y0));
+  }
+  g.globalAlpha = 1;
+  const line = (at, color) => { g.fillStyle = color; g.fillRect(Math.min(w - 2, at * w), 0, 2, h); };
+  line(a, accent); line(b, accent);
+  if (loop) line(a + (b - a) * st[ID.smpLoopAt], "#5ab4e8");
+}
+for (const id of [ID.smpSlot, ID.smpStart, ID.smpEnd, ID.smpLoop, ID.smpLoopAt]) widgets[id].push({ch: null, show: () => samplerDraw()});
+new ResizeObserver(() => samplerDraw()).observe(smpView);
+
+smpUp.onclick = () => pickFile(".wav,audio/wav,audio/x-wav", async f => {
+  const slot = slotNow(), n = nameFrom(f.name);
+  if (samples[slot] && !confirm(`Slot ${slot + 1} holds "${samples[slot].name}". Put "${n}" there instead?`)) return;
+  smpUp.disabled = true;
+  notice(`Sending "${n}" to the synth… (the sound pauses while it is saved)`);
+  try {
+    const form = new FormData();
+    form.append("file", f, f.name);
+    const r = await fetch(`/sample?slot=${slot + 1}&name=${encodeURIComponent(n)}`, {method: "POST", body: form});
+    if (!r.ok) throw Error(await r.text());
+    notice(`"${n}" is in slot ${slot + 1}`);
+  } catch (e) { notice(e.message || "The upload failed", true); }
+  smpUp.disabled = false;
+});
+smpDown.onclick = () => { const s = samples[slotNow()]; if (s) download(`/sample.wav?slot=${slotNow() + 1}`, s.name + ".wav"); };
+smpClear.onclick = async () => {
+  const slot = slotNow(), s = samples[slot];
+  if (!s || !confirm(`Remove "${s.name}" from slot ${slot + 1}? Every patch that plays slot ${slot + 1} goes silent.`)) return;
+  const r = await fetch(`/sample.clear?slot=${slot + 1}`, {method: "POST"});
+  if (!r.ok) notice(await r.text(), true);
+};
+
+// ---- imported wavetables (the Wavetable box) ----
+// The Table list ends with User 1 to User 4, made from WAV files: one cycle, or cycles of 2048 samples
+// (Serum-style). Import puts a file into the selected user table, or into the first empty one when a
+// built-in table is selected, and selects it. MSG_TABLE_LIST names them.
+const USER0 = PARAMS[ID.wtTable].choices.indexOf("User 1");
+const tableNames = [];
+const wtBox = patchBoxes["Wavetable"], wtSelect = wtBox.querySelector("select");
+const wtBar = el("div", "smpBar", `<button>Import WAV…</button><button>Clear</button>`);
+wtBox.appendChild(wtBar);
+const [wtImport, wtClear] = wtBar.children;
+function tablesOnList(d) {
+  tableNames.length = 0;
+  for (let o = 1; o + 2 <= d.byteLength;) {
+    const n = d.getUint8(o + 1);
+    tableNames[d.getUint8(o)] = new TextDecoder().decode(new Uint8Array(d.buffer, o + 2, n));
+    o += 2 + n;
+  }
+  for (let u = 0; u < 4; u++) wtSelect.options[USER0 + u].textContent = `User ${u + 1}: ${tableNames[u] || "(empty)"}`;
+  tablesShow();
+}
+const userNow = () => Math.round(state[CH][ID.wtTable]) - USER0;   // 0..3, or below 0 for a built-in table
+function tablesShow() {
+  const u = userNow();
+  wtClear.disabled = !(u >= 0 && tableNames[u]);
+  const into = u >= 0 ? u : Math.max(0, [0, 1, 2, 3].findIndex(i => !tableNames[i]));
+  wtImport.textContent = `Import WAV into User ${into + 1}…`;
+}
+widgets[ID.wtTable].push({ch: null, show: () => tablesShow()});
+wtImport.onclick = () => pickFile(".wav,audio/wav,audio/x-wav", async f => {
+  const u = userNow() >= 0 ? userNow() : Math.max(0, [0, 1, 2, 3].findIndex(i => !tableNames[i])), n = nameFrom(f.name);
+  if (tableNames[u] && !confirm(`User ${u + 1} holds "${tableNames[u]}". Put "${n}" there instead?`)) return;
+  wtImport.disabled = true;
+  try {
+    const form = new FormData();
+    form.append("file", f, f.name);
+    const r = await fetch(`/table?n=${u + 1}&name=${encodeURIComponent(n)}`, {method: "POST", body: form});
+    if (!r.ok) throw Error(await r.text());
+    setParam(CH, ID.wtTable, USER0 + u);
+    notice(`"${n}" is now the table User ${u + 1}`);
+  } catch (e) { notice(e.message || "The upload failed", true); }
+  wtImport.disabled = false;
+});
+wtClear.onclick = async () => {
+  const u = userNow();
+  if (u < 0 || !tableNames[u] || !confirm(`Empty the table User ${u + 1} ("${tableNames[u]}")? Patches that use it go silent.`)) return;
+  const r = await fetch(`/table.clear?n=${u + 1}`, {method: "POST"});
+  if (!r.ok) notice(await r.text(), true);
+};

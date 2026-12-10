@@ -467,6 +467,7 @@ ENGINE_HOT void Engine::renderVoice(Voice &v, float *out) {
   if (v.mode != c.mode) v.stage = CHOKE;
   if (v.mode == MODE_FM) fmSource(v, c, base, mod, tmp);
   else if (v.mode == MODE_PLUCK) pluckSource(v, c, base, tmp);
+  else if (v.mode == MODE_SAMPLER) samplerSource(v, c, base, tmp);
   else analogSource(v, c, base, mod, tmp);
 
   // Filter: cutoff knob + envelope + key tracking + matrix, looked up as g = tan(pi f / sr).
@@ -505,6 +506,11 @@ ENGINE_HOT void Engine::renderVoice(Voice &v, float *out) {
       break;
     case BAND: filterToChannel<BAND>(tmp, out, v.ic1, v.ic2, from, d, k, gain, dg); break;
     case HIGH: filterToChannel<HIGH>(tmp, out, v.ic1, v.ic2, from, d, k, gain, dg); break;
+    case FILTER_OFF: {
+      float g = gain;
+      for (int i = 0; i < BLOCK; i++) { g += dg; out[i] += tmp[i] * g; }
+      break;
+    }
     default: filterToChannel<LP12>(tmp, out, v.ic1, v.ic2, from, d, k, gain, dg); break;
   }
 }

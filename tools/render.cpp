@@ -26,6 +26,8 @@
 // ticks) and "point tick value" lines after it add its points (value 0..1); "aclip track start length
 // N [offset]" puts it on the playlist. watch=NAME (watch_ch=1) prints "watch pos8 target now" for that
 // parameter after every 64 samples.
+// The Sampler: sample=FILE.wav puts that WAV file in sample slot 1 (sample3=FILE in slot 3, and so on).
+// Imported wavetables: table1=FILE.wav (to table4) makes User 1 from a WAV file (see loadTable).
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -40,6 +42,8 @@
 #include "../src/engine/params.cpp"
 #include "../src/engine/song.cpp"
 #include "../src/engine/wavetables.cpp"
+#include "../src/engine/sampler.cpp"
+#include "../src/engine/wav.cpp"
 
 static Engine engine;
 
@@ -126,6 +130,35 @@ static void writeWav(const char *path, const std::vector<int16_t> &pcm, int sr) 
   fclose(f);
 }
 
+// Reads a WAV file into a sample slot (0..15).
+static bool loadSample(int slot, const char *path) {
+  FILE *f = fopen(path, "rb");
+  if (!f) { fprintf(stderr, "cannot open %s\n", path); return false; }
+  std::vector<uint8_t> file;
+  uint8_t buf[65536];
+  size_t n;
+  while ((n = fread(buf, 1, sizeof buf, f)) > 0) file.insert(file.end(), buf, buf + n);
+  fclose(f);
+  WavInfo w;
+  const char *why = "";
+  if (!wavParse(file.data(), file.size(), file.size(), w, &why)) { fprintf(stderr, "%s: %s\n", path, why); return false; }
+  int16_t *data = (int16_t *)engineBigAlloc(w.frames * 2);
+  wavDecode(file.data() + w.dataAt, w.frames, w, data);
+  engine.setSample(slot, data, w.frames, (float)w.rate);
+  return true;
+}
+
+// Reads a WAV file into an imported wavetable (0..3): one cycle (up to 4096 samples), or cycles of 2048.
+static bool loadTable(int user, const char *path) {
+  if (!loadSample(Engine::SAMPLE_SLOTS - 1, path)) return false;   // read it as a sample, then take it from there
+  const Engine::Sample *s = engine.sample(Engine::SAMPLE_SLOTS - 1);
+  const int len = s->len % 2048 == 0 ? 2048 : (int)s->len, count = (int)s->len / len;
+  if (len > 4096) { fprintf(stderr, "%s: not one cycle, or cycles of 2048 samples\n", path); return false; }
+  engine.importTable(user, s->data, count, len);
+  engine.setSample(Engine::SAMPLE_SLOTS - 1, nullptr, 0, 0);
+  return true;
+}
+
 int main(int argc, char **argv) {
   const int SR = 44100, CHUNK = 64;
   const char *path = "out.wav";
@@ -141,6 +174,16 @@ int main(int argc, char **argv) {
     char name[32]; float value;
     if (!strncmp(argv[i], "pattern=", 8)) { patternFile = argv[i] + 8; continue; }
     if (!strncmp(argv[i], "edit=", 5)) { editFile = argv[i] + 5; continue; }
+    if (!strncmp(argv[i], "table", 5) && argv[i][5] >= '1' && argv[i][5] <= '4' && argv[i][6] == '=') {   // tableN=FILE
+      if (!loadTable(argv[i][5] - '1', argv[i] + 7)) return 1;
+      continue;
+    }
+    if (!strncmp(argv[i], "sample", 6) && strchr(argv[i], '=')) {     // sample=FILE or sampleN=FILE
+      const int slot = argv[i][6] == '=' ? 1 : atoi(argv[i] + 6);
+      if (slot < 1 || slot > Engine::SAMPLE_SLOTS) { fprintf(stderr, "no sample slot %d\n", slot); return 1; }
+      if (!loadSample(slot - 1, strchr(argv[i], '=') + 1)) return 1;
+      continue;
+    }
     if (!strncmp(argv[i], "watch=", 6)) {
       watchId = paramByName(argv[i] + 6);
       if (watchId < 0) { fprintf(stderr, "unknown parameter %s\n", argv[i] + 6); return 1; }

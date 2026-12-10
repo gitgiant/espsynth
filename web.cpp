@@ -8,6 +8,7 @@
 #include "page_gz.h"   // made by tools/build.py from web/
 #include "secrets.h"
 #include "store.h"
+#include "samples.h"
 
 static WebServer http(80);
 static WebSocketsServer ws(81);
@@ -87,6 +88,15 @@ static void sendSongList(int client) {
 }
 
 void webSendLists() { sendPatchList(-1); sendSongList(-1); }
+
+static void sendSampleList(int client) {
+  static uint8_t msg[5 + Engine::SAMPLE_SLOTS * 34];
+  size_t n = samplesList(msg, sizeof(msg));
+  if (client < 0) ws.broadcastBIN(msg, n); else ws.sendBIN(client, msg, n);
+  n = tablesList(msg, sizeof(msg));
+  if (client < 0) ws.broadcastBIN(msg, n); else ws.sendBIN(client, msg, n);
+}
+void webSendSampleList() { sendSampleList(-1); }
 
 // One pattern's notes, in parts of at most 200 (2 KB each), to one page or to all (client = -1).
 static void sendPattern(int client, int pattern) {
@@ -172,6 +182,7 @@ static void sendState(uint8_t client) {
   for (int ch = 0; ch < CHANNELS; ch++) sendChannel(client, ch);
   sendPatchList(client);
   sendSongList(client);
+  sendSampleList(client);
   for (int p = 0; p < Song::PATTERNS; p++) sendPattern(client, p);
   sendPlaylist(client);
   for (int i = 0; i < Song::AUTOS; i++) if (engine.song.getAuto(i).count) sendAuto(client, i);
@@ -458,6 +469,7 @@ void webStart() {
   http.on("/update", HTTP_POST, onUpdateDone, onUpdateChunk);
 #endif
   webFilesStart(http);
+  samplesStart(http);
   http.begin();
   ws.begin();
   ws.onEvent(onWs);

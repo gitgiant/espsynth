@@ -1,10 +1,10 @@
 // The synth's page. PARAMS (the parameter table) is put in front of this file by
 // tools/build.py, straight from src/engine/param_list.h. Messages mirror protocol.h.
 // The page's script is this file, then the piano roll (roll.js, roll_tools.js, roll_view.js, roll_pointer.js), the playlist (playlist.js, playlist_view.js, auto.js), the Song tab (midifile.js, files.js), then start.js (the order is in tools/build.py).
-const PROTOCOL = 8;
+const PROTOCOL = 9;
 const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12, SONG_SAVE:0x13, SONG_LOAD:0x14, SONG_DELETE:0x15, SONG_NEW:0x16, AUTO:0x25,
              SEQ_EDIT:0x20, SEQ_LENGTH:0x21, TRANSPORT:0x22, PL_EDIT:0x23, PL_MUTE:0x24,
-             HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, PATTERN:0x84, PLAYLIST:0x85, SONG_LIST:0x86, METER:0x90, SCOPE_DATA:0x91, PLAYHEAD:0x92};
+             HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, PATTERN:0x84, PLAYLIST:0x85, SONG_LIST:0x86, SAMPLE_LIST:0x87, TABLE_LIST:0x88, METER:0x90, SCOPE_DATA:0x91, PLAYHEAD:0x92};
 const CHANNELS = 8;
 let CH = 0;                                    // the channel being played and edited
 const ID = {};                                 // parameter name -> number
@@ -123,6 +123,8 @@ function connect() {
       }
       case MSG.PATCH_LIST: showPatchList(d.byteLength > 1 ? textFrom(d, 1).split("\n") : []); break;
       case MSG.SONG_LIST: filesOnSongList(d); break;
+      case MSG.SAMPLE_LIST: samplerOnList(d); break;
+      case MSG.TABLE_LIST: tablesOnList(d); break;
       case MSG.NOTICE: notice(textFrom(d, 2), d.getUint8(1) === 1); break;
       case MSG.METER: onMeter(d); break;
       case MSG.PATTERN: rollOnPattern(d); break;
@@ -165,6 +167,8 @@ function notice(text, warn = false) {
 }
 
 // ---- controls, built from the parameter table ----
+const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const keyName = k => NAMES[k % 12] + (Math.floor(k / 12) - 1);   // MIDI key 60 is C4
 function realValue(p, v) { return p.curve === "EXP" ? p.lo * Math.pow(p.hi / p.lo, v) : p.lo + (p.hi - p.lo) * v; }
 function valueText(p, v) {
   const x = realValue(p, v);
@@ -172,6 +176,7 @@ function valueText(p, v) {
   if (p.unit === "s") return x < 1 ? Math.round(x * 1000) + " ms" : x.toFixed(2) + " s";
   if (p.unit === "Hz") return x < 10 ? x.toFixed(2) + " Hz" : x < 1000 ? Math.round(x) + " Hz" : (x / 1000).toFixed(1) + " kHz";
   if (p.unit === "st") return (x > 0 ? "+" : "") + Math.round(x) + " st";
+  if (p.unit === "key") return keyName(Math.round(x));
   if (p.unit === "%") return Math.round(x) + "%";
   if (p.unit === "x") return "x " + x.toFixed(3);
   if (p.unit === "dB") return (x > 0.05 ? "+" : "") + x.toFixed(1) + " dB";
@@ -206,7 +211,7 @@ function setParam(ch, id, v) {                 // a change made here: show it, t
 // Wires a slider to a parameter. Double-click puts it back to its default.
 function bindSlider(input, out, id, ch) {
   const p = PARAMS[id], at = () => ch === null ? CH : ch;
-  input.min = 0; input.max = 1; input.step = p.unit === "st" ? 1 / (p.hi - p.lo) : 0.001;   // "st": whole semitones
+  input.min = 0; input.max = 1; input.step = p.unit === "st" || p.unit === "key" ? 1 / (p.hi - p.lo) : 0.001;   // whole semitones
   input.oninput = () => setParam(at(), id, +input.value);
   input.ondblclick = () => setParam(at(), id, p.def);
   widgets[id].push({ch, show: v => { if (+input.value !== v) input.value = v; if (out) out.textContent = valueText(p, v); input.title = p.label + " " + valueText(p, v); }});
@@ -256,7 +261,7 @@ function addControl(parent, boxes, id, ch) {
 // pages of boxes. A group that is not listed lands on the first of those.
 const PAGES = {
   "Oscillators": ["Voice", "Wavetable", "Oscillator 1", "Oscillator 2", "Oscillator 3", "Mix", "Unison", "FM", "Operator 1", "Operator 2",
-                  "Operator 3", "Operator 4", "Pluck"],
+                  "Operator 3", "Operator 4", "Pluck", "Sampler"],
   "Filter and amp": ["Filter", "Filter envelope", "Amp envelope"],
   "Modulation": ["LFO 1", "LFO 2", "Mod envelope 1", "Mod envelope 2", "Mod matrix"],
 };
@@ -298,15 +303,17 @@ addMatrix(pageOf("Mod matrix"));
 // Semitone and Fine tune it, so those three stay. Wavetable oscillators have no wave of their own.
 const OSC_BOXES = ["Oscillator 1", "Oscillator 2", "Oscillator 3"];
 const MODE_BOXES = [[...OSC_BOXES, "Mix", "Unison"], ["FM", "Operator 1", "Operator 2", "Operator 3", "Operator 4"],
-                    ["Pluck", "Oscillator 1"], ["Wavetable", ...OSC_BOXES, "Mix", "Unison"]];
-const UNUSED = [[], [], ["o1Wave", "o1Width", "o1Level"], ["o1Wave", "o1Width", "o2Wave", "o2Width", "o2Sync", "o3Wave", "o3Width"]];
+                    ["Pluck", "Oscillator 1"], ["Wavetable", ...OSC_BOXES, "Mix", "Unison"], ["Sampler", "Oscillator 1"]];
+const UNUSED = [[], [], ["o1Wave", "o1Width", "o1Level"], ["o1Wave", "o1Width", "o2Wave", "o2Width", "o2Sync", "o3Wave", "o3Width"],
+                ["o1Wave", "o1Width", "o1Level"]];
 function showMode(mode) {
   mode = Math.round(mode);
   for (const group of new Set(MODE_BOXES.flat())) patchBoxes[group].hidden = !MODE_BOXES[mode].includes(group);
-  patchBoxes["Oscillator 1"].firstChild.textContent = mode === 2 ? "Tuning" : "Oscillator 1";
+  patchBoxes["Oscillator 1"].firstChild.textContent = mode === 2 || mode === 4 ? "Tuning" : "Oscillator 1";
   for (const group of OSC_BOXES)
     for (const row of patchBoxes[group].children) if (row.dataset.param) row.hidden = UNUSED[mode].includes(row.dataset.param);
 }
+patchBoxes["Voice"].after(patchBoxes["Sampler"]);
 patchBoxes["Voice"].after(patchBoxes["Wavetable"]);     // the table comes before the oscillators that play it
 widgets[ID.mode].push({ch: null, show: showMode});
 selectPage("Patch");

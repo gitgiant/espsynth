@@ -162,6 +162,8 @@ ENGINE_HOT void Engine::helperWork() { workVoices(helpBuf, helpUsed, helpTicks, 
 void Engine::releaseNote(int ch, int note) {
   for (auto &v : voices) {
     if (!v.active || (ch != 255 && v.ch != ch) || (note != 255 && v.note != note)) continue;
+    // A sample set to play to the end ignores its key coming up (unless it loops: it would never end).
+    if (note != 255 && v.mode == MODE_SAMPLER && cc[v.ch].smpToEnd && !cc[v.ch].smpLoop) continue;
     if (v.stage != CHOKE) v.stage = RELEASE;
     v.fStage = v.mStage[0] = v.mStage[1] = RELEASE;
     for (uint8_t &stage : v.fmStage) stage = RELEASE;

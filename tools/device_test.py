@@ -19,6 +19,7 @@ from dt_sound import sound_checks
 from dt_seq import sequencer_checks, playlist_checks, seq_soak
 from dt_auto import automation_checks
 from dt_files import song_file_checks
+from dt_sampler import sampler_checks
 
 
 async def main():
@@ -50,8 +51,8 @@ async def main():
     print("        channel 1:", states[0])
     print("        saved patches:", patches)
     before = states
-    if ONLY == "files":
-        await song_file_checks(a, b)
+    if ONLY in ("files", "samples"):
+        await (song_file_checks(a, b) if ONLY == "files" else sampler_checks(a, b, before))
         print("\nAll checks passed." if not failures else f"\n{len(failures)} FAILED: " + "; ".join(failures))
         sys.exit(1 if failures else 0)
 
@@ -112,6 +113,7 @@ async def main():
     await playlist_checks(a, b, before)
     await automation_checks(a, b, before)
     await song_file_checks(a, b)
+    await sampler_checks(a, b, before)
 
     print("Sound (measured from snapshots of the output, on channel 8)")
     await sound_checks(a)

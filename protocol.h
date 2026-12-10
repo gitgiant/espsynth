@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 
-const uint8_t PROTOCOL_VERSION = 8;
+const uint8_t PROTOCOL_VERSION = 9;
 
 enum : uint8_t {
   // page -> board
@@ -56,6 +56,11 @@ enum : uint8_t {
   MSG_PATCH_LIST   = 0x82,  // the saved patch names, separated by '\n'    (on connect and when it changes)
   MSG_SONG_LIST    = 0x86,  // the current song's name ("" if none), then the saved song names, all separated
                             //   by '\n'   (on connect and when either changes)
+  MSG_SAMPLE_LIST  = 0x87,  // uint32 room (samples a new sound may have), then for each slot with a sound:
+                            //   uint8 slot (0..15), uint32 length (samples), uint32 sample rate, uint8 name
+                            //   length, the name   (on connect and when a slot changes; see samples.h)
+  MSG_TABLE_LIST   = 0x88,  // for each imported wavetable that is not empty: uint8 table (0..3 = User 1..4),
+                            //   uint8 name length, the name   (with MSG_SAMPLE_LIST)
   MSG_NOTICE       = 0x83,  // 0 = info or 1 = problem, then a line of text to show the user
   MSG_PLAYLIST     = 0x85,  // flags (as MSG_PATTERN), uint16 muted tracks, then clips. On connect, in parts of at
                             //   most 200 clips; again after an edit the board refused.

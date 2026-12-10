@@ -69,6 +69,24 @@ class Engine {
   void seqStop();
   void seqPattern(int pattern);                // the pattern to play; while playing it switches at once, same position
   bool playing() const { return isPlaying.load(std::memory_order_relaxed); }
+
+  // Samples for the Sampler mode (sampler.cpp): 16 slots, each a sound in 16-bit mono at its own
+  // sample rate. setSample gives `data` (from engineBigAlloc, `len` samples) to the engine, which
+  // frees it when the slot is replaced or emptied (data nullptr). Notes playing the old sound stop.
+  // Control thread; it waits a block or two for the audio thread to let go of the old sound.
+  static const int SAMPLE_SLOTS = 16;
+  struct Sample { int16_t *data; uint32_t len; float rate; };
+  void setSample(int slot, int16_t *data, uint32_t len, float rate);
+  const Sample *sample(int slot) const;
+  // Imported wavetables: the Wavetable mode's tables User 1 to User 4 (`user` 0..3; see wavetables.h).
+  // importTable builds one from `count` single cycles of `len` samples (2..4096) one after another;
+  // clearTable empties it. Control thread; takes a moment (about 0.1 s on the board). A note
+  // playing the table while it changes may click.
+  void importTable(int user, const int16_t *cycles, int count, int len);
+  void clearTable(int user);
+  // A user table's frames (WT_FRAMES * WT_FRAME_LEN samples) and their gains (WT_FRAMES), to save and load.
+  int16_t *tableData(int user) { return wtBuf + (WT_BUILT_IN + user) * WT_FRAMES * WT_FRAME_LEN; }
+  float *tableGains(int user) { return wtGain + (WT_BUILT_IN + user) * WT_FRAMES; }
   // Parameters moved by automation clips since the last call: a bit per parameter id, in words of 32
   // (word `w` holds ids 32w..32w+31), for channel `ch` (globals on channel 0). For the pages' knobs.
   uint32_t takeAutoMarks(int ch, int w) { return autoMarks[ch][w].exchange(0, std::memory_order_relaxed); }
@@ -143,6 +161,11 @@ class Engine {
     float ksIn1 = 0, ksOut1 = 0, ksPrev = 0, ksPick = 0, ksKeep = 0;
     float wtPos = 0;                            // Wavetable: the position when the last block ended, 0..7
     float ksMean = 0, ksTone = 1;               // the pick noise's average (left out), and the pick filter it was worked out for
+    // Sampler: the sound the note started with (it stops if its slot changes), and where it is
+    // playing, in samples, 32.32 fixed point.
+    const Sample *smp = nullptr;
+    uint8_t smpSlot = 0;
+    uint64_t smpPos = 0;
     uint32_t started = 0;
   };
   struct Event { uint8_t type, ch, a, b; };
@@ -164,6 +187,10 @@ class Engine {
     uint8_t wtTable;
     float wtPos;                               // the Position knob in frames, 0..7
     float plDecay, plDamp, plTone, plGain;     // seconds to fade; loop damping 0..0.5; pick filter and its make-up gain
+    uint8_t smpSlot, smpLoop, smpToEnd;
+    float smpStart, smpEnd, smpLoopAt;         // knob positions 0..1
+    float smpRoot;                             // the root key's cycles per sample (as Voice::inc)
+    float smpScale;                            // the sample's step at the root key, per Hz of its rate
     uint8_t cost;                              // what one voice of this channel costs (see OSC_BUDGET)
     uint8_t slots;                             // matrix slots in use
     struct { uint8_t src, dst; float amt; } slot[SLOTS];
@@ -229,6 +256,7 @@ class Engine {
   void analogSource(Voice &v, const ChanCoefs &c, float base, const float *mod, float *tmp);
   void fmSource(Voice &v, const ChanCoefs &c, float base, const float *mod, float *tmp);
   void pluckSource(Voice &v, const ChanCoefs &c, float base, float *tmp);
+  void samplerSource(Voice &v, const ChanCoefs &c, float base, float *tmp);
   float lfoStep(int wave, uint32_t &phase, uint32_t inc, float &held, uint32_t &random);
   float randomUnit() { rng = rng * 1664525u + 1013904223u; return (float)(int32_t)rng * (1.0f / 2147483648.0f); }
   void updateMixer();
@@ -323,6 +351,7 @@ class Engine {
   float *ksBuf = nullptr;                      // every voice's string, allocated in init
   int16_t *wtBuf = nullptr;                    // the wavetables (see wavetables.h), allocated and worked out in init
   float wtGain[WT_TABLES * WT_FRAMES];
+  std::atomic<Sample *> smp[SAMPLE_SLOTS] = {};   // the Sampler's sounds (setSample)
   int echoPos = 0;
 
   float combBuf[8][1617], apBuf[4][556], combStore[8];

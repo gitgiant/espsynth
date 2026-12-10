@@ -17,6 +17,7 @@ Needs Chrome and: pip install websockets
 import asyncio, base64, json, os, shutil, subprocess, sys, tempfile, urllib.request
 from pathlib import Path
 from pc_files import midi_files
+from pc_sampler import sampler_box
 sys.stdout.reconfigure(encoding="utf-8")   # the page's texts have arrows
 import websockets
 
@@ -101,7 +102,9 @@ async def look(tab, size):
     await tab.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=2 if mobile else 1, mobile=mobile)
     await tab.call("Emulation.setTouchEmulationEnabled", enabled=mobile)
     await tab.call("Page.navigate", url=f"http://{HOST}/")
-    check(f"{size}: page connects and shows the meter", await tab.wait("document.getElementById('meter')?.textContent.startsWith('CPU')"))
+    if not await tab.wait("document.getElementById('meter')?.textContent.startsWith('CPU')"):
+        sys.exit(f"{size}: the page did not connect. Script errors: {tab.errors[:3]}")
+    check(f"{size}: page connects and shows the meter", True)
     pages = await tab.js("Object.keys(pageEls)")
     for i, name in enumerate(pages):
         await tab.js(f"pageButtons[{json.dumps(name)}].click()")
@@ -582,6 +585,7 @@ async def main():
             await tab.call("Runtime.enable")
             await look(tab, "wide")
             await drive(tab)
+            await sampler_box(tab, check)
             await roll(tab)
             await playlist(tab)
             await automation(tab)

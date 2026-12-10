@@ -24,6 +24,7 @@
 #include "audio.h"
 #include "midi.h"
 #include "store.h"
+#include "samples.h"
 #include "web.h"
 #include "secrets.h"
 
@@ -63,6 +64,7 @@ void setup() {
   Serial.printf("\nESP32 Synth. PSRAM: %u KB, flash: %u MB\n",
                 (unsigned)(ESP.getPsramSize() / 1024), (unsigned)(ESP.getFlashChipSize() >> 20));
   storeStart();   // loads the saved settings
+  samplesLoad();  // and the Sampler's sounds
 
   WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
     Serial.printf("\nWi-Fi disconnected, reason %d\n", info.wifi_sta_disconnected.reason);

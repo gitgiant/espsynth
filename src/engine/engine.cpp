@@ -210,6 +210,11 @@ Engine::Voice *Engine::startNote(uint8_t ch, uint8_t note, uint8_t velocity, flo
     v->ksMean = sum / v->ksFill;
     v->ksTone = c.plTone;
   }
+  if (v->mode == MODE_SAMPLER) {
+    v->smpSlot = c.smpSlot;
+    v->smp = smp[c.smpSlot].load(std::memory_order_acquire);
+    v->smpPos = v->smp ? (uint64_t)(uint32_t)(c.smpStart * (v->smp->len - 1)) << 32 : 0;
+  }
   v->started = ++noteCounter;
   return v;
 }
@@ -370,6 +375,11 @@ void Engine::updateChannel(int ch, bool steps) {
       env(c.fmEnv[o], first + F_ATTACK);
     }
     c.wtTable = (uint8_t)p[P_wtTable] % WT_TABLES;
+    c.smpSlot = (uint8_t)p[P_smpSlot] % SAMPLE_SLOTS;
+    c.smpLoop = p[P_smpLoop] >= 0.5f;
+    c.smpToEnd = p[P_smpPlay] >= 0.5f;
+    c.smpStart = p[P_smpStart]; c.smpEnd = p[P_smpEnd]; c.smpLoopAt = p[P_smpLoopAt];
+    c.smpRoot = incA4 * powf(2.0f, (roundf(paramReal(P_smpRoot, p[P_smpRoot])) - 69.0f) / 12.0f);
     if (c.plDecaySeen != p[P_plDecay]) { c.plDecaySeen = p[P_plDecay]; c.plDecay = paramReal(P_plDecay, p[P_plDecay]); }
     c.plTone = 0.02f + 0.98f * p[P_plTone] * p[P_plTone];
     c.plGain = 1.2f * sqrtf((2.0f - c.plTone) / c.plTone);        // the filtered noise is quieter: turn it back up
@@ -430,6 +440,8 @@ void Engine::updateChannel(int ch, bool steps) {
   }
   if (c.mode == MODE_FM) cost = 2 + 2 * ops;
   else if (c.mode == MODE_PLUCK) cost = 4;
+  else if (c.mode == MODE_SAMPLER) cost = 3;
+  c.smpScale = c.ratio[0] / (c.smpRoot * sr);
   c.cost = (uint8_t)cost;
 
   // Filter. The cutoff is kept as a position in gTab (16 steps per octave), so that the

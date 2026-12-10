@@ -119,10 +119,65 @@ static void harmonics(int table, int frame, float *a, float *b) {
   }
 }
 
+// One frame from its harmonics (a: sine parts, b: cosine parts, 1..H): its 9 levels, and its gain.
+static void buildFrame(const float *a, const float *b, int16_t *out, float &gain, const int16_t *sine, float unit, float *acc) {
+  // Stored at a size that cannot overflow whatever the harmonics add up to; the frame's
+  // gain then brings it to the average power of a saw, so that all frames are about as
+  // loud. A spiky wave (a thin pulse) would need tall peaks for that: its peaks stop at
+  // twice a saw's and it stays a little quieter.
+  float bound = 1e-9f, power = 1e-12f;
+  for (int h = 1; h <= H; h++) { bound += fabsf(a[h]) + fabsf(b[h]); power += 0.5f * (a[h] * a[h] + b[h] * b[h]); }
+  const float scale = 32000.0f / bound * unit;
+  for (int i = 0; i < N; i++) acc[i] = 0;
+  for (int level = 0, done = 0; level < WT_LEVELS; level++) {
+    for (int h = done + 1; h <= (1 << level); h++) {      // add the harmonics this level has more than the last
+      const float sa = a[h] * scale, sb = b[h] * scale;
+      if (sa == 0 && sb == 0) continue;
+      for (int i = 0, at = 0; i < N; i++, at += h) acc[i] += sa * sine[at & (N - 1)] + sb * sine[(at + N / 4) & (N - 1)];
+    }
+    done = 1 << level;
+    const int bits = wtLevelBits(level), len = 1 << bits, step = N >> bits;
+    int16_t *dst = out + WT_LEVEL_AT[level];
+    for (int i = 0; i < len; i++) dst[i] = (int16_t)lrintf(acc[i * step]);
+    dst[len] = dst[0];
+  }
+  float peak = 1e-9f;
+  for (int i = 0; i < N; i++) if (fabsf(acc[i]) > peak) peak = fabsf(acc[i]);
+  const float byPeak = 2.0f / peak, byPower = 0.58f / (sqrtf(power) * 32000.0f / bound);
+  gain = power < 1e-9f ? 0.0f : byPeak < byPower ? byPeak : byPower;   // (an all-silent frame stays silent)
+}
+
+void wavetableImport(int16_t *table, float *gains, const int16_t *cycles, int count, int len, const int16_t *sine, float sineAmp, float *work) {
+  float *a = work, *b = work + (H + 1), *acc = work + 2 * (H + 1);
+  const float unit = 1.0f / sineAmp;
+  const int top = len / 2 < H ? len / 2 : H;               // no harmonic above half the cycle's samples
+  for (int frame = 0; frame < WT_FRAMES; frame++) {
+    const int16_t *x = cycles + (size_t)len * (count > 1 ? (frame * (count - 1) + (WT_FRAMES - 1) / 2) / (WT_FRAMES - 1) : 0);
+    for (int h = 0; h <= H; h++) a[h] = b[h] = 0;
+    // The cycle's harmonics: for each, add up the samples times a sine and a cosine of it. The phase
+    // runs in 32-bit fixed point, so a cycle of any length reads the 1024-sample sine.
+    for (int h = 1; h <= top; h++) {
+      const uint32_t inc = (uint32_t)(((uint64_t)h << 32) / len);
+      float s = 0, c = 0;
+      uint32_t ph = 0;
+      for (int i = 0; i < len; i++, ph += inc) {
+        const int at = ph >> 22;
+        s += x[i] * (float)sine[at];
+        c += x[i] * (float)sine[(at + N / 4) & (N - 1)];
+      }
+      a[h] = s * unit * (2.0f / len) * (1.0f / 32768.0f);
+      b[h] = c * unit * (2.0f / len) * (1.0f / 32768.0f);
+    }
+    buildFrame(a, b, table + frame * WT_FRAME_LEN, gains[frame], sine, unit, acc);
+  }
+}
+
 void wavetableBuild(int16_t *tables, float *gains, const int16_t *sine, float sineAmp, float *work) {
   float *a = work, *b = work + (H + 1), *acc = work + 2 * (H + 1), *wave = acc + N;   // 257 + 257 + 1024 + 1024 floats
   const float unit = 1.0f / sineAmp;
-  for (int table = 0; table < WT_TABLES; table++) {
+  for (int i = WT_BUILT_IN * WT_FRAMES * WT_FRAME_LEN; i < WT_SAMPLES; i++) tables[i] = 0;   // imported tables start empty
+  for (int i = WT_BUILT_IN * WT_FRAMES; i < WT_TABLES * WT_FRAMES; i++) gains[i] = 0;
+  for (int table = 0; table < WT_BUILT_IN; table++) {
     for (int frame = 0; frame < WT_FRAMES; frame++) {
       for (int h = 0; h <= H; h++) a[h] = b[h] = 0;
       float probe;
@@ -143,31 +198,7 @@ void wavetableBuild(int16_t *tables, float *gains, const int16_t *sine, float si
       } else {
         harmonics(table, frame, a, b);
       }
-      // Stored at a size that cannot overflow whatever the harmonics add up to; the frame's
-      // gain then brings it to the average power of a saw, so that all frames are about as
-      // loud. A spiky wave (a thin pulse) would need tall peaks for that: its peaks stop at
-      // twice a saw's and it stays a little quieter.
-      float bound = 1e-9f, power = 1e-12f;
-      for (int h = 1; h <= H; h++) { bound += fabsf(a[h]) + fabsf(b[h]); power += 0.5f * (a[h] * a[h] + b[h] * b[h]); }
-      const float scale = 32000.0f / bound * unit;
-      int16_t *out = tables + (table * WT_FRAMES + frame) * WT_FRAME_LEN;
-      for (int i = 0; i < N; i++) acc[i] = 0;
-      for (int level = 0, done = 0; level < WT_LEVELS; level++) {
-        for (int h = done + 1; h <= (1 << level); h++) {      // add the harmonics this level has more than the last
-          const float sa = a[h] * scale, sb = b[h] * scale;
-          if (sa == 0 && sb == 0) continue;
-          for (int i = 0, at = 0; i < N; i++, at += h) acc[i] += sa * sine[at & (N - 1)] + sb * sine[(at + N / 4) & (N - 1)];
-        }
-        done = 1 << level;
-        const int bits = wtLevelBits(level), len = 1 << bits, step = N >> bits;
-        int16_t *dst = out + WT_LEVEL_AT[level];
-        for (int i = 0; i < len; i++) dst[i] = (int16_t)lrintf(acc[i * step]);
-        dst[len] = dst[0];
-      }
-      float peak = 1e-9f;
-      for (int i = 0; i < N; i++) if (fabsf(acc[i]) > peak) peak = fabsf(acc[i]);
-      const float byPeak = 2.0f / peak, byPower = 0.58f / (sqrtf(power) * 32000.0f / bound);
-      gains[table * WT_FRAMES + frame] = byPeak < byPower ? byPeak : byPower;
+      buildFrame(a, b, tables + (table * WT_FRAMES + frame) * WT_FRAME_LEN, gains[table * WT_FRAMES + frame], sine, unit, acc);
     }
   }
 }

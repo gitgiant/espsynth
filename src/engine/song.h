@@ -117,6 +117,8 @@ class Song {
   const Auto *liveAuto(int index) const { return aut[index].load(std::memory_order_acquire); }
   static float autoAt(const Auto &a, float tick);   // the line's value at `tick` (0..len), 0..1
   void blockDone() { blocks.fetch_add(1, std::memory_order_release); }
+  // Control thread: until the audio thread has finished `n` more blocks (gives up after about 50 ms).
+  void waitBlocks(uint32_t n) { waitFor(blocks.load(std::memory_order_acquire) + n); }
 
   static bool validNote(const SeqNote &n) { return n.ch < 8 && n.key < 128 && n.vel >= 1 && n.vel < 128 && n.len >= 1; }
   static bool validClip(const Clip &c) {

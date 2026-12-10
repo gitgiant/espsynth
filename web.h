@@ -11,3 +11,4 @@ void webSendParam(int channel, int id, float value, int exceptClient = -1);
 class WebServer;
 void webFilesStart(WebServer &http);
 void webSendLists();                            // the patch and song lists, to every page
+void webSendSampleList();                       // the sample slots and imported tables, to every page
