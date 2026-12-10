@@ -46,12 +46,22 @@
     <div class="row" id="rollBar">
       <span class="seg" id="tools"><button data-tool="draw" class="sel" title="Draw: click to add a note, drag to move or stretch it">Draw</button><button data-tool="select" title="Select: drag a box round notes, then move them together">Select</button><button data-tool="erase" title="Erase: click or drag over notes">Erase</button></span>
       <button id="slide" title="Slide: new notes are slide notes. A slide note plays nothing itself: it bends the notes sounding on its channel to its pitch, arriving at its end. With notes selected, this turns them into slide notes (or back)">Slide</button>
-      <span class="label">Snap</span><select id="snap"></select>
-      <span class="label">Length</span><select id="bars"></select>
+      <span class="label">Snap</span><select id="snap" title="Snap"></select>
+      <span class="label">Length</span><select id="bars" title="Pattern length"></select>
       <span class="label">Lane</span><select id="lane" title="What the lane under the notes shows and edits"><option value="vel">Velocity</option><option value="pan">Pan</option><option value="fine">Fine pitch</option></select>
       <button id="rollClear" title="Delete this channel's notes in this pattern">Clear</button>
+      <button id="undo" title="Undo (Ctrl+Z)" disabled>Undo</button><button id="redo" title="Redo (Ctrl+Y)" disabled>Redo</button>
+      <button id="toolsBtn" title="Quantize, swing, chop, arpeggiate, strum, randomize; copy and paste">Tools</button>
+      <button id="ghosts" class="sel" title="Show other channels' notes faintly">Ghosts</button>
       <div class="spacer"></div>
       <span id="rollInfo"></span>
+    </div>
+    <div id="toolPanel" hidden>
+      <div class="row"><span class="seg" id="toolPick"></span></div>
+      <div class="row"><span id="toolOpts" class="row"></span><button id="toolApply" title="On the selected notes, or all of the channel's notes if none are selected (Ctrl+Q quantizes)">Apply</button>
+        <span id="toolHelp"></span></div>
+      <div class="row"><span class="label">Notes</span><button id="copy" title="Ctrl+C">Copy</button><button id="cut" title="Ctrl+X">Cut</button>
+        <button id="paste" title="At the play marker on the ruler (Ctrl+V)">Paste</button><button id="dup" title="Again, straight after (Ctrl+B)">Duplicate</button></div>
     </div>
     <div id="roll"><canvas id="rollCanvas"></canvas></div>
   </section>

@@ -1,6 +1,6 @@
 # ESP32 web synth (esp32synth): Handoff
 
-_Last updated 2026-12-09 (phase 2b)_
+_Last updated 2026-12-09 (phase 2c)_
 
 A web-controlled synth on an ESP32-S3, on its way to an 8-channel groovebox (`PLAN.md`). This folder (`C:\Users\giant\Desktop\esp32synth`) is its own git repository on `main` with no remote; commit straight to main. It was split out of `Desktop\esp32` on 2026-12-09 (that folder is now only the voice assistant; the synth's earlier history came along). `secrets.h` is ignored and must stay out.
 
@@ -9,7 +9,9 @@ The user handed over ownership of the synth on 2026-12-09: make the technical de
 ## Start here (next session)
 
 ### Where things stand
-**Phase 2b is built and on the board** (192.168.0.89): on top of 2a's sequencer and piano roll, each note's fine pitch is played, slide notes bend the channel's sounding notes, patches have Play (Poly / Mono / Legato) and Glide, and the roll has a note lane (velocity, pan, fine pitch) and a Slide button. Choices: PLAN.md "Choices made in 2b" (and 2a for the sequencer). Pan is stored and edited but not heard (mono amp).
+**Phase 2 is done; 2c is on the board** (192.168.0.89): the piano roll has Undo / Redo (per pattern), a Tools panel (Quantize, Swing, Chop, Arpeggiate, Strum, Randomize), Copy / Cut / Paste (at the play marker) / Duplicate, keyboard shortcuts (listed at the end of `web/roll.js` and in PLAN "Choices made in 2c"), and a Ghosts toggle. Page only: firmware and protocol unchanged. `page_check.py` drives all of it (keys and panel) and passes; `device_test.py` passes.
+
+**Phase 2b**: on top of 2a's sequencer and piano roll, each note's fine pitch is played, slide notes bend the channel's sounding notes, patches have Play (Poly / Mono / Legato) and Glide, and the roll has a note lane (velocity, pan, fine pitch) and a Slide button. Choices: PLAN.md "Choices made in 2b" (and 2a for the sequencer). Pan is stored and edited but not heard (mono amp).
 
 2b's checks: `engine_check.py notes` (18 checks: fine pitch, slides, glide, mono, legato), `device_test.py` (a new page gets slide/pan/fine; on the board a slide bends A4 to A5, C5 + 50 cents plays at 538.6 Hz, Mono holds one voice), `page_check.py` (the lane sets velocity and fine pitch with the mouse, right click resets, a slide note is drawn, all kept across a reload). All pass; CPU figures unchanged from 1d.
 
@@ -19,7 +21,7 @@ The playhead goes to the pages 10 times a second while playing and once a second
 
 ### To do next
 1. **Ask the user to listen and try the piano roll** (on a computer and a phone). Still nothing since phase 0 has been heard: presets, filter types, effects, inserts, and now patterns.
-2. Phase 2c: tools (quantize, swing, chop, arpeggiate, strum, randomize), undo/redo, copy/paste, keyboard shortcuts. Then phase 3 (playlist).
+2. Phase 3: playlist, automation clips, song saving, MIDI file import/export, WAV import, Sampler mode (PLAN.md). Plan it in steps first, as phase 2 was.
 3. Possible: notes that start part-way into a block (today up to 0.7 ms early; see PLAN "Choices made in 2a").
 4. Small things: the serial log after a pattern save (`/song.bin`: size and write time); the 229% block in the 1c soak; the 5 dropouts seen once in 1d.
 5. Possible savings, if CPU gets tight: the inserts cost 3.9% a channel with all four on, all on the audio core (the chorus and EQ could move to the helper); a voice's ramps could be skipped when start and end are equal (1b note).
@@ -44,7 +46,7 @@ The playhead goes to the pages 10 times a second while playing and once a second
 ## Reference
 A second S3 (MAC c4:9e:7e:14:ae:b0, CH343 port = COM11, 16 MB flash, 8 MB octal PSRAM, both confirmed on the board), with a MAX98357A amp (BCLK -> GPIO 5, LRC -> GPIO 6, DIN -> GPIO 7, power from 3V3, GND). It runs this folder's sketch (Arduino, `esp32synth.ino`): 8 channels sharing up to 24 voices, rendered on both cores; each channel's patch has a Mode (Analog: 3 oscillators plus sub, noise, ring, sync, unison; FM: 4 operators; Pluck: a string; Wavetable: 16 morphing tables) into a filter per voice, 2 LFOs and a mod matrix, a mixer with insert effects (drive, EQ, compressor, chorus), shared echo and reverb, and patches saved on the board. It's played from a web page at **http://synth.local** (192.168.0.89) and over MIDI.
 
-**Where it is going:** `PLAN.md` (an 8-channel groovebox). Phases 0 and 1 are built; phase 2 (piano roll, sequencer) is under way: 2a and 2b are built.
+**Where it is going:** `PLAN.md` (an 8-channel groovebox). Phases 0, 1 and 2 are built; phase 3 (playlist) is next.
 
 **Build and flash** (from this folder, with the PC's Python, not WSL's):
 ```
@@ -67,7 +69,7 @@ python tools/device_test.py      # check a running board: page, sync, patches, s
 - `secrets.h` holds the Wi-Fi credentials and the update password (private; see `secrets.example.h`). Wi-Fi can take about 25 s to join: the router sometimes rejects the first attempts with reason 2 (auth expire), and the sketch retries. If home Wi-Fi is down for more than 30 s, it opens an AP "ESP32-Synth" / synth1234 at 192.168.4.1 and keeps retrying home Wi-Fi.
 - At most 5 pages can be connected at once. Pages that vanish are dropped after about 10 s. A page that closes releases only the notes it was holding.
 - MIDI: over the native USB port (USB MIDI device "ESP32 Synth") and raw MIDI bytes at 115200 on the COM port, sent by `midi_bridge.py` (python-rtmidi; loopMIDI for DAWs); there, MIDI channels 1 to 8 play synth channels 1 to 8 and 9 to 16 are ignored. Also Web MIDI on the page, which plays the selected channel. Velocity, CC64 sustain, pitch bend +/-2, CC1 mod wheel (vibrato by default), CC74 cutoff, 71 resonance, 7 channel level, 10 pan, 73 attack, 72 release, 91 reverb send, 94 echo send. Browsers only allow Web MIDI on secure pages, so in Chrome/Edge add http://synth.local to `chrome://flags/#unsafely-treat-insecure-origin-as-secure`; Safari has no Web MIDI.
-- On the page: keys A W S E D F ... play, Z / X change octave, 1 to 8 pick the channel, Space plays and stops the sequencer, double-click a slider to reset it. The piano roll's mouse and touch controls are listed at the top of `web/roll.js`.
+- On the page: keys A W S E D F ... play, Z / X change octave, 1 to 8 pick the channel, Space plays and stops the sequencer, double-click a slider to reset it. The piano roll's mouse and touch controls are listed at the top of `web/roll.js`, its keys at the end.
 - Reading COM11 with pyserial needs `dtr=False, rts=False`, otherwise it resets the board.
 - USB cable gotcha: several cables or ports gave "Device Descriptor Request Failed"; swapping the cable fixed it.
 

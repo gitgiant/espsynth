@@ -8,7 +8,8 @@ screenshots to tools/out/page_*.png. It reports script errors and anything wider
 Presets are sent but no notes are played. The piano roll check draws, moves, stretches and
 deletes a note in pattern 16 on channel 8 with the mouse; the notes it previews are silent (the
 page asks the board for silence first); it also sets the note's velocity and fine pitch in the lane
-under the notes, and draws a slide note. Needs Chrome and: pip install websockets
+under the notes, and draws a slide note. Then undo and redo, copy and paste, duplicate, the arrow
+keys and every tool, with keys and the Tools panel (phase 2c). Needs Chrome and: pip install websockets
 """
 import asyncio, base64, json, os, shutil, subprocess, sys, tempfile, urllib.request
 from pathlib import Path
@@ -144,7 +145,7 @@ async def roll(tab):
     await tab.js("tool = 'draw'; snap = 24; newLen = 24; view.x = 0; view.ppt = 1; view.top = 72; paint()")
     left, top = await tab.js("(r => [r.left, r.top])(canvas.getBoundingClientRect())")
     at = lambda tick, key: tab.js(f"[tickX({tick}) + {left}, keyY({key}) + {top} + view.rowH / 2]")
-    mine = "JSON.stringify([...patterns[15].notes.values()].filter(n => n.ch === 7).map(n => [n.start, n.len, n.key]))"
+    mine = "JSON.stringify([...patterns[15].notes.values()].filter(n => n.ch === 7).map(n => [n.start, n.len, n.key]).sort((a, b) => a[0] - b[0] || a[2] - b[2]))"
     x, y = await at(100, 60)
     await mouse(tab, "mousePressed", x, y)
     await mouse(tab, "mouseReleased", x, y)
@@ -218,10 +219,115 @@ async def roll(tab):
     got = await tab.js(mine)
     check("roll: a right click deletes a note", got == "[]", got)
     await tab.shot("wide_roll_used")
+    await editing(tab, mine)
     # Put back what was there, and the pattern the board had.
     await tab.js(f"edit({saved}.map(n => ({{add: 1, n}}))); showPattern({was}); transport(2, {was})")
     await asyncio.sleep(0.5)
     await tab.js("selectChannel(0); document.getElementById('tabSynth').click()")
+
+
+async def key(tab, k, mods=0):
+    """A key press: k is 'z', 'ArrowUp', 'Delete' ...; mods 2 = Ctrl, 8 = Shift."""
+    code = {"ArrowUp": 38, "ArrowDown": 40, "ArrowLeft": 37, "ArrowRight": 39, "Delete": 46, "Escape": 27}.get(k) or ord(k.upper())
+    for kind in ("rawKeyDown", "keyUp"):
+        await tab.call("Input.dispatchKeyEvent", type=kind, key=k, code=k if len(k) > 1 else "Key" + k.upper(),
+                       windowsVirtualKeyCode=code, modifiers=mods)
+
+
+async def editing(tab, mine):
+    """Phase 2c: undo and redo, copy and paste, duplicate, arrow keys, and the tools, on pattern 16
+    channel 8 (empty when this starts), with keys and the Tools panel; then a reload to see that the
+    board holds what the page shows."""
+    await tab.js("selected.clear(); newLen = 24; history[15].undo.length = history[15].redo.length = 0; showUndo()")
+    left, top = await tab.js("(r => [r.left, r.top])(canvas.getBoundingClientRect())")
+    at = lambda tick, key: tab.js(f"[tickX({tick}) + {left}, keyY({key}) + {top} + view.rowH / 2]")
+    for tick, k in ((0, 60), (96, 62)):
+        x, y = await at(tick + 4, k)
+        await mouse(tab, "mousePressed", x, y)
+        await mouse(tab, "mouseReleased", x, y)
+    got = await tab.js(mine)
+    check("edit: two notes drawn", got == "[[0,24,60],[96,24,62]]", got)
+    await key(tab, "z", 2)
+    got = await tab.js(mine)
+    check("edit: Ctrl+Z takes the last one away", got == "[[0,24,60]]", got)
+    await key(tab, "y", 2)
+    got = await tab.js(mine)
+    check("edit: Ctrl+Y brings it back", got == "[[0,24,60],[96,24,62]]", got)
+    await key(tab, "a", 2)
+    await key(tab, "ArrowUp")
+    await key(tab, "ArrowRight")
+    got = await tab.js(mine)
+    check("edit: arrow keys move the selection a key up and a grid step on", got == "[[24,24,61],[120,24,63]]", got)
+    await key(tab, "ArrowUp", 8)
+    got = await tab.js(mine)
+    check("edit: Shift + arrow up moves it an octave", got == "[[24,24,73],[120,24,75]]", got)
+    for _ in range(3):
+        await key(tab, "z", 2)
+    got = await tab.js(mine)
+    check("edit: undoing three times puts them back", got == "[[0,24,60],[96,24,62]]", got)
+    await key(tab, "c", 2)
+    await tab.js("startTick = 384; paint()")
+    await key(tab, "v", 2)
+    got = await tab.js(mine)
+    check("edit: Ctrl+C, Ctrl+V pastes at the play marker", got == "[[0,24,60],[96,24,62],[384,24,60],[480,24,62]]", got)
+    sel = await tab.js("[...selected].sort().join(' ')")
+    check("edit: ... and selects what it pasted", sel == "7,60,384 7,62,480", sel)
+    await key(tab, "b", 2)
+    got = await tab.js(mine)
+    check("edit: Ctrl+B duplicates it straight after", got == "[[0,24,60],[96,24,62],[384,24,60],[480,24,62],[576,24,60],[672,24,62]]", got)
+    await key(tab, "Delete")
+    await key(tab, "x", 2)
+    got = await tab.js(mine + " + localStorage.getItem('rollClip').length")
+    check("edit: Delete, then Ctrl+X with nothing selected cuts the lot", got.startswith("[]"), got)
+    await tab.js("startTick = 0")
+    await key(tab, "v", 2)
+    got = await tab.js(mine)
+    check("edit: ... which pastes back where it was", got == "[[0,24,60],[96,24,62],[384,24,60],[480,24,62]]", got)
+    # The tools: a chord, arpeggiated, from the panel.
+    await tab.js("document.getElementById('toolsBtn').click()")
+    await tab.js("replace(mineNotes(), [0, 4, 7].map(d => ({start: 768, len: 96, ch: 7, key: 60 + d, vel: 100, flags: 0, pan: 0, fine: 0})))")
+    await tab.js("[...document.getElementById('toolPick').children].find(b => b.textContent === 'Arpeggiate').click()")
+    await tab.shot("wide_roll_tools")
+    await tab.js("document.getElementById('toolApply').click()")
+    got = await tab.js(mine)
+    check("tools: Arpeggiate plays the chord up, a 1/16 each", got == "[[768,22,60],[792,22,64],[816,22,67],[840,22,60]]", got)
+    await tab.js("[...document.getElementById('toolPick').children].find(b => b.textContent === 'Strum').click()")
+    await key(tab, "z", 2)
+    await tab.js("document.getElementById('toolApply').click()")
+    got = await tab.js(mine)
+    check("tools: undo, then Strum spreads the chord's starts", got == "[[768,96,60],[772,92,64],[776,88,67]]", got)
+    await tab.js("replace(mineNotes(), [[5, 62], [29, 64], [52, 65]].map(([s, k]) => ({start: s, len: 20, ch: 7, key: k, vel: 100, flags: 0, pan: 0, fine: 0})), false)")
+    await key(tab, "q", 2)
+    got = await tab.js(mine)
+    check("tools: Ctrl+Q quantizes the starts", got == "[[0,20,62],[24,20,64],[48,20,65]]", got)
+    await tab.js("[...document.getElementById('toolPick').children].find(b => b.textContent === 'Swing').click(); "
+                 "(i => { i.value = 67; i.dispatchEvent(new Event('change')); })(document.querySelector('#toolOpts input'))")
+    await tab.js("document.getElementById('toolApply').click()")
+    got = await tab.js(mine)
+    check("tools: Swing at 67% moves the off-beat a third of a step", got == "[[0,20,62],[32,20,64],[48,20,65]]", got)
+    await tab.js("[...document.getElementById('toolPick').children].find(b => b.textContent === 'Chop').click()")
+    await tab.js("document.getElementById('snap').value = 12; document.getElementById('snap').dispatchEvent(new Event('change'))")
+    await tab.js("document.getElementById('toolApply').click()")
+    n = await tab.js("mineNotes().length")
+    check("tools: Chop at 1/32 cuts 3 notes of 20 ticks into 6", n == 6, str(n))
+    await tab.js("document.getElementById('snap').value = 24; document.getElementById('snap').dispatchEvent(new Event('change'))")
+    await tab.js("[...document.getElementById('toolPick').children].find(b => b.textContent === 'Randomize').click()")
+    await tab.js("document.getElementById('toolApply').click()")
+    v = await tab.js("mineNotes().map(n => n.vel)")
+    check("tools: Randomize keeps velocities within 16 of 100", all(84 <= x <= 116 for x in v), str(v))
+    await tab.js("document.getElementById('toolsBtn').click()")
+    await key(tab, "z", 2)
+    await key(tab, "z", 2)
+    want = await tab.js(mine)
+    check("edit: undo takes back the chop", want == "[[0,20,62],[32,20,64],[48,20,65]]", want)
+    await asyncio.sleep(0.5)
+    await tab.call("Page.reload")
+    await tab.wait("document.getElementById('meter')?.textContent.startsWith('CPU')")
+    await asyncio.sleep(0.5)
+    got = await tab.js(mine)
+    check("edit: the board holds what the page showed", got == want, got)
+    await tab.js("send(Uint8Array.of(7, 1)); document.getElementById('tabRoll').click(); selectChannel(7); showPattern(15); patPickedAt = performance.now()")
+    await tab.js("edit(mineNotes().map(n => ({add: 0, n})))")
 
 
 async def drive(tab):
