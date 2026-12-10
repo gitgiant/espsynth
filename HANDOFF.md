@@ -20,8 +20,7 @@ The user handed over ownership of the synth on 2026-12-09: make the technical de
 
 3a's checks, all passing: `engine_check.py song` (a song of clips renders sample for sample the same as the same notes written into one pattern, over two song loops: repeats, offset, overlapping tracks, muted clip and track, a clip moved while playing); `device_test.py` "Playlist" section (14 checks: sync between pages, Song play from a tick, the repeat heard on the board, ticks against samples, notes counted, mute while playing, 512-clip limit, put back); `page_check.py` `playlist()` (draw, move, stretch, trim, undo/redo, copy/paste, track mute, kept across a reload, Play in Song mode from the ruler, right-click delete, double-click opens the roll). Pattern mode is unchanged to the sample (all 2a/2b checks pass).
 
-**Still to do for 3a:** the 10-minute `device_test.py 192.168.0.89 --song-soak 600` (the "done when"). One run was cut short by a session ending (the Windows python.exe kept running) and its pattern was wiped by a cleanup in the middle, so its result does not count. Run it again (it takes about 11 minutes: start it with `run_in_background`, and redirect to `tools/out/songsoak.log`), then put its figures in PLAN.md under the 3a line and in Measurements.
-- If a soak is ever interrupted for good, it leaves 4 clips on track 16, tracks 1-15 muted, 2-bar pattern 16 with 16 notes, tempo 133, and channels 1-4 set to a plain test patch. `tools/out/cleanup.py` (not in git) removes the clips, mutes, pattern 16 notes and sets tempo 120; the channels' patches cannot be recovered. `tools/out/plstate.py` prints the playlist.
+**3a is done.** The song soak ran for 2 minutes (the user asked for a shorter soak; use `--song-soak 120`): 0 dropouts, ticks matched samples, 11.4% CPU. If a soak is interrupted it leaves clips on track 16, tracks 1-15 muted, pattern 16 notes, tempo 133 and channels 1-4 on a test patch; `tools/out/cleanup.py` (not in git) puts most of it back, `tools/out/plstate.py` prints the playlist. The test needs 3 free WebSocket slots: ask the user to close synth pages if the third connection fails.
 
 Paste in the piano roll was fixed this session (the user found it): it put the copy at the play marker, which was on top of the copied notes, so nothing seemed to happen. Now it goes straight after the copied notes and moves on with each paste (PLAN 2c).
 
@@ -34,7 +33,7 @@ Paste in the piano roll was fixed this session (the user found it): it put the c
 The playhead goes to the pages 10 times a second while playing and once a second when stopped. A restart after a Wi-Fi flash loads `/song.bin` (serial: "Song loaded from flash: N notes, M clips").
 
 ### To do next
-1. The song soak above, then ask the user to try the Playlist tab (reload the page first: the old page refuses protocol 6 firmware). The user has listened now ("its working") and only reported the paste bug.
+1. Split the big files (the user asked, 2026-12-09): `engine.cpp` (sequencer into its own file), `roll.js`, `device_test.py`. Use CodeGraph to read only the code needed.
 2. Phase 3b: automation clips (PLAN.md). Then 3c songs as files and MIDI files, 3d samples and Sampler mode.
 3. Possible: notes that start part-way into a block (today up to 0.7 ms early; see PLAN "Choices made in 2a").
 4. Small things: the serial log after a pattern save (`/song.bin`: size and write time); the 229% block in the 1c soak; the 5 dropouts seen once in 1d.
