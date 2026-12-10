@@ -397,7 +397,7 @@ async def automation(tab):
                  f"selectChannel({ch_was}); document.getElementById('tabSynth').click()")
     await asyncio.sleep(0.3)
     got = await tab.js(f"[[...clips.values()].filter(c => c.start >= {S}).length, state[7][ID.cutoff] === {cut_was}, brushAuto]")
-    check("automation: put back as it was", got == [0, True, False], str(got))
+    check("automation: put back as it was", got == [0, True, False], str(got) + " " + str(await tab.js(f"[state[7][ID.cutoff], {cut_was}, play.on, songMode]")))
 
 
 async def key(tab, k, mods=0):

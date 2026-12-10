@@ -7,7 +7,7 @@ MIDI notes go in over the COM port (raw MIDI bytes, as midi_bridge.py sends them
 import random
 import time
 from dt_common import *
-from dt_files import http_get, put_back, song_msg
+from dt_files import OUT, http_get, put_back, song_msg
 
 REC_SOAK = int(sys.argv[sys.argv.index("--rec-soak") + 1]) if "--rec-soak" in sys.argv else 20
 PORT = sys.argv[sys.argv.index("--port") + 1] if "--port" in sys.argv else "COM11"
@@ -19,7 +19,7 @@ L = 384                                 # pattern 16 is one bar while recording:
 
 class Inbox:
     """Keeps what connection B is sent (recorded notes, playlist edits, automations, knobs, playhead)."""
-    KEEP = (0x94, 0x23, 0x25, 0x03, 0x92, 0x21, 0x83)
+    KEEP = (0x94, 0x23, 0x25, 0x03, 0x92, 0x21, 0x83, 0x90)
 
     def __init__(self, ws):
         self.ws, self.msgs = ws, []
@@ -209,12 +209,19 @@ async def pattern_mode(a, box):
     # Overdub: notes every pass; nothing lost, each pass its own group.
     box.take(0x94)
     sent = []
+    box.take(0x90)
     t_end = time.perf_counter() + REC_SOAK
     i = 0
+    resync = time.perf_counter() + 3
     while time.perf_counter() < t_end:
+        if time.perf_counter() > resync:
+            clock = await sync(a, 4)
+            resync = time.perf_counter() + 3
         key, tick = 24 + i % 96, (10 + i * 37) % 370
         t = when(clock, tick, time.perf_counter() + 0.1)
         await asyncio.sleep(max(0, t - time.perf_counter()))
+        while time.perf_counter() < t:                            # Windows' asyncio can wake up to 15 ms early
+            await asyncio.sleep(0)
         stamp = board_us(clock, t)
         await a.send(note_on(CH, key, 90, stamp))
         await a.send(note_off(CH, key, (stamp + 30000) % 2 ** 32))
@@ -227,7 +234,10 @@ async def pattern_mode(a, box):
     pats = await read_patterns_now()
     have = {(n[3], n[0]) for n in pats[PAT][1] if n[2] == CH}
     lost = [s for s in sent if not any((s[0], s[1] + d) in have for d in (-1, 0, 1))]
+    drops = [meter(m)["drop"] for _, m in box.msgs if m[0] == 0x90]
+    box.take(0x90)
     check(f"overdub for {REC_SOAK} s: every note sent is in the pattern", not lost, f"{len(sent)} sent, {len(lost)} missing")
+    check("no dropouts while overdubbing", len(drops) > 5 and drops[-1] == drops[0], f"{drops[-1] - drops[0] if drops else '?'}")
     check("each pass is one group (one undo step)", abs(len(groups) - passes) <= 2, f"{len(groups)} groups in about {passes:.0f} passes")
 
 
@@ -258,6 +268,9 @@ async def knob_checks(a, box):
     autos = box.take(0x25)
     last = autos[-1] if autos else b""
     pts = [struct.unpack("<HH", last[o:o + 4]) for o in range(6, len(last) - 3, 4)]
+    # The sweep began part-way through the pass, so in loop order it wraps: start from its lowest point.
+    lo = min(range(len(pts)), key=lambda k: pts[k][1]) if pts else 0
+    pts = pts[lo:] + pts[:lo]
     rising = len(pts) > 8 and all(q[1] >= p[1] for p, q in zip(pts, pts[1:]))
     check("the automation is channel 8's cutoff, rising", last and last[2] == CH and last[3] == cut and rising, f"{len(pts)} points")
     # Played back: the knob follows it in Pattern mode, and in Song mode.
@@ -276,6 +289,7 @@ async def knob_checks(a, box):
 async def song_mode(a, box):
     box.take(0x23)
     box.take(0x94)
+    box.take(0x92)                                                # old playheads (Pattern mode's take) would pass head() at once
     await a.send(bytes([0x26, 0, 1]))
     await a.send(song_play(0))
     check("Song mode: counts in, then records", await box.head(lambda f: f & 4 and not f & 2, 4) is not None)

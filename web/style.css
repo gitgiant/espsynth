@@ -132,6 +132,7 @@ body.rolling main { overflow:hidden; }
 @media (max-width:560px) {
   header { flex-wrap:wrap; }
   #transport { order:5; width:100%; }
+  #tempoBox > span { display:none; }   /* "bpm": with Rec the row is a little too wide for a phone */
   #rollBar > .label, #plBar > .label { display:none; }
 }
 canvas.smpView { display:block; width:100%; height:64px; margin:4px 0; border:1px solid var(--line); border-radius:6px; background:var(--bg, transparent); }

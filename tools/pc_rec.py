@@ -19,8 +19,18 @@ async def tap(tab, k, hold=0.15):
 
 
 async def recording(tab, check):
-    await tab.js("send(Uint8Array.of(7, 1)); document.getElementById('tabRoll').click(); selectChannel(7); showPattern(15); "
+    # Pattern 16 picked as a user does (the selector tells the board; showPattern alone would not, and the
+    # page would follow the board back to the pattern it plays, which may be the user's).
+    old_pat = await tab.js("PAT")
+    await tab.js("send(Uint8Array.of(7, 1)); document.getElementById('tabRoll').click(); selectChannel(7); "
+                 "{ const ps = document.getElementById('patSel'); ps.value = 15; ps.onchange(); } "
                  "history[15].undo.length = history[15].redo.length = 0; showUndo()")
+    await asyncio.sleep(1.5)                                # a playhead or two from the board
+    ok = await tab.js("PAT === 15 && play.pattern === 15 && !songMode && !play.on")
+    check("rec: stopped, in Pattern mode, on pattern 16 (else nothing is recorded)", ok,
+          await tab.js("JSON.stringify([PAT, play.pattern, songMode, play.on])"))
+    if not ok:
+        return
     old_len = await tab.js("patterns[15].len / BAR")
     mine = "JSON.stringify([...patterns[15].notes.values()].filter(n => n.ch === 7).map(n => n.key).sort())"
     before = await tab.js(mine)
@@ -54,4 +64,5 @@ async def recording(tab, check):
     await tab.js("undo(true)")
     got = await tab.js(mine)
     check("rec: and again the first", got == before, got)
-    await tab.js(f"send(Uint8Array.of(MSG.SEQ_LENGTH, 15, {old_len})); patterns[15].len = {old_len} * BAR; showBars(); rollDraw(); selectChannel(0)")
+    await tab.js(f"send(Uint8Array.of(MSG.SEQ_LENGTH, 15, {old_len})); patterns[15].len = {old_len} * BAR; showBars(); rollDraw(); selectChannel(0); "
+                 f"{{ const ps = document.getElementById('patSel'); ps.value = {old_pat}; ps.onchange(); }}")

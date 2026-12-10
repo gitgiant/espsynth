@@ -91,14 +91,16 @@ static struct : Recorder::Out {
 Recorder recorder;
 
 // A page's stamp (the board's microseconds, the low 32 bits) as a sample heard; the moment the
-// message came if it has none or it makes no sense (more than 2 s old or in the future).
+// message came if it has none or it makes no sense (more than 2 s old or over 100 ms ahead). A
+// stamp a little ahead is the page's clock sync being a few ms off: kept, so the note goes where
+// the page heard it rather than early.
 static int64_t stampOf(const uint8_t *p, size_t len, size_t at) {
   const int64_t now = esp_timer_get_time();
   if (len < at + 4) return audioHeardSample(now);
   uint32_t low;
   memcpy(&low, p + at, 4);
   const int64_t t = now - (int32_t)((uint32_t)now - low);
-  return audioHeardSample(t > now || now - t > 2000000 ? now : t);
+  return audioHeardSample(t - now > 100000 || now - t > 2000000 ? now : t);
 }
 
 // One channel's settings, to one page (or to all of them with client = -1).

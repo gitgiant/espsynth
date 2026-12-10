@@ -147,7 +147,10 @@ function connect() {
       case MSG.PARAMS: {                       // changed on another page or a MIDI controller
         const ch = d.getUint8(1);
         if (ch >= CHANNELS) break;
-        for (let o = 2; o + 5 <= d.byteLength; o += 5) if (d.getUint8(o) < PARAMS.length) show(ch, d.getUint8(o), d.getFloat32(o + 1, true));
+        // A change made here and not sent yet wins (it is sent with the value then shown, so an
+        // automation move that crossed it would otherwise be sent back to the board).
+        for (let o = 2; o + 5 <= d.byteLength; o += 5)
+          if (d.getUint8(o) < PARAMS.length && !pending.has(ch * 256 + d.getUint8(o))) show(ch, d.getUint8(o), d.getFloat32(o + 1, true));
         if (ch === CH) selectPreset(null);
         break;
       }
