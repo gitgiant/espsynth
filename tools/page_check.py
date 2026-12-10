@@ -336,6 +336,64 @@ async def playlist(tab):
     await tab.js("document.getElementById('tabSynth').click()")
 
 
+async def automation(tab):
+    """Automation clips: a new one from the playlist bar, points with the mouse in the editor, a clip
+    drawn on track 16, and channel 8's Cutoff knob following it while the song plays (silent)."""
+    await tab.js("send(Uint8Array.of(7, 1))")
+    ch_was = await tab.js("CH")
+    await tab.js("document.getElementById('tabPlaylist').click(); selectChannel(7)")
+    cut_was = await tab.js("state[7][ID.cutoff]")
+    mute_was = await tab.js("trackMute")
+    S = await tab.js("songEnd()")
+    await tab.js(f"plTool = 'draw'; plSnap = {BAR}; pv.x = {S}; pv.ppt = 0.25; pv.top = 15; plPaint(); "
+                 "document.getElementById('autoParam').value = ID.cutoff; document.getElementById('autoNew').click()")
+    i = await tab.js("autoSel")
+    got = await tab.js("[document.getElementById('autoEd').hidden, brushAuto, autos[autoSel].ch, autos[autoSel].param === ID.cutoff, autos[autoSel].pts.length]")
+    check("automation: + Automation opens a new one for the channel's Cutoff, with two points", got == [False, True, 7, True, 2], str(got))
+    al, at_ = await tab.js("(r => [r.left, r.top])(autoCanvas.getBoundingClientRect())")
+    pt = lambda tick, v: tab.js(f"[aX({tick}) + {al}, aY({v}) + {at_}]")
+    x, y = await pt(2 * BAR, 0.9)
+    await mouse(tab, "mousePressed", x, y)
+    await mouse(tab, "mouseReleased", x, y)
+    got = await tab.js("autos[autoSel].pts.map(p => [p.tick, Math.round(p.value * 100)])")
+    check("automation: a click in the editor adds a point there", len(got) == 3 and got[1][0] == 2 * BAR and abs(got[1][1] - 90) <= 2, str(got))
+    x2, y2 = await pt(3 * BAR, 0.3)
+    await mouse(tab, "mousePressed", x, y)
+    for k in range(1, 6):
+        await mouse(tab, "mouseMoved", x + (x2 - x) * k / 5, y + (y2 - y) * k / 5)
+    await mouse(tab, "mouseReleased", x2, y2)
+    got = await tab.js("autos[autoSel].pts.map(p => [p.tick, Math.round(p.value * 100)])")
+    check("automation: dragging a point moves it", len(got) == 3 and got[1][0] == 3 * BAR and abs(got[1][1] - 30) <= 2, str(got))
+    await mouse(tab, "mousePressed", x2, y2, "right")
+    await mouse(tab, "mouseReleased", x2, y2, "right")
+    got = await tab.js("autos[autoSel].pts.length")
+    check("automation: a right click deletes a point", got == 2, str(got))
+    # A plain ramp, then a clip of it on track 16.
+    await tab.js(f"autos[autoSel].pts = [{{tick: 0, value: 0.2}}, {{tick: {4 * BAR}, value: 0.8}}]; autoSend(autoSel, true); autoPaint()")
+    await tab.js(f"pv.x = {S}; pv.top = 15; plClamp(); plPaint()")      # the editor made the tracks' view smaller
+    left, top = await tab.js("(r => [r.left, r.top])(plCanvas.getBoundingClientRect())")
+    x, y = await tab.js(f"[pTickX({S + 20}) + {left}, trackY(15) + {top} + pv.rowH / 2]")
+    await mouse(tab, "mousePressed", x, y)
+    await mouse(tab, "mouseReleased", x, y)
+    got = await tab.js(f"JSON.stringify([...clips.values()].filter(c => c.start >= {S}).map(c => [c.start - {S}, c.len, c.track, c.kind, c.index]))")
+    check("automation: Draw puts down the open automation", got == f"[[0,{4 * BAR},15,1,{i}]]", got)
+    await tab.js(f"setTrackMute({0xFFFF & ~(1 << 15)}); playSong({S})")
+    await asyncio.sleep(1.0)
+    v1 = await tab.js("state[7][ID.cutoff]")
+    await asyncio.sleep(1.0)
+    v2 = await tab.js("state[7][ID.cutoff]")
+    await tab.shot("wide_playlist_automation")
+    await tab.js("transport(0)")
+    check("automation: channel 8's Cutoff knob follows the clip while the song plays", 0.2 < v1 < v2 < 0.8, f"{v1:.3f}, then {v2:.3f}")
+    # Put it back.
+    await tab.js(f"plEdit([...clips.values()].filter(c => c.start >= {S}).map(c => ({{add: 0, c}}))); autos[{i}].pts = []; "
+                 f"autoSend({i}, true); autoOpen(-1); setTrackMute({mute_was}); setParam(7, ID.cutoff, {cut_was}); "
+                 f"selectChannel({ch_was}); document.getElementById('tabSynth').click()")
+    await asyncio.sleep(0.3)
+    got = await tab.js(f"[[...clips.values()].filter(c => c.start >= {S}).length, state[7][ID.cutoff] === {cut_was}, brushAuto]")
+    check("automation: put back as it was", got == [0, True, False], str(got))
+
+
 async def key(tab, k, mods=0):
     """A key press: k is 'z', 'ArrowUp', 'Delete' ...; mods 2 = Ctrl, 8 = Shift."""
     code = {"ArrowUp": 38, "ArrowDown": 40, "ArrowLeft": 37, "ArrowRight": 39, "Delete": 46, "Escape": 27}.get(k) or ord(k.upper())
@@ -524,6 +582,7 @@ async def main():
             await drive(tab)
             await roll(tab)
             await playlist(tab)
+            await automation(tab)
             await look(tab, "phone")
             check("no script errors", not tab.errors, "; ".join(tab.errors[:5]))
             pump.cancel()

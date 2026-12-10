@@ -14,6 +14,7 @@ function plFit() {
 }
 function plShown() {
   plFit();
+  autoFit();
   if (!plShown.done) { plShown.done = true; pv.ppt = Math.max(0.01, (PW - HEAD_W) / Math.max(16 * BAR, songEnd() + 2 * BAR)); }
   plDraw();
 }
@@ -115,10 +116,12 @@ function plPaint() {
 function drawClip(c, sel) {
   const g = pctx, x = pTickX(c.start), y = trackY(c.track), w = Math.max(3, c.len * pv.ppt - 1), h = pv.rowH - 2;
   if (x > PW || x + w < HEAD_W || y > PH || y + h < RULER_H) return;
-  const hue = patHue(c.index), muted = c.flags & 1 || trackMute >> c.track & 1;
+  const hue = c.kind === 1 ? 150 : patHue(c.index), muted = c.flags & 1 || trackMute >> c.track & 1;
   g.save();
   g.beginPath(); g.rect(Math.max(x, HEAD_W), y + 1, Math.min(w, PW) - Math.max(0, HEAD_W - x), h); g.clip();
   g.globalAlpha = muted ? 0.35 : 1;
+  let label = "Pattern " + (c.index + 1);
+  if (c.kind === 1) label = drawAutoClip(g, c, x, y, w, h); else {
   g.fillStyle = `hsl(${hue} 35% 24%)`; g.fillRect(x, y + 1, w, h);
   g.fillStyle = `hsl(${hue} 45% 38%)`; g.fillRect(x, y + 1, w, 13);
   const pat = patterns[c.index];
@@ -142,9 +145,10 @@ function drawClip(c, sel) {
     g.fillStyle = "rgba(0,0,0,.35)";
     for (let t = c.start - c.offset + L; t < c.start + c.len; t += L) if (t > c.start) g.fillRect(pTickX(t), y + 14, 1, h - 13);
   }
+  }
   g.globalAlpha = 1;
   g.fillStyle = "#fff"; g.font = "11px system-ui, sans-serif"; g.textBaseline = "middle";
-  g.fillText("Pattern " + (c.index + 1) + (c.flags & 1 ? " (muted)" : ""), Math.max(x, HEAD_W) + 4, y + 8);
+  g.fillText(label + (c.flags & 1 ? " (muted)" : ""), Math.max(x, HEAD_W) + 4, y + 8);
   g.restore();
   g.strokeStyle = sel ? "#fff" : `hsl(${hue} 45% 50%)`;
   g.strokeRect(x + 0.5, y + 1.5, w - 1, h - 1);
@@ -167,6 +171,7 @@ function clipUnder(x, y) {                     // the clip under a point, and wh
 }
 const pSnapTo = (t, free) => free || plSnap <= 1 ? Math.round(t) : Math.round(t / plSnap) * plSnap;
 function openClip(c) {
+  if (c.kind === 1) { autoOpen(c.index); return; }
   showPattern(c.index);
   transport(2, c.index);
   selectTab("Roll");
@@ -228,10 +233,12 @@ plCanvas.addEventListener("pointerdown", e => {
   if (hit) {
     cs = plSel.has(cspot(hit.c)) ? plChosen() : [hit.c];
     if (!plSel.has(cspot(hit.c))) plSel.clear();
-    if (hit.c.index !== PAT) { patPickedAt = performance.now(); showPattern(hit.c.index); transport(2, PAT); }
+    if (hit.c.kind === 1) { if (hit.c.index !== autoSel) autoOpen(hit.c.index); }
+    else { brushAuto = false; if (hit.c.index !== PAT) { patPickedAt = performance.now(); showPattern(hit.c.index); transport(2, PAT); } }
   } else if (mode === "draw") {                // a new clip of the picked pattern, which the drag then moves
-    const c = {start: Math.max(0, Math.floor(pXTick(x) / Math.max(1, plSnap)) * Math.max(1, plSnap)), len: patterns[PAT].len,
-               offset: 0, track: tr, kind: 0, index: PAT, flags: 0};
+    const a = brushAuto && autoSel >= 0;       // the open automation, or the picked pattern
+    const c = {start: Math.max(0, Math.floor(pXTick(x) / Math.max(1, plSnap)) * Math.max(1, plSnap)), len: a ? autos[autoSel].len : patterns[PAT].len,
+               offset: 0, track: tr, kind: a ? 1 : 0, index: a ? autoSel : PAT, flags: 0};
     plSel.clear();
     if (!plReplace([], [c], false)) return;
     cs = [c];
@@ -285,7 +292,7 @@ plCanvas.addEventListener("pointermove", e => {
     d = Math.max(d, -Math.min(...pdrag.clips.map(c => c.start)));
     d = Math.min(d, Math.min(...pdrag.clips.map(c => c.len - 1)));
     out = pdrag.clips.map(c => {
-      const L = patterns[c.index].len;
+      const L = c.kind === 1 ? autos[c.index].len : patterns[c.index].len;
       return {...c, start: c.start + d, len: c.len - d, offset: (((c.offset + d) % L) + L) % L};
     });
   } else {

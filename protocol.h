@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 
-const uint8_t PROTOCOL_VERSION = 6;
+const uint8_t PROTOCOL_VERSION = 7;
 
 enum : uint8_t {
   // page -> board
@@ -33,11 +33,15 @@ enum : uint8_t {
                             //   pattern, then the start tick (play only; leave it out to start at 0): uint16
                             //   for the pattern, uint32 for the song. Every page sees the result in MSG_PLAYHEAD.
   // The playlist (see Clip in src/engine/song.h). A clip on the wire is 12 bytes: uint32 start, uint16
-  // length (ticks), uint16 offset into its pattern, uint8 track (0..15), kind (0 = pattern), pattern, flags
+  // length (ticks), uint16 offset into its pattern, uint8 track (0..15), kind (0 = pattern, 1 = automation), pattern or automation, flags
   // (1 = muted).
   MSG_PL_EDIT      = 0x23,  // 0, then any number of { uint8 1 = add / 0 = delete, clip }. A delete names a clip
                             //   by track and start; an add replaces a clip on the same two. Passed on as it came.
   MSG_PL_MUTE      = 0x24,  // uint16 muted tracks (a bit each). Passed on to the other pages.
+  MSG_AUTO         = 0x25,  // automation (0..31), channel, parameter id, uint16 length in ticks, then points
+                            //   { uint16 tick, uint16 value 0..65535 }: replaces the whole automation (no points:
+                            //   empty). Both ways: on connect the board sends every automation that has points;
+                            //   a page's is passed on as it came (or, if refused, the board's goes back to it).
 
   // board -> page
   MSG_HELLO        = 0x80,  // protocol version, parameter count, channel count   (sent on connect)

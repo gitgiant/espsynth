@@ -111,6 +111,49 @@ static void sendPlaylist(int client) {
   } while (at < l.count);
 }
 
+// One automation, to one page or to all but one (client = -1 - except).
+static void sendAuto(int client, int index) {
+  static uint8_t msg[6 + Song::MAX_POINTS * sizeof(AutoPoint)];
+  const Song::Auto &a = engine.song.getAuto(index);
+  msg[0] = MSG_AUTO; msg[1] = index; msg[2] = a.ch; msg[3] = a.param;
+  memcpy(msg + 4, &a.len, 2);
+  memcpy(msg + 6, a.pts, a.count * sizeof(AutoPoint));
+  const size_t len = 6 + a.count * sizeof(AutoPoint);
+  if (client >= 0) ws.sendBIN(client, msg, len); else sendToOthers(msg, len, -1 - client);
+}
+
+// An automation from a page: the whole of it. Passed on as it came; if refused, the sender gets the board's.
+static void onAuto(uint8_t client, uint8_t *p, size_t len) {
+  if (len < 6) return;
+  static Song::Auto a;
+  a.ch = p[2]; a.param = p[3];
+  memcpy(&a.len, p + 4, 2);
+  a.count = min((len - 6) / sizeof(AutoPoint), (size_t)Song::MAX_POINTS);
+  memcpy(a.pts, p + 6, a.count * sizeof(AutoPoint));
+  if (a.param < PARAM_COUNT && engine.song.setAuto(p[1], a)) sendToOthers(p, len, client);
+  else if (p[1] < Song::AUTOS) sendAuto(client, p[1]);
+}
+
+// Parameters that automation clips moved since the last call, to every page (with the meter, so
+// about 10 times a second while a song plays): one MSG_PARAMS per channel.
+static void sendAutoMoves() {
+  for (int ch = 0; ch < CHANNELS; ch++) {
+    static uint8_t msg[2 + 5 * PARAM_COUNT];
+    msg[0] = MSG_PARAMS; msg[1] = ch;
+    size_t len = 2;
+    for (int w = 0; w < Engine::MARK_WORDS; w++) {
+      for (uint32_t bits = engine.takeAutoMarks(ch, w); bits; bits &= bits - 1) {
+        const int id = w * 32 + __builtin_ctz(bits);
+        const float v = engine.getParam(ch, id);
+        msg[len] = id;
+        memcpy(msg + len + 1, &v, 4);
+        len += 5;
+      }
+    }
+    if (len > 2) ws.broadcastBIN(msg, len);
+  }
+}
+
 // A page that connects gets the protocol version, the board's current settings, the patch list
 // and the patterns and playlist. (Where the sequencer is comes with the next meter, in MSG_PLAYHEAD.)
 static void sendState(uint8_t client) {
@@ -120,6 +163,7 @@ static void sendState(uint8_t client) {
   sendPatchList(client);
   for (int p = 0; p < Song::PATTERNS; p++) sendPattern(client, p);
   sendPlaylist(client);
+  for (int i = 0; i < Song::AUTOS; i++) if (engine.song.getAuto(i).count) sendAuto(client, i);
 }
 
 // A playlist edit: applied whole, then passed on. If the board refuses it (too many clips), every
@@ -239,6 +283,9 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
     case MSG_PL_EDIT:
       onPlaylistEdit(client, p, len);
       break;
+    case MSG_AUTO:
+      onAuto(client, p, len);
+      break;
     case MSG_PL_MUTE:
       if (len >= 3) { engine.song.setTrackMute(p[1] | p[2] << 8); sendToOthers(p, 3, client); }
       break;
@@ -282,6 +329,7 @@ static void sendMeter() {
   const uint16_t more[2] = {pct(m.stats.inserts), pct(m.stats.second)};
   memcpy(msg + 15 + CHANNELS, more, 4);
   ws.broadcastBIN(msg, sizeof(msg));
+  sendAutoMoves();
 
   // The playhead: with every meter while playing; when stopped, once a second, or at once when the
   // transport or the pattern changed (less to send to a page that is slow to read).

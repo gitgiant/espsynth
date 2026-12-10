@@ -6,7 +6,7 @@
 
 static const char *STATE_FILE = "/state.txt", *STATE_TMP = "/state.tmp", *PATCH_DIR = "/patches";
 static const char *SONG_FILE = "/song.bin", *SONG_TMP = "/song.tmp";
-static const char SONG_MAGIC[8] = {'S', 'Y', 'N', 'S', 'O', 'N', 'G', '2'};   // '1': the same without the playlist
+static const char SONG_MAGIC[8] = {'S', 'Y', 'N', 'S', 'O', 'N', 'G', '3'};   // '2': without automations, '1': nor the playlist
 static bool mounted = false;
 static uint32_t savedChanges = 0, savedSong = 0;
 
@@ -102,7 +102,10 @@ static bool saveState() {
 
 // The patterns and the playlist: "SYNSONG2", the number of patterns, then for each: uint16 length in
 // ticks, uint16 note count, the notes (10 bytes each, as on the wire); then uint16 muted tracks,
-// uint16 clip count, the clips (12 bytes each, as on the wire). "SYNSONG1" files have no playlist.
+// uint16 clip count, the clips (12 bytes each, as on the wire); then (SYNSONG3) uint8 automation count and
+// for each: channel, the parameter's name (uint8 length, then the name: ids change when parameters are
+// added), uint16 length, uint16 point count, the points (4 bytes each). "SYNSONG2" files have no
+// automations, "SYNSONG1" files no playlist either.
 static bool saveSong() {
   std::vector<uint8_t> data(SONG_MAGIC, SONG_MAGIC + 8);
   data.push_back(Song::PATTERNS);
@@ -117,6 +120,18 @@ static bool saveSong() {
   const uint16_t head[2] = {l.mute, l.count};
   data.insert(data.end(), (const uint8_t *)head, (const uint8_t *)head + 4);
   data.insert(data.end(), (const uint8_t *)l.clips, (const uint8_t *)(l.clips + l.count));
+  data.push_back(Song::AUTOS);
+  for (int i = 0; i < Song::AUTOS; i++) {
+    const Song::Auto &a = engine.song.getAuto(i);
+    const char *name = a.param < PARAM_COUNT ? PARAM_INFO[a.param].name : "";
+    const uint8_t n = strlen(name);
+    data.push_back(a.ch);
+    data.push_back(n);
+    data.insert(data.end(), name, name + n);
+    const uint16_t h[2] = {a.len, a.count};
+    data.insert(data.end(), (const uint8_t *)h, (const uint8_t *)h + 4);
+    data.insert(data.end(), (const uint8_t *)a.pts, (const uint8_t *)(a.pts + a.count));
+  }
   const uint32_t count = engine.song.changes();
   const bool ok = writeFile(SONG_FILE, SONG_TMP, data.data(), data.size());
   savedSong = count;
@@ -128,7 +143,7 @@ static void loadSong() {
   File f = LittleFS.open(SONG_FILE, "r");
   char magic[8];
   uint8_t patterns = 0;
-  if (!f || f.read((uint8_t *)magic, 8) != 8 || memcmp(magic, SONG_MAGIC, 7) || magic[7] < '1' || magic[7] > '2' ||
+  if (!f || f.read((uint8_t *)magic, 8) != 8 || memcmp(magic, SONG_MAGIC, 7) || magic[7] < '1' || magic[7] > '3' ||
       f.read(&patterns, 1) != 1) {
     Serial.println("song.bin is not a song file; left alone");
     return;
@@ -155,8 +170,24 @@ static void loadSong() {
     if (whole) { engine.song.setTrackMute(head[0]); engine.song.editList(clips.data(), clips.size()); }
     else clips.clear();
   }
+  int autos = 0;
+  uint8_t count = 0;
+  if (magic[7] >= '3' && f.read(&count, 1) == 1) {
+    static Song::Auto a;
+    for (int i = 0; i < count; i++) {
+      uint8_t ch = 0, n = 0;
+      char name[64] = {0};
+      uint16_t h[2];
+      if (f.read(&ch, 1) != 1 || f.read(&n, 1) != 1 || n >= sizeof(name) || f.read((uint8_t *)name, n) != n ||
+          f.read((uint8_t *)h, 4) != 4 || h[1] > Song::MAX_POINTS || f.read((uint8_t *)a.pts, h[1] * sizeof(AutoPoint)) != h[1] * sizeof(AutoPoint)) break;
+      const int id = paramByName(name);
+      if (id < 0 || !h[1]) continue;           // empty, or a parameter that no longer exists
+      a.ch = ch; a.param = id; a.len = h[0]; a.count = h[1];
+      if (i < Song::AUTOS && engine.song.setAuto(i, a)) autos++;
+    }
+  }
   f.close();
-  Serial.printf("Song loaded from flash: %d notes, %d clips\n", notes, (int)clips.size());
+  Serial.printf("Song loaded from flash: %d notes, %d clips, %d automations\n", notes, (int)clips.size(), autos);
 }
 
 void storeStart() {

@@ -1,6 +1,6 @@
 # ESP32 web synth (esp32synth): Handoff
 
-_Last updated 2026-12-09 (phase 3a)_
+_Last updated 2026-12-09 (phase 3b)_
 
 A web-controlled synth on an ESP32-S3, on its way to an 8-channel groovebox (`PLAN.md`). This folder (`C:\Users\giant\Desktop\esp32synth`) is its own git repository on `main` with no remote; commit straight to main. It was split out of `Desktop\esp32` on 2026-12-09 (that folder is now only the voice assistant; the synth's earlier history came along). `secrets.h` is ignored and must stay out.
 
@@ -16,9 +16,7 @@ The user handed over ownership of the synth on 2026-12-09: make the technical de
 ## Start here (next session)
 
 ### Where things stand
-**Phase 3a (the playlist) is on the board** (192.168.0.89), committed as 5eb9d9d. Pattern clips on 16 tracks; a clip longer than its pattern repeats it; trimming the left end sets an offset; clips and tracks can be muted; Song mode plays the playlist and loops at the song's end. A Pattern / Song button in the header (opening the Piano roll or Playlist tab while stopped picks the matching mode). Protocol 6, `/song.bin` "SYNSONG2". Choices: PLAN.md "Choices made in 3a"; the four steps of phase 3 are in PLAN.md under Phases.
-
-3a's checks, all passing: `engine_check.py song` (a song of clips renders sample for sample the same as the same notes written into one pattern, over two song loops: repeats, offset, overlapping tracks, muted clip and track, a clip moved while playing); `device_test.py` "Playlist" section (14 checks: sync between pages, Song play from a tick, the repeat heard on the board, ticks against samples, notes counted, mute while playing, 512-clip limit, put back); `page_check.py` `playlist()` (draw, move, stretch, trim, undo/redo, copy/paste, track mute, kept across a reload, Play in Song mode from the ruler, right-click delete, double-click opens the roll). Pattern mode is unchanged to the sample (all 2a/2b checks pass).
+**Phase 3b (automation clips) is on the board** (192.168.0.89). An automation moves one parameter of one channel along a line of points; automation clips on the playlist play it in Song mode, and the pages' knobs follow (about 10 updates a second). "+ Automation" in the playlist bar, an editor under the tracks. Protocol 7, `/song.bin` "SYNSONG3". Choices: PLAN.md "Choices made in 3b". Checks, all passing: `engine_check.py automation`, `device_test.py` "Automation" (`tools/dt_auto.py`), `page_check.py` `automation()`.
 
 **3a is done.** The song soak ran for 2 minutes (the user asked for a shorter soak; use `--song-soak 120`): 0 dropouts, ticks matched samples, 11.4% CPU. If a soak is interrupted it leaves clips on track 16, tracks 1-15 muted, pattern 16 notes, tempo 133 and channels 1-4 on a test patch; `tools/out/cleanup.py` (not in git) puts most of it back, `tools/out/plstate.py` prints the playlist. The test needs 3 free WebSocket slots: ask the user to close synth pages if the third connection fails.
 
@@ -33,8 +31,8 @@ Paste in the piano roll was fixed this session (the user found it): it put the c
 The playhead goes to the pages 10 times a second while playing and once a second when stopped. A restart after a Wi-Fi flash loads `/song.bin` (serial: "Song loaded from flash: N notes, M clips").
 
 ### To do next
-1. Split the big files (the user asked, 2026-12-09): done: `engine.cpp`, `roll.js`, `playlist.js` and `device_test.py` are split. Keep new files under about 500 lines; use CodeGraph to read only the code needed.
-2. Phase 3b: automation clips (PLAN.md). Then 3c songs as files and MIDI files, 3d samples and Sampler mode.
+1. Ask the user to try automation clips (reload the synth page first: older pages refuse protocol 7).
+2. Phase 3c: songs as files and MIDI files (PLAN.md), then 3d samples and Sampler mode. The big files are split (2026-12-09, the user asked); keep new files under about 500 lines and use CodeGraph to read only the code needed.
 3. Possible: notes that start part-way into a block (today up to 0.7 ms early; see PLAN "Choices made in 2a").
 4. Small things: the serial log after a pattern save (`/song.bin`: size and write time); the 229% block in the 1c soak; the 5 dropouts seen once in 1d.
 5. Possible savings, if CPU gets tight: the inserts cost 3.9% a channel with all four on, all on the audio core (the chorus and EQ could move to the helper); a voice's ramps could be skipped when start and end are equal (1b note).
@@ -43,6 +41,7 @@ The playhead goes to the pages 10 times a second while playing and once a second
 - A page that stops reading (not one that closes) can make the board's web loop wait on it until the heartbeat drops it after about 10 s. Audio is not affected (separate task); key presses from other pages could lag meanwhile. Seen only with test scripts: in 2a, with the playhead added, a test page that was never read stalled the loop long enough that the test's other connection was dropped. Test scripts now connect with `max_queue=None` (the client keeps reading everything). The real fix would be the board skipping a page whose socket is full.
 - The page's Stop button does not clear notes held by a USB MIDI sustain pedal's bookkeeping in `midi.cpp` (the notes stop; the pedal list is not cleared).
 - Loading the song after a restart has only been seen with empty patterns and playlist (the tests put things back).
+- 3b: automation edits are not in the playlist's undo. Loading a saved automation after a restart has not been seen yet (the tests put things back, leaving none). An automation clip does nothing in Pattern mode.
 - 3a: clip mute (the flag) has no control on the page. The playlist's undo, like the roll's, is per page and lost on reload. Pages left open with the old (protocol 5) page take connection slots; `device_test.py` needs 3 free slots of the 5, so ask the user to close or reload synth pages if it cannot connect.
 - 2c: the Tools panel has not been looked at on a phone (`page_check.py` opens it only at computer width; on the phone the roll bar already takes three rows, so the panel squeezes the roll). Undo history lives in the page and is lost on reload. An undo can overwrite a spot another page changed since. If the board refuses an edit (pattern full; the page checks the 2048 limit first, so this should not happen), the undo step for it stays in the list; undoing it is harmless.
 - Slide notes affect every held voice of their channel, including notes played by hand at the time.
@@ -62,7 +61,7 @@ The playhead goes to the pages 10 times a second while playing and once a second
 ## Reference
 A second S3 (MAC c4:9e:7e:14:ae:b0, CH343 port = COM11, 16 MB flash, 8 MB octal PSRAM, both confirmed on the board), with a MAX98357A amp (BCLK -> GPIO 5, LRC -> GPIO 6, DIN -> GPIO 7, power from 3V3, GND). It runs this folder's sketch (Arduino, `esp32synth.ino`): 8 channels sharing up to 24 voices, rendered on both cores; each channel's patch has a Mode (Analog: 3 oscillators plus sub, noise, ring, sync, unison; FM: 4 operators; Pluck: a string; Wavetable: 16 morphing tables) into a filter per voice, 2 LFOs and a mod matrix, a mixer with insert effects (drive, EQ, compressor, chorus), shared echo and reverb, and patches saved on the board. It's played from a web page at **http://synth.local** (192.168.0.89) and over MIDI.
 
-**Where it is going:** `PLAN.md` (an 8-channel groovebox). Phases 0, 1 and 2 are built, and 3a (the playlist); 3b (automation clips) is next.
+**Where it is going:** `PLAN.md` (an 8-channel groovebox). Phases 0, 1 and 2 are built, and 3a (the playlist) and 3b (automation clips); 3c (songs as files, MIDI files) is next.
 
 **Build and flash** (from this folder, with the PC's Python, not WSL's):
 ```
@@ -75,7 +74,7 @@ python tools/device_test.py      # check a running board: page, sync, patches, s
 **How the code is laid out**
 - `src/engine/`: the synth, plain C++ with no Arduino includes, split by job: `engine.cpp` (init, control thread, notes, parameters, coefficients, reverb), `voice.cpp` (oscillators, sources, `renderVoice`), `mix.cpp` (inserts, `renderBlock`, `render`), `seq.cpp` (the sequencer), `engine_dsp.h` (shared constants and inline helpers); `wavetables.cpp` works out the tables at start-up). `param_list.h` is the one list of parameters (`P` patch, `M` mixer strip, `G` global); the page, the protocol, MIDI CCs and saving all come from it. To add a control, add one line there and use it in `engine.cpp`. `platform.h` holds the three ESP-specific things (clock, PSRAM allocation, run-from-RAM markers).
 - `src/engine/song.*`: the patterns and the playlist (edited by copying into a spare buffer and swapping a pointer); the sequencer that plays them is in `seq.cpp` (`seqBlock`, `seqRun`, `seqPart`: each block, a binary search in each playing clip's pattern).
-- `audio.*` (I2S + audio task on core 1 + its helper task on core 0 + meter + the fade around flash writes), `midi.*`, `web.*` (page, WebSocket, Wi-Fi update), `store.*` (LittleFS: `/patches/<name>.txt`, `/state.txt`), `protocol.h` (binary WebSocket messages, port 81, version 6), `web/` (page source, joined in the order listed in `tools/build.py`: `app.js`; the piano roll in `roll.js` (messages, sending, transport), `roll_tools.js` (tools, copy and paste), `roll_view.js` (drawing), `roll_pointer.js` (mouse, touch, keys); the playlist in `playlist.js` and `playlist_view.js`; then `start.js`). `tools/device_test.py` runs the board checks from `dt_common.py` (helpers, wire formats), `dt_sound.py` and `dt_seq.py` (sequencer, playlist, soaks).
+- `audio.*` (I2S + audio task on core 1 + its helper task on core 0 + meter + the fade around flash writes), `midi.*`, `web.*` (page, WebSocket, Wi-Fi update), `store.*` (LittleFS: `/patches/<name>.txt`, `/state.txt`), `protocol.h` (binary WebSocket messages, port 81, version 7), `web/` (page source, joined in the order listed in `tools/build.py`: `app.js`; the piano roll in `roll.js` (messages, sending, transport), `roll_tools.js` (tools, copy and paste), `roll_view.js` (drawing), `roll_pointer.js` (mouse, touch, keys); the playlist in `playlist.js` and `playlist_view.js`; automation clips and their editor in `auto.js`; then `start.js`). `tools/device_test.py` runs the board checks from `dt_common.py` (helpers, wire formats), `dt_sound.py`, `dt_seq.py` (sequencer, playlist, soaks) and `dt_auto.py` (automation).
 - The board holds the settings. A page that connects downloads them; a change on one page shows up on the others. Settings are written to flash 3 s after the last change once the synth is silent, and loaded at power-on. Files store parameters by name.
 - The page shows a meter line (CPU of the audio core and of the second core, cost per voice, mixer, effects and inserts cost, dropouts) and a level meter per channel.
 - `tools/render.cpp` builds the engine on the PC and writes a WAV (`python tools/build.py render`, with zig). `tools/engine_check.py` and `tools/preset_check.py` measure what it renders; `tools/page_check.py` checks the page on the board.

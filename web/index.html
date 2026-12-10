@@ -73,10 +73,24 @@
       <button id="plUndo" title="Undo (Ctrl+Z)" disabled>Undo</button><button id="plRedo" title="Redo (Ctrl+Y)" disabled>Redo</button>
       <button id="plDelete" title="Delete the selected clips (Delete)">Delete</button>
       <button id="plClear" title="Delete every clip">Clear</button>
+      <button id="autoNew" title="A new automation clip for the selected channel's parameter chosen in the editor; Draw then puts it down">+ Automation</button>
       <div class="spacer"></div>
       <span id="plInfo"></span>
     </div>
     <div id="plWrap"><canvas id="plCanvas"></canvas></div>
+    <div id="autoEd" hidden>
+      <div class="row" id="autoBar">
+        <span class="label" id="autoName">Automation</span>
+        <select id="autoCh" title="The channel"></select>
+        <select id="autoParam" title="The parameter it moves"></select>
+        <span class="label">Bars</span><input id="autoBars" type="number" min="1" max="64" step="1" title="Its length; a longer clip repeats it">
+        <button id="autoClear" title="Remove every point">Clear</button>
+        <div class="spacer"></div>
+        <span id="autoInfo"></span>
+        <button id="autoClose" title="Close the editor (Draw puts down patterns again)">Close</button>
+      </div>
+      <div id="autoWrap"><canvas id="autoCanvas"></canvas></div>
+    </div>
   </section>
   <section id="viewMixer" hidden>
     <div id="strips"></div>

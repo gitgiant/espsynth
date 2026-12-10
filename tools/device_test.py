@@ -17,6 +17,7 @@ The sound checks ask the board for a snapshot of its output and measure it.
 from dt_common import *
 from dt_sound import sound_checks
 from dt_seq import sequencer_checks, playlist_checks, seq_soak
+from dt_auto import automation_checks
 
 
 async def main():
@@ -43,7 +44,8 @@ async def main():
         await recv_until(a, 0x83)
         print("        silent: the amp gets nothing until this script ends")
     b, _, _, _ = await connect()
-    check("hello: protocol 6, parameter count, 8 channels", list(hello[1:4]) == [6, len(NAMES), CHANNELS], str(list(hello)))
+    proto = int(re.search(r"PROTOCOL_VERSION = (\d+)", (Path(__file__).resolve().parent.parent / "protocol.h").read_text())[1])
+    check(f"hello: protocol {proto}, parameter count, 8 channels", list(hello[1:4]) == [proto, len(NAMES), CHANNELS], str(list(hello)))
     print("        channel 1:", states[0])
     print("        saved patches:", patches)
     before = states
@@ -103,6 +105,7 @@ async def main():
 
     await sequencer_checks(a, b, before)
     await playlist_checks(a, b, before)
+    await automation_checks(a, b, before)
 
     print("Sound (measured from snapshots of the output, on channel 8)")
     await sound_checks(a)
