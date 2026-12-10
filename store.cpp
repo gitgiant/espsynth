@@ -6,7 +6,7 @@
 
 static const char *STATE_FILE = "/state.txt", *STATE_TMP = "/state.tmp", *PATCH_DIR = "/patches";
 static const char *SONG_FILE = "/song.bin", *SONG_TMP = "/song.tmp";
-static const char SONG_MAGIC[8] = {'S', 'Y', 'N', 'S', 'O', 'N', 'G', '1'};
+static const char SONG_MAGIC[8] = {'S', 'Y', 'N', 'S', 'O', 'N', 'G', '2'};   // '1': the same without the playlist
 static bool mounted = false;
 static uint32_t savedChanges = 0, savedSong = 0;
 
@@ -100,8 +100,9 @@ static bool saveState() {
   return ok;
 }
 
-// The patterns: "SYNSONG1", the number of patterns, then for each: uint16 length in ticks,
-// uint16 note count, the notes (10 bytes each, as on the wire). About 20 bytes when empty.
+// The patterns and the playlist: "SYNSONG2", the number of patterns, then for each: uint16 length in
+// ticks, uint16 note count, the notes (10 bytes each, as on the wire); then uint16 muted tracks,
+// uint16 clip count, the clips (12 bytes each, as on the wire). "SYNSONG1" files have no playlist.
 static bool saveSong() {
   std::vector<uint8_t> data(SONG_MAGIC, SONG_MAGIC + 8);
   data.push_back(Song::PATTERNS);
@@ -112,6 +113,10 @@ static bool saveSong() {
     const uint8_t *notes = (const uint8_t *)b.notes;
     data.insert(data.end(), notes, notes + b.count * sizeof(SeqNote));
   }
+  const Song::List &l = engine.song.list();
+  const uint16_t head[2] = {l.mute, l.count};
+  data.insert(data.end(), (const uint8_t *)head, (const uint8_t *)head + 4);
+  data.insert(data.end(), (const uint8_t *)l.clips, (const uint8_t *)(l.clips + l.count));
   const uint32_t count = engine.song.changes();
   const bool ok = writeFile(SONG_FILE, SONG_TMP, data.data(), data.size());
   savedSong = count;
@@ -123,7 +128,8 @@ static void loadSong() {
   File f = LittleFS.open(SONG_FILE, "r");
   char magic[8];
   uint8_t patterns = 0;
-  if (!f || f.read((uint8_t *)magic, 8) != 8 || memcmp(magic, SONG_MAGIC, 8) || f.read(&patterns, 1) != 1) {
+  if (!f || f.read((uint8_t *)magic, 8) != 8 || memcmp(magic, SONG_MAGIC, 7) || magic[7] < '1' || magic[7] > '2' ||
+      f.read(&patterns, 1) != 1) {
     Serial.println("song.bin is not a song file; left alone");
     return;
   }
@@ -140,8 +146,17 @@ static void loadSong() {
     engine.song.edit(p, ops.data(), ops.size());
     notes += ops.size();
   }
+  uint16_t head[2];
+  std::vector<Song::ClipOp> clips;
+  if (magic[7] >= '2' && f.read((uint8_t *)head, 4) == 4) {
+    clips.resize(head[1]);
+    bool whole = true;
+    for (auto &op : clips) { op.add = 1; whole = whole && f.read((uint8_t *)&op.c, sizeof(Clip)) == sizeof(Clip); }
+    if (whole) { engine.song.setTrackMute(head[0]); engine.song.editList(clips.data(), clips.size()); }
+    else clips.clear();
+  }
   f.close();
-  Serial.printf("Patterns loaded from flash: %d notes\n", notes);
+  Serial.printf("Song loaded from flash: %d notes, %d clips\n", notes, (int)clips.size());
 }
 
 void storeStart() {

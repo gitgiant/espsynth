@@ -18,6 +18,10 @@
 // changes the pattern while it plays: lines "+ start length channel key velocity" add a note,
 // "- start channel key" delete one, "bars N" sets the length. stop_at=seconds stops the transport.
 // At the end it prints the sequencer's figures ("seq: ...").
+// Songs: in a pattern or edit file, "pattern N" makes the lines after it (notes, bars) go to pattern N
+// (from 1); "clip track start length pattern [offset [muted]]" adds a playlist clip (tracks and patterns
+// from 1, times in ticks), "-clip track start" deletes one, "mute MASK" mutes tracks. If the file has
+// any clip, the song is played (Song mode) instead of pattern 1; song_from=TICK starts it there.
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -32,30 +36,51 @@
 
 static Engine engine;
 
-// Reads a pattern or edit file (see the top of this file) and applies it to pattern 1.
-static void loadPattern(const char *path, bool isEdit) {
+// Reads a pattern or edit file (see the top of this file) and applies it. Returns whether it had clips.
+static bool loadPattern(const char *path, bool isEdit) {
   FILE *f = fopen(path, "r");
   if (!f) { perror(path); exit(1); }
-  std::vector<Song::Op> ops;
+  std::vector<Song::Op> ops[Song::PATTERNS];
+  std::vector<Song::ClipOp> clips;
+  int pat = 0;
+  bool hadClips = false;
   char line[128];
   while (fgets(line, sizeof line, f)) {
     int a, b, c, d, e, fl = 0, pan = 0, fine = 0, bars;
     char sign;
     SeqNote n{};
-    if (sscanf(line, " bars %d", &bars) == 1) { engine.song.setLength(0, bars); continue; }
+    Clip k{};
+    if (sscanf(line, " pattern %d", &a) == 1) { pat = a - 1; continue; }
+    if (sscanf(line, " bars %d", &bars) == 1) { engine.song.setLength(pat, bars); continue; }
+    if (sscanf(line, " mute %d", &a) == 1) { engine.song.setTrackMute(a); continue; }
+    if (sscanf(line, " clip %d %d %d %d %d %d", &a, &b, &c, &d, &e, &fl) >= 4) {
+      if (sscanf(line, " clip %d %d %d %d %d", &a, &b, &c, &d, &e) < 5) e = 0;
+      k = {(uint32_t)b, (uint16_t)c, (uint16_t)e, (uint8_t)(a - 1), CLIP_PATTERN, (uint8_t)(d - 1), (uint8_t)(fl ? CLIP_MUTED : 0)};
+      clips.push_back({1, k});
+      hadClips = true;
+      continue;
+    }
+    if (sscanf(line, " -clip %d %d", &a, &b) == 2) {
+      k.track = (uint8_t)(a - 1); k.start = (uint32_t)b;
+      clips.push_back({0, k});
+      continue;
+    }
     if (isEdit && sscanf(line, " %c %d %d %d %d %d %d %d %d", &sign, &a, &b, &c, &d, &e, &fl, &pan, &fine) >= 6 && sign == '+') {
       n = {(uint16_t)a, (uint16_t)b, (uint8_t)(c - 1), (uint8_t)d, (uint8_t)e, (uint8_t)fl, (int8_t)pan, (int8_t)fine};
-      ops.push_back({1, n});
+      ops[pat].push_back({1, n});
     } else if (isEdit && sscanf(line, " %c %d %d %d", &sign, &a, &c, &d) == 4 && sign == '-') {
       n.start = (uint16_t)a; n.ch = (uint8_t)(c - 1); n.key = (uint8_t)d;
-      ops.push_back({0, n});
+      ops[pat].push_back({0, n});
     } else if (!isEdit && sscanf(line, " %d %d %d %d %d %d %d %d", &a, &b, &c, &d, &e, &fl, &pan, &fine) >= 5) {
       n = {(uint16_t)a, (uint16_t)b, (uint8_t)(c - 1), (uint8_t)d, (uint8_t)e, (uint8_t)fl, (int8_t)pan, (int8_t)fine};
-      ops.push_back({1, n});
+      ops[pat].push_back({1, n});
     }
   }
   fclose(f);
-  if (!engine.song.edit(0, ops.data(), (int)ops.size())) { fprintf(stderr, "%s: too many notes\n", path); exit(1); }
+  for (int p = 0; p < Song::PATTERNS; p++)
+    if (!ops[p].empty() && !engine.song.edit(p, ops[p].data(), (int)ops[p].size())) { fprintf(stderr, "%s: too many notes\n", path); exit(1); }
+  if (!clips.empty() && !engine.song.editList(clips.data(), (int)clips.size())) { fprintf(stderr, "%s: too many clips\n", path); exit(1); }
+  return hadClips;
 }
 static std::atomic<bool> helperWanted{false}, helperStop{false};
 
@@ -81,6 +106,8 @@ int main(int argc, char **argv) {
   bool useHelper = false;
   const char *patternFile = nullptr, *editFile = nullptr;
   float editAt = -1, stopAt = -1;
+  int songFrom = 0;
+  bool songMode = false;
   for (int i = 1; i < argc; i++) {
     char name[32]; float value;
     if (!strncmp(argv[i], "pattern=", 8)) { patternFile = argv[i] + 8; continue; }
@@ -94,6 +121,7 @@ int main(int argc, char **argv) {
       if (!strcmp(name, "helper")) { useHelper = value != 0; continue; }
       if (!strcmp(name, "edit_at")) { editAt = value; continue; }
       if (!strcmp(name, "stop_at")) { stopAt = value; continue; }
+      if (!strcmp(name, "song_from")) { songFrom = (int)value; continue; }
       if (!strcmp(name, "bpm")) {
         const ParamInfo &t = PARAM_INFO[P_tempo];
         engine.setParam(0, P_tempo, (value - t.lo) / (t.hi - t.lo));
@@ -115,7 +143,7 @@ int main(int argc, char **argv) {
   const Step single[] = {{0.0f, oneNote, vel}, {hold, oneNote, 0}, {again, oneNote, vel}, {again + hold, oneNote, 0}};
   const Step *steps = oneNote >= 0 ? single : phrase;
   size_t stepCount = oneNote >= 0 ? (again > 0 ? 4 : 2) : sizeof(phrase) / sizeof(phrase[0]);
-  if (patternFile) { loadPattern(patternFile, false); stepCount = 0; }
+  if (patternFile) { songMode = loadPattern(patternFile, false); stepCount = 0; }
 
   // The second audio thread. It spins while it waits, which is fine for a test.
   std::thread helper;
@@ -133,7 +161,7 @@ int main(int argc, char **argv) {
   size_t next = 0;
   for (int frame = 0; frame < SR / 4; frame += CHUNK) engine.render(out, CHUNK);   // the knobs glide to their settings
   const auto t0 = std::chrono::steady_clock::now();
-  if (patternFile) engine.seqPlay(0);
+  if (patternFile) { if (songMode) engine.seqPlaySong(songFrom); else engine.seqPlay(0); }
   for (int frame = 0; frame < seconds * SR; frame += CHUNK) {
     if (editFile && editAt >= 0 && frame >= editAt * SR) { loadPattern(editFile, true); editAt = -1; }
     if (stopAt >= 0 && frame >= stopAt * SR) { engine.seqStop(); stopAt = -1; }
@@ -152,7 +180,7 @@ int main(int argc, char **argv) {
   printf("%s: %.1f s of audio rendered in %.3f s (%.0fx real time on this PC)\n", path, seconds, took, seconds / took);
   const Engine::Stats st = engine.takeStats();
   if (useHelper) printf("second thread: %.1f%% of the voice work\n", 100.0f * st.helperShare);
-  if (patternFile) printf("seq: playing=%d notes=%u ticks=%u samples=%u tick16=%u\n", st.playing, (unsigned)st.seqNotes,
-                          (unsigned)st.playTicks, (unsigned)st.playSamples, (unsigned)st.tick16);
+  if (patternFile) printf("seq: playing=%d notes=%u ticks=%u samples=%u pos8=%u\n", st.playing, (unsigned)st.seqNotes,
+                          (unsigned)st.playTicks, (unsigned)st.playSamples, (unsigned)st.pos8);
   return 0;
 }

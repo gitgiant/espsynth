@@ -9,7 +9,10 @@ Presets are sent but no notes are played. The piano roll check draws, moves, str
 deletes a note in pattern 16 on channel 8 with the mouse; the notes it previews are silent (the
 page asks the board for silence first); it also sets the note's velocity and fine pitch in the lane
 under the notes, and draws a slide note. Then undo and redo, copy and paste, duplicate, the arrow
-keys and every tool, with keys and the Tools panel (phase 2c). Needs Chrome and: pip install websockets
+keys and every tool, with keys and the Tools panel (phase 2c). The playlist check (phase 3a) draws,
+moves, stretches, trims, copies and deletes a clip of pattern 16 on track 16 after the song's own clips,
+mutes a track, plays the song (silent) and opens a clip in the piano roll; it puts the playlist back.
+Needs Chrome and: pip install websockets
 """
 import asyncio, base64, json, os, shutil, subprocess, sys, tempfile, urllib.request
 from pathlib import Path
@@ -18,6 +21,7 @@ import websockets
 HOST = sys.argv[1] if len(sys.argv) > 1 else "synth.local"
 OUT = Path(__file__).resolve().parent / "out"
 PORT = 9347
+TPQ, BAR = 96, 384
 SIZES = {"wide": (1280, 800, False), "phone": (390, 844, True)}
 failures = []
 
@@ -127,6 +131,13 @@ async def look(tab, size):
     wh = await tab.js("[canvas.clientWidth, canvas.clientHeight, innerWidth]")
     check(f"{size}: the piano roll gets most of the screen", wh[0] > 0.85 * wh[2] - 40 and wh[1] > 280, f"{wh[0]} x {wh[1]}")
     await tab.shot(f"{size}_roll")
+    await tab.js("document.getElementById('tabPlaylist').click()")
+    await asyncio.sleep(0.3)
+    bad = await tab.js(TOO_WIDE)
+    check(f"{size}: playlist has nothing wider than the screen", not bad, bad)
+    wh = await tab.js("[plCanvas.clientWidth, plCanvas.clientHeight, innerWidth]")
+    check(f"{size}: the playlist gets most of the screen", wh[0] > 0.85 * wh[2] - 40 and wh[1] > 280, f"{wh[0]} x {wh[1]}")
+    await tab.shot(f"{size}_playlist")
     await tab.js("document.getElementById('tabSynth').click()")
 
 
@@ -224,6 +235,105 @@ async def roll(tab):
     await tab.js(f"edit({saved}.map(n => ({{add: 1, n}}))); showPattern({was}); transport(2, {was})")
     await asyncio.sleep(0.5)
     await tab.js("selectChannel(0); document.getElementById('tabSynth').click()")
+
+
+async def playlist(tab):
+    """The playlist with a mouse and keys: a clip of pattern 16 on track 16, after the song's own clips."""
+    await tab.js("send(Uint8Array.of(7, 1))")
+    was = await tab.js("PAT")
+    await tab.js("document.getElementById('tabPlaylist').click(); showPattern(15); transport(2, 15); patPickedAt = performance.now()")
+    saved = await tab.js("JSON.stringify([...clips.values()])")
+    mute_was = await tab.js("trackMute")
+    S = await tab.js("songEnd()")
+    await tab.js(f"plTool = 'draw'; plSnap = {BAR}; pv.x = {S}; pv.ppt = 0.25; pv.top = 15; plPaint()")
+    left, top = await tab.js("(r => [r.left, r.top])(plCanvas.getBoundingClientRect())")
+    at = lambda tick, track: tab.js(f"[pTickX({tick}) + {left}, trackY({track}) + {top} + pv.rowH / 2]")
+    mine = f"JSON.stringify([...clips.values()].filter(c => c.start >= {S}).map(c => [c.start - {S}, c.len, c.offset, c.track, c.index]).sort((a, b) => a[0] - b[0] || a[3] - b[3]))"
+
+    async def drag(a, b, steps=5):
+        await mouse(tab, "mousePressed", *a)
+        for i in range(1, steps + 1):
+            await mouse(tab, "mouseMoved", a[0] + (b[0] - a[0]) * i / steps, a[1] + (b[1] - a[1]) * i / steps)
+        await mouse(tab, "mouseReleased", *b)
+
+    x, y = await at(S + 20, 15)
+    await mouse(tab, "mousePressed", x, y)
+    await mouse(tab, "mouseReleased", x, y)
+    got = await tab.js(mine)
+    check("playlist: a click puts the picked pattern there, as long as the pattern", got == f"[[0,{BAR},0,15,15]]", got)
+    await drag(await at(S + 100, 15), await at(S + 2 * BAR + 100, 14))
+    got = await tab.js(mine)
+    check("playlist: dragging moves it two bars on and a track up", got == f"[[{2 * BAR},{BAR},0,14,15]]", got)
+    await drag(await at(S + 3 * BAR - 4, 14), await at(S + 6 * BAR, 14))
+    got = await tab.js(mine)
+    check("playlist: dragging its right end makes it longer (the pattern repeats)", got == f"[[{2 * BAR},{4 * BAR},0,14,15]]", got)
+    await tab.js(f"plSnap = {TPQ}")
+    await drag(await at(S + 2 * BAR + 4, 14), await at(S + 2 * BAR + TPQ, 14))
+    got = await tab.js(mine)
+    check("playlist: dragging its left end trims the start (the pattern starts a beat in)",
+          got == f"[[{2 * BAR + TPQ},{4 * BAR - TPQ},{TPQ},14,15]]", got)
+    await tab.shot("wide_playlist_clip")
+    # Undo puts the trim back; redo does it again.
+    await key(tab, "z", 2)
+    got = await tab.js(mine)
+    check("playlist: Ctrl+Z takes back the trim", got == f"[[{2 * BAR},{4 * BAR},0,14,15]]", got)
+    await key(tab, "y", 2)
+    # Copy and paste: straight after.
+    await tab.js(f"plSel.clear(); plSel.add('14,{S + 2 * BAR + TPQ}')")
+    await key(tab, "c", 2)
+    await key(tab, "v", 2)
+    got = await tab.js(mine)
+    check("playlist: Ctrl+C, Ctrl+V pastes straight after it (in whole bars)",
+          got == f"[[{2 * BAR + TPQ},{4 * BAR - TPQ},{TPQ},14,15],[{6 * BAR + TPQ},{4 * BAR - TPQ},{TPQ},14,15]]", got)
+    # Mute a track by its name.
+    hx, hy = await tab.js(f"[{left} + 20, trackY(14) + {top} + pv.rowH / 2]")
+    await mouse(tab, "mousePressed", hx, hy)
+    await mouse(tab, "mouseReleased", hx, hy)
+    m = await tab.js("trackMute")
+    check("playlist: clicking a track's name mutes it", m == mute_was ^ (1 << 14), f"{m:#x}")
+    await asyncio.sleep(0.5)
+    await tab.call("Page.reload")
+    await tab.wait("document.getElementById('meter')?.textContent.startsWith('CPU')")
+    await asyncio.sleep(0.5)
+    got = [await tab.js(mine), await tab.js("trackMute")]
+    check("playlist: the board kept the clips and the mute across a reload",
+          got == [f"[[{2 * BAR + TPQ},{4 * BAR - TPQ},{TPQ},14,15],[{6 * BAR + TPQ},{4 * BAR - TPQ},{TPQ},14,15]]", mute_was ^ (1 << 14)], str(got))
+    await tab.js(f"send(Uint8Array.of(7, 1)); setTrackMute({mute_was}); document.getElementById('tabPlaylist').click(); "
+                 f"pv.x = {S}; pv.ppt = 0.25; pv.top = 15; plPaint()")
+    left, top = await tab.js("(r => [r.left, r.top])(plCanvas.getBoundingClientRect())")
+    mode = await tab.js("document.getElementById('mode').textContent")
+    check("playlist: opening it makes Play play the song", mode == "Song", mode)
+    # Play the song from the clip (click the ruler there), silent.
+    rx = (await at(S + 2 * BAR + 10, 14))[0]
+    await mouse(tab, "mousePressed", rx, top + 5)
+    await mouse(tab, "mouseReleased", rx, top + 5)
+    await tab.js("document.getElementById('play').click()")
+    await asyncio.sleep(1.0)
+    got = await tab.js("[play.on, play.song, Math.round(playTick())]")
+    check("playlist: Play plays the song from where the ruler was clicked", got[0] and got[1] and S + 2 * BAR <= got[2] < S + 4 * BAR, str(got))
+    await tab.shot("wide_playlist_playing")
+    await tab.js("document.getElementById('play').click()")
+    await asyncio.sleep(0.5)
+    # A right click deletes; a double click opens the pattern in the piano roll.
+    x, y = await at(S + 7 * BAR, 14)
+    await mouse(tab, "mousePressed", x, y, "right")
+    await mouse(tab, "mouseReleased", x, y, "right")
+    got = await tab.js(mine)
+    check("playlist: a right click deletes a clip", got == f"[[{2 * BAR + TPQ},{4 * BAR - TPQ},{TPQ},14,15]]", got)
+    x, y = await at(S + 3 * BAR, 14)
+    for n in (1, 2):
+        await tab.call("Input.dispatchMouseEvent", type="mousePressed", x=x, y=y, button="left", buttons=1, clickCount=n)
+        await tab.call("Input.dispatchMouseEvent", type="mouseReleased", x=x, y=y, button="left", buttons=0, clickCount=n)
+    got = await tab.js("[tab, PAT, document.getElementById('mode').textContent]")
+    check("playlist: a double click opens its pattern in the piano roll", got == ["Roll", 15, "Pattern"], str(got))
+    # Put the playlist back.
+    await tab.js(f"plEdit([...clips.values()].filter(c => c.start >= {S}).map(c => ({{add: 0, c}}))); "
+                 f"plEdit({saved}.filter(c => !clips.has(cspot(c))).map(c => ({{add: 1, c}}))); setTrackMute({mute_was}); "
+                 f"showPattern({was}); transport(2, {was})")
+    await asyncio.sleep(0.5)
+    got = await tab.js("clips.size")
+    check("playlist: put back as it was", got == len(json.loads(saved)), f"{got} clips")
+    await tab.js("document.getElementById('tabSynth').click()")
 
 
 async def key(tab, k, mods=0):
@@ -413,6 +523,7 @@ async def main():
             await look(tab, "wide")
             await drive(tab)
             await roll(tab)
+            await playlist(tab)
             await look(tab, "phone")
             check("no script errors", not tab.errors, "; ".join(tab.errors[:5]))
             pump.cancel()

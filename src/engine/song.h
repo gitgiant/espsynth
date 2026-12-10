@@ -1,5 +1,6 @@
-// The notes the board plays by itself: patterns of notes on the 8 channels, looped by the
-// sequencer inside the engine (Engine::seqBlock). Plain C++, like the rest of the engine.
+// The notes the board plays by itself: patterns of notes on the 8 channels, and the playlist that
+// arranges them into a song, played by the sequencer inside the engine (Engine::seqBlock). Plain
+// C++, like the rest of the engine.
 //
 // Time is counted in ticks, 96 to a quarter note (a beat). A pattern is 1 to 64 bars of 4 beats
 // and holds notes for every channel, like a pattern in FL Studio.
@@ -25,6 +26,21 @@ struct SeqNote {
 static const uint8_t NOTE_SLIDE = 1;
 static_assert(sizeof(SeqNote) == 10, "SeqNote must be 10 bytes: it is the wire format");
 
+// A clip in the playlist, 12 bytes (also the wire format). It plays pattern `index` from `offset`
+// ticks into the pattern for `len` ticks; past the pattern's end the pattern starts again, so a
+// long clip repeats a short pattern. A clip is named by its track and start (an add on the same
+// spot replaces it), like a note.
+struct Clip {
+  uint32_t start;          // ticks from the start of the song
+  uint16_t len, offset;    // length in ticks (at least 1); where in the pattern it starts
+  uint8_t track;           // 0..TRACKS-1
+  uint8_t kind;            // CLIP_PATTERN (CLIP_AUTO: phase 3b)
+  uint8_t index;           // the pattern
+  uint8_t flags;           // CLIP_MUTED, or 0
+};
+static const uint8_t CLIP_PATTERN = 0, CLIP_MUTED = 1;
+static_assert(sizeof(Clip) == 12, "Clip must be 12 bytes: it is the wire format");
+
 class Song {
  public:
   static const int TPQ = 96;                   // ticks per quarter note (beat)
@@ -33,10 +49,21 @@ class Song {
   static const int PATTERNS = 16;
   static const int MAX_NOTES = 2048;           // per pattern
 
+  static const int TRACKS = 16;
+  static const int MAX_CLIPS = 512;
+  static const uint32_t MAX_SONG = 999 * BAR; // no clip ends later than this (999 bars)
+
   struct Buf {
     uint16_t len;                              // pattern length in ticks, a whole number of bars
     uint16_t count;                            // notes in use, sorted by start, then channel, then key
     SeqNote notes[MAX_NOTES];
+  };
+
+  struct List {                                // the playlist
+    uint32_t end;                              // the song's length: the last clip's end, in whole bars (0 if empty)
+    uint16_t count;                            // clips in use, sorted by start, then track
+    uint16_t mute;                             // muted tracks, a bit each
+    Clip clips[MAX_CLIPS];
   };
 
   // Allocates the buffers (PSRAM on the board). `wait` is called while an edit waits for the
@@ -53,21 +80,37 @@ class Song {
   bool setLength(int pattern, int bars);       // 1..MAX_BARS; notes past the end are kept, not played
   bool clear(int pattern);
   const Buf &get(int pattern) const { return *pat[pattern].load(std::memory_order_relaxed); }
+  // The playlist, the same way: an add replaces a clip on the same track and start. Returns false
+  // (and changes nothing) if it would hold more than MAX_CLIPS. Bad clips are left out.
+  struct ClipOp { uint8_t add; Clip c; };
+  bool editList(const ClipOp *ops, int count);
+  void setTrackMute(uint16_t mask);
+  const List &list() const { return *lst.load(std::memory_order_relaxed); }
   uint32_t changes() const { return changeCount; }   // counts edits, for saving
 
   // ---- audio thread ----
   const Buf *live(int pattern) const { return pat[pattern].load(std::memory_order_acquire); }
+  const List *liveList() const { return lst.load(std::memory_order_acquire); }
   void blockDone() { blocks.fetch_add(1, std::memory_order_release); }
 
   static bool validNote(const SeqNote &n) { return n.ch < 8 && n.key < 128 && n.vel >= 1 && n.vel < 128 && n.len >= 1; }
+  static bool validClip(const Clip &c) {
+    return c.track < TRACKS && c.kind == CLIP_PATTERN && c.index < PATTERNS && c.len >= 1 && c.start + c.len <= MAX_SONG;
+  }
 
  private:
   Buf *takeSpare(int pattern);                 // the spare, ready to write, holding a copy of the pattern
   void publish(int pattern, Buf *b);
+  void waitFor(uint32_t freeAt);               // until the audio thread has let go of a spare
+  List *takeSpareList();
+  void publishList(List *l);
 
   std::atomic<Buf *> pat[PATTERNS];
   Buf *spare = nullptr;
   uint32_t spareFreeAt = 0;                    // the spare is safe once `blocks` has passed this
+  std::atomic<List *> lst{nullptr};
+  List *spareList = nullptr;
+  uint32_t spareListFreeAt = 0;
   std::atomic<uint32_t> blocks{0};
   void (*waitFn)() = nullptr;
   uint32_t changeCount = 0;

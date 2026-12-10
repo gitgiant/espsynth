@@ -7,6 +7,8 @@ the same as when it plays.
                                                     many seconds and report CPU and dropouts
     python tools/device_test.py [host] --seq-soak 600   then loop a pattern for that many seconds while
                                                     moving its notes every 5 s, and check its timing
+    python tools/device_test.py [host] --song-soak 600   the same in Song mode: clips of a pattern on the
+                                                    playlist, a clip moved every 5 s
     python tools/device_test.py [host] --loud       the same, out loud
 
 host defaults to synth.local. Needs: pip install websockets numpy
@@ -17,11 +19,13 @@ from pathlib import Path
 import numpy as np
 import websockets
 
-args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith("--") and sys.argv[i - 1] not in ("--soak", "--seq-soak")]
+args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith("--") and sys.argv[i - 1] not in ("--soak", "--seq-soak", "--song-soak")]
 HOST = args[0] if args else "synth.local"
 LOUD = "--loud" in sys.argv
 SOAK = int(sys.argv[sys.argv.index("--soak") + 1]) if "--soak" in sys.argv else 0
 SEQ_SOAK = int(sys.argv[sys.argv.index("--seq-soak") + 1]) if "--seq-soak" in sys.argv else 0
+SONG_SOAK = int(sys.argv[sys.argv.index("--song-soak") + 1]) if "--song-soak" in sys.argv else 0
+TRACK = 15                     # the playlist checks use track 16 and mute the others while they play
 RATE = 44100
 TPQ, BAR = 96, 384
 PAT = 15                       # the sequencer checks use pattern 16 and put back what was in it
@@ -281,8 +285,46 @@ def notes_in(m):
 
 
 def playhead(m):
-    on, pat, tick16, ticks, samples, notes = struct.unpack("<BBIIII", m[1:19])
-    return dict(on=on, pattern=pat, tick=tick16 / 65536, ticks=ticks, samples=samples, notes=notes)
+    on, pat, pos8, ticks, samples, notes, song = struct.unpack("<BBIIIIB", m[1:20])
+    return dict(on=on, pattern=pat, tick=pos8 / 256, ticks=ticks, samples=samples, notes=notes, song=song)
+
+
+def clip_bytes(start, length, pattern, track=TRACK, offset=0, flags=0):
+    return struct.pack("<IHHBBBB", start, length, offset, track, 0, pattern, flags)
+
+
+def pl_edit(adds=(), deletes=()):
+    """MSG_PL_EDIT: deletes (track, start) first, then adds (start, length, pattern[, track, offset, flags])."""
+    body = b"".join(b"\x00" + clip_bytes(st, 1, 0, track=t) for t, st in deletes)
+    body += b"".join(b"\x01" + clip_bytes(*c) for c in adds)
+    return bytes([0x23, 0]) + body
+
+
+async def read_playlist(ws):
+    """The playlist a new page is sent: (muted tracks, [(start, len, offset, track, kind, pattern, flags)])."""
+    clips = []
+    while True:
+        m = await recv_until(ws, 0x85, 5)
+        if m[1] & 1:
+            clips = []
+        clips += [struct.unpack("<IHHBBBB", m[o:o + 12]) for o in range(4, len(m) - 11, 12)]
+        if m[1] & 2:
+            return struct.unpack("<H", m[2:4])[0], clips
+
+
+async def new_page_playlist():
+    c = await websockets.connect(f"ws://{HOST}:81/", max_queue=None)
+    got = await read_playlist(c)
+    await c.close()
+    return got
+
+
+def mute_msg(mask):
+    return bytes([0x24]) + struct.pack("<H", mask)
+
+
+def song_play(tick):
+    return bytes([0x22, 3, 0]) + struct.pack("<I", tick)
 
 
 async def read_patterns(ws):
@@ -459,10 +501,99 @@ async def sequencer_checks(a, b, before):
     await a.send(setp(ch, **before[ch]))
 
 
-async def seq_soak(a, seconds, before):
+async def playlist_checks(a, b, before):
+    print("Playlist (track 16, pattern 16, channel 8, silent patch; the other tracks muted while it plays)")
+    mute_was, clips_was = await new_page_playlist()
+    check("a new page gets the playlist", True, f"{len(clips_was)} clips, muted tracks {mute_was:#06x}")
+    ch = 7
+    c = await websockets.connect(f"ws://{HOST}:81/", max_queue=None)
+    was_len, was_notes = (await read_patterns(c))[PAT]
+    await c.close()
+    pattern_was = (await head_now(a))["pattern"]
+    await a.send(setp(ch, **{**DRY, "release": 0, "decay": 0.5, "sustain": 1, "mute": 0, "solo": 0}))
+    await a.send(seq_edit(PAT, deletes=[(n[0], n[2], n[3]) for n in was_notes]))
+    await a.send(bytes([0x21, PAT, 1]))
+    four = [(i * TPQ, TPQ - 8, ch, k) for i, k in enumerate((69, 72, 76, 81))]
+    await a.send(seq_edit(PAT, adds=four))
+    # Our clip goes after everything already in the song: 4 bars of the 1-bar pattern.
+    S = -(-max([cl[0] + cl[1] for cl in clips_was] + [0]) // BAR) * BAR
+    await drain(b)
+    msg = pl_edit(adds=[(S, 4 * BAR, PAT)])
+    await a.send(msg)
+    got = await recv_until(b, 0x23)
+    check("a clip edit reaches the other page as it was sent", got == msg)
+    await a.send(mute_msg(0xFFFF & ~(1 << TRACK)))
+    got = await recv_until(b, 0x24)
+    check("track mutes reach the other page", got == mute_msg(0xFFFF & ~(1 << TRACK)))
+    mute, clips = await new_page_playlist()
+    check("a new page gets the new clip and the mutes", (S, 4 * BAR, 0, TRACK, 0, PAT, 0) in clips and mute == 0xFFFF & ~(1 << TRACK))
+
+    bpm = 150
+    await a.send(setp(0, tempo=tempo_knob(bpm)))
+    await asyncio.sleep(0.1)
+    await a.send(song_play(S))
+    t0 = asyncio.get_event_loop().time()
+    await asyncio.sleep(0.3)
+    h = await head_now(a)
+    check("Song play: the board says it plays the song, from the clip", h["on"] == 1 and h["song"] == 1 and S <= h["tick"] < S + BAR, str(h))
+    # Inside the second beat of the clip's second bar (the pattern repeated) C5 sounds.
+    lo, hi = S + BAR + TPQ + 5, S + BAR + TPQ + 35
+    while not lo < (h := await head_now(a))["tick"] < hi:
+        await asyncio.sleep(0.01)
+    await a.send(bytes([6]))
+    m = await recv_until(a, 0x91, 5)
+    f = peaks(np.frombuffer(m[3:], dtype="<i2").astype(float) / 30000, RATE)
+    check("the pattern repeats in its clip: bar 2, beat 2 sounds C5", len(f) >= 1 and abs(f[0][0] - 523.25) < 3, f"{[round(p[0], 1) for p in f[:3]]} Hz")
+    await asyncio.sleep(1.5)
+    h = await head_now(a)
+    want = h["samples"] * bpm * TPQ / 60 / RATE
+    check("Song mode clock: ticks played match samples played", abs(h["ticks"] - want) < 1.01, f"{h['ticks']} ticks against {want:.2f}")
+    check("the position in the song agrees with the ticks played", abs(S + h["ticks"] - h["tick"]) < 1.01, f"{h['tick']:.2f}")
+    played = h["ticks"] // TPQ + 1
+    check("every note of the clip was played, once", abs(h["notes"] - played) <= 1, f"{h['notes']} notes, want {played}")
+    # Muting the clip's track while it plays: nothing more starts.
+    await a.send(mute_msg(0xFFFF))
+    await asyncio.sleep(0.2)
+    n0 = (await head_now(a))["notes"]
+    await asyncio.sleep(1.0)
+    n1 = (await head_now(a))["notes"]
+    check("muting the track stops its notes", n1 == n0, f"{n1 - n0} notes started while muted")
+    await a.send(bytes([0x22, 0, PAT]))
+    await asyncio.sleep(0.3)
+    check("stop: nothing is left sounding", await voices_now(a) == 0)
+
+    # A full playlist is refused, and the board sends it back.
+    await drain(a)
+    await a.send(pl_edit(adds=[(S + BAR * (i // 16), BAR, PAT, i % 16) for i in range(4, 520)]))
+    n = await recv_until(a, 0x83, 5)
+    check("an edit past 512 clips is refused", n[1] == 1 and b"full" in n[2:], n[2:].decode())
+    m = await recv_until(a, 0x85, 5)
+    check("... and the playlist comes back as it is", m[1] & 1)
+
+    # Put it all back.
+    _, now = await new_page_playlist()
+    gone = [(cl[3], cl[0]) for cl in now if (cl[3], cl[0]) not in {(o[3], o[0]) for o in clips_was}]
+    await a.send(pl_edit(deletes=gone))
+    await a.send(mute_msg(mute_was))
+    mute, clips = await new_page_playlist()
+    check("the playlist is put back as it was", sorted(clips) == sorted(clips_was) and mute == mute_was, f"{len(clips)} clips")
+    await a.send(seq_edit(PAT, deletes=[(n[0], n[2], n[3]) for n in four]))
+    await a.send(seq_edit(PAT, adds=[n_[:5] for n_ in was_notes]))
+    await a.send(bytes([0x21, PAT, was_len // BAR]))
+    await a.send(bytes([0x22, 2, pattern_was]))
+    await a.send(setp(0, tempo=before[0]["tempo"]))
+    await a.send(setp(ch, **before[ch]))
+
+
+async def seq_soak(a, seconds, before, song=False):
     """Loops a two-bar pattern on four channels for `seconds`, moving a note every 5 s, and checks that
-    the sequencer's clock and the samples it played agree to the tick, with no dropouts."""
-    print(f"Sequencer soak: a 2-bar pattern on 4 channels at 133 bpm for {seconds} s, a note moved every 5 s")
+    the sequencer's clock and the samples it played agree to the tick, with no dropouts. With song, the
+    pattern plays from four clips on track 16 (after the song's own clips, the other tracks muted), and
+    every 5 s a clip moves instead."""
+    if song:
+        print(f"Song soak: four clips of a 2-bar pattern (4 channels) at 133 bpm for {seconds} s, a clip moved every 5 s")
+    else:
+        print(f"Sequencer soak: a 2-bar pattern on 4 channels at 133 bpm for {seconds} s, a note moved every 5 s")
     bpm = 133
     await a.send(setp(0, tempo=tempo_knob(bpm)))
     for ch in range(4):
@@ -475,18 +606,29 @@ async def seq_soak(a, seconds, before):
     await a.send(bytes([0x21, PAT, 2]))
     await a.send(seq_edit(PAT, adds=notes))
     pattern_was = (await head_now(a))["pattern"]
+    if song:
+        mute_was, clips_was = await new_page_playlist()
+        S = -(-max([cl[0] + cl[1] for cl in clips_was] + [0]) // BAR) * BAR
+        slots = [S, S + 2 * BAR, S + 4 * BAR, S + 6 * BAR]
+        await a.send(pl_edit(adds=[(st, 2 * BAR, PAT) for st in slots]))
+        await a.send(mute_msg(0xFFFF & ~(1 << TRACK)))
     await drain(a)
     drops0 = meter(await recv_until(a, 0x90))["drop"]
-    await a.send(bytes([0x22, 1, PAT]))
+    await a.send(song_play(S) if song else bytes([0x22, 1, PAT]))
     t0 = asyncio.get_event_loop().time()
     end = t0 + seconds
     edits, worst, cpus = 0, 0.0, []
     while asyncio.get_event_loop().time() < end:
-        i = edits % len(notes)
-        st, ln, ch, k, v = notes[i]
-        new = ((st + 24) % (2 * BAR), ln, ch, k, v)
-        await a.send(seq_edit(PAT, adds=[new], deletes=[(st, ch, k)]))
-        notes[i] = new
+        if song:                               # the second clip moves between bars 3 and 4 (the song stays 8 bars)
+            old_st = slots[1]
+            slots[1] = S + (3 if old_st == S + 2 * BAR else 2) * BAR
+            await a.send(pl_edit(adds=[(slots[1], 2 * BAR, PAT)], deletes=[(TRACK, old_st)]))
+        else:
+            i = edits % len(notes)
+            st, ln, ch, k, v = notes[i]
+            new = ((st + 24) % (2 * BAR), ln, ch, k, v)
+            await a.send(seq_edit(PAT, adds=[new], deletes=[(st, ch, k)]))
+            notes[i] = new
         edits += 1
         for _ in range(50):
             m = await recv_until(a, 0x90, 3)
@@ -501,10 +643,18 @@ async def seq_soak(a, seconds, before):
     print(f"        {h['ticks']} ticks in {h['samples']} samples ({h['samples'] / RATE:.1f} s; this PC counted {wall:.1f} s), "
           f"{h['notes']} notes, {edits} edits, CPU average {sum(cpus) / len(cpus):.1f}%, dropouts {drops}")
     check("seq soak: ticks and samples agree all along", worst < 1.01, f"largest difference {worst:.2f} ticks")
-    check("seq soak: the notes played are the notes in the pattern", abs(h["notes"] - expect) <= edits + 1, f"{h['notes']} against {expect:.0f}")
+    if song:   # four clips of 16 notes in a song of S + 8 bars (a moved clip can be cut short or played twice)
+        expect = h["ticks"] * 64 / (S + 8 * BAR)
+        check("seq soak: Song mode all along", h["song"] == 1)
+        check("seq soak: about the notes the clips hold", abs(h["notes"] - expect) <= 8 * edits + 64, f"{h['notes']} against {expect:.0f}")
+    else:
+        check("seq soak: the notes played are the notes in the pattern", abs(h["notes"] - expect) <= edits + 1, f"{h['notes']} against {expect:.0f}")
     check("seq soak: the board's clock keeps time with this PC", abs(h["samples"] / RATE - wall) / wall < 0.002, f"{(h['samples'] / RATE / wall - 1) * 1e6:+.0f} ppm")
     check("seq soak: no dropouts", drops == 0, str(drops))
     await asyncio.sleep(0.5)
+    if song:
+        await a.send(pl_edit(deletes=[(TRACK, st) for st in slots]))
+        await a.send(mute_msg(mute_was))
     await a.send(seq_edit(PAT, deletes=[(n[0], n[2], n[3]) for n in notes]))
     await a.send(seq_edit(PAT, adds=[n[:5] for n in old[1]]))
     await a.send(bytes([0x21, PAT, old[0] // BAR]))
@@ -553,7 +703,7 @@ async def main():
         await recv_until(a, 0x83)
         print("        silent: the amp gets nothing until this script ends")
     b, _, _, _ = await connect()
-    check("hello: protocol 5, parameter count, 8 channels", list(hello[1:4]) == [5, len(NAMES), CHANNELS], str(list(hello)))
+    check("hello: protocol 6, parameter count, 8 channels", list(hello[1:4]) == [6, len(NAMES), CHANNELS], str(list(hello)))
     print("        channel 1:", states[0])
     print("        saved patches:", patches)
     before = states
@@ -612,6 +762,7 @@ async def main():
         await a.send(setp(ch, **{k: v for k, v in before[ch].items()}))
 
     await sequencer_checks(a, b, before)
+    await playlist_checks(a, b, before)
 
     print("Sound (measured from snapshots of the output, on channel 8)")
     await sound_checks(a)
@@ -749,6 +900,8 @@ async def main():
 
     if SEQ_SOAK:
         await seq_soak(a, SEQ_SOAK, before)
+    if SONG_SOAK:
+        await seq_soak(a, SONG_SOAK, before, song=True)
 
     await a.close()
     await b.close()

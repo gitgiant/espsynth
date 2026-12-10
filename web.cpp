@@ -95,14 +95,48 @@ static void sendPattern(int client, int pattern) {
   } while (at < b.count);
 }
 
+// The playlist, in parts of at most 200 clips (2.4 KB each), to one page or to all (client = -1).
+static void sendPlaylist(int client) {
+  static uint8_t msg[4 + 200 * sizeof(Clip)];
+  const Song::List &l = engine.song.list();
+  int at = 0;
+  do {
+    const int n = min(200, l.count - at);
+    msg[0] = MSG_PLAYLIST;
+    msg[1] = (at == 0 ? 1 : 0) | (at + n >= l.count ? 2 : 0);
+    memcpy(msg + 2, &l.mute, 2);
+    memcpy(msg + 4, l.clips + at, n * sizeof(Clip));
+    if (client < 0) ws.broadcastBIN(msg, 4 + n * sizeof(Clip)); else ws.sendBIN(client, msg, 4 + n * sizeof(Clip));
+    at += n;
+  } while (at < l.count);
+}
+
 // A page that connects gets the protocol version, the board's current settings, the patch list
-// and the patterns. (Where the sequencer is comes with the next meter, in MSG_PLAYHEAD.)
+// and the patterns and playlist. (Where the sequencer is comes with the next meter, in MSG_PLAYHEAD.)
 static void sendState(uint8_t client) {
   const uint8_t hello[] = {MSG_HELLO, PROTOCOL_VERSION, PARAM_COUNT, CHANNELS};
   ws.sendBIN(client, hello, sizeof(hello));
   for (int ch = 0; ch < CHANNELS; ch++) sendChannel(client, ch);
   sendPatchList(client);
   for (int p = 0; p < Song::PATTERNS; p++) sendPattern(client, p);
+  sendPlaylist(client);
+}
+
+// A playlist edit: applied whole, then passed on. If the board refuses it (too many clips), every
+// page gets the playlist as it really is.
+static void onPlaylistEdit(uint8_t client, uint8_t *p, size_t len) {
+  static Song::ClipOp ops[(1500 - 2) / 13 + 1];
+  const int max = sizeof(ops) / sizeof(ops[0]);
+  int n = 0;
+  bool ok = true;
+  for (size_t at = 2; at + 13 <= len; at += 13) {
+    ops[n].add = p[at];
+    memcpy(&ops[n].c, p + at + 1, sizeof(Clip));
+    if (++n == max || at + 26 > len) { ok = engine.song.editList(ops, n) && ok; n = 0; }
+  }
+  if (ok) { sendToOthers(p, len, client); return; }
+  sendNotice(client, "The playlist is full (" + String(Song::MAX_CLIPS) + " clips)", true);
+  sendPlaylist(-1);
 }
 
 // A pattern edit: applied in parts of up to 128 changes, then passed on to the other pages as it came.
@@ -198,8 +232,15 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
       if (len >= 3 && p[2] < Song::PATTERNS) {
         if (p[1] == 0) engine.seqStop();
         else if (p[1] == 1) engine.seqPlay(p[2], len >= 5 ? p[3] | p[4] << 8 : 0);
+        else if (p[1] == 3) { uint32_t t = 0; if (len >= 7) memcpy(&t, p + 3, 4); engine.seqPlaySong(t); }
         else engine.seqPattern(p[2]);
       }
+      break;
+    case MSG_PL_EDIT:
+      onPlaylistEdit(client, p, len);
+      break;
+    case MSG_PL_MUTE:
+      if (len >= 3) { engine.song.setTrackMute(p[1] | p[2] << 8); sendToOthers(p, 3, client); }
       break;
     case MSG_PANIC:
       engine.seqStop();
@@ -245,15 +286,17 @@ static void sendMeter() {
   // The playhead: with every meter while playing; when stopped, once a second, or at once when the
   // transport or the pattern changed (less to send to a page that is slow to read).
   static uint8_t quietCount = 0, lastPattern = 255;
-  static bool lastPlaying = false;
-  const bool changed = m.stats.playing != lastPlaying || m.stats.pattern != lastPattern;
+  static bool lastPlaying = false, lastSong = false;
+  const bool changed = m.stats.playing != lastPlaying || m.stats.pattern != lastPattern || m.stats.songMode != lastSong;
   lastPlaying = m.stats.playing;
+  lastSong = m.stats.songMode;
   lastPattern = m.stats.pattern;
   if (!m.stats.playing && !changed && ++quietCount < 10) return;
   quietCount = 0;
-  uint8_t head[19] = {MSG_PLAYHEAD, m.stats.playing, m.stats.pattern};
-  const uint32_t seq[4] = {m.stats.tick16, m.stats.playTicks, m.stats.playSamples, m.stats.seqNotes};
+  uint8_t head[20] = {MSG_PLAYHEAD, m.stats.playing, m.stats.pattern};
+  const uint32_t seq[4] = {m.stats.pos8, m.stats.playTicks, m.stats.playSamples, m.stats.seqNotes};
   memcpy(head + 3, seq, 16);
+  head[19] = m.stats.songMode;
   ws.broadcastBIN(head, sizeof(head));
 }
 

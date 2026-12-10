@@ -57,13 +57,15 @@ class Engine {
   // is not in real time.
   void setGovernor(bool on) { governor = on; }
 
-  // The sequencer: plays a pattern of `song` in a loop, at the "Tempo" parameter. Notes start at
+  // The sequencer: plays a pattern of `song` in a loop (Pattern mode), or the playlist (Song mode,
+  // which loops at the song's end), at the "Tempo" parameter. Notes start at
   // the beginning of the block they fall in (32 samples, 0.73 ms); the position is kept in exact
   // fractions of a tick, so nothing drifts however long it plays. Notes are cut at the pattern's
   // end. Stopping releases the notes it started (and only those). A note's fine pitch is played;
   // slide notes bend the notes already sounding (see NOTE_SLIDE in song.h).
   Song song;                                   // edited by the control thread (see song.h)
   void seqPlay(int pattern, int fromTick = 0); // starts, or moves to that pattern and tick if playing
+  void seqPlaySong(uint32_t fromTick = 0);     // the same, in Song mode
   void seqStop();
   void seqPattern(int pattern);                // the pattern to play; while playing it switches at once, same position
   bool playing() const { return isPlaying.load(std::memory_order_relaxed); }
@@ -89,9 +91,9 @@ class Engine {
     uint8_t voices;   // voices sounding now
     uint8_t level[NUM_CHANNELS];   // each channel's loudest moment after its fader, 0..255
     // Sequencer, at the end of the last block.
-    bool playing;
+    bool playing, songMode;
     uint8_t pattern;
-    uint32_t tick16;      // position in the pattern, in 1/65536 of a tick
+    uint32_t pos8;        // position in the pattern (Song mode: the song), in 1/256 of a tick
     uint32_t playTicks;   // whole ticks played since play started (not wrapped by the loop)
     uint32_t playSamples; // samples rendered since play started
     uint32_t seqNotes;    // notes the sequencer has started since play started
@@ -139,7 +141,8 @@ class Engine {
     uint32_t started = 0;
   };
   struct Event { uint8_t type, ch, a, b; };
-  enum { EV_ON, EV_OFF, EV_ALL_OFF, EV_PLAY, EV_STOP, EV_PATTERN };   // EV_PLAY: ch = pattern, a + 256 b = tick
+  enum { EV_ON, EV_OFF, EV_ALL_OFF, EV_PLAY, EV_STOP, EV_PATTERN, EV_PLAY_SONG };
+  // EV_PLAY: ch = pattern, a + 256 b = tick. EV_PLAY_SONG: a + 256 b + 65536 ch = tick.
 
   // Rates are per block. `seen` is the four knob positions they were worked out from: an
   // envelope is only worked out again when one of its own knobs has moved (expf is slow).
@@ -209,7 +212,7 @@ class Engine {
   void releaseNote(int ch, int note);          // ch 255 and note 255: every channel / every note
   void seqBlock();
   void seqRun(uint64_t from, uint64_t to);
-  void seqSeek();
+  void seqPart(const Song::Buf &b, int64_t start, int64_t offset, int64_t end, uint64_t from, uint64_t to, bool slides);
   void seqReleaseAll();
   void followParams();
   void updateChannel(int ch, bool steps);
@@ -325,16 +328,14 @@ class Engine {
   float chanPeak[NUM_CHANNELS];
 
   // Sequencer state (audio thread). Positions are ticks in 32.32 fixed point.
-  bool seqOn = false;
+  bool seqOn = false, seqSong = false;         // playing; in Song mode
   uint8_t seqPat = 0;
-  const Song::Buf *seqBuf = nullptr;           // the version of the pattern being played
-  int seqCursor = 0;                           // the next note to start
-  uint64_t seqPos = 0, seqInc = 0;             // position in the pattern; step per block (from the tempo)
+  uint64_t seqPos = 0, seqInc = 0;             // position in the pattern or song; step per block (from the tempo)
   uint64_t seqTotal = 0;                       // position since play started, not wrapped
   uint32_t seqSamples = 0, seqStarted = 0;
   int seqCentiBpm = 0;                         // the tempo seqInc was worked out for, in 0.01 bpm
   static const int SEQ_HELD = 64;
-  struct { uint8_t ch, key; uint64_t end; } seqHeld[SEQ_HELD];   // notes it started, and when they end (pattern ticks)
+  struct { uint8_t ch, key; uint64_t end; } seqHeld[SEQ_HELD];   // notes it started, and when they end (seqPos ticks)
   int seqHeldN = 0;
 
   std::atomic<int> scopeState{0};              // 0 idle, 1 filling, 2 complete

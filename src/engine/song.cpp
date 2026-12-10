@@ -13,6 +13,15 @@ void Song::init(void (*wait)()) {
   }
   spare = (Buf *)engineBigAlloc(sizeof(Buf));
   spareFreeAt = blocks.load(std::memory_order_acquire);
+  List *l = (List *)engineBigAlloc(sizeof(List));
+  l->end = 0; l->count = 0; l->mute = 0;
+  lst.store(l, std::memory_order_release);
+  spareList = (List *)engineBigAlloc(sizeof(List));
+  spareListFreeAt = spareFreeAt;
+}
+
+void Song::waitFor(uint32_t freeAt) {
+  for (int i = 0; i < 50 && waitFn && (int32_t)(blocks.load(std::memory_order_acquire) - freeAt) < 0; i++) waitFn();
 }
 
 static inline bool before(const SeqNote &a, const SeqNote &b) {
@@ -25,7 +34,7 @@ static inline bool sameSpot(const SeqNote &a, const SeqNote &b) { return a.start
 Song::Buf *Song::takeSpare(int pattern) {
   // Wait until the audio thread has finished every block that may have read this buffer. If it
   // is not running (or this is a PC render), nobody can be reading it.
-  for (int i = 0; i < 50 && waitFn && (int32_t)(blocks.load(std::memory_order_acquire) - spareFreeAt) < 0; i++) waitFn();
+  waitFor(spareFreeAt);
   const Buf &now = get(pattern);
   spare->len = now.len;
   spare->count = now.count;
@@ -101,4 +110,63 @@ bool Song::clear(int pattern) {
   b->count = 0;
   publish(pattern, b);
   return true;
+}
+
+// ---- the playlist ----
+
+Song::List *Song::takeSpareList() {
+  waitFor(spareListFreeAt);
+  const List &now = list();
+  spareList->end = now.end;
+  spareList->count = now.count;
+  spareList->mute = now.mute;
+  memcpy(spareList->clips, now.clips, now.count * sizeof(Clip));
+  return spareList;
+}
+
+void Song::publishList(List *l) {
+  List *old = lst.exchange(l, std::memory_order_acq_rel);
+  spareList = old;
+  spareListFreeAt = blocks.load(std::memory_order_acquire) + 2;
+  changeCount++;
+}
+
+static inline bool clipBefore(const Clip &a, const Clip &b) {
+  if (a.start != b.start) return a.start < b.start;
+  return a.track < b.track;
+}
+static inline bool sameClipSpot(const Clip &a, const Clip &b) { return a.start == b.start && a.track == b.track; }
+
+// At most 512 clips: a plain search is quick enough, and the list is sorted once at the end.
+bool Song::editList(const ClipOp *ops, int count) {
+  List *l = takeSpareList();
+  int n = l->count;
+  for (int i = 0; i < count; i++) {
+    const Clip &c = ops[i].c;
+    if (ops[i].add && !validClip(c)) continue;
+    int at = -1;
+    for (int j = 0; j < n; j++) if (sameClipSpot(l->clips[j], c)) { at = j; break; }
+    if (!ops[i].add) {
+      if (at >= 0) l->clips[at] = l->clips[--n];
+    } else if (at >= 0) {
+      l->clips[at] = c;
+    } else {
+      if (n >= MAX_CLIPS) return false;        // too many: nothing changes
+      l->clips[n++] = c;
+    }
+  }
+  l->count = n;
+  std::sort(l->clips, l->clips + n, clipBefore);
+  uint32_t end = 0;
+  for (int j = 0; j < n; j++) if (l->clips[j].start + l->clips[j].len > end) end = l->clips[j].start + l->clips[j].len;
+  l->end = (end + BAR - 1) / BAR * BAR;
+  publishList(l);
+  return true;
+}
+
+void Song::setTrackMute(uint16_t mask) {
+  if (list().mute == mask) return;
+  List *l = takeSpareList();
+  l->mute = mask;
+  publishList(l);
 }

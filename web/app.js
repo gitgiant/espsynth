@@ -1,10 +1,10 @@
 // The synth's page. PARAMS (the parameter table) is put in front of this file by
 // tools/build.py, straight from src/engine/param_list.h. Messages mirror protocol.h.
-// The page's script is this file, then roll.js (the piano roll), then start.js.
-const PROTOCOL = 5;
+// The page's script is this file, then roll.js (the piano roll), playlist.js, then start.js.
+const PROTOCOL = 6;
 const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12,
-             SEQ_EDIT:0x20, SEQ_LENGTH:0x21, TRANSPORT:0x22,
-             HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, PATTERN:0x84, METER:0x90, SCOPE_DATA:0x91, PLAYHEAD:0x92};
+             SEQ_EDIT:0x20, SEQ_LENGTH:0x21, TRANSPORT:0x22, PL_EDIT:0x23, PL_MUTE:0x24,
+             HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, PATTERN:0x84, PLAYLIST:0x85, METER:0x90, SCOPE_DATA:0x91, PLAYHEAD:0x92};
 const CHANNELS = 8;
 let CH = 0;                                    // the channel being played and edited
 const ID = {};                                 // parameter name -> number
@@ -127,6 +127,9 @@ function connect() {
       case MSG.SEQ_EDIT: rollOnEdit(d); break;
       case MSG.SEQ_LENGTH: rollOnLength(d); break;
       case MSG.PLAYHEAD: rollOnPlayhead(d); break;
+      case MSG.PLAYLIST: plOnList(d); break;
+      case MSG.PL_EDIT: plOnEdit(d); break;
+      case MSG.PL_MUTE: plOnMute(d); break;
     }
   };
   ws.onclose = () => { $("dot").classList.remove("on"); showMeter("Not connected"); setTimeout(connect, 1000); };
@@ -341,14 +344,16 @@ function selectChannel(ch) {
   selectPreset(null);
   rollDraw();
 }
-// Tabs: Synth, Piano roll, Mixer. The piano roll takes the keyboard's place on the screen.
-const TABS = ["Synth", "Roll", "Mixer"];
+// Tabs: Synth, Piano roll, Playlist, Mixer. The piano roll and the playlist take the keyboard's place
+// on the screen; opening one of them while stopped makes Play play its pattern or the song.
+const TABS = ["Synth", "Roll", "Playlist", "Mixer"];
 let tab = "Synth";
 function selectTab(name) {
   tab = name;
   for (const t of TABS) { $("view" + t).hidden = t !== name; $("tab" + t).classList.toggle("sel", t === name); }
-  document.body.classList.toggle("rolling", name === "Roll");
-  if (name === "Roll") rollShown(); else { allOff(); buildKeys(); }
+  document.body.classList.toggle("rolling", name === "Roll" || name === "Playlist");
+  if ((name === "Roll" || name === "Playlist") && !play.on) setSongMode(name === "Playlist");
+  if (name === "Roll") rollShown(); else if (name === "Playlist") plShown(); else { allOff(); buildKeys(); }
 }
 for (const t of TABS) $("tab" + t).onclick = () => selectTab(t);
 for (let ch = 0; ch < CHANNELS; ch++) PARAMS.forEach((p, id) => refresh(ch, id));

@@ -441,8 +441,65 @@ def notes():
 if not EXE.exists() or EXE.stat().st_mtime < max(p.stat().st_mtime for p in [*(ROOT / "src" / "engine").iterdir(), ROOT / "tools" / "render.cpp"]):
     if subprocess.run([sys.executable, str(ROOT / "tools" / "build.py"), "render"]).returncode:
         sys.exit(1)
+def expand(pats, clips, mute=0):
+    """What a song should play, as one pattern: the clips' notes written out where they sound, cut at
+    the clip's end and where the pattern repeats. pats: {pattern: (bars, [(start, len, ch, key, vel)])};
+    clips: [(track, start, len, pattern, offset, muted)], tracks and patterns from 1."""
+    notes = []
+    for track, start, length, p, offset, muted in clips:
+        if muted or mute >> (track - 1) & 1:
+            continue
+        bars, pn = pats[p]
+        L = bars * 384
+        for k in range(offset // L, (offset + length) // L + 1):
+            base = start - offset + k * L
+            for ns, nl, ch, key, vel in pn:
+                t = base + ns
+                if start <= t < start + length:
+                    notes.append((t, min(t + nl, start + length, base + L) - t, ch, key, vel))
+    end = -(-max(c[1] + c[2] for c in clips) // 384) * 384
+    return [f"bars {end // 384}"] + [" ".join(map(str, n)) for n in sorted(notes)]
+
+
+def song_lines(pats, clips, mute=0):
+    lines = []
+    for p, (bars, pn) in pats.items():
+        lines += [f"pattern {p}", f"bars {bars}"] + [" ".join(map(str, n)) for n in pn]
+    lines += [f"clip {t} {s} {l} {p} {o} {m}" for t, s, l, p, o, m in clips]
+    return lines + ([f"mute {mute}"] if mute else [])
+
+
+def song():
+    print("Song mode (the playlist)")
+    pats = {1: (1, [(0, 96, 1, 69, 127), (96, 48, 1, 72, 100), (192, 300, 1, 76, 127), (288, 48, 1, 79, 90)]),
+            2: (2, [(0, 200, 2, 57, 127), (150, 100, 2, 60, 127), (400, 96, 2, 64, 110), (700, 200, 2, 67, 127)]),
+            3: (1, [(0, 384, 3, 84, 127)])}
+    clips = [(1, 0, 1536, 1, 0, 0),           # a 1-bar pattern repeated over 4 bars
+             (2, 384, 900, 2, 100, 0),        # from part-way into a 2-bar pattern, repeating, over track 1
+             (3, 0, 384, 1, 0, 1),            # a muted clip
+             (4, 96, 384, 3, 0, 0)]           # on a muted track
+    dry = dict(bpm=240, o1Wave=0)
+    want, _ = seq_render(expand(pats, clips, mute=8), 9, **dry)
+    got, f = seq_render(song_lines(pats, clips, mute=8), 9, **dry)
+    diff = np.abs(got - want).max()
+    check("a song of clips plays what the same notes in one pattern play", diff < 1e-3 and np.abs(want).max() > 0.05,
+          f"largest difference {diff:.5f} (level {np.abs(want).max():.2f}), over two loops of the song")
+    check("it loops at the song's end and counts its notes", f["playing"] == 1 and f["notes"] > 30, f"{f['notes']} notes")
+    # Moving a clip while the song plays (before the clip has started).
+    moved = [c for c in clips if c[0] != 2] + [(2, 1152, 900, 2, 100, 0)]
+    want, _ = seq_render(expand(pats, moved, mute=8), 5, **dry)
+    got, _ = seq_render(song_lines(pats, clips, mute=8), 5, edit=["-clip 2 384", "clip 2 1152 900 2 100"], edit_at=0.1, **dry)
+    diff = np.abs(got - want).max()
+    check("a clip moved while playing plays at its new place", diff < 1e-3, f"largest difference {diff:.5f}")
+    # Unmuting the track: its clip is heard.
+    want, _ = seq_render(expand(pats, clips), 3, **dry)
+    got, _ = seq_render(song_lines(pats, clips), 3, **dry)
+    diff = np.abs(got - want).max()
+    check("an unmuted track's clip plays", diff < 1e-3, f"largest difference {diff:.5f}")
+
+
 # A section's name on the command line runs only that section (e.g. engine_check.py sequencer).
-for section in (analog, pluck, fm, wavetable, inserts, two_threads, sequencer, notes):
+for section in (analog, pluck, fm, wavetable, inserts, two_threads, sequencer, notes, song):
     if len(sys.argv) < 2 or section.__name__ in sys.argv[1:]:
         section()
 print("\nAll engine checks passed." if not failures else f"\n{len(failures)} FAILED: " + "; ".join(failures))

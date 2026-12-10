@@ -66,17 +66,20 @@ function rollOnLength(d) {
   if (p === PAT) { showBars(); rollDraw(); }
 }
 // Where the sequencer is: sent with the meter (10 times a second); the page moves the line in between.
-const play = {on: false, pattern: 0, tick: 0, at: 0};
+const play = {on: false, song: false, pattern: 0, tick: 0, at: 0};   // song: Song mode (tick is then in the song)
 let patPickedAt = -1e9;                        // when this page last picked a pattern (the board's answer lags)
 function rollOnPlayhead(d) {
   play.on = d.getUint8(1) === 1;
   play.pattern = d.getUint8(2);
-  play.tick = d.getUint32(3, true) / 65536;
+  play.tick = d.getUint32(3, true) / 256;
+  play.song = d.byteLength > 19 && d.getUint8(19) === 1;
   play.at = performance.now();
   $("play").textContent = play.on ? "Stop" : "Play";
   $("play").classList.toggle("sel", play.on);
+  if (play.on && play.song !== songMode) setSongMode(play.song);   // another page started it
   if (play.pattern !== PAT && performance.now() - patPickedAt > 1000) showPattern(play.pattern);
   if (play.on && tab === "Roll") animate();
+  if (play.on && tab === "Playlist") plAnimate();
 }
 
 // ---- sending ----
@@ -143,8 +146,26 @@ const bpm = () => Math.round(realValue(PARAMS[ID.tempo], state[0][ID.tempo]) * 1
 function transport(cmd, pattern = PAT, tick = 0) {
   send(Uint8Array.of(MSG.TRANSPORT, cmd, pattern, tick & 255, tick >> 8));
 }
-function transportToggle() { if (play.on) transport(0); else transport(1, PAT, startTick); }
+function playSong(from) {
+  send(Uint8Array.of(MSG.TRANSPORT, 3, PAT, from & 255, from >> 8 & 255, from >> 16 & 255, from >>> 24));
+}
+function transportToggle() {
+  if (play.on) transport(0);
+  else if (songMode) playSong(songStart);
+  else transport(1, PAT, startTick);
+}
 $("play").onclick = transportToggle;
+// Pattern or Song: what Play plays. Opening the piano roll or the playlist picks the one that goes
+// with it (while stopped).
+function setSongMode(on) {
+  songMode = on;
+  $("mode").textContent = on ? "Song" : "Pattern";
+  $("mode").classList.toggle("sel", on);
+}
+$("mode").onclick = () => {                    // while playing, play on in the other mode
+  setSongMode(!songMode);
+  if (play.on) { if (songMode) playSong(songStart); else transport(1, PAT, startTick); }
+};
 
 // ---- header and tool bar ----
 for (let p = 0; p < PATTERNS; p++) $("patSel").add(new Option("Pattern " + (p + 1), p));
@@ -436,8 +457,8 @@ function rollDraw() {
   requestAnimationFrame(() => { drawQueued = false; paint(); });
 }
 function playTick() {
-  if (!play.on) return startTick;
-  const len = patterns[play.pattern].len;
+  if (!play.on) return play.song ? songStart : startTick;
+  const len = play.song ? songEnd() || BAR : patterns[play.pattern].len;
   return (play.tick + (performance.now() - play.at) / 60000 * bpm() * TPQ) % len;
 }
 let animating = false;
@@ -524,7 +545,7 @@ function paint() {
   ctx.fillStyle = "#1d2026"; ctx.fillRect(0, 0, KEYS_W, RULER_H);
   paintLane(mine, accent);
   // Playhead.
-  if (play.on && play.pattern === PAT) {
+  if (play.on && !play.song && play.pattern === PAT) {
     const x = Math.round(tickX(playTick())) + 0.5;
     if (x >= KEYS_W) { ctx.fillStyle = "#fff"; ctx.fillRect(x, 0, 1, H); }
   }
