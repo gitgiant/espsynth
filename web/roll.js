@@ -332,23 +332,34 @@ $("toolsBtn").onclick = () => {
 
 // ---- copy and paste ----
 // The clipboard keeps notes apart from their channel and place (start counted from the beat the first
-// one is in); Paste puts them on the selected channel at the play marker on the ruler, selected, so
-// they can be dragged from there. It is kept in this browser, so it also works across pages and reloads.
-let clip = null;
+// one is in). Paste puts them on the selected channel at the paste point, selected, so they can be
+// dragged from there: straight after the notes just copied (where they were, after a cut), or where
+// the ruler was last clicked; each paste moves the point on past what it pasted, so pasting again
+// lines up copies one after another. The clipboard is kept in this browser, so it also works across
+// pages and reloads (the point is then the play marker).
+let clip = null, pasteAt = null;
 try { clip = JSON.parse(localStorage.getItem("rollClip")); } catch (e) {}
+const clipSpan = () => Math.max(TPQ, Math.ceil(Math.max(...clip.map(n => n.start + n.len)) / TPQ) * TPQ);
 function copy(cut = false) {
   const notes = chosen();
   if (!notes.length) return;
   const from = Math.floor(Math.min(...notes.map(n => n.start)) / TPQ) * TPQ;
   clip = notes.map(n => ({...n, start: n.start - from, ch: 0}));
   try { localStorage.setItem("rollClip", JSON.stringify(clip)); } catch (e) {}
+  pasteAt = cut ? from : from + clipSpan();
   if (cut) { edit(notes.map(n => ({add: 0, n}))); selected.clear(); }
   notice(`${cut ? "Cut" : "Copied"} ${notes.length} note${notes.length === 1 ? "" : "s"}`);
   rollDraw();
 }
-function paste(at = startTick) {
-  if (!clip || !clip.length) return;
-  replace([], clip.map(n => ({...n, start: n.start + at, ch: CH})));
+const barBeat = t => `bar ${Math.floor(t / BAR) + 1}` + (t % BAR ? `, beat ${Math.floor(t % BAR / TPQ) + 1}` : "");
+function paste(at = pasteAt ?? startTick) {
+  if (!clip || !clip.length) return notice("Nothing copied yet");
+  if (at + clipSpan() > 65535) return notice("No room after the pattern's end");
+  if (replace([], clip.map(n => ({...n, start: n.start + at, ch: CH})))) {
+    pasteAt = at + clipSpan();
+    const past = at + clipSpan() > patterns[PAT].len ? " (past the pattern's end: make it longer with Bars to hear them)" : "";
+    notice(`Pasted ${clip.length} note${clip.length === 1 ? "" : "s"} at ${barBeat(at)}${past}`);
+  }
 }
 function duplicate() {                         // the chosen notes again, straight after themselves (in whole beats)
   const notes = chosen();
@@ -626,7 +637,7 @@ canvas.addEventListener("pointerdown", e => {
     if (pointers.size > 2) return;
   }
   if (y < RULER_H) {                           // the ruler: where Play starts; while playing, jump there
-    startTick = Math.max(0, Math.min(patterns[PAT].len - 1, Math.floor(xTick(x) / TPQ) * TPQ));
+    startTick = pasteAt = Math.max(0, Math.min(patterns[PAT].len - 1, Math.floor(xTick(x) / TPQ) * TPQ));
     if (play.on) transport(1, PAT, startTick);
     rollDraw();
     return;
@@ -776,7 +787,7 @@ canvas.addEventListener("wheel", e => {
 }, {passive: false});
 
 // Keys (on the Piano roll tab): Ctrl + Z undo, Ctrl + Y or Ctrl + Shift + Z redo, Ctrl + C copy,
-// Ctrl + X cut, Ctrl + V paste (at the play marker), Ctrl + B duplicate, Ctrl + Q quantize (with the
+// Ctrl + X cut, Ctrl + V paste (see "copy and paste"), Ctrl + B duplicate, Ctrl + Q quantize (with the
 // Tools panel's settings), Ctrl + A select all, Delete, Escape; arrow keys move the selection a
 // semitone or a grid step, with Shift an octave or a bar.
 addEventListener("keydown", e => {
