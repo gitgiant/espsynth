@@ -287,6 +287,12 @@ canvas.addEventListener("wheel", e => {
   if (e.altKey && !e.shiftKey) {               // Alt + wheel on a note: its velocity (Ctrl: fine pitch)
     const hit = noteUnder(x, e.clientY - r.top);
     if (hit) { wheelNote(hit, dy, e.ctrlKey || e.metaKey); return; }
+    const y = e.clientY - r.top, k = view.top - (y - RULER_H) / view.rowH;   // elsewhere: vertical zoom round the key under the pointer
+    const h = Math.round(view.rowH * Math.pow(1.0015, -dy));
+    view.rowH = Math.max(6, Math.min(40, h !== view.rowH ? h : view.rowH - Math.sign(dy)));   // a small turn still moves it
+    view.top = Math.round(k + (y - RULER_H) / view.rowH);
+    rollDraw();
+    return;
   }
   if (e.ctrlKey || e.metaKey) {                // zoom round the pointer
     const t = xTick(x);

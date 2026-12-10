@@ -86,6 +86,16 @@ async def navigation(tab, check):
     await tab.js("view.top = 72; view.rowH = 14; rollDraw()")
     await asyncio.sleep(0.1)
 
+    # Alt + wheel away from a note: vertical zoom round the key under the pointer.
+    zy = await tab.js(f"{r['top']} + keyY(66) + view.rowH / 2")
+    before = await tab.js(f"[view.rowH, yKey({zy} - {r['top']})]")
+    await tab.call("Input.dispatchMouseEvent", type="mouseWheel", x=await X(600), y=zy, deltaX=0, deltaY=-100, modifiers=1)
+    await asyncio.sleep(0.1)
+    after = await tab.js(f"[view.rowH, yKey({zy} - {r['top']})]")
+    check("4b: Alt + wheel away from a note zooms vertically, round the key under the pointer", after[0] > before[0] and after[1] == before[1], f"{before} -> {after}")
+    await tab.js("view.top = 72; view.rowH = 14; rollDraw()")
+    await asyncio.sleep(0.1)
+
     # Alt + wheel on the note: velocity, one undo step.
     undos = await tab.js("history[15].undo.length")
     nx, ny = await X(220), await tab.js(f"{r['top']} + keyY(60) + view.rowH / 2")

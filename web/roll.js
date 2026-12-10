@@ -7,8 +7,8 @@
 // right click or right drag deletes; Ctrl + drag selects with a box (Ctrl + click adds a note to the
 // selection), then dragging a selected note moves them all; Alt while dragging turns snap off;
 // wheel scrolls up and down, Shift + wheel sideways, Ctrl + wheel zooms; middle-drag up or down on the
-// keys at the left zooms vertically (round the key clicked). Alt + wheel on a note changes its velocity
-// (Ctrl + Alt + wheel: fine pitch; the selection's, if the note is in it). Delete removes the
+// keys at the left zooms vertically (round the key clicked), and so does Alt + wheel away from a note. Alt + wheel
+// on a note changes its velocity (Ctrl + Alt + wheel: fine pitch; the selection's, if the note is in it). Delete removes the
 // selection, Ctrl + A selects the channel's notes, Escape clears the selection.
 // Hearing and moving around (as in FL Studio): a note sounds when it is added, clicked or dragged to
 // another key; clicking or dragging on the keys plays them; Alt + right-drag scrubs (the notes the
