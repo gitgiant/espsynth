@@ -46,17 +46,31 @@
   </section>
   <section id="viewRoll" hidden>
     <div class="row" id="rollBar">
-      <span class="seg" id="tools"><button data-tool="draw" class="sel" title="Draw: click to add a note, drag to move or stretch it">Draw</button><button data-tool="select" title="Select: drag a box round notes, then move them together">Select</button><button data-tool="erase" title="Erase: click or drag over notes">Erase</button></span>
+      <span class="seg" id="tools"><button data-tool="draw" class="sel" title="Draw: click to add a note, drag to move or stretch it">Draw</button><button data-tool="select" title="Select: drag a box round notes, then move them together">Select</button><button data-tool="erase" title="Erase: click or drag over notes">Erase</button><button data-tool="paint" title="Paint (B): drag to lay a note on every grid step (Shift + drag does it with any tool)">Paint</button><button data-tool="slice" title="Slice (C): drag a line across notes to cut them where it crosses; a click cuts the note under it">Slice</button></span>
       <button id="slide" title="Slide: new notes are slide notes. A slide note plays nothing itself: it bends the notes sounding on its channel to its pitch, arriving at its end. With notes selected, this turns them into slide notes (or back)">Slide</button>
+      <span class="label">Chord</span><select id="chord" title="Chord stamp: a click (or paint) places the whole chord, the clicked key as its root"></select>
       <span class="label">Snap</span><select id="snap" title="Snap"></select>
       <span class="label">Length</span><select id="bars" title="Pattern length"></select>
       <span class="label">Lane</span><select id="lane" title="What the lane under the notes shows and edits"><option value="vel">Velocity</option><option value="pan">Pan</option><option value="fine">Fine pitch</option></select>
       <button id="rollClear" title="Delete this channel's notes in this pattern">Clear</button>
       <button id="undo" title="Undo (Ctrl+Z)" disabled>Undo</button><button id="redo" title="Redo (Ctrl+Y)" disabled>Redo</button>
-      <button id="toolsBtn" title="Quantize, swing, chop, arpeggiate, strum, randomize; copy and paste">Tools</button>
+      <button id="toolsBtn" title="Quantize, humanize, swing, chop, arpeggiate, strum, randomize; copy and paste">Tools</button>
       <button id="ghosts" class="sel" title="Show other channels' notes faintly">Ghosts</button>
       <div class="spacer"></div>
       <span id="rollInfo"></span>
+    </div>
+    <div id="noteBox" hidden>
+      <div class="row"><b>Note</b><span id="noteBoxWhat"></span></div>
+      <div class="grid2">
+        <span class="label">Start</span><input id="nbStart" type="text" title="bar:step:tick (a step is a 1/16, 24 ticks)">
+        <span class="label">Length</span><input id="nbLen" type="text" title="bars:steps:ticks (a step is a 1/16, 24 ticks)">
+        <span class="label">Key</span><input id="nbKey" type="text" title="A name (C4, F#3, Bb2) or a MIDI number (60 is C4)">
+        <span class="label">Velocity</span><input id="nbVel" type="number" min="1" max="127">
+        <span class="label">Pan</span><input id="nbPan" type="number" min="-100" max="100" title="-100 left, 0 centre, 100 right">
+        <span class="label">Fine pitch</span><input id="nbFine" type="number" min="-100" max="100" title="cents">
+        <span class="label">Slide</span><input id="nbSlide" type="checkbox">
+      </div>
+      <div class="row"><span id="nbErr"></span><div class="spacer"></div><button id="nbCancel">Cancel</button><button id="nbOk" class="sel">OK</button></div>
     </div>
     <div id="toolPanel" hidden>
       <div class="row"><span class="seg" id="toolPick"></span></div>

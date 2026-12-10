@@ -15,6 +15,13 @@
 // pointer passes play, and the play marker follows). The ruler: a click puts the play marker there (while
 // playing, play jumps there); dragging along it sets a loop region (Play loops it once it gets there);
 // right click clears the region.
+// Editing (as in FL Studio): Shift + drag on a note copies it (or the selection, if it is in it) and
+// leaves the originals. Shift + drag on empty space paints, as the Paint tool (B) does: a note on every
+// grid step the pointer passes (every note length, if that is longer), at the key under the pointer.
+// The Slice tool (C): drag a line across notes to cut them where it crosses each one (snapped; Alt: not);
+// a click cuts the note under the pointer. New notes take the length and velocity of the last note
+// clicked or stretched. Double-click a note: its properties, typed (see "note properties" in roll_tools.js).
+// Chord (list): a click, or paint, places the whole chord with the clicked key as its root.
 // Touch: the Draw / Select / Erase buttons pick what one finger does; holding a finger still on a
 // note for half a second deletes it; two fingers scroll and pinch to zoom.
 // The lane under the notes shows each note's velocity, pan or fine pitch (the Lane list, or click or
@@ -31,7 +38,7 @@ const SNAPS = [["Bar", BAR], ["1/2", 192], ["Beat", 96], ["1/8", 48], ["1/8 trip
 const patterns = Array.from({length: PATTERNS}, () => ({len: BAR, notes: new Map()}));
 const spot = n => n.ch + "," + n.key + "," + n.start;
 let PAT = 0;                                   // the pattern shown (and the one the board plays)
-let snap = 24, newLen = 24, tool = "draw", slideMode = false;
+let snap = 24, newLen = 24, newVel = 100, tool = "draw", slideMode = false;
 const selected = new Set();                    // spots of selected notes (selected channel, shown pattern)
 
 // ---- the board's messages ----
@@ -254,10 +261,18 @@ $("bars").onchange = () => {
   send(Uint8Array.of(MSG.SEQ_LENGTH, PAT, +$("bars").value));
   rollDraw();
 };
-for (const b of $("tools").children) b.onclick = () => {
-  tool = b.dataset.tool;
-  for (const x of $("tools").children) x.classList.toggle("sel", x === b);
-};
+function setTool(t) {
+  tool = t;
+  for (const x of $("tools").children) x.classList.toggle("sel", x.dataset.tool === t);
+}
+for (const b of $("tools").children) b.onclick = () => setTool(b.dataset.tool);
+// Chord stamp: the keys above the root that a click places.
+const CHORDS = [["No chord", [0]], ["Major", [0, 4, 7]], ["Minor", [0, 3, 7]], ["7", [0, 4, 7, 10]], ["Maj7", [0, 4, 7, 11]],
+  ["Min7", [0, 3, 7, 10]], ["Sus2", [0, 2, 7]], ["Sus4", [0, 5, 7]], ["Dim", [0, 3, 6]], ["Aug", [0, 4, 8]],
+  ["Add9", [0, 4, 7, 14]], ["Min9", [0, 3, 7, 10, 14]], ["Power", [0, 7, 12]], ["Octave", [0, 12]]];
+let chord = CHORDS[0][1];
+CHORDS.forEach(([name], i) => $("chord").add(new Option(name, i)));
+$("chord").onchange = () => { chord = CHORDS[+$("chord").value][1]; };
 $("slide").onclick = () => {
   slideMode = !slideMode;
   $("slide").classList.toggle("sel", slideMode);

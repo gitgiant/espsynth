@@ -118,6 +118,11 @@ function paint() {
     ctx.strokeRect(Math.min(b.x0, b.x1) + 0.5, Math.min(b.y0, b.y1) + 0.5, Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
     ctx.setLineDash([]);
   }
+  if (drag && drag.kind === "slice" && drag.moved) {   // the slice line
+    ctx.strokeStyle = "#ffd36b"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(drag.x0, drag.y0); ctx.lineTo(drag.x1, drag.y1); ctx.stroke();
+    ctx.lineWidth = 1;
+  }
   // Ruler: bar numbers, and where Play starts.
   ctx.fillStyle = "#1d2026"; ctx.fillRect(0, 0, W, RULER_H);
   ctx.fillStyle = "#8b8f98"; ctx.font = "11px system-ui, sans-serif"; ctx.textBaseline = "middle";

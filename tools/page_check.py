@@ -20,10 +20,12 @@ from pc_files import midi_files
 from pc_sampler import sampler_box
 from pc_rec import recording
 from pc_roll4b import navigation
+from pc_roll4c import editing4c
 sys.stdout.reconfigure(encoding="utf-8")   # the page's texts have arrows
 import websockets
 
 HOST = sys.argv[1] if len(sys.argv) > 1 else "synth.local"
+ONLY = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else None
 OUT = Path(__file__).resolve().parent / "out"
 PORT = 9347
 TPQ, BAR = 96, 384
@@ -585,16 +587,21 @@ async def main():
             pump = asyncio.create_task(tab.pump())
             await tab.call("Page.enable")
             await tab.call("Runtime.enable")
-            await look(tab, "wide")
-            await drive(tab)
-            await sampler_box(tab, check)
-            await roll(tab)
-            await playlist(tab)
-            await automation(tab)
-            await recording(tab, check)
-            await navigation(tab, check)
-            await midi_files(tab, check)
-            await look(tab, "phone")
+            if ONLY == "4c":                    # page_check.py HOST --only 4c: just the 4c editing checks
+                await look(tab, "wide")
+                await editing4c(tab, check)
+            else:
+                await look(tab, "wide")
+                await drive(tab)
+                await sampler_box(tab, check)
+                await roll(tab)
+                await playlist(tab)
+                await automation(tab)
+                await recording(tab, check)
+                await navigation(tab, check)
+                await editing4c(tab, check)
+                await midi_files(tab, check)
+                await look(tab, "phone")
             check("no script errors", not tab.errors, "; ".join(tab.errors[:5]))
             pump.cancel()
     finally:
