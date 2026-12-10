@@ -22,6 +22,10 @@
 // (from 1); "clip track start length pattern [offset [muted]]" adds a playlist clip (tracks and patterns
 // from 1, times in ticks), "-clip track start" deletes one, "mute MASK" mutes tracks. If the file has
 // any clip, the song is played (Song mode) instead of pattern 1; song_from=TICK starts it there.
+// Automation: "auto N channel param length" starts automation N (from 1; param by name, length in
+// ticks) and "point tick value" lines after it add its points (value 0..1); "aclip track start length
+// N [offset]" puts it on the playlist. watch=NAME (watch_ch=1) prints "watch pos8 target now" for that
+// parameter after every 64 samples.
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -47,7 +51,9 @@ static bool loadPattern(const char *path, bool isEdit) {
   std::vector<Song::ClipOp> clips;
   int pat = 0;
   bool hadClips = false;
-  char line[128];
+  char line[128], pname[32];
+  int autoN = -1;
+  static Song::Auto au;
   while (fgets(line, sizeof line, f)) {
     int a, b, c, d, e, fl = 0, pan = 0, fine = 0, bars;
     char sign;
@@ -59,6 +65,25 @@ static bool loadPattern(const char *path, bool isEdit) {
     if (sscanf(line, " clip %d %d %d %d %d %d", &a, &b, &c, &d, &e, &fl) >= 4) {
       if (sscanf(line, " clip %d %d %d %d %d", &a, &b, &c, &d, &e) < 5) e = 0;
       k = {(uint32_t)b, (uint16_t)c, (uint16_t)e, (uint8_t)(a - 1), CLIP_PATTERN, (uint8_t)(d - 1), (uint8_t)(fl ? CLIP_MUTED : 0)};
+      clips.push_back({1, k});
+      hadClips = true;
+      continue;
+    }
+    if (sscanf(line, " auto %d %d %31s %d", &a, &b, pname, &c) == 4) {
+      if (autoN >= 0) engine.song.setAuto(autoN, au);
+      const int id = paramByName(pname);
+      if (id < 0) { fprintf(stderr, "%s: unknown parameter %s\n", path, pname); exit(1); }
+      autoN = a - 1; au.ch = (uint8_t)(b - 1); au.param = (uint8_t)id; au.len = (uint16_t)c; au.count = 0;
+      continue;
+    }
+    float fv;
+    if (sscanf(line, " point %d %f", &a, &fv) == 2 && autoN >= 0 && au.count < Song::MAX_POINTS) {
+      au.pts[au.count++] = {(uint16_t)a, (uint16_t)lroundf(fv * 65535)};
+      continue;
+    }
+    if (sscanf(line, " aclip %d %d %d %d %d", &a, &b, &c, &d, &e) >= 4) {
+      if (sscanf(line, " aclip %d %d %d %d %d", &a, &b, &c, &d, &e) < 5) e = 0;
+      k = {(uint32_t)b, (uint16_t)c, (uint16_t)e, (uint8_t)(a - 1), CLIP_AUTO, (uint8_t)(d - 1), 0};
       clips.push_back({1, k});
       hadClips = true;
       continue;
@@ -80,6 +105,7 @@ static bool loadPattern(const char *path, bool isEdit) {
     }
   }
   fclose(f);
+  if (autoN >= 0 && !engine.song.setAuto(autoN, au)) { fprintf(stderr, "%s: bad automation\n", path); exit(1); }
   for (int p = 0; p < Song::PATTERNS; p++)
     if (!ops[p].empty() && !engine.song.edit(p, ops[p].data(), (int)ops[p].size())) { fprintf(stderr, "%s: too many notes\n", path); exit(1); }
   if (!clips.empty() && !engine.song.editList(clips.data(), (int)clips.size())) { fprintf(stderr, "%s: too many clips\n", path); exit(1); }
@@ -109,12 +135,17 @@ int main(int argc, char **argv) {
   bool useHelper = false;
   const char *patternFile = nullptr, *editFile = nullptr;
   float editAt = -1, stopAt = -1;
-  int songFrom = 0;
+  int songFrom = 0, watchId = -1, watchCh = 0;
   bool songMode = false;
   for (int i = 1; i < argc; i++) {
     char name[32]; float value;
     if (!strncmp(argv[i], "pattern=", 8)) { patternFile = argv[i] + 8; continue; }
     if (!strncmp(argv[i], "edit=", 5)) { editFile = argv[i] + 5; continue; }
+    if (!strncmp(argv[i], "watch=", 6)) {
+      watchId = paramByName(argv[i] + 6);
+      if (watchId < 0) { fprintf(stderr, "unknown parameter %s\n", argv[i] + 6); return 1; }
+      continue;
+    }
     if (sscanf(argv[i], "%31[^=]=%f", name, &value) == 2) {
       if (!strcmp(name, "note")) { oneNote = (int)value; if (seconds == 5.0f) seconds = 2.0f; continue; }
       if (!strcmp(name, "hold")) { hold = value; continue; }
@@ -125,6 +156,7 @@ int main(int argc, char **argv) {
       if (!strcmp(name, "edit_at")) { editAt = value; continue; }
       if (!strcmp(name, "stop_at")) { stopAt = value; continue; }
       if (!strcmp(name, "song_from")) { songFrom = (int)value; continue; }
+      if (!strcmp(name, "watch_ch")) { watchCh = (int)value - 1; continue; }
       if (!strcmp(name, "bpm")) {
         const ParamInfo &t = PARAM_INFO[P_tempo];
         engine.setParam(0, P_tempo, (value - t.lo) / (t.hi - t.lo));
@@ -176,6 +208,7 @@ int main(int argc, char **argv) {
     }
     engine.render(out, CHUNK);
     pcm.insert(pcm.end(), out, out + CHUNK * 2);
+    if (watchId >= 0) printf("watch %u %.6f %.6f\n", (unsigned)engine.takeStats().pos8, engine.getParam(watchCh, watchId), engine.paramNow(watchCh, watchId));
   }
   const float took = std::chrono::duration<float>(std::chrono::steady_clock::now() - t0).count();
   if (useHelper) { helperStop.store(true); helper.join(); }

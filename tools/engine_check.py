@@ -498,8 +498,45 @@ def song():
     check("an unmuted track's clip plays", diff < 1e-3, f"largest difference {diff:.5f}")
 
 
+def automation():
+    """Automation clips: a cutoff line on the playlist, read back block by block (render's watch=)."""
+    print("\nAutomation clips")
+    pts = [(0, 0.2), (384, 0.2), (768, 0.8), (1152, 0.8), (1536, 0.5)]   # 4 bars: flat, up, flat, down
+    START, LEN, ALEN = 384, 2304, 1536                                    # from bar 2 for 6 bars: it repeats once
+
+    def line(t):
+        return float(np.interp(t, [p for p, _ in pts], [v for _, v in pts]))
+
+    lines = ["pattern 2", "bars 1", "auto 1 1 cutoff 1536"] + [f"point {t} {v}" for t, v in pts] + \
+            [f"aclip 1 {START} {LEN} 1", "clip 2 0 3840 2"]          # an empty pattern clip: the song runs 10 bars
+    (OUT / "pattern.txt").write_text("\n".join(lines) + "\n")
+    _, said = render_phrase(pattern=OUT / "pattern.txt", seconds=19.5, watch="cutoff", cutoff=0.65)
+    w = np.array([[float(v) for v in l.split()[1:]] for l in said.splitlines() if l.startswith("watch ")])
+    tick, target, now = w[:, 0] / 256, w[:, 1], w[:, 2]
+    before = tick < START
+    check("before its clip the parameter is left alone", np.all(target[before] == 0.65), f"{np.unique(target[before])[:4]}")
+    inside = (tick >= START) & (tick < START + LEN)
+    want = np.array([line((t - START) % ALEN) for t in tick[inside]])
+    err = np.abs(target[inside] - want).max()
+    check("inside the clip the target follows the line (within 1%)", err < 0.01, f"largest error {err:.5f}")
+    for t, v in pts[1:]:
+        for rep in (0, ALEN):
+            at = START + rep + t - 1                                   # the smoothed value, just before the point
+            if at >= START + LEN:
+                continue
+            i = np.searchsorted(tick, at)
+            check(f"the knob lands on point ({t}, {v}){' the second time round' if rep else ''} (within 1%)",
+                  abs(now[i] - line(t)) < 0.01, f"{now[i]:.4f} at tick {tick[i]:.0f}, want {line(t):.4f}")
+    after = tick >= START + LEN + 8
+    held = np.unique(target[after])
+    end_value = line(LEN % ALEN or ALEN)                               # the line where the clip stops
+    check("after the clip ends the parameter stays where the clip left it", len(held) == 1 and abs(held[0] - end_value) < 0.001,
+          f"{held[:4]}, the line ends at {end_value:.4f}")
+    check("the song loops: the parameter is not reset at the loop", tick.max() < 3840 and target[-1] == target[after][0] if after.any() else False)
+
+
 # A section's name on the command line runs only that section (e.g. engine_check.py sequencer).
-for section in (analog, pluck, fm, wavetable, inserts, two_threads, sequencer, notes, song):
+for section in (analog, pluck, fm, wavetable, inserts, two_threads, sequencer, notes, song, automation):
     if len(sys.argv) < 2 or section.__name__ in sys.argv[1:]:
         section()
 print("\nAll engine checks passed." if not failures else f"\n{len(failures)} FAILED: " + "; ".join(failures))

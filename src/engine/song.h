@@ -34,11 +34,17 @@ struct Clip {
   uint32_t start;          // ticks from the start of the song
   uint16_t len, offset;    // length in ticks (at least 1); where in the pattern it starts
   uint8_t track;           // 0..TRACKS-1
-  uint8_t kind;            // CLIP_PATTERN (CLIP_AUTO: phase 3b)
-  uint8_t index;           // the pattern
+  uint8_t kind;            // CLIP_PATTERN or CLIP_AUTO
+  uint8_t index;           // the pattern, or the automation
   uint8_t flags;           // CLIP_MUTED, or 0
 };
-static const uint8_t CLIP_PATTERN = 0, CLIP_MUTED = 1;
+static const uint8_t CLIP_PATTERN = 0, CLIP_AUTO = 1;   // kinds
+static const uint8_t CLIP_MUTED = 1;                     // flags
+
+// An automation's point: where (ticks from the automation's start) and the value, 0..65535 for the
+// parameter's whole range (an enum's steps spread evenly over it). 4 bytes, also on the wire.
+struct AutoPoint { uint16_t tick, value; };
+static_assert(sizeof(AutoPoint) == 4, "AutoPoint must be 4 bytes: it is the wire format");
 static_assert(sizeof(Clip) == 12, "Clip must be 12 bytes: it is the wire format");
 
 class Song {
@@ -52,6 +58,8 @@ class Song {
   static const int TRACKS = 16;
   static const int MAX_CLIPS = 512;
   static const uint32_t MAX_SONG = 999 * BAR; // no clip ends later than this (999 bars)
+  static const int AUTOS = 32;
+  static const int MAX_POINTS = 128;           // per automation
 
   struct Buf {
     uint16_t len;                              // pattern length in ticks, a whole number of bars
@@ -64,6 +72,17 @@ class Song {
     uint16_t count;                            // clips in use, sorted by start, then track
     uint16_t mute;                             // muted tracks, a bit each
     Clip clips[MAX_CLIPS];
+  };
+
+  // An automation: one parameter of one channel (a global one: any channel) moved along straight
+  // lines between points. An automation clip plays it as a pattern clip plays a pattern: from its
+  // offset, repeating every `len` ticks. Before the first point the line holds the first value,
+  // after the last the last.
+  struct Auto {
+    uint8_t ch, param;                         // channel 0..7, parameter id (an empty automation: count 0)
+    uint16_t len;                              // ticks, 1..MAX_BARS bars
+    uint16_t count;                            // points in use, sorted by tick
+    AutoPoint pts[MAX_POINTS];
   };
 
   // Allocates the buffers (PSRAM on the board). `wait` is called while an edit waits for the
@@ -86,16 +105,23 @@ class Song {
   bool editList(const ClipOp *ops, int count);
   void setTrackMute(uint16_t mask);
   const List &list() const { return *lst.load(std::memory_order_relaxed); }
+  // Replaces an automation (points are sorted; those past `len` are dropped). Returns false (and
+  // changes nothing) for a bad index, channel, length or count.
+  bool setAuto(int index, const Auto &a);
+  const Auto &getAuto(int index) const { return *aut[index].load(std::memory_order_relaxed); }
   uint32_t changes() const { return changeCount; }   // counts edits, for saving
 
   // ---- audio thread ----
   const Buf *live(int pattern) const { return pat[pattern].load(std::memory_order_acquire); }
   const List *liveList() const { return lst.load(std::memory_order_acquire); }
+  const Auto *liveAuto(int index) const { return aut[index].load(std::memory_order_acquire); }
+  static float autoAt(const Auto &a, float tick);   // the line's value at `tick` (0..len), 0..1
   void blockDone() { blocks.fetch_add(1, std::memory_order_release); }
 
   static bool validNote(const SeqNote &n) { return n.ch < 8 && n.key < 128 && n.vel >= 1 && n.vel < 128 && n.len >= 1; }
   static bool validClip(const Clip &c) {
-    return c.track < TRACKS && c.kind == CLIP_PATTERN && c.index < PATTERNS && c.len >= 1 && c.start + c.len <= MAX_SONG;
+    return c.track < TRACKS && (c.kind == CLIP_PATTERN ? c.index < PATTERNS : c.kind == CLIP_AUTO && c.index < AUTOS) &&
+           c.len >= 1 && c.start + c.len <= MAX_SONG;
   }
 
  private:
@@ -111,6 +137,9 @@ class Song {
   std::atomic<List *> lst{nullptr};
   List *spareList = nullptr;
   uint32_t spareListFreeAt = 0;
+  std::atomic<Auto *> aut[AUTOS];
+  Auto *spareAuto = nullptr;
+  uint32_t spareAutoFreeAt = 0;
   std::atomic<uint32_t> blocks{0};
   void (*waitFn)() = nullptr;
   uint32_t changeCount = 0;

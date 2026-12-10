@@ -69,6 +69,11 @@ class Engine {
   void seqStop();
   void seqPattern(int pattern);                // the pattern to play; while playing it switches at once, same position
   bool playing() const { return isPlaying.load(std::memory_order_relaxed); }
+  // Parameters moved by automation clips since the last call: a bit per parameter id, in words of 32
+  // (word `w` holds ids 32w..32w+31), for channel `ch` (globals on channel 0). For the pages' knobs.
+  uint32_t takeAutoMarks(int ch, int w) { return autoMarks[ch][w].exchange(0, std::memory_order_relaxed); }
+  static const int MARK_WORDS = (PARAM_COUNT + 31) / 32;
+  float paramNow(int ch, int id) const { return cur[slot(ch, id)][id]; }   // where it has glided to (for tests)
 
   // A snapshot of the output (SCOPE_LEN mono samples), for tests and a scope display.
   // scopeStart() asks for one; scopeTake() returns it once it is complete, else nullptr.
@@ -214,6 +219,7 @@ class Engine {
   void seqRun(uint64_t from, uint64_t to);
   void seqPart(const Song::Buf &b, int64_t start, int64_t offset, int64_t end, uint64_t from, uint64_t to, bool slides);
   void seqReleaseAll();
+  void seqAuto(uint64_t pos);
   void followParams();
   void updateChannel(int ch, bool steps);
   void renderVoice(Voice &v, float *out);
@@ -250,6 +256,7 @@ class Engine {
   std::atomic<uint32_t> dirty{0};              // one bit per channel whose targets changed
   uint32_t moving = 0;                         // channels still gliding to their targets
   std::atomic<uint32_t> changeCount{0};
+  std::atomic<uint32_t> autoMarks[NUM_CHANNELS][(PARAM_COUNT + 31) / 32] = {};
   std::atomic<float> bendRatio[NUM_CHANNELS];
   std::atomic<bool> muted{false}, isQuiet{true}, isPlaying{false};
   float smoothK = 1;

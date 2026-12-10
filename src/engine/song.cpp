@@ -18,6 +18,12 @@ void Song::init(void (*wait)()) {
   lst.store(l, std::memory_order_release);
   spareList = (List *)engineBigAlloc(sizeof(List));
   spareListFreeAt = spareFreeAt;
+  for (int i = 0; i <= AUTOS; i++) {
+    Auto *a = (Auto *)engineBigAlloc(sizeof(Auto));
+    a->ch = 0; a->param = 0; a->len = BAR; a->count = 0;
+    if (i < AUTOS) aut[i].store(a, std::memory_order_release); else spareAuto = a;
+  }
+  spareAutoFreeAt = spareFreeAt;
 }
 
 void Song::waitFor(uint32_t freeAt) {
@@ -169,4 +175,32 @@ void Song::setTrackMute(uint16_t mask) {
   List *l = takeSpareList();
   l->mute = mask;
   publishList(l);
+}
+
+// ---- automations ----
+
+bool Song::setAuto(int index, const Auto &a) {
+  if (index < 0 || index >= AUTOS || a.ch >= 8 || a.len < 1 || a.len > MAX_BARS * BAR || a.count > MAX_POINTS) return false;
+  waitFor(spareAutoFreeAt);
+  Auto *s = spareAuto;
+  s->ch = a.ch; s->param = a.param; s->len = a.len;
+  int n = 0;
+  for (int i = 0; i < a.count; i++) if (a.pts[i].tick <= a.len) s->pts[n++] = a.pts[i];
+  std::stable_sort(s->pts, s->pts + n, [](const AutoPoint &x, const AutoPoint &y) { return x.tick < y.tick; });
+  s->count = n;
+  spareAuto = aut[index].exchange(s, std::memory_order_acq_rel);
+  spareAutoFreeAt = blocks.load(std::memory_order_acquire) + 2;
+  changeCount++;
+  return true;
+}
+
+float Song::autoAt(const Auto &a, float tick) {
+  const int n = a.count;
+  if (!n) return 0;
+  int lo = 0, hi = n;                          // the first point after `tick`
+  while (lo < hi) { const int mid = (lo + hi) / 2; if (a.pts[mid].tick <= tick) lo = mid + 1; else hi = mid; }
+  if (lo == 0) return a.pts[0].value * (1.0f / 65535);
+  if (lo == n) return a.pts[n - 1].value * (1.0f / 65535);
+  const AutoPoint &p = a.pts[lo - 1], &q = a.pts[lo];
+  return (p.value + (q.value - p.value) * (tick - p.tick) / (float)(q.tick - p.tick)) * (1.0f / 65535);
 }

@@ -105,6 +105,33 @@ ENGINE_HOT void Engine::seqBlock() {
     seqRun(0, end);
   }
   seqPos = end;
+  if (seqSong) seqAuto(seqPos);                // for the next block, which starts there
   seqTotal += seqInc;
   seqSamples += BLOCK;
+}
+
+// Automation clips (Song mode): each playing clip sets its parameter to its line's value at `pos`,
+// the start of the next block; the parameter's own smoothing does the rest. After a clip ends the
+// parameter stays where the clip left it. Where two clips move the same parameter, the later track wins.
+ENGINE_HOT void Engine::seqAuto(uint64_t pos) {
+  const Song::List &l = *song.liveList();
+  const uint32_t t = (uint32_t)(pos >> 32);
+  for (int i = 0; i < l.count; i++) {
+    const Clip &c = l.clips[i];
+    if (c.start > t) break;
+    if (c.kind != CLIP_AUTO || t >= c.start + c.len || (c.flags & CLIP_MUTED) || (l.mute >> c.track & 1)) continue;
+    const Song::Auto &a = *song.liveAuto(c.index);
+    if (!a.count || a.ch >= NUM_CHANNELS || a.param >= PARAM_COUNT) continue;
+    const uint64_t rel = pos - ((uint64_t)c.start << 32);
+    const uint32_t whole = (uint32_t)((rel >> 32) + c.offset) % a.len;
+    float v = Song::autoAt(a, whole + (float)(uint32_t)rel * (1.0f / 4294967296.0f));
+    const ParamInfo &p = PARAM_INFO[a.param];
+    if (p.curve == PC_ENUM) v = roundf(v * p.hi);
+    const int s = slot(a.ch, a.param);
+    if (target[s][a.param].load(std::memory_order_relaxed) == v) continue;
+    target[s][a.param].store(v, std::memory_order_relaxed);
+    moving |= 1u << s;
+    autoMarks[s][a.param >> 5].fetch_or(1u << (a.param & 31), std::memory_order_relaxed);
+    changeCount.fetch_add(1, std::memory_order_relaxed);
+  }
 }
