@@ -661,8 +661,20 @@ def imported():
     check("an empty imported table is silent", rms(x) == 0, f"{rms(x):.5f}")
 
 
+def record():
+    print("\nRecording (tools/rec_check.cpp)")
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "build.py"), "reccheck"], capture_output=True, text=True)
+    lines = [l for l in r.stdout.splitlines() if l.startswith("  ") or "notice" in l]
+    print("\n".join(lines))
+    for l in lines:
+        if l.startswith("  FAIL"):
+            failures.append(l[8:])
+    if r.returncode and not any(l.startswith("  FAIL") for l in lines):
+        check("rec_check builds and runs", False, (r.stderr or r.stdout)[-400:])
+
+
 # A section's name on the command line runs only that section (e.g. engine_check.py sequencer).
-for section in (analog, pluck, fm, wavetable, imported, sampler, inserts, two_threads, sequencer, notes, song, automation):
+for section in (analog, pluck, fm, wavetable, imported, sampler, inserts, two_threads, sequencer, notes, song, automation, record):
     if len(sys.argv) < 2 or section.__name__ in sys.argv[1:]:
         section()
 print("\nAll engine checks passed." if not failures else f"\n{len(failures)} FAILED: " + "; ".join(failures))

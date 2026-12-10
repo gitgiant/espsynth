@@ -1,6 +1,10 @@
 // The web page (port 80), its WebSocket (port 81) and firmware updates over Wi-Fi.
 #pragma once
 #include <stdint.h>
+#include "src/engine/rec.h"
+
+extern Recorder recorder;   // recording (web.cpp passes what it changes on to the pages)
+int64_t webNow();           // esp_timer microseconds
 
 void webStart();
 void webLoop();

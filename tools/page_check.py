@@ -18,6 +18,7 @@ import asyncio, base64, json, os, shutil, subprocess, sys, tempfile, urllib.requ
 from pathlib import Path
 from pc_files import midi_files
 from pc_sampler import sampler_box
+from pc_rec import recording
 sys.stdout.reconfigure(encoding="utf-8")   # the page's texts have arrows
 import websockets
 
@@ -589,6 +590,7 @@ async def main():
             await roll(tab)
             await playlist(tab)
             await automation(tab)
+            await recording(tab, check)
             await midi_files(tab, check)
             await look(tab, "phone")
             check("no script errors", not tab.errors, "; ".join(tab.errors[:5]))

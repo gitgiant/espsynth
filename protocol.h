@@ -5,12 +5,13 @@
 #pragma once
 #include <stdint.h>
 
-const uint8_t PROTOCOL_VERSION = 9;
+const uint8_t PROTOCOL_VERSION = 10;
 
 enum : uint8_t {
   // page -> board
-  MSG_NOTE_ON      = 0x01,  // channel, note, velocity
-  MSG_NOTE_OFF     = 0x02,  // channel, note
+  MSG_NOTE_ON      = 0x01,  // channel, note, velocity, then (optional) uint32 when it was played, in the
+                            //   board's microseconds (see MSG_PING): the board takes the Wi-Fi lag off for recording
+  MSG_NOTE_OFF     = 0x02,  // channel, note, then (optional) uint32 when, as MSG_NOTE_ON
   MSG_PARAMS       = 0x03,  // channel, then any number of { parameter id, float32 value }
                             //   also board -> page, to tell the other open pages about a change
   MSG_BEND         = 0x04,  // channel, int16 (-8192..8191 = -2..+2 semitones)
@@ -48,6 +49,9 @@ enum : uint8_t {
                             //   { uint16 tick, uint16 value 0..65535 }: replaces the whole automation (no points:
                             //   empty). Both ways: on connect the board sends every automation that has points;
                             //   a page's is passed on as it came (or, if refused, the board's goes back to it).
+  MSG_RECORD       = 0x26,  // 0, then 1 or 0: the Record button (see src/engine/rec.h). Play while it is on
+                            //   counts in a bar first. Every page sees it in MSG_PLAYHEAD.
+  MSG_PING         = 0x27,  // 0, then uint32 anything: answered at once with MSG_PONG (the page's clock sync)
 
   // board -> page
   MSG_HELLO        = 0x80,  // protocol version, parameter count, channel count   (sent on connect)
@@ -74,6 +78,12 @@ enum : uint8_t {
   MSG_SCOPE_DATA   = 0x91,  // uint16 sample rate / 10, then 4096 int16 samples of the output (left side)
   MSG_PLAYHEAD     = 0x92,  // playing (0/1), pattern, uint32 position in 1/256 tick (in the pattern, or in Song
                             //   mode in the song), then since play started: uint32 ticks, uint32 samples, uint32
-                            //   notes started, then uint8 Song mode (0/1)   (with the meter while playing; when
+                            //   notes started, then uint8 Song mode (0/1), then uint8 recording flags (1 Record is
+                            //   on, 2 counting in, 4 a take is recording)   (with the meter while playing; when
                             //   stopped once a second, and when it changes)
+  MSG_PONG         = 0x93,  // the ping's uint32, the board's microseconds (uint32) when it answered, then the
+                            //   position heard then (int32, 1/256 tick in the pattern or song; -1 if stopped)
+  MSG_REC_NOTES    = 0x94,  // pattern, uint16 group, int32 the first note's start before rounding (1/256 tick),
+                            //   then notes: recorded, already in the pattern (an add, as MSG_SEQ_EDIT's). Notes
+                            //   of one group are one pass of the loop: one undo step.
 };

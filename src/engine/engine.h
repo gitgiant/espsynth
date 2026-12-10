@@ -70,6 +70,31 @@ class Engine {
   void seqPattern(int pattern);                // the pattern to play; while playing it switches at once, same position
   bool playing() const { return isPlaying.load(std::memory_order_relaxed); }
 
+  // Recording (see rec.h). seqCountIn: the next seqPlay or seqPlaySong first counts `beats` beats
+  // with the metronome, playing nothing, then starts. The metronome clicks on every beat while
+  // playing (higher on each bar), straight into the master output; a count-in always clicks.
+  // setSongRecording: in Song mode the song does not loop at its end (a recording makes it longer).
+  // setAutoSkip: automations (a bit each) that play nothing (they are being recorded).
+  void seqCountIn(int beats) { if (beats > 0 && beats < 256) push({EV_COUNT, (uint8_t)beats, 0, 0}); }
+  void setMetronome(bool on) { metroOn.store(on, std::memory_order_relaxed); }
+  void setSongRecording(bool on) { recSong.store(on, std::memory_order_relaxed); }
+  void setAutoSkip(uint32_t mask) { autoSkip.store(mask, std::memory_order_relaxed); }
+  // Where the sequencer was at the start of the last block, for stamping played notes. Positions
+  // are ticks in 32.32 fixed point. Any thread; written by the audio thread once a block.
+  struct SeqClock {
+    uint64_t sample;      // samples rendered before that block (samplesRendered)
+    uint64_t pos;         // position in the pattern, or in Song mode in the song
+    uint64_t inc;         // ticks a block
+    uint64_t len;         // where the loop comes round (the pattern's length, or the song's end)
+    uint64_t total;       // ticks since play started, the count-in included
+    uint64_t countEnd;    // `total` where the count-in ends (0: no count-in)
+    uint32_t loops;       // times the loop came round since play started
+    bool on, song;
+    uint8_t pat;
+  };
+  void seqClock(SeqClock &c) const;
+  uint64_t samplesRendered() const { return rendered; }   // audio thread (or once it is idle)
+
   // Samples for the Sampler mode (sampler.cpp): 16 slots, each a sound in 16-bit mono at its own
   // sample rate. setSample gives `data` (from engineBigAlloc, `len` samples) to the engine, which
   // frees it when the slot is replaced or emptied (data nullptr). Notes playing the old sound stop.
@@ -120,6 +145,7 @@ class Engine {
     uint32_t playTicks;   // whole ticks played since play started (not wrapped by the loop)
     uint32_t playSamples; // samples rendered since play started
     uint32_t seqNotes;    // notes the sequencer has started since play started
+    bool countIn;         // counting in (playing nothing yet)
   };
   Stats takeStats();
 
@@ -169,8 +195,8 @@ class Engine {
     uint32_t started = 0;
   };
   struct Event { uint8_t type, ch, a, b; };
-  enum { EV_ON, EV_OFF, EV_ALL_OFF, EV_PLAY, EV_STOP, EV_PATTERN, EV_PLAY_SONG };
-  // EV_PLAY: ch = pattern, a + 256 b = tick. EV_PLAY_SONG: a + 256 b + 65536 ch = tick.
+  enum { EV_ON, EV_OFF, EV_ALL_OFF, EV_PLAY, EV_STOP, EV_PATTERN, EV_PLAY_SONG, EV_COUNT };
+  // EV_PLAY: ch = pattern, a + 256 b = tick. EV_PLAY_SONG: a + 256 b + 65536 ch = tick. EV_COUNT: ch = beats.
 
   // Rates are per block. `seen` is the four knob positions they were worked out from: an
   // envelope is only worked out again when one of its own knobs has moved (expf is slow).
@@ -247,6 +273,8 @@ class Engine {
   void seqPart(const Song::Buf &b, int64_t start, int64_t offset, int64_t end, uint64_t from, uint64_t to, bool slides);
   void seqReleaseAll();
   void seqAuto(uint64_t pos);
+  void seqAutoPattern(uint64_t pos);
+  void metroSpan(uint64_t from, uint64_t to);
   void followParams();
   void updateChannel(int ch, bool steps);
   void renderVoice(Voice &v, float *out);
@@ -373,6 +401,17 @@ class Engine {
   static const int SEQ_HELD = 64;
   struct { uint8_t ch, key; uint64_t end; } seqHeld[SEQ_HELD];   // notes it started, and when they end (seqPos ticks)
   int seqHeldN = 0;
+  uint32_t seqLoops = 0;                       // times the loop came round since play started
+  uint32_t seqCount = 0;                       // blocks of count-in left
+  uint8_t countNext = 0;                       // beats of count-in for the next play (EV_COUNT)
+  uint64_t countEnd = 0;
+  std::atomic<bool> metroOn{false}, recSong{false};
+  std::atomic<uint32_t> autoSkip{0};
+  // The metronome's click: a decaying sine (a two-pole oscillator), started by metroSpan.
+  float clickAmp = 0, clickDecay = 0, clickY1 = 0, clickY2 = 0, clickK = 0;
+  uint64_t rendered = 0;                       // samples rendered since init
+  std::atomic<uint32_t> clockSeq{0};           // the clock: a sequence lock (odd while it is written)
+  SeqClock clockPub{};
 
   std::atomic<int> scopeState{0};              // 0 idle, 1 filling, 2 complete
   int16_t *scopeBuf = nullptr;

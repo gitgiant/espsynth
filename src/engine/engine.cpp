@@ -10,6 +10,7 @@
 void Engine::init(float sampleRate, void (*wait)()) {
   sr = sampleRate;
   incA4 = 440.0f / sr;
+  clickDecay = expf(-1.0f / (0.012f * sr));   // the metronome's click dies away in about 12 ms
   song.init(wait);
   for (int ch = 0; ch < NUM_CHANNELS; ch++) { monoN[ch] = 0; lastPitch[ch] = -1; }
 
@@ -124,6 +125,16 @@ void Engine::seqPlaySong(uint32_t fromTick) {
   push({EV_PLAY_SONG, (uint8_t)(fromTick >> 16), (uint8_t)(fromTick & 255), (uint8_t)(fromTick >> 8)});
 }
 void Engine::seqStop() { push({EV_STOP, 0, 0, 0}); }
+
+void Engine::seqClock(SeqClock &c) const {
+  for (;;) {
+    const uint32_t s = clockSeq.load(std::memory_order_acquire);
+    if (s & 1) continue;
+    c = clockPub;
+    std::atomic_thread_fence(std::memory_order_acquire);
+    if (clockSeq.load(std::memory_order_relaxed) == s) return;
+  }
+}
 void Engine::seqPattern(int pattern) {
   if (pattern >= 0 && pattern < Song::PATTERNS) push({EV_PATTERN, (uint8_t)pattern, 0, 0});
 }

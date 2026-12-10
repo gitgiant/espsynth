@@ -14,6 +14,33 @@ static QueueHandle_t meterQueue;
 static volatile uint32_t dropouts = 0;
 static volatile bool silent = false;
 
+// The sample clock: which engine sample is heard at a given moment, for stamping played notes.
+// Before each render the audio task notes how far the engine's sample count is ahead of the
+// microsecond timer; the render that comes soonest (the output had just made room) gives the
+// steadiest figure, so the largest over the last half second or so is kept.
+static portMUX_TYPE clockMux = portMUX_INITIALIZER_UNLOCKED;
+static int64_t clockAhead = INT64_MIN;   // engine samples * 10^6 - microseconds * SR, the largest seen
+static const int64_t LATENCY = 4 * 128 + 32;   // samples queued for the amp ahead of the one being rendered
+static void clockNote() {
+  static int64_t cur = INT64_MIN, prev = INT64_MIN;
+  static int count = 0;
+  const int64_t ahead = (int64_t)engine.samplesRendered() * 1000000 - esp_timer_get_time() * SR;
+  if (ahead > cur) cur = ahead;
+  if (++count < SR / 2 / FRAMES && clockAhead != INT64_MIN) return;
+  count = 0;
+  portENTER_CRITICAL(&clockMux);
+  clockAhead = cur > prev ? cur : prev;
+  portEXIT_CRITICAL(&clockMux);
+  prev = cur;
+  cur = INT64_MIN;
+}
+int64_t audioHeardSample(int64_t micros) {
+  portENTER_CRITICAL(&clockMux);
+  const int64_t ahead = clockAhead;
+  portEXIT_CRITICAL(&clockMux);
+  return (micros * SR + ahead) / 1000000 - LATENCY;
+}
+
 // Called by the I2S driver when it had to send a buffer that we had not refilled in time.
 static bool IRAM_ATTR onLate(i2s_chan_handle_t, i2s_event_data_t *, void *) {
   dropouts = dropouts + 1;
@@ -37,6 +64,7 @@ static void audioTask(void *) {
   int sinceMeter = 0;
   int ampNow = FRAMES;   // how much of the sound reaches the amp, 0..FRAMES (see audioSilent)
   for (;;) {
+    clockNote();
     engine.render(out, FRAMES);
     // Silent mode: what was rendered is thrown away here, after the engine's snapshot and
     // meters have seen it. Going in and out takes one buffer (1.5 ms), so there is no click.

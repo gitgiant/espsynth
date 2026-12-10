@@ -1,9 +1,9 @@
 // The synth's page. PARAMS (the parameter table) is put in front of this file by
 // tools/build.py, straight from src/engine/param_list.h. Messages mirror protocol.h.
 // The page's script is this file, then the piano roll (roll.js, roll_tools.js, roll_view.js, roll_pointer.js), the playlist (playlist.js, playlist_view.js, auto.js), the Song tab (midifile.js, files.js), then start.js (the order is in tools/build.py).
-const PROTOCOL = 9;
+const PROTOCOL = 10;
 const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12, SONG_SAVE:0x13, SONG_LOAD:0x14, SONG_DELETE:0x15, SONG_NEW:0x16, AUTO:0x25,
-             SEQ_EDIT:0x20, SEQ_LENGTH:0x21, TRANSPORT:0x22, PL_EDIT:0x23, PL_MUTE:0x24,
+             SEQ_EDIT:0x20, SEQ_LENGTH:0x21, TRANSPORT:0x22, PL_EDIT:0x23, PL_MUTE:0x24, RECORD:0x26, PING:0x27, PONG:0x93, REC_NOTES:0x94,
              HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, PATTERN:0x84, PLAYLIST:0x85, SONG_LIST:0x86, SAMPLE_LIST:0x87, TABLE_LIST:0x88, METER:0x90, SCOPE_DATA:0x91, PLAYHEAD:0x92};
 const CHANNELS = 8;
 let CH = 0;                                    // the channel being played and edited
@@ -73,8 +73,34 @@ const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls)
 // ---- connection ----
 let ws, outdated = false;
 function send(bytes) { if (ws && ws.readyState === 1 && !outdated) ws.send(bytes); }
-const sendNoteOn = (ch, note, vel) => send(Uint8Array.of(MSG.NOTE_ON, ch, note, vel));
-const sendNoteOff = (ch, note) => send(Uint8Array.of(MSG.NOTE_OFF, ch, note));
+// Notes carry when they were played, in the board's clock, so that a recording can take the Wi-Fi
+// lag off. The page learns the board's clock by pinging it once a second: of the last 10 answers,
+// the quickest round trip gives the offset (the board answered half way through it).
+const clock = {pings: new Map(), seen: [], offset: null, n: 0};
+function ping() {
+  const id = ++clock.n >>> 0, d = new DataView(new ArrayBuffer(6));
+  d.setUint8(0, MSG.PING); d.setUint32(2, id, true);
+  clock.pings.set(id, performance.now());
+  send(d.buffer);
+}
+function onPong(d) {
+  const id = d.getUint32(1, true), t0 = clock.pings.get(id);
+  if (t0 === undefined) return;
+  clock.pings.delete(id);
+  const rtt = performance.now() - t0;
+  clock.seen.push({rtt, offset: d.getUint32(5, true) - (t0 + rtt / 2) * 1000});
+  if (clock.seen.length > 10) clock.seen.shift();
+  clock.offset = clock.seen.reduce((a, b) => b.rtt < a.rtt ? b : a).offset;
+}
+const boardTime = (ms = performance.now()) => clock.offset === null ? null : (((Math.round(ms * 1000 + clock.offset) % 2 ** 32) + 2 ** 32) % 2 ** 32);
+function sendNote(bytes) {
+  const t = boardTime(), d = new DataView(new ArrayBuffer(bytes.length + (t === null ? 0 : 4)));
+  bytes.forEach((b, i) => d.setUint8(i, b));
+  if (t !== null) d.setUint32(bytes.length, t, true);
+  send(d.buffer);
+}
+const sendNoteOn = (ch, note, vel) => sendNote([MSG.NOTE_ON, ch, note, vel]);
+const sendNoteOff = (ch, note) => sendNote([MSG.NOTE_OFF, ch, note]);
 const sendPanic = () => send(Uint8Array.of(MSG.PANIC));
 function sendBend(x) {                         // -1..1 = -2..+2 semitones
   const d = new DataView(new ArrayBuffer(4));
@@ -94,7 +120,11 @@ const textFrom = (d, at) => new TextDecoder().decode(new Uint8Array(d.buffer, at
 function connect() {
   ws = new WebSocket(`ws://${location.hostname || "192.168.4.1"}:81/`);
   ws.binaryType = "arraybuffer";
-  ws.onopen = () => $("dot").classList.add("on");
+  ws.onopen = () => {
+    $("dot").classList.add("on");
+    clock.seen = []; clock.offset = null;
+    for (let i = 0; i < 5; i++) setTimeout(ping, 100 * i);
+  };
   ws.onmessage = e => {
     if (typeof e.data === "string") return;
     const d = new DataView(e.data);
@@ -135,6 +165,8 @@ function connect() {
       case MSG.PL_EDIT: plOnEdit(d); break;
       case MSG.PL_MUTE: plOnMute(d); break;
       case MSG.AUTO: autoOnMsg(d); break;
+      case MSG.PONG: onPong(d); break;
+      case MSG.REC_NOTES: rollOnRecNotes(d); break;
     }
   };
   ws.onclose = () => { $("dot").classList.remove("on"); showMeter("Not connected"); setTimeout(connect, 1000); };
@@ -456,7 +488,7 @@ for (const ev of ["pointerup", "pointercancel"]) keysEl.addEventListener(ev, e =
 keysEl.addEventListener("contextmenu", e => e.preventDefault());
 
 // Computer keyboard: A W S E D F T G Y H U J K O L P ; ' play notes, Z / X change octave,
-// 1-8 pick the channel.
+// 1-8 pick the channel, R turns Record on and off.
 const KEYMAP = "awsedftgyhujkolp;'";
 addEventListener("keydown", e => {
   if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === "INPUT") return;
@@ -465,7 +497,9 @@ addEventListener("keydown", e => {
   else if (key === "z") setOctave(octave - 1);
   else if (key === "x") setOctave(octave + 1);
   else if (key >= "1" && key <= "8") selectChannel(+key - 1);
+  else if (key === "r") recordToggle();
 });
+setInterval(ping, 1000);
 addEventListener("keyup", e => release("k" + e.key.toLowerCase()));
 // Space starts and stops the sequencer (not while a button has the focus: Space would press it too).
 addEventListener("keydown", e => {

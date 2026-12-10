@@ -196,13 +196,29 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
         if (seqSong) seqPos = (uint64_t)(e.a | e.b << 8 | e.ch << 16) << 32;
         else { seqPat = e.ch; seqPos = (uint64_t)(e.a | e.b << 8) << 32; }
         seqTotal = 0;
-        seqSamples = seqStarted = 0;
+        seqSamples = seqStarted = seqLoops = 0;
+        // A count-in is a whole number of blocks, so that play starts on a block like always.
+        seqCount = countNext && seqInc ? (uint32_t)((((uint64_t)countNext * Song::TPQ << 32) + seqInc - 1) / seqInc) : 0;
+        countEnd = seqCount * seqInc;
+        countNext = 0;
         break;
-      case EV_STOP: seqReleaseAll(); seqOn = false; break;
+      case EV_STOP: seqReleaseAll(); seqOn = false; seqCount = 0; countEnd = 0; break;
+      case EV_COUNT: countNext = e.ch; break;
       case EV_PATTERN: seqPat = e.ch; break;
     }
   }
   evTail.store(tail, std::memory_order_release);
+  {                                            // the clock, for stamping played notes (seqClock)
+    const uint32_t s = clockSeq.load(std::memory_order_relaxed);
+    clockSeq.store(s + 1, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+    uint64_t len;
+    if (!seqSong) len = (uint64_t)song.live(seqPat)->len << 32;
+    else if (recSong.load(std::memory_order_relaxed)) len = (uint64_t)Song::MAX_SONG << 32;
+    else { const uint32_t e = song.liveList()->end; len = (uint64_t)(e ? e : Song::BAR) << 32; }
+    clockPub = {rendered, seqPos, seqInc, len, seqTotal, countEnd, seqLoops, seqOn, seqSong, seqPat};
+    clockSeq.store(s + 2, std::memory_order_release);
+  }
   seqBlock();
   isPlaying.store(seqOn, std::memory_order_relaxed);
   const uint32_t setupTicks = engineTicks() - t0;   // parameters and note starts: left out of the governor's figure
@@ -310,6 +326,15 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   else if (muteNow > muteTarget) muteNow -= 0.25f;
   const float dvol = (g.vol * muteNow - volNow) * (1.0f / BLOCK);
   reverbBlock(revIn);
+  if (clickAmp > 1e-4f) {                      // the metronome, into the master (revIn holds the reverb's output now)
+    for (int i = 0; i < BLOCK; i++) {
+      const float y = clickK * clickY1 - clickY2;
+      clickY2 = clickY1;
+      clickY1 = y;
+      revIn[i] += y * clickAmp;
+      clickAmp *= clickDecay;
+    }
+  }
   const float echoFb = g.echoFb;
   const int echoLen = g.echoLen;
   float peak = 0;
@@ -384,6 +409,7 @@ ENGINE_HOT void Engine::render(int16_t *out, int frames) {
   float left[BLOCK], right[BLOCK];
   for (int done = 0; done < frames; done += BLOCK) {
     renderBlock(left, right);
+    rendered += BLOCK;
     for (int i = 0; i < BLOCK; i++) {
       *out++ = (int16_t)(left[i] * 30000.0f);
       *out++ = (int16_t)(right[i] * 30000.0f);
@@ -420,6 +446,7 @@ Engine::Stats Engine::takeStats() {
   s.playTicks = (uint32_t)(seqTotal >> 32);
   s.playSamples = seqSamples;
   s.seqNotes = seqStarted;
+  s.countIn = seqCount != 0;
   ticksTotal = ticksVoices = ticksPeak = blocks = voiceBlocks = 0;
   ticksWork = ticksHelper = ticksInserts = 0;
   return s;

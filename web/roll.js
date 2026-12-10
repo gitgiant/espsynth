@@ -60,20 +60,44 @@ function rollOnEdit(d) {                       // another page's edit
   applyOps(p, ops);
   if (p === PAT) rollDraw();
 }
+// Notes the board recorded (already in its pattern). Each pass of the loop is one undo step: notes
+// of the same group join the step on top.
+function rollOnRecNotes(d) {
+  const p = d.getUint8(1), group = d.getUint16(2, true);
+  if (p >= PATTERNS) return;
+  const notes = patterns[p].notes, h = history[p];
+  let step = h.undo[h.undo.length - 1];
+  if (!step || step.rec !== group) {
+    step = [];
+    step.rec = group;
+    h.undo.push(step);
+    if (h.undo.length > UNDO_STEPS) h.undo.shift();
+  }
+  h.redo.length = 0;
+  for (let o = 8; o + 10 <= d.byteLength; o += 10) {
+    const n = readNote(d, o);
+    step.push([notes.get(spot(n)) || null, n]);
+    notes.set(spot(n), n);
+  }
+  if (p === PAT) { showUndo(); rollDraw(); }
+}
 function rollOnLength(d) {
   const p = d.getUint8(1);
   if (p < PATTERNS) patterns[p].len = d.getUint8(2) * BAR;
   if (p === PAT) { showBars(); rollDraw(); }
 }
 // Where the sequencer is: sent with the meter (10 times a second); the page moves the line in between.
-const play = {on: false, song: false, pattern: 0, tick: 0, at: 0};   // song: Song mode (tick is then in the song)
+const play = {on: false, song: false, pattern: 0, tick: 0, at: 0, rec: 0};   // song: Song mode (tick is then in the song); rec: recording flags
 let patPickedAt = -1e9;                        // when this page last picked a pattern (the board's answer lags)
 function rollOnPlayhead(d) {
   play.on = d.getUint8(1) === 1;
   play.pattern = d.getUint8(2);
   play.tick = d.getUint32(3, true) / 256;
   play.song = d.byteLength > 19 && d.getUint8(19) === 1;
+  play.rec = d.byteLength > 20 ? d.getUint8(20) : 0;   // 1 Record is on, 2 counting in, 4 recording
   play.at = performance.now();
+  $("rec").classList.toggle("sel", (play.rec & 1) !== 0);
+  $("rec").classList.toggle("count", (play.rec & 2) !== 0);
   $("play").textContent = play.on ? "Stop" : "Play";
   $("play").classList.toggle("sel", play.on);
   if (play.on && play.song !== songMode) setSongMode(play.song);   // another page started it
@@ -155,6 +179,11 @@ function transportToggle() {
   else transport(1, PAT, startTick);
 }
 $("play").onclick = transportToggle;
+// Record (R): while it is on, Play counts in a bar with the metronome, then what is played (the keys
+// here, MIDI on the board, knob moves) goes into the pattern; in Song mode into a new pattern on the
+// playlist. The board does the recording (src/engine/rec.h).
+function recordToggle() { send(Uint8Array.of(MSG.RECORD, 0, play.rec & 1 ? 0 : 1)); }
+$("rec").onclick = recordToggle;
 // Pattern or Song: what Play plays. Opening the piano roll or the playlist picks the one that goes
 // with it (while stopped).
 function setSongMode(on) {

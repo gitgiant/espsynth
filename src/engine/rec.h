@@ -1,0 +1,90 @@
+// Recording live playing into the song (phase 4a): notes from MIDI and the pages, and knob moves.
+// Plain C++ like the rest of the engine; control thread only (the one that edits the song).
+//
+// The Record button arms it (and turns the metronome on). While armed and playing, a take records:
+//  - Pattern mode: notes go into the playing pattern, on the channel they were played on. The loop
+//    keeps going and each pass adds on top (overdub); each pass's notes carry a group number of
+//    their own, so a page can undo one pass at a time. A note held over the loop's end is cut
+//    there and goes on as a new note from the start.
+//  - Song mode: the take gets an empty pattern and a clip for it at the bar where it started, on the
+//    first track that is free from there on. The song does not loop while recording; the clip
+//    grows a bar at a time, and at the end it is cut to the bars that have something in them.
+//  - Knob moves become automations (one per knob and take) with a clip on the playlist: in Song
+//    mode alongside the take's clip, in Pattern mode under the pattern's first clip (made at the
+//    song's end if the pattern has none). Pattern mode plays automation clips too (Engine::seqAutoPattern).
+// Timing is raw: notes are placed at the tick nearest to where they were heard, nothing is quantized.
+//
+// Every input is stamped with the engine sample that was being heard when it was played (the
+// caller takes the output latency off Engine::samplesRendered's count; the board also takes off
+// a page's Wi-Fi lag). The sequencer's clock (Engine::seqClock) turns that into a position.
+#pragma once
+#include "engine.h"
+
+class Recorder {
+ public:
+  // What the recorder changed in the song, for the pages.
+  struct Out {
+    // Notes added to `pattern` (an add replaces a note on the same channel, key and start).
+    // `exact8` is the first note's start before rounding, in 1/256 tick (for checks).
+    virtual void notes(int pattern, uint16_t group, int32_t exact8, const SeqNote *n, int count) = 0;
+    virtual void clips(const Song::ClipOp *ops, int count) = 0;   // playlist edits it made
+    virtual void length(int pattern) = 0;                         // a pattern's length changed
+    virtual void automation(int index) = 0;                       // an automation changed
+    virtual void notice(const char *text) = 0;                    // something it could not do
+  };
+  static const int COUNT_IN_BEATS = 4;        // one bar
+  static const int EARLY = Song::TPQ / 4;     // a note this close before the count-in ends goes at the start
+
+  void init(Engine *e, Out *o) { eng = e; out = o; }
+  void arm(bool on);                          // the Record button; the metronome follows it
+  bool armed() const { return isArmed; }
+  bool recording() const { return take; }
+  void noteOn(int ch, int key, int vel, int64_t sample);
+  void noteOff(int ch, int key, int64_t sample);
+  void param(int ch, int id, float value, int64_t sample);
+  // Call often (the board: every loop). Starts and ends takes, makes a Song-mode clip longer,
+  // and passes on automation changes (at most 10 times a second).
+  void poll(int64_t sampleNow);
+  // The position heard at `sample` (32.32 ticks in the pattern or song) and which time round the
+  // loop; during a count-in, where play will start and how far before that it is. False if stopped.
+  struct Where { bool counting; int64_t early; uint64_t pos; int32_t pass; };
+  bool where(int64_t sample, Where &w);
+
+ private:
+  void update();                              // starts or ends a take
+  void sendAutos();
+  void startTake(const Engine::SeqClock &c);
+  void endTake();
+  void finish(int h, uint64_t endPos, int32_t endPass);
+  int freeTrack(uint32_t from, uint32_t to, bool onwards) const;
+  int newAuto(int ch, int id);
+  void autoPoint(int a, uint64_t pos, int32_t pass, float value);
+  void say(const char *text) { if (!told) { told = true; out->notice(text); } }
+  void growClip(uint32_t len);
+
+  Engine *eng = nullptr;
+  Out *out = nullptr;
+  bool isArmed = false, take = false, dead = false, songTake = false;
+  int pattern = 0;
+  uint64_t lastPos = 0;                        // where poll last saw the sequencer (for notes let go after a stop)
+  int32_t lastPass = 0;
+  int64_t sentAt = 0;
+  int32_t curPass = 0;
+  uint16_t group = 0;
+  bool told = false;                           // one notice a take is enough
+  // Song mode: the take's clip.
+  uint32_t clipStart = 0, clipLen = 0, lastEnd = 0;
+  uint8_t clipTrack = 0;
+  // Pattern mode automations: where the pattern's first clip is.
+  uint32_t autoStart = 0;
+  uint16_t autoOffset = 0;
+  bool autoPlaced = false;
+
+  static const int HELD = 32;
+  struct Held { uint8_t ch, key, vel; uint16_t group; uint64_t pos; int32_t pass; } held[HELD];
+  int heldN = 0;
+
+  static const int TAKE_AUTOS = 8;
+  struct RecAuto { uint8_t ch, id, index, track; int32_t pass, last; bool dirty; } autos[TAKE_AUTOS];
+  int autoN = 0;
+};

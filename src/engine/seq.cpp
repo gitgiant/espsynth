@@ -90,24 +90,69 @@ ENGINE_HOT void Engine::seqPart(const Song::Buf &b, int64_t start, int64_t offse
 
 ENGINE_HOT void Engine::seqBlock() {
   if (!seqOn) return;
-  // The loop: the pattern's length, or the song's (a bar when the playlist is empty).
+  const bool metro = metroOn.load(std::memory_order_relaxed);
+  if (seqCount) {                              // counting in: clicks on the beats, nothing else
+    metroSpan(seqTotal, seqTotal + seqInc);
+    seqCount--;
+    seqTotal += seqInc;
+    seqSamples += BLOCK;
+    return;
+  }
+  // The loop: the pattern's length, or the song's (a bar when the playlist is empty; none while
+  // a recording makes the song longer).
   uint64_t len;
-  if (seqSong) { const uint32_t e = song.liveList()->end; len = (uint64_t)(e ? e : Song::BAR) << 32; }
+  if (seqSong) {
+    const uint32_t e = recSong.load(std::memory_order_relaxed) ? Song::MAX_SONG : song.liveList()->end;
+    len = (uint64_t)(e ? e : Song::BAR) << 32;
+  }
   else len = (uint64_t)song.live(seqPat)->len << 32;
-  if (seqPos >= len) { seqReleaseAll(); seqPos %= len; }   // made shorter while playing
+  if (seqPos >= len) { seqReleaseAll(); seqPos %= len; seqLoops++; }   // made shorter while playing
   uint64_t end = seqPos + seqInc;
   if (end < len) {
     seqRun(seqPos, end);
+    if (metro) metroSpan(seqPos, end);
   } else {                                     // the loop comes round inside this block
     seqRun(seqPos, len);
+    if (metro) metroSpan(seqPos, len);
     seqReleaseAll();                           // notes are cut at the loop's end
     end -= len;
+    seqLoops++;
     seqRun(0, end);
+    if (metro) metroSpan(0, end);
   }
   seqPos = end;
   if (seqSong) seqAuto(seqPos);                // for the next block, which starts there
+  else seqAutoPattern(seqPos);
   seqTotal += seqInc;
   seqSamples += BLOCK;
+}
+
+// The metronome: a click if a beat falls in [from, to) (32.32 ticks), higher on a bar's first beat.
+void Engine::metroSpan(uint64_t from, uint64_t to) {
+  const uint64_t Q = (uint64_t)Song::TPQ << 32;
+  const uint64_t b = (from + Q - 1) / Q * Q;
+  if (b >= to) return;
+  const float f = b % ((uint64_t)Song::BAR << 32) == 0 ? 1568.0f : 1046.5f;   // G6 on the bar, C6 on the other beats
+  const float w = 2.0f * (float)M_PI * f / sr;
+  clickK = 2.0f * cosf(w);
+  clickY2 = 0;
+  clickY1 = sinf(w);
+  clickAmp = 0.3f;
+}
+
+// Pattern mode: automation clips play too, when a clip of the playing pattern is on the playlist
+// (the first one, by start): the pattern's position is taken as that clip's place in the song.
+ENGINE_HOT void Engine::seqAutoPattern(uint64_t pos) {
+  const Song::List &l = *song.liveList();
+  for (int i = 0; i < l.count; i++) {
+    const Clip &c = l.clips[i];
+    if (c.kind != CLIP_PATTERN || c.index != seqPat || (c.flags & CLIP_MUTED) || (l.mute >> c.track & 1)) continue;
+    const uint64_t L = (uint64_t)song.live(seqPat)->len << 32;
+    if (!L) return;
+    const uint64_t rel = (pos + L - ((uint64_t)(c.offset % (L >> 32)) << 32)) % L;   // ticks into the clip
+    seqAuto(((uint64_t)c.start << 32) + rel);
+    return;
+  }
 }
 
 // Automation clips (Song mode): each playing clip sets its parameter to its line's value at `pos`,
@@ -120,6 +165,7 @@ ENGINE_HOT void Engine::seqAuto(uint64_t pos) {
     const Clip &c = l.clips[i];
     if (c.start > t) break;
     if (c.kind != CLIP_AUTO || t >= c.start + c.len || (c.flags & CLIP_MUTED) || (l.mute >> c.track & 1)) continue;
+    if (autoSkip.load(std::memory_order_relaxed) >> c.index & 1) continue;   // being recorded
     const Song::Auto &a = *song.liveAuto(c.index);
     if (!a.count || a.ch >= NUM_CHANNELS || a.param >= PARAM_COUNT) continue;
     const uint64_t rel = pos - ((uint64_t)c.start << 32);

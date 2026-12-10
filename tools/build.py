@@ -6,6 +6,7 @@
     python tools/build.py usb        compile + flash over the COM port (default COM11, --port to change)
     python tools/build.py ota        compile + flash over Wi-Fi (default synth.local, --host to change)
     python tools/build.py render     build the PC version of the engine and render tools/out/out.wav
+    python tools/build.py reccheck   build and run the PC checks of recording (tools/rec_check.cpp)
                                      (needs g++, clang++ or zig on the PC; extra args go to render)
 
 Board settings come from sketch.yaml. Run it with the PC's own Python (not WSL's) so that
@@ -111,7 +112,7 @@ def flash_ota(host):
         sys.exit(f"could not reach the synth at {host}: {e}")
 
 
-def render(extra):
+def compiler_cmd():
     compiler = next((c for c in (["g++"], ["clang++"], ["zig", "c++"]) if shutil.which(c[0])), None)
     if not compiler:
         # winget puts zig here; a shell opened before the install does not have it on PATH yet
@@ -120,20 +121,30 @@ def render(extra):
             compiler = [str(zig), "c++"]
     if not compiler:
         sys.exit("No C++ compiler found on this PC (looked for g++, clang++ and zig).")
+    return compiler
+
+
+def build_tool(name):
+    """Compiles tools/<name>.cpp (the engine built for the PC) into tools/out; returns the program."""
     out = ROOT / "tools" / "out"
     out.mkdir(exist_ok=True)
-    exe = out / ("render.exe" if sys.platform == "win32" else "render")
-    cmd = [*compiler, "-O2", "-std=c++17", "-Wall", "-o", str(exe), str(ROOT / "tools" / "render.cpp")]
+    exe = out / (name + ".exe" if sys.platform == "win32" else name)
+    cmd = [*compiler_cmd(), "-O2", "-std=c++17", "-Wall", "-o", str(exe), str(ROOT / "tools" / (name + ".cpp"))]
     print(">", " ".join(cmd), flush=True)
     if subprocess.run(cmd).returncode:
         sys.exit(1)
-    if subprocess.run([str(exe), str(out / "out.wav"), *extra]).returncode:
+    return exe
+
+
+def render(extra):
+    exe = build_tool("render")
+    if subprocess.run([str(exe), str(ROOT / "tools" / "out" / "out.wav"), *extra]).returncode:
         sys.exit(1)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["page", "compile", "usb", "ota", "render"])
+    ap.add_argument("command", choices=["page", "compile", "usb", "ota", "render", "reccheck"])
     ap.add_argument("--port", default=None, help="COM port for usb (default: sketch.yaml's default_port)")
     ap.add_argument("--host", default="synth.local", help="name or IP address for ota")
     args, extra = ap.parse_known_args()
@@ -149,6 +160,8 @@ def main():
         flash_ota(args.host)
     elif args.command == "render":
         render(extra)
+    elif args.command == "reccheck":
+        sys.exit(subprocess.run([str(build_tool("rec_check"))]).returncode)
 
 
 if __name__ == "__main__":

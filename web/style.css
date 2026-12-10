@@ -92,6 +92,9 @@ input[type=text] { font:inherit; color:var(--text); background:var(--bg); border
 /* Transport (header) and piano roll */
 #transport { gap:6px; flex-wrap:nowrap; }
 #play { min-width:58px; }
+#rec.sel { background:#b3261e; border-color:#e5534b; color:#fff; }
+#rec.count { animation: recBlink .25s steps(2) infinite; }
+@keyframes recBlink { 50% { opacity:.4; } }
 #patSel { max-width:110px; }
 #tempoBox { display:flex; align-items:center; gap:4px; grid-template-columns:none; padding:0; color:var(--dim); font-size:12px; }
 #tempo { width:58px; font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px; }

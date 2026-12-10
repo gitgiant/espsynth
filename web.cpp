@@ -12,6 +12,9 @@
 
 static WebServer http(80);
 static WebSocketsServer ws(81);
+static void sendAuto(int client, int index);
+static void sendPlayhead();
+static void sendNotice(int client, const String &text, bool problem = false);
 
 // ---------- WebSocket ----------
 
@@ -55,6 +58,49 @@ void webSendParam(int channel, int id, float value, int exceptClient) {
   sendToOthers(msg, sizeof(msg), exceptClient);
 }
 
+// ---------- recording ----------
+
+int64_t webNow() { return esp_timer_get_time(); }
+
+// What the recorder changes goes to every page.
+static struct : Recorder::Out {
+  void notes(int pattern, uint16_t group, int32_t exact8, const SeqNote *n, int count) override {
+    uint8_t msg[8 + 2 * sizeof(SeqNote)] = {MSG_REC_NOTES, (uint8_t)pattern};
+    memcpy(msg + 2, &group, 2);
+    memcpy(msg + 4, &exact8, 4);
+    count = min(count, 2);
+    memcpy(msg + 8, n, count * sizeof(SeqNote));
+    ws.broadcastBIN(msg, 8 + count * sizeof(SeqNote));
+  }
+  void clips(const Song::ClipOp *ops, int count) override {
+    uint8_t msg[2 + 9 * 13] = {MSG_PL_EDIT, 0};
+    size_t len = 2;
+    for (int i = 0; i < count && i < 9; i++, len += 13) {
+      msg[len] = ops[i].add;
+      memcpy(msg + len + 1, &ops[i].c, sizeof(Clip));
+    }
+    ws.broadcastBIN(msg, len);
+  }
+  void length(int pattern) override {
+    const uint8_t msg[3] = {MSG_SEQ_LENGTH, (uint8_t)pattern, (uint8_t)(engine.song.get(pattern).len / Song::BAR)};
+    ws.broadcastBIN(msg, 3);
+  }
+  void automation(int index) override { sendAuto(-1 - 255, index); }
+  void notice(const char *text) override { sendNotice(-1, text, true); }
+} recOut;
+Recorder recorder;
+
+// A page's stamp (the board's microseconds, the low 32 bits) as a sample heard; the moment the
+// message came if it has none or it makes no sense (more than 2 s old or in the future).
+static int64_t stampOf(const uint8_t *p, size_t len, size_t at) {
+  const int64_t now = esp_timer_get_time();
+  if (len < at + 4) return audioHeardSample(now);
+  uint32_t low;
+  memcpy(&low, p + at, 4);
+  const int64_t t = now - (int32_t)((uint32_t)now - low);
+  return audioHeardSample(t > now || now - t > 2000000 ? now : t);
+}
+
 // One channel's settings, to one page (or to all of them with client = -1).
 static void sendChannel(int client, int ch) {
   uint8_t state[2 + 4 * PARAM_COUNT] = {MSG_STATE, (uint8_t)ch};
@@ -72,7 +118,7 @@ static void sendPatchList(int client) {
   if (client < 0) ws.broadcastBIN((const uint8_t *)msg.c_str(), msg.length());
   else ws.sendBIN(client, (const uint8_t *)msg.c_str(), msg.length());
 }
-static void sendNotice(int client, const String &text, bool problem = false) {
+static void sendNotice(int client, const String &text, bool problem) {
   uint8_t msg[2 + 120] = {MSG_NOTICE, (uint8_t)(problem ? 1 : 0)};
   const size_t n = min((size_t)text.length(), (size_t)120);
   memcpy(msg + 2, text.c_str(), n);
@@ -288,6 +334,7 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
         const int n = p[2] & 127;
         heldBy[client][ch][n >> 3] |= 1 << (n & 7);
         engine.noteOn(ch, n, constrain(p[3], 1, 127));
+        recorder.noteOn(ch, n, constrain(p[3], 1, 127), stampOf(p, len, 4));
       }
       break;
     case MSG_NOTE_OFF:
@@ -295,6 +342,7 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
         const int n = p[2] & 127;
         heldBy[client][ch][n >> 3] &= ~(1 << (n & 7));
         engine.noteOff(ch, n);
+        recorder.noteOff(ch, n, stampOf(p, len, 3));
       }
       break;
     case MSG_PARAMS: {
@@ -307,6 +355,8 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
         engine.setParam(ch, p[end], v);
         v = engine.getParam(ch, p[end]);      // pass on the value the engine accepted
         memcpy(p + end + 1, &v, 4);
+        // A knob moved (one parameter; several at once is a preset or a reset, not recorded).
+        if (len == 7) recorder.param(ch, p[end], v, audioHeardSample(esp_timer_get_time()));
       }
       sendToOthers(p, end, client);
       break;
@@ -327,6 +377,8 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
       break;
     case MSG_TRANSPORT:
       if (len >= 3 && p[2] < Song::PATTERNS) {
+        // Play with Record on counts in a bar first (not when it is already playing).
+        if ((p[1] == 1 || p[1] == 3) && recorder.armed() && !engine.playing()) engine.seqCountIn(Recorder::COUNT_IN_BEATS);
         if (p[1] == 0) engine.seqStop();
         else if (p[1] == 1) engine.seqPlay(p[2], len >= 5 ? p[3] | p[4] << 8 : 0);
         else if (p[1] == 3) { uint32_t t = 0; if (len >= 7) memcpy(&t, p + 3, 4); engine.seqPlaySong(t); }
@@ -338,6 +390,22 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
       break;
     case MSG_AUTO:
       onAuto(client, p, len);
+      break;
+    case MSG_RECORD:
+      if (len >= 3) { recorder.arm(p[2] != 0); sendPlayhead(); }
+      break;
+    case MSG_PING:
+      if (len >= 6) {
+        uint8_t msg[13] = {MSG_PONG};
+        memcpy(msg + 1, p + 2, 4);
+        const int64_t now = esp_timer_get_time();
+        const uint32_t low = (uint32_t)now;
+        memcpy(msg + 5, &low, 4);
+        Recorder::Where w;
+        const int32_t pos8 = recorder.where(audioHeardSample(now), w) && !w.counting ? (int32_t)(w.pos >> 24) : -1;
+        memcpy(msg + 9, &pos8, 4);
+        ws.sendBIN(client, msg, sizeof(msg));
+      }
       break;
     case MSG_PL_MUTE:
       if (len >= 3) { engine.song.setTrackMute(p[1] | p[2] << 8); sendToOthers(p, 3, client); }
@@ -374,6 +442,8 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
   }
 }
 
+static Engine::Stats lastStats;
+static uint8_t recFlags();
 static void sendMeter() {
   Meter m;
   if (!audioMeter(m) || !ws.connectedClients()) return;
@@ -391,19 +461,32 @@ static void sendMeter() {
   sendAutoMoves();
 
   // The playhead: with every meter while playing; when stopped, once a second, or at once when the
-  // transport or the pattern changed (less to send to a page that is slow to read).
-  static uint8_t quietCount = 0, lastPattern = 255;
+  // transport, the pattern or recording changed (less to send to a page that is slow to read).
+  static uint8_t quietCount = 0, lastPattern = 255, lastRec = 0;
   static bool lastPlaying = false, lastSong = false;
-  const bool changed = m.stats.playing != lastPlaying || m.stats.pattern != lastPattern || m.stats.songMode != lastSong;
+  lastStats = m.stats;
+  const uint8_t rec = recFlags();
+  const bool changed = m.stats.playing != lastPlaying || m.stats.pattern != lastPattern || m.stats.songMode != lastSong || rec != lastRec;
   lastPlaying = m.stats.playing;
   lastSong = m.stats.songMode;
   lastPattern = m.stats.pattern;
+  lastRec = rec;
   if (!m.stats.playing && !changed && ++quietCount < 10) return;
   quietCount = 0;
-  uint8_t head[20] = {MSG_PLAYHEAD, m.stats.playing, m.stats.pattern};
-  const uint32_t seq[4] = {m.stats.pos8, m.stats.playTicks, m.stats.playSamples, m.stats.seqNotes};
+  sendPlayhead();
+}
+
+static uint8_t recFlags() {
+  return (recorder.armed() ? 1 : 0) | (lastStats.countIn ? 2 : 0) | (recorder.recording() ? 4 : 0);
+}
+
+static void sendPlayhead() {
+  const Engine::Stats &s = lastStats;
+  uint8_t head[21] = {MSG_PLAYHEAD, s.playing, s.pattern};
+  const uint32_t seq[4] = {s.pos8, s.playTicks, s.playSamples, s.seqNotes};
   memcpy(head + 3, seq, 16);
-  head[19] = m.stats.songMode;
+  head[19] = s.songMode;
+  head[20] = recFlags();
   ws.broadcastBIN(head, sizeof(head));
 }
 
@@ -473,6 +556,7 @@ void webStart() {
   http.begin();
   ws.begin();
   ws.onEvent(onWs);
+  recorder.init(&engine, &recOut);
   // Drop pages that vanished without saying goodbye (phone asleep, Wi-Fi lost), so they
   // do not use up the few connection slots: ping every 5 s, give up after 2 missed replies.
   ws.enableHeartbeat(5000, 3000, 2);
@@ -481,6 +565,7 @@ void webStart() {
 void webLoop() {
   http.handleClient();
   ws.loop();
+  recorder.poll(audioHeardSample(esp_timer_get_time()));
   sendMeter();
   sendScope();
   storeLoop();
