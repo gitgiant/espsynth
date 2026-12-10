@@ -6,8 +6,15 @@
 // Mouse (as in FL Studio), with the Draw tool (the default): left click adds a note, drag moves it, drag its right end stretches it;
 // right click or right drag deletes; Ctrl + drag selects with a box (Ctrl + click adds a note to the
 // selection), then dragging a selected note moves them all; Alt while dragging turns snap off;
-// wheel scrolls up and down, Shift + wheel sideways, Ctrl + wheel zooms. Delete removes the
+// wheel scrolls up and down, Shift + wheel sideways, Ctrl + wheel zooms; middle-drag up or down on the
+// keys at the left zooms vertically (round the key clicked). Alt + wheel on a note changes its velocity
+// (Ctrl + Alt + wheel: fine pitch; the selection's, if the note is in it). Delete removes the
 // selection, Ctrl + A selects the channel's notes, Escape clears the selection.
+// Hearing and moving around (as in FL Studio): a note sounds when it is added, clicked or dragged to
+// another key; clicking or dragging on the keys plays them; Alt + right-drag scrubs (the notes the
+// pointer passes play, and the play marker follows). The ruler: a click puts the play marker there (while
+// playing, play jumps there); dragging along it sets a loop region (Play loops it once it gets there);
+// right click clears the region.
 // Touch: the Draw / Select / Erase buttons pick what one finger does; holding a finger still on a
 // note for half a second deletes it; two fingers scroll and pinch to zoom.
 // The lane under the notes shows each note's velocity, pan or fine pitch (the Lane list, or click or
@@ -87,7 +94,7 @@ function rollOnLength(d) {
   if (p === PAT) { showBars(); rollDraw(); }
 }
 // Where the sequencer is: sent with the meter (10 times a second); the page moves the line in between.
-const play = {on: false, song: false, pattern: 0, tick: 0, at: 0, rec: 0};   // song: Song mode (tick is then in the song); rec: recording flags
+const play = {on: false, song: false, pattern: 0, tick: 0, at: 0, rec: 0, loop: null};   // song: Song mode (tick is then in the song); rec: recording flags; loop: {pat, from, to} (the loop region)
 let patPickedAt = -1e9;                        // when this page last picked a pattern (the board's answer lags)
 function rollOnPlayhead(d) {
   play.on = d.getUint8(1) === 1;
@@ -96,6 +103,8 @@ function rollOnPlayhead(d) {
   play.song = d.byteLength > 19 && d.getUint8(19) === 1;
   play.rec = d.byteLength > 20 ? d.getUint8(20) : 0;   // 1 Record is on, 2 counting in, 4 recording
   play.at = performance.now();
+  const loop = d.byteLength >= 26 && d.getUint8(21) !== 255 ? {pat: d.getUint8(21), from: d.getUint16(22, true), to: d.getUint16(24, true)} : null;
+  if (JSON.stringify(loop) !== JSON.stringify(play.loop)) { play.loop = loop; rollDraw(); }
   $("rec").classList.toggle("sel", (play.rec & 1) !== 0);
   $("rec").classList.toggle("count", (play.rec & 2) !== 0);
   $("play").textContent = play.on ? "Stop" : "Play";
@@ -137,6 +146,7 @@ function edit(ops, record = true) {
   rollDraw();
 }
 function undo(back = true) {                   // back: undo; otherwise redo
+  endWheelStep();
   const h = history[PAT], step = (back ? h.undo : h.redo).pop();
   if (!step) return;
   const ops = step.map(([b, a]) => { const want = back ? b : a; return want ? {add: 1, n: want} : {add: 0, n: back ? a : b}; });
@@ -170,6 +180,18 @@ const bpm = () => Math.round(realValue(PARAMS[ID.tempo], state[0][ID.tempo]) * 1
 function transport(cmd, pattern = PAT, tick = 0) {
   send(Uint8Array.of(MSG.TRANSPORT, cmd, pattern, tick & 255, tick >> 8));
 }
+// The loop region (Pattern mode): Play loops [from, to) of the pattern once it gets there. to <= from clears it.
+function sendLoop(from = 0, to = 0) {
+  send(Uint8Array.of(MSG.TRANSPORT, 4, PAT, from & 255, from >> 8, to & 255, to >> 8));
+  play.loop = to > from ? {pat: PAT, from, to} : null;
+  rollDraw();
+}
+// Where the loop of pattern p runs: the pattern, or its loop region (cut to the pattern).
+function loopOf(p) {
+  const len = patterns[p].len, L = play.loop;
+  if (L && L.pat === p && L.from < Math.min(L.to, len)) return [L.from, Math.min(L.to, len)];
+  return [0, len];
+}
 function playSong(from) {
   send(Uint8Array.of(MSG.TRANSPORT, 3, PAT, from & 255, from >> 8 & 255, from >> 16 & 255, from >>> 24));
 }
@@ -199,6 +221,7 @@ $("mode").onclick = () => {                    // while playing, play on in the 
 // ---- header and tool bar ----
 for (let p = 0; p < PATTERNS; p++) $("patSel").add(new Option("Pattern " + (p + 1), p));
 function showPattern(p) {
+  endWheelStep();
   if (p !== PAT) selected.clear();
   PAT = p;
   $("patSel").value = p;

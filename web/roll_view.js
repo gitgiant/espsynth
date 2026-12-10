@@ -54,8 +54,10 @@ function rollDraw() {
 }
 function playTick() {
   if (!play.on) return play.song ? songStart : startTick;
-  const len = play.song ? songEnd() || BAR : patterns[play.pattern].len;
-  return (play.tick + (performance.now() - play.at) / 60000 * bpm() * TPQ) % len;
+  const t = play.tick + (performance.now() - play.at) / 60000 * bpm() * TPQ;
+  if (play.song) return t % (songEnd() || BAR);
+  const [a, b] = loopOf(play.pattern);
+  return t < b ? t : a + (t - b) % (b - a);
 }
 let animating = false;
 function animate() {
@@ -126,6 +128,19 @@ function paint() {
     ctx.fillRect(x, RULER_H - 6, 1, 6);
     if (b % barStep === 0) ctx.fillText(String(b + 1), x + 3, RULER_H / 2);
   }
+  // The loop region: a band on the ruler, and lines down the roll at its ends.
+  const reg = drag && drag.kind === "ruler" && drag.moved ? drag.region : play.loop && play.loop.pat === PAT ? [play.loop.from, play.loop.to] : null;
+  if (reg) {
+    const ra = Math.max(KEYS_W, tickX(reg[0])), rb = Math.min(W, tickX(reg[1]));
+    if (rb > ra) {
+      ctx.fillStyle = "rgba(120,190,255,.35)"; ctx.fillRect(ra, 2, rb - ra, RULER_H - 4);
+      ctx.fillStyle = "rgba(120,190,255,.6)";
+      if (tickX(reg[0]) >= KEYS_W) ctx.fillRect(Math.round(ra), RULER_H, 1, H - RULER_H - LANE_H);
+      if (tickX(reg[1]) <= W) ctx.fillRect(Math.round(rb) - 1, RULER_H, 1, H - RULER_H - LANE_H);
+    }
+  }
+  // Scrubbing: a line where the pointer is.
+  if (drag && drag.kind === "scrub") { ctx.fillStyle = "#ffd36b"; ctx.fillRect(Math.round(tickX(drag.tick)), 0, 1, H - LANE_H); }
   const sx = tickX(startTick);
   if (sx >= KEYS_W) { ctx.fillStyle = accent; ctx.beginPath(); ctx.moveTo(sx - 5, 0); ctx.lineTo(sx + 5, 0); ctx.lineTo(sx, 8); ctx.fill(); }
   // Piano keys on the left (click one to hear it).

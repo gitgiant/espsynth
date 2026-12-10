@@ -79,13 +79,26 @@ class Engine {
   void setMetronome(bool on) { metroOn.store(on, std::memory_order_relaxed); }
   void setSongRecording(bool on) { recSong.store(on, std::memory_order_relaxed); }
   void setAutoSkip(uint32_t mask) { autoSkip.store(mask, std::memory_order_relaxed); }
+  // A loop region in one pattern (Pattern mode): play loops [from, to) of `pattern` instead of the
+  // whole pattern (it plays on from wherever it is until it reaches `to`). to <= from clears it.
+  // Cut to the pattern's length when used. Any thread.
+  void setLoop(int pattern, int from, int to) {
+    const bool on = pattern >= 0 && pattern < Song::PATTERNS && from >= 0 && to > from && to <= 65535;
+    loopReg.store(on ? (uint64_t)pattern << 32 | (uint64_t)from << 16 | (uint64_t)to : 0, std::memory_order_relaxed);
+  }
+  bool loopRegion(int &pattern, int &from, int &to) const {
+    const uint64_t r = loopReg.load(std::memory_order_relaxed);
+    pattern = (int)(r >> 32); from = (int)(r >> 16 & 0xFFFF); to = (int)(r & 0xFFFF);
+    return r != 0;
+  }
   // Where the sequencer was at the start of the last block, for stamping played notes. Positions
   // are ticks in 32.32 fixed point. Any thread; written by the audio thread once a block.
   struct SeqClock {
     uint64_t sample;      // samples rendered before that block (samplesRendered)
     uint64_t pos;         // position in the pattern, or in Song mode in the song
     uint64_t inc;         // ticks a block
-    uint64_t len;         // where the loop comes round (the pattern's length, or the song's end)
+    uint64_t len;         // where the loop comes round (the pattern's length or loop region's end, or the song's end)
+    uint64_t start;       // where it comes round to (0, or the loop region's start)
     uint64_t total;       // ticks since play started, the count-in included
     uint64_t countEnd;    // `total` where the count-in ends (0: no count-in)
     uint32_t loops;       // times the loop came round since play started
@@ -406,6 +419,8 @@ class Engine {
   uint8_t countNext = 0;                       // beats of count-in for the next play (EV_COUNT)
   uint64_t countEnd = 0;
   std::atomic<bool> metroOn{false}, recSong{false};
+  std::atomic<uint64_t> loopReg{0};            // setLoop
+  void seqBounds(uint64_t &start, uint64_t &end) const;   // Pattern mode: where the loop runs (32.32)
   std::atomic<uint32_t> autoSkip{0};
   // The metronome's click: a decaying sine (a two-pole oscillator), started by metroSpan.
   float clickAmp = 0, clickDecay = 0, clickY1 = 0, clickY2 = 0, clickK = 0;

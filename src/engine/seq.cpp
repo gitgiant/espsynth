@@ -100,13 +100,13 @@ ENGINE_HOT void Engine::seqBlock() {
   }
   // The loop: the pattern's length, or the song's (a bar when the playlist is empty; none while
   // a recording makes the song longer).
-  uint64_t len;
+  uint64_t len, start = 0;                     // the loop: [start, len)
   if (seqSong) {
     const uint32_t e = recSong.load(std::memory_order_relaxed) ? Song::MAX_SONG : song.liveList()->end;
     len = (uint64_t)(e ? e : Song::BAR) << 32;
   }
-  else len = (uint64_t)song.live(seqPat)->len << 32;
-  if (seqPos >= len) { seqReleaseAll(); seqPos %= len; seqLoops++; }   // made shorter while playing
+  else seqBounds(start, len);
+  if (seqPos >= len) { seqReleaseAll(); seqPos = start + (seqPos - len) % (len - start); seqLoops++; }   // made shorter while playing
   uint64_t end = seqPos + seqInc;
   if (end < len) {
     seqRun(seqPos, end);
@@ -115,16 +115,25 @@ ENGINE_HOT void Engine::seqBlock() {
     seqRun(seqPos, len);
     if (metro) metroSpan(seqPos, len);
     seqReleaseAll();                           // notes are cut at the loop's end
-    end -= len;
+    end = start + (end - len) % (len - start);
     seqLoops++;
-    seqRun(0, end);
-    if (metro) metroSpan(0, end);
+    seqRun(start, end);
+    if (metro) metroSpan(start, end);
   }
   seqPos = end;
   if (seqSong) seqAuto(seqPos);                // for the next block, which starts there
   else seqAutoPattern(seqPos);
   seqTotal += seqInc;
   seqSamples += BLOCK;
+}
+
+// Pattern mode: the loop runs over [start, end) (32.32 ticks): the pattern, or the loop region in it.
+void Engine::seqBounds(uint64_t &start, uint64_t &end) const {
+  const uint32_t len = song.live(seqPat)->len;
+  start = 0; end = (uint64_t)len << 32;
+  const uint64_t r = loopReg.load(std::memory_order_relaxed);
+  const uint32_t from = r >> 16 & 0xFFFF, to = std::min<uint32_t>(r & 0xFFFF, len);
+  if (r && (r >> 32) == seqPat && from < to) { start = (uint64_t)from << 32; end = (uint64_t)to << 32; }
 }
 
 // The metronome: a click if a beat falls in [from, to) (32.32 ticks), higher on a bar's first beat.

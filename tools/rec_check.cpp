@@ -270,6 +270,46 @@ static void songMode() {
   check("an empty take leaves no clip", eng.song.list().count == before, "%d clips, %d before", eng.song.list().count, before);
 }
 
+// A loop region (setLoop): play goes on from where it starts until the region's end, then loops
+// the region; a recording in it overdubs the region, a note held over its end goes on from its start.
+static void loopRegion() {
+  printf("Loop region\n");
+  reset();
+  Song::Op ops[2] = {{1, {96, 24, 0, 60, 100, 0, 0, 0}}, {1, {288, 24, 0, 64, 100, 0, 0, 0}}};
+  eng.song.edit(0, ops, 2);
+  eng.setLoop(0, 96, 192);
+  rec.arm(true);
+  eng.seqPlay(0);
+  run(now() + Engine::BLOCK);
+  const int64_t t0 = playStart();
+  auto at = [&](double tick) { return t0 + (int64_t)llround(tick * SPT); };
+  bool inside = true;
+  for (int i = 0; i < 40; i++) {
+    run(at(200 + i * 10));
+    Engine::SeqClock c;
+    eng.seqClock(c);
+    inside = inside && c.pos >= (96ull << 32) && c.pos < (192ull << 32) && c.start == (96ull << 32) && c.len == (192ull << 32);
+  }
+  check("after reaching the region's end, play stays in the region", inside);
+  run(at(620));
+  // 0..620: the note at 96 starts at 96, 192, ..., 576 (6 times); the one at 288 never.
+  const uint32_t started = eng.takeStats().seqNotes;
+  check("the region's note plays every time round, the rest never", started == 6, "%u notes started", started);
+  play(1, 70, at(650), at(680));               // region positions 170 .. 104 (over the end)
+  play(1, 72, at(784), at(804));               // position 112
+  run(at(900));
+  eng.seqStop();
+  run(now() + 256);
+  rec.arm(false);
+  const SeqNote *a = find(0, 70, 170), *b = find(0, 70, 96), *c = find(0, 72, 112);
+  check("a note held over the region's end is cut there and goes on from its start", a && a->len == 22 && b && b->len == 8,
+        "%d + %d", a ? a->len : -1, b ? b->len : -1);
+  check("a note later in the loop lands in the region", c && c->len == 20, "%d", c ? (int)c->len : -1);
+  eng.setLoop(0, 0, 0);
+  int p, f, t;
+  check("a region can be cleared", !eng.loopRegion(p, f, t));
+}
+
 int main() {
   eng.init(SR);
   rec.init(&eng, &logOut);
@@ -280,6 +320,7 @@ int main() {
   patternMode();
   knobs();
   songMode();
+  loopRegion();
   printf(failures ? "\n%d recording checks FAILED\n" : "\nAll recording checks passed.\n", failures);
   return failures ? 1 : 0;
 }

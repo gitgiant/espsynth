@@ -19,6 +19,7 @@ from pathlib import Path
 from pc_files import midi_files
 from pc_sampler import sampler_box
 from pc_rec import recording
+from pc_roll4b import navigation
 sys.stdout.reconfigure(encoding="utf-8")   # the page's texts have arrows
 import websockets
 
@@ -591,6 +592,7 @@ async def main():
             await playlist(tab)
             await automation(tab)
             await recording(tab, check)
+            await navigation(tab, check)
             await midi_files(tab, check)
             await look(tab, "phone")
             check("no script errors", not tab.errors, "; ".join(tab.errors[:5]))

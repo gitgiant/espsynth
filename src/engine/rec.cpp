@@ -28,10 +28,11 @@ bool Recorder::where(int64_t sample, Where &w) {
   const int64_t ref = std::max((int64_t)c.total, (int64_t)c.countEnd);
   int64_t p = (int64_t)c.pos + (t - ref);
   int32_t pass = c.loops;
-  const int64_t L = (int64_t)c.len;
-  while (p >= L) { p -= L; pass++; }
-  while (p < 0) { p += L; pass--; }
-  if (pass < 0) { p = 0; pass = 0; }
+  const int64_t L = (int64_t)c.len, S = (int64_t)c.start;
+  loopS = c.song ? 0 : (uint32_t)(c.start >> 32); loopE = c.song ? 0 : (uint32_t)(c.len >> 32);
+  while (p >= L) { p -= L - S; pass++; }
+  while (p < S && pass > 0) { p += L - S; pass--; }
+  if (p < 0) p = 0;
   w.pos = (uint64_t)p;
   w.pass = pass;
   return true;
@@ -183,17 +184,21 @@ void Recorder::finish(int h, uint64_t endPos, int32_t endPass) {
     notes[count++] = {(uint16_t)start, (uint16_t)len, n.ch, n.key, n.vel, 0, 0, 0};
   };
   if (!songTake) {
-    const int64_t L = eng->song.get(pattern).len;
-    if (!L) return;
+    // The loop runs over [S, E): the pattern, or its loop region (as where() last saw it).
+    const int64_t P = eng->song.get(pattern).len;
+    int64_t S = 0, E = P;
+    if (loopE && loopE <= P && loopS < loopE) { S = loopS; E = loopE; }
+    const int64_t L = E - S;
+    if (L <= 0) return;
     const int64_t Lq = L << 32;
     const int64_t from = (int64_t)n.pass * Lq + (int64_t)n.pos, to = (int64_t)endPass * Lq + (int64_t)endPos;
     int64_t dur = (to - from + HALF) >> 32;
     dur = std::max<int64_t>(1, std::min(dur, L));
     exact8 = (int32_t)(n.pos >> 24);
-    if (s >= L) { s -= L; exact8 -= (int32_t)(L << 8); }
-    const int64_t first = std::min(dur, L - s);
+    if (s >= E) { s -= L; exact8 -= (int32_t)(L << 8); }
+    const int64_t first = std::min(dur, E - s);
     make(s, first);
-    if (dur > first) make(0, std::min(dur - first, s));
+    if (dur > first && s > S) make(S, std::min(dur - first, s - S));
   } else {
     s -= clipStart;
     exact8 = (int32_t)(n.pos >> 24) - (int32_t)(clipStart << 8);

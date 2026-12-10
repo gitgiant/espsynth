@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 
-const uint8_t PROTOCOL_VERSION = 10;
+const uint8_t PROTOCOL_VERSION = 11;
 
 enum : uint8_t {
   // page -> board
@@ -36,7 +36,8 @@ enum : uint8_t {
                             //   names a note by channel, key and start; an add replaces a note with the same
                             //   three. Applied together, and passed on to the other pages as it came.
   MSG_SEQ_LENGTH   = 0x21,  // pattern, bars (1..64). Also board -> page, to the other pages
-  MSG_TRANSPORT    = 0x22,  // command (0 stop, 1 play the pattern, 2 pick the pattern, 3 play the song),
+  MSG_TRANSPORT    = 0x22,  // command (0 stop, 1 play the pattern, 2 pick the pattern, 3 play the song,
+                            //   4 loop region: pattern, uint16 from, uint16 to; to <= from clears it),
                             //   pattern, then the start tick (play only; leave it out to start at 0): uint16
                             //   for the pattern, uint32 for the song. Every page sees the result in MSG_PLAYHEAD.
   // The playlist (see Clip in src/engine/song.h). A clip on the wire is 12 bytes: uint32 start, uint16
@@ -79,7 +80,8 @@ enum : uint8_t {
   MSG_PLAYHEAD     = 0x92,  // playing (0/1), pattern, uint32 position in 1/256 tick (in the pattern, or in Song
                             //   mode in the song), then since play started: uint32 ticks, uint32 samples, uint32
                             //   notes started, then uint8 Song mode (0/1), then uint8 recording flags (1 Record is
-                            //   on, 2 counting in, 4 a take is recording)   (with the meter while playing; when
+                            //   on, 2 counting in, 4 a take is recording), then the loop region: uint8 pattern (255: none), uint16 from,
+                            //   uint16 to   (with the meter while playing; when
                             //   stopped once a second, and when it changes)
   MSG_PONG         = 0x93,  // the ping's uint32, the board's microseconds (uint32) when it answered, then the
                             //   position heard then (int32, 1/256 tick in the pattern or song; -1 if stopped)

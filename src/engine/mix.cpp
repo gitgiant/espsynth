@@ -212,11 +212,11 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
     const uint32_t s = clockSeq.load(std::memory_order_relaxed);
     clockSeq.store(s + 1, std::memory_order_relaxed);
     std::atomic_thread_fence(std::memory_order_release);
-    uint64_t len;
-    if (!seqSong) len = (uint64_t)song.live(seqPat)->len << 32;
+    uint64_t len, start = 0;
+    if (!seqSong) seqBounds(start, len);
     else if (recSong.load(std::memory_order_relaxed)) len = (uint64_t)Song::MAX_SONG << 32;
     else { const uint32_t e = song.liveList()->end; len = (uint64_t)(e ? e : Song::BAR) << 32; }
-    clockPub = {rendered, seqPos, seqInc, len, seqTotal, countEnd, seqLoops, seqOn, seqSong, seqPat};
+    clockPub = {rendered, seqPos, seqInc, len, start, seqTotal, countEnd, seqLoops, seqOn, seqSong, seqPat};
     clockSeq.store(s + 2, std::memory_order_release);
   }
   seqBlock();

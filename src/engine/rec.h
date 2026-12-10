@@ -66,6 +66,7 @@ class Recorder {
   Out *out = nullptr;
   bool isArmed = false, take = false, dead = false, songTake = false;
   int pattern = 0;
+  uint32_t loopS = 0, loopE = 0;               // Pattern mode: the loop region where() last saw (loopE 0: none)
   uint64_t lastPos = 0;                        // where poll last saw the sequencer (for notes let go after a stop)
   int32_t lastPass = 0;
   int64_t sentAt = 0;

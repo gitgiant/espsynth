@@ -1,6 +1,6 @@
 # ESP32 web synth (esp32synth): Handoff
 
-_Last updated 2026-12-09 (phase 4a done and checked on the board)_
+_Last updated 2026-12-09 (phase 4b done and checked on the board)_
 
 A web-controlled synth on an ESP32-S3, on its way to an 8-channel groovebox (`PLAN.md`). This folder (`C:\Users\giant\Desktop\esp32synth`) is its own git repository on `main` with no remote; commit straight to main. It was split out of `Desktop\esp32` on 2026-12-09 (that folder is now only the voice assistant; the synth's earlier history came along). `secrets.h` is ignored and must stay out.
 
@@ -16,6 +16,8 @@ The user handed over ownership of the synth on 2026-12-09: make the technical de
 ## Start here (next session)
 
 ### Where things stand
+**Phase 4b (hearing and moving around the roll) is done and on the board** (protocol 11). Alt + right-drag scrubs, a loop region dragged on the ruler (right click clears it; the board loops it, recording follows it), middle-drag on the keys zooms vertically, Alt + wheel on a note changes velocity (Ctrl + Alt: fine pitch). FL's manual said Alt + wheel is not a zoom; see PLAN "Choices made in 4b". Checks: `tools/pc_roll4b.py` (in `page_check.py`), `engine_check.py record` "Loop region"; `device_test.py` passes.
+
 **Phase 4a (recording) is done and on the board** (protocol 10). Rec button / R key, a one-bar count-in with a metronome, overdub in Pattern mode (one undo step per pass), Song-mode takes (a new pattern and clip), knob moves as automation, automation clips now also play in Pattern mode. Design and choices: PLAN.md "Choices made in 4a"; results in PLAN 4a. Files: `src/engine/rec.*` (the Recorder), `tools/rec_check.cpp` (PC checks, `engine_check.py record`), `tools/dt_rec.py` (board checks, `device_test.py --only rec`, `--rec-soak SECONDS`), `tools/pc_rec.py` (page check). All pass: `device_test.py` (178), `page_check.py`, the 2-minute overdub soak.
 
 Things learned finishing it: on Windows `asyncio.sleep` can wake up to 15 ms early (test scripts that must send at a moment spin after it); the page check's rec part must pick pattern 16 through the pattern selector (`showPattern` alone is undone by the next playhead, and once it recorded into the user's pattern 1: cleaned up). The user's song as of 2026-12-09 is kept in `tools/out/user_song_2026-12-09.sng` (`tools/out/restore_song.py` puts `song_backup.sng` back). One page-check run lost the board's connection part way (Wi-Fi) and failed several sections; the next three passed.
@@ -41,9 +43,9 @@ Paste in the piano roll was fixed this session (the user found it): it put the c
 The playhead goes to the pages 10 times a second while playing and once a second when stopped. A restart after a Wi-Fi flash loads `/song.bin` (serial: "Song loaded from flash: N notes, M clips").
 
 ### To do next
-0. Ask the user to try recording by hand (reload the synth page first: protocol 10): Rec, Play, play keys or a MIDI keyboard over a looping pattern, undo a pass; Song mode; move a knob while recording.
+0. Ask the user to try 4b by hand (reload the synth page: protocol 11): scrub, a loop region, vertical zoom, Alt + wheel. And recording: Rec, Play, play keys or a MIDI keyboard over a looping pattern, undo a pass; Song mode; move a knob while recording.
 1. Ask the user to try the Sampler (reload the synth page first: older pages refuse protocol 9): upload a drum hit or a sustained note, set Root key, try Loop, and a Serum wavetable in the Wavetable box. Also the Song tab and automation clips from 3b/3c, still not tried by hand.
-2. **Build phase 4b** (hearing / moving around the roll; PLAN.md phase 4). Before 4b-4d, check FL's exact mouse and keys in Image-Line's manual (the plan names a few to confirm: Alt + wheel vertical zoom, C slice tool, T mute tool).
+2. **Build phase 4c** (editing; PLAN.md phase 4). FL's keys are already checked (PLAN "Choices made in 4b": Paint B, Slice C, Mute T, Shift + drag clones).
 3. Possible: notes that start part-way into a block (today up to 0.7 ms early; see PLAN "Choices made in 2a").
 4. Small things: the serial log after a pattern save (`/song.bin`: size and write time); the 229% block in the 1c soak; the 5 dropouts seen once in 1d.
 5. Possible savings, if CPU gets tight: the inserts cost 3.9% a channel with all four on, all on the audio core (the chorus and EQ could move to the helper); a voice's ramps could be skipped when start and end are equal (1b note).

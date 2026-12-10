@@ -383,6 +383,7 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
         if ((p[1] == 1 || p[1] == 3) && recorder.armed() && !engine.playing()) engine.seqCountIn(Recorder::COUNT_IN_BEATS);
         if (p[1] == 0) engine.seqStop();
         else if (p[1] == 1) engine.seqPlay(p[2], len >= 5 ? p[3] | p[4] << 8 : 0);
+        else if (p[1] == 4) { engine.setLoop(p[2], len >= 5 ? p[3] | p[4] << 8 : 0, len >= 7 ? p[5] | p[6] << 8 : 0); sendPlayhead(); }
         else if (p[1] == 3) { uint32_t t = 0; if (len >= 7) memcpy(&t, p + 3, 4); engine.seqPlaySong(t); }
         else engine.seqPattern(p[2]);
       }
@@ -484,11 +485,14 @@ static uint8_t recFlags() {
 
 static void sendPlayhead() {
   const Engine::Stats &s = lastStats;
-  uint8_t head[21] = {MSG_PLAYHEAD, s.playing, s.pattern};
+  uint8_t head[26] = {MSG_PLAYHEAD, s.playing, s.pattern};
   const uint32_t seq[4] = {s.pos8, s.playTicks, s.playSamples, s.seqNotes};
   memcpy(head + 3, seq, 16);
   head[19] = s.songMode;
   head[20] = recFlags();
+  int lp, lf, lt;
+  if (!engine.loopRegion(lp, lf, lt)) lp = 255, lf = lt = 0;
+  head[21] = lp; head[22] = lf & 255; head[23] = lf >> 8; head[24] = lt & 255; head[25] = lt >> 8;
   ws.broadcastBIN(head, sizeof(head));
 }
 

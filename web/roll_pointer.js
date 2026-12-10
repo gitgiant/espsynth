@@ -23,6 +23,58 @@ function preview(key) {
 }
 function stopPreview() { if (previewKey >= 0) sendNoteOff(CH, previewKey); previewKey = -1; }
 
+// Scrubbing (Alt + right-drag): the notes whose start the pointer passes play for their length (at
+// most 0.4 s); the shown ones (the selected channel's, and the ghosts when they are shown).
+const scrubOff = new Map();                    // "ch,key" -> the timer that lets it go
+function scrubNote(n) {
+  if (play.rec & 4) return;                    // not into a recording
+  const k = n.ch + "," + n.key;
+  if (scrubOff.has(k)) { clearTimeout(scrubOff.get(k)); sendNoteOff(n.ch, n.key); }
+  sendNoteOn(n.ch, n.key, n.vel);
+  const ms = Math.max(60, Math.min(400, n.len / TPQ * 60000 / bpm()));
+  scrubOff.set(k, setTimeout(() => { scrubOff.delete(k); sendNoteOff(n.ch, n.key); }, ms));
+}
+function scrubSpan(a, b) {                     // a === b: the notes sounding at a; else those starting in (a, b]
+  const lo = Math.min(a, b), hi = Math.max(a, b);
+  for (const n of patterns[PAT].notes.values()) {
+    if (n.ch !== CH && !ghosts) continue;
+    if (a === b ? n.start <= a && a < n.start + n.len : n.start > lo && n.start <= hi) scrubNote(n);
+  }
+}
+function scrubTo(x) {
+  const t = Math.max(0, Math.min(patterns[PAT].len, xTick(x)));
+  scrubSpan(drag.tick, t);
+  drag.tick = t;
+  if (!play.on) startTick = pasteAt = Math.min(patterns[PAT].len - 1, snapTo(t, false));
+  rollDraw();
+}
+
+// Alt + wheel on a note: velocity (or fine pitch with Ctrl), the selection's if the note is in it.
+// The turns of one go (until the wheel rests 0.6 s) are one undo step.
+let wheelStep = null;                          // {before: Map(spot -> note), timer}
+function wheelNote(hit, dy, finePitch) {
+  const d = -Math.sign(dy);
+  if (!d) return;
+  const notes = selected.has(spot(hit.n)) ? [...selected].map(s => patterns[PAT].notes.get(s)).filter(Boolean) : [hit.n];
+  const what = finePitch ? "fine" : "vel";
+  if (!wheelStep) wheelStep = {before: new Map()};
+  for (const n of notes) if (!wheelStep.before.has(spot(n))) wheelStep.before.set(spot(n), n);
+  edit(notes.map(n => ({add: 1, n: clampNote({...n, [what]: (n[what] || 0) + d * (finePitch ? 2 : 3)})})), false);
+  if (lane !== what) { lane = what; $("lane").value = lane; }
+  clearTimeout(wheelStep.timer);
+  wheelStep.timer = setTimeout(endWheelStep, 600);
+}
+function endWheelStep() {
+  const w = wheelStep;
+  wheelStep = null;
+  if (!w) return;
+  clearTimeout(w.timer);
+  const notes = patterns[PAT].notes, h = history[PAT];
+  const step = [...w.before].map(([s, b]) => [b, notes.get(s) || null]).filter(([b, a]) => !sameNote(b, a));
+  if (step.length) { h.undo.push(step); if (h.undo.length > UNDO_STEPS) h.undo.shift(); h.redo.length = 0; }
+  showUndo();
+}
+
 // The lane: sets the value at height y on the notes whose start is between xa and xb.
 function laneAt(xa, xb, y) {
   const L = LANES[lane], v = drag.reset ? L.def : yLane(y);
@@ -42,6 +94,7 @@ function eraseAt(x, y) {
 }
 
 canvas.addEventListener("contextmenu", e => e.preventDefault());
+canvas.addEventListener("mousedown", e => { if (e.button === 1) e.preventDefault(); });   // no autoscroll on a middle press
 canvas.addEventListener("pointerdown", e => {
   canvas.setPointerCapture(e.pointerId);
   const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
@@ -58,12 +111,22 @@ canvas.addEventListener("pointerdown", e => {
     }
     if (pointers.size > 2) return;
   }
-  if (y < RULER_H) {                           // the ruler: where Play starts; while playing, jump there
-    startTick = pasteAt = Math.max(0, Math.min(patterns[PAT].len - 1, Math.floor(xTick(x) / TPQ) * TPQ));
-    if (play.on) transport(1, PAT, startTick);
-    rollDraw();
+  if (y < RULER_H) {                           // the ruler: a click puts the play marker there, a drag sets the loop region
+    if (x < KEYS_W) return;
+    if (e.button === 2) { sendLoop(); return; }
+    drag = {kind: "ruler", x0: x, moved: false, region: null};
     return;
   }
+  if (e.button === 2 && e.altKey && x >= KEYS_W && y < H - LANE_H) {   // Alt + right-drag: scrub
+    drag = {kind: "scrub", tick: xTick(x)};
+    scrubTo(x);
+    return;
+  }
+  if (e.button === 1 && x < KEYS_W && y >= RULER_H && y < H - LANE_H) {   // middle-drag on the keys: vertical zoom
+    drag = {kind: "vzoom", y0: y, rowH: view.rowH, key: view.top - (y - RULER_H) / view.rowH};
+    return;
+  }
+  if (e.button === 1) return;
   if (y >= H - LANE_H) {                       // the lane: its name picks the next value to show; the rest sets values
     if (x < KEYS_W) { const k = Object.keys(LANES); lane = k[(k.indexOf(lane) + 1) % k.length]; $("lane").value = lane; rollDraw(); return; }
     drag = {kind: "lane", changed: new Map(), reset: e.button === 2, lastX: x};
@@ -126,6 +189,23 @@ canvas.addEventListener("pointermove", e => {
     } else canvas.style.cursor = "default";
     return;
   }
+  if (drag.kind === "ruler") {
+    if (Math.abs(x - drag.x0) > 4) drag.moved = true;
+    if (drag.moved) {
+      const g = snap > 1 ? snap : 1, len = patterns[PAT].len;
+      const a = Math.max(0, Math.min(len - g, Math.floor(xTick(Math.min(drag.x0, x)) / g) * g));
+      drag.region = [a, Math.min(len, Math.max(a + g, Math.ceil(xTick(Math.max(drag.x0, x)) / g) * g))];
+      rollDraw();
+    }
+    return;
+  }
+  if (drag.kind === "scrub") { scrubTo(x); return; }
+  if (drag.kind === "vzoom") {
+    view.rowH = Math.round(Math.max(6, Math.min(40, drag.rowH * Math.exp((drag.y0 - y) / 120))));
+    view.top = Math.round(drag.key + (drag.y0 - RULER_H) / view.rowH);
+    rollDraw();
+    return;
+  }
   if (drag.kind === "key") { const k = yKey(y); if (k !== previewKey && k >= 0 && k <= 127) preview(k); return; }
   if (drag.kind === "erase") { eraseAt(x, y); return; }
   if (drag.kind === "lane") { laneAt(drag.lastX, x, y); drag.lastX = x; return; }
@@ -172,7 +252,16 @@ function onUp(e) {
   const d = drag;
   drag = null;
   if (!d) return;
-  if (d.kind === "box") { rollDraw(); return; }
+  if (d.kind === "box" || d.kind === "scrub" || d.kind === "vzoom") { rollDraw(); return; }
+  if (d.kind === "ruler") {
+    if (d.moved && d.region) sendLoop(d.region[0], d.region[1]);
+    else {                                     // a click: where Play starts; while playing, jump there
+      startTick = pasteAt = Math.max(0, Math.min(patterns[PAT].len - 1, Math.floor(xTick(d.x0) / TPQ) * TPQ));
+      if (play.on) transport(1, PAT, startTick);
+    }
+    rollDraw();
+    return;
+  }
   if (d.kind === "lane") {                     // an add on a note's spot replaces it
     edit([...d.changed.values()].filter(n => n[lane] !== patterns[PAT].notes.get(spot(n))?.[lane]).map(n => ({add: 1, n})));
     rollDraw();
@@ -195,6 +284,10 @@ canvas.addEventListener("wheel", e => {
   e.preventDefault();
   const r = canvas.getBoundingClientRect(), x = e.clientX - r.left;
   const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+  if (e.altKey && !e.shiftKey) {               // Alt + wheel on a note: its velocity (Ctrl: fine pitch)
+    const hit = noteUnder(x, e.clientY - r.top);
+    if (hit) { wheelNote(hit, dy, e.ctrlKey || e.metaKey); return; }
+  }
   if (e.ctrlKey || e.metaKey) {                // zoom round the pointer
     const t = xTick(x);
     view.ppt *= Math.pow(1.0015, -dy);
