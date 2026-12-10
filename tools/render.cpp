@@ -30,6 +30,9 @@
 #include <thread>
 #include <vector>
 #include "../src/engine/engine.cpp"
+#include "../src/engine/voice.cpp"
+#include "../src/engine/mix.cpp"
+#include "../src/engine/seq.cpp"
 #include "../src/engine/params.cpp"
 #include "../src/engine/song.cpp"
 #include "../src/engine/wavetables.cpp"

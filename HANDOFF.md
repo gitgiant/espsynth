@@ -8,7 +8,7 @@ The user handed over ownership of the synth on 2026-12-09: make the technical de
 
 **Keep the context small** (asked for on 2026-12-09): trim tool output and keep work lean.
 - Send long test runs to a log file and show only what matters: `... > tools/out/x.log 2>&1; grep -v "^  ok" tools/out/x.log | tail -20` (failures and section heads), or `grep -A15 "^Section"` for one section. Never print a whole test run or a whole build log; `tail -3` of a build is enough.
-- Read files in parts (`grep -n` to find the place, then `sed -n a,bp` or Read with offset/limit). Do not re-read a file you just wrote or edited, and do not dump whole large files (`engine.cpp` is 1700 lines, `roll.js` 800, `device_test.py` 900).
+- Read files in parts (`grep -n` to find the place, then `sed -n a,bp` or Read with offset/limit). Do not re-read a file you just wrote or edited, and do not dump whole large files (`roll.js` is 840 lines, `device_test.py` 900; use CodeGraph to pull single functions).
 - Make many related edits in one Python heredoc with exact-match replacements (assert each matches once) instead of many separate Edit calls.
 - Look at at most one or two screenshots, and only when the layout changed.
 - Do not paste plans or long summaries into chat: they go in PLAN.md / HANDOFF.md; the chat gets a few lines.
@@ -33,7 +33,7 @@ Paste in the piano roll was fixed this session (the user found it): it put the c
 The playhead goes to the pages 10 times a second while playing and once a second when stopped. A restart after a Wi-Fi flash loads `/song.bin` (serial: "Song loaded from flash: N notes, M clips").
 
 ### To do next
-1. Split the big files (the user asked, 2026-12-09): `engine.cpp` (sequencer into its own file), `roll.js`, `device_test.py`. Use CodeGraph to read only the code needed.
+1. Split the big files (the user asked, 2026-12-09): `engine.cpp` is done (five files, renders identical byte for byte); `roll.js` and `device_test.py` still to split. Use CodeGraph to read only the code needed.
 2. Phase 3b: automation clips (PLAN.md). Then 3c songs as files and MIDI files, 3d samples and Sampler mode.
 3. Possible: notes that start part-way into a block (today up to 0.7 ms early; see PLAN "Choices made in 2a").
 4. Small things: the serial log after a pattern save (`/song.bin`: size and write time); the 229% block in the 1c soak; the 5 dropouts seen once in 1d.
@@ -73,8 +73,8 @@ python tools/device_test.py      # check a running board: page, sync, patches, s
 `build.py` first packs `web/` and the parameter table into `page_gz.h` (generated, not in git), so do not call `arduino-cli compile` on its own in a fresh checkout. Board settings are in `sketch.yaml` (TinyUSB for USB MIDI, OPI PSRAM, 16 MB flash); the flash layout is `partitions.csv` (two 3 MB firmware slots, 9.9 MB LittleFS for patches and settings). Needs the `WebSockets` library (installed).
 
 **How the code is laid out**
-- `src/engine/`: the synth, plain C++ with no Arduino includes (`engine.cpp`; `wavetables.cpp` works out the tables at start-up). `param_list.h` is the one list of parameters (`P` patch, `M` mixer strip, `G` global); the page, the protocol, MIDI CCs and saving all come from it. To add a control, add one line there and use it in `engine.cpp`. `platform.h` holds the three ESP-specific things (clock, PSRAM allocation, run-from-RAM markers).
-- `src/engine/song.*`: the patterns and the playlist (edited by copying into a spare buffer and swapping a pointer); the sequencer that plays them is in `engine.cpp` (`seqBlock`, `seqRun`, `seqPart`: each block, a binary search in each playing clip's pattern).
+- `src/engine/`: the synth, plain C++ with no Arduino includes, split by job: `engine.cpp` (init, control thread, notes, parameters, coefficients, reverb), `voice.cpp` (oscillators, sources, `renderVoice`), `mix.cpp` (inserts, `renderBlock`, `render`), `seq.cpp` (the sequencer), `engine_dsp.h` (shared constants and inline helpers); `wavetables.cpp` works out the tables at start-up). `param_list.h` is the one list of parameters (`P` patch, `M` mixer strip, `G` global); the page, the protocol, MIDI CCs and saving all come from it. To add a control, add one line there and use it in `engine.cpp`. `platform.h` holds the three ESP-specific things (clock, PSRAM allocation, run-from-RAM markers).
+- `src/engine/song.*`: the patterns and the playlist (edited by copying into a spare buffer and swapping a pointer); the sequencer that plays them is in `seq.cpp` (`seqBlock`, `seqRun`, `seqPart`: each block, a binary search in each playing clip's pattern).
 - `audio.*` (I2S + audio task on core 1 + its helper task on core 0 + meter + the fade around flash writes), `midi.*`, `web.*` (page, WebSocket, Wi-Fi update), `store.*` (LittleFS: `/patches/<name>.txt`, `/state.txt`), `protocol.h` (binary WebSocket messages, port 81, version 6), `web/` (page source: `app.js`, then `roll.js` for the piano roll, `playlist.js` for the playlist, then `start.js`).
 - The board holds the settings. A page that connects downloads them; a change on one page shows up on the others. Settings are written to flash 3 s after the last change once the synth is silent, and loaded at power-on. Files store parameters by name.
 - The page shows a meter line (CPU of the audio core and of the second core, cost per voice, mixer, effects and inserts cost, dropouts) and a level meter per channel.
