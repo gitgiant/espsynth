@@ -86,6 +86,7 @@ static void midiTask(void *) {
 void midiStart() {
   usbMidi.begin();
   USB.productName("ESP32 Synth");
+  USB.usbPower(100);   // ask for 100 mA, not 500: an iPhone refuses more. The board is powered from the COM port.
   USB.begin();
   midiQueue = xQueueCreate(256, sizeof(MidiIn));
   xTaskCreatePinnedToCore(midiTask, "midi", 3072, nullptr, 3, nullptr, 1);
