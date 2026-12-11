@@ -33,6 +33,7 @@ void startBackupNetwork() {
   if (WiFi.getMode() == WIFI_AP_STA) return;
   WiFi.mode(WIFI_AP_STA);
   WiFi.softAP("ESP32-Synth", "synth1234");
+  WiFi.setAutoReconnect(false);   // the driver would retry every 10 s on its own; keepWifiUp paces the tries
   Serial.println("\nWi-Fi failed. Join network ESP32-Synth (password synth1234), open http://192.168.4.1. Still retrying home Wi-Fi.");
 }
 
@@ -44,13 +45,17 @@ void keepWifiUp() {
       WiFi.softAPdisconnect(true);
       WiFi.mode(WIFI_STA);
       WiFi.setSleep(false);
+      WiFi.setAutoReconnect(true);
       Serial.printf("Wi-Fi back. Open http://synth.local or http://%s\n", WiFi.localIP().toString().c_str());
     }
     return;
   }
   if (!downSince) downSince = millis();
   if (millis() - downSince > 30000) startBackupNetwork();
-  if (millis() - lastTry > 20000) {   // longer than the driver's own handshake timeout (10 s), so its reason gets logged
+  // Each try takes the radio for up to the driver's 10 s handshake timeout, which stalls the
+  // backup network and costs CPU. While a device is on the backup network, try only now and then.
+  const uint32_t every = WiFi.getMode() == WIFI_AP_STA && WiFi.softAPgetStationNum() > 0 ? 300000 : 20000;
+  if (millis() - lastTry > every) {   // longer than the driver's own handshake timeout (10 s), so its reason gets logged
     lastTry = millis();
     WiFi.disconnect();
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);

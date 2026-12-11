@@ -511,6 +511,18 @@ async def editing(tab, mine):
     await tab.js("edit(mineNotes().map(n => ({add: 0, n})))")
 
 
+async def board_caught_up(ok, timeout=15):
+    """Waits until a separate connection sees `ok(states)` true on the board."""
+    from dt_common import connect
+    end = asyncio.get_running_loop().time() + timeout
+    while True:
+        ws, _, states, _ = await connect()
+        await ws.close()
+        if ok(states) or asyncio.get_running_loop().time() > end:
+            return
+        await asyncio.sleep(0.3)
+
+
 async def drive(tab):
     """Presets and the matrix, on channel 8."""
     await tab.js("selectChannel(7)")
@@ -563,6 +575,9 @@ async def drive(tab):
     check("matrix slot 3 shows its amount", text == "60%", text)
     shown = await tab.js("picker.options[picker.selectedIndex].text")
     check("editing marks the preset as edited", shown == "EPiano *", shown)
+    # The 55 presets above went out as whole patches, and the board takes each in at its own pace
+    # (tens of ms on its backup network); what it has not read when the page reloads is dropped.
+    await board_caught_up(lambda st: (st[7]["m3Src"], st[7]["m3Dst"], round(st[7]["m3Amt"], 2)) == (2, 5, 0.8))
     await tab.call("Page.reload")
     await tab.wait("document.getElementById('meter')?.textContent.startsWith('CPU')")
     await asyncio.sleep(0.5)
@@ -604,6 +619,9 @@ async def main():
             elif ONLY == "4d":                  # page_check.py HOST --only 4d: just the 4d checks
                 await look(tab, "wide")
                 await seeing4d(tab, check)
+            elif ONLY == "drive":               # page_check.py HOST --only drive: just the presets, picker and matrix
+                await look(tab, "wide")
+                await drive(tab)
             else:
                 await look(tab, "wide")
                 await drive(tab)
