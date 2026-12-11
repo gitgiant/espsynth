@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 
-const uint8_t PROTOCOL_VERSION = 11;
+const uint8_t PROTOCOL_VERSION = 12;
 
 enum : uint8_t {
   // page -> board
@@ -53,6 +53,14 @@ enum : uint8_t {
   MSG_RECORD       = 0x26,  // 0, then 1 or 0: the Record button (see src/engine/rec.h). Play while it is on
                             //   counts in a bar first. Every page sees it in MSG_PLAYHEAD.
   MSG_PING         = 0x27,  // 0, then uint32 anything: answered at once with MSG_PONG (the page's clock sync)
+  // MIDI mappings (midimap.h). A mapping on the wire is 16 bytes: uint8 source (0 CC, 1 note), number,
+  // MIDI channel (0..15, 255 any), kind (0 parameter, 1 action), parameter id or action, synth channel
+  // (0..7, 255 the played channel), curve (0 linear, 1 log, 2 exp), 0, then float32 from, float32 to.
+  MSG_MIDI_MAP     = 0x28,  // 0, then every mapping: replaces the table (saved on the board). Both ways: on
+                            //   connect, and passed on to the other pages (or, if refused, the board's goes back)
+  MSG_MIDI_LEARN   = 0x29,  // 0, then 1 or 0: this page is waiting for a control to be moved. While it waits,
+                            //   CCs and note-ons from the board's MIDI ports go to it (MSG_MIDI_HEARD), not to
+                            //   the synth. It lasts until it says 0 or disconnects.
 
   // board -> page
   MSG_HELLO        = 0x80,  // protocol version, parameter count, channel count   (sent on connect)
@@ -85,6 +93,10 @@ enum : uint8_t {
                             //   stopped once a second, and when it changes)
   MSG_PONG         = 0x93,  // the ping's uint32, the board's microseconds (uint32) when it answered, then the
                             //   position heard then (int32, 1/256 tick in the pattern or song; -1 if stopped)
+  MSG_MIDI_HEARD   = 0x95,  // source (0 CC, 1 note), number, MIDI channel, value, then 1 = to the page learning
+                            //   (not applied) or 0 = a mapped control moved (for its blink; at most every 80 ms)
+  MSG_MIDI_ACTION  = 0x96,  // action (midimap.h ACT_*), synth channel (255: the page's own), value (0..127):
+                            //   do it. To the page that sent something last.
   MSG_REC_NOTES    = 0x94,  // pattern, uint16 group, int32 the first note's start before rounding (1/256 tick),
                             //   then notes: recorded, already in the pattern (an add, as MSG_SEQ_EDIT's). Notes
                             //   of one group are one pass of the loop: one undo step.

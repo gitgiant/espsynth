@@ -4,23 +4,25 @@
 #include "USBMIDI.h"
 #include "audio.h"
 #include "web.h"
+#include "midimap.h"
 
 static USBMIDI usbMidi("ESP32 Synth");
 static const int CHANNELS = Engine::NUM_CHANNELS;
 static bool sustainPedal[CHANNELS];
 static bool sustainedNotes[CHANNELS][128];
 
-// MIDI channels 1-8 play synth channels 1-8; channels 9-16 are ignored.
-// Controllers come from the parameter table (param_list.h; CC1 is the mod wheel, which the
-// patch's matrix sends wherever it likes). Also: CC64 sustain pedal, CC120/123 all notes off, pitch bend +/-2 semitones.
+// MIDI channels 1-8 play synth channels 1-8; channels 9-16 only reach the MIDI mappings.
+// The mappings (midimap.h) come first: controllers and notes they listen to go to them, not to the
+// synth (the defaults come from param_list.h; CC1 is the mod wheel, which the patch's matrix sends
+// wherever it likes). Also: CC64 sustain pedal, CC120/123 all notes off, pitch bend +/-2 semitones.
 // `at` is when the message arrived (esp_timer microseconds), for recording.
 static void handleMidi(uint8_t status, uint8_t d1, uint8_t d2, int64_t at) {
   const uint8_t type = status & 0xF0;
   const int ch = status & 0x0F;
-  if (ch >= CHANNELS) return;
   d1 &= 127;
   d2 &= 127;
   const int64_t heard = audioHeardSample(at);
+  if (midimapHandle(type, ch, d1, d2, heard) || ch >= CHANNELS) return;
   if (type == 0x90 && d2 > 0) { sustainedNotes[ch][d1] = false; engine.noteOn(ch, d1, d2); recorder.noteOn(ch, d1, d2, heard); }
   else if (type == 0x80 || type == 0x90) {
     if (sustainPedal[ch]) sustainedNotes[ch][d1] = true; else { engine.noteOff(ch, d1); recorder.noteOff(ch, d1, heard); }
@@ -38,12 +40,6 @@ static void handleMidi(uint8_t status, uint8_t d1, uint8_t d2, int64_t at) {
       engine.allNotesOff(ch);
       return;
     }
-    const int id = paramByCc(d1);
-    if (id < 0) return;
-    const ParamInfo &p = PARAM_INFO[id];
-    engine.setParam(ch, id, p.curve == PC_ENUM ? roundf(d2 / 127.0f * p.hi) : d2 / 127.0f);
-    webSendParam(ch, id, engine.getParam(ch, id));   // move the slider on every open page
-    recorder.param(ch, id, engine.getParam(ch, id), heard);
   }
   else if (type == 0xE0) {
     engine.setBend(ch, (((d2 << 7) | d1) - 8192) / 8192.0f * 2.0f);

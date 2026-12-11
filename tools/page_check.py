@@ -22,6 +22,7 @@ from pc_rec import recording
 from pc_roll4b import navigation
 from pc_roll4c import editing4c
 from pc_roll4d import seeing4d
+from pc_midimap import midi_learn
 sys.stdout.reconfigure(encoding="utf-8")   # the page's texts have arrows
 import websockets
 
@@ -511,6 +512,18 @@ async def editing(tab, mine):
     await tab.js("edit(mineNotes().map(n => ({add: 0, n})))")
 
 
+async def board_map():
+    """The board's MIDI mappings, as a page that connects now is sent them (MSG_MIDI_MAP), or None."""
+    async with websockets.connect(f"ws://{HOST}:81/", max_queue=None) as ws:
+        try:
+            while True:
+                m = await asyncio.wait_for(ws.recv(), 5)
+                if m[0] == 0x28:
+                    return m
+        except asyncio.TimeoutError:
+            return None
+
+
 async def board_caught_up(ok, timeout=15):
     """Waits until a separate connection sees `ok(states)` true on the board."""
     from dt_common import connect
@@ -619,6 +632,11 @@ async def main():
             elif ONLY == "4d":                  # page_check.py HOST --only 4d: just the 4d checks
                 await look(tab, "wide")
                 await seeing4d(tab, check)
+            elif ONLY == "midi":                # page_check.py HOST --only midi: just MIDI learn
+                await look(tab, "wide")
+                await midi_learn(tab, check, board_map)
+                await look(tab, "phone")
+                await midi_learn(tab, check, board_map)
             elif ONLY == "drive":               # page_check.py HOST --only drive: just the presets, picker and matrix
                 await look(tab, "wide")
                 await drive(tab)
@@ -634,6 +652,7 @@ async def main():
                 await editing4c(tab, check)
                 await seeing4d(tab, check)
                 await midi_files(tab, check)
+                await midi_learn(tab, check, board_map)
                 await look(tab, "phone")
             check("no script errors", not tab.errors, "; ".join(tab.errors[:5]))
             pump.cancel()

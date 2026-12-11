@@ -1,9 +1,9 @@
 // The synth's page. PARAMS (the parameter table) is put in front of this file by
 // tools/build.py, straight from src/engine/param_list.h. Messages mirror protocol.h.
-// The page's script is this file, then the piano roll (roll.js, roll_tools.js, roll_view.js, roll_pointer.js), the playlist (playlist.js, playlist_view.js, auto.js), the Song tab (midifile.js, files.js), then start.js (the order is in tools/build.py).
-const PROTOCOL = 11;
+// The page's script is this file, then the piano roll (roll.js, roll_tools.js, roll_view.js, roll_pointer.js), the playlist (playlist.js, playlist_view.js, auto.js), the Song tab (midifile.js, files.js), the Sampler box (sampler.js), the MIDI mappings (midimap.js), then start.js (the order is in tools/build.py).
+const PROTOCOL = 12;
 const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12, SONG_SAVE:0x13, SONG_LOAD:0x14, SONG_DELETE:0x15, SONG_NEW:0x16, AUTO:0x25,
-             SEQ_EDIT:0x20, SEQ_LENGTH:0x21, TRANSPORT:0x22, PL_EDIT:0x23, PL_MUTE:0x24, RECORD:0x26, PING:0x27, PONG:0x93, REC_NOTES:0x94,
+             SEQ_EDIT:0x20, SEQ_LENGTH:0x21, TRANSPORT:0x22, PL_EDIT:0x23, PL_MUTE:0x24, RECORD:0x26, PING:0x27, PONG:0x93, REC_NOTES:0x94, MIDI_MAP:0x28, MIDI_LEARN:0x29, MIDI_HEARD:0x95, MIDI_ACTION:0x96,
              HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, PATTERN:0x84, PLAYLIST:0x85, SONG_LIST:0x86, SAMPLE_LIST:0x87, TABLE_LIST:0x88, METER:0x90, SCOPE_DATA:0x91, PLAYHEAD:0x92};
 const CHANNELS = 8;
 let CH = 0;                                    // the channel being played and edited
@@ -316,6 +316,9 @@ function connect() {
       case MSG.AUTO: autoOnMsg(d); break;
       case MSG.PONG: onPong(d); break;
       case MSG.REC_NOTES: rollOnRecNotes(d); break;
+      case MSG.MIDI_MAP: mmOnMap(d); break;
+      case MSG.MIDI_HEARD: mmOnHeard(d); break;
+      case MSG.MIDI_ACTION: mmOnAction(d); break;
     }
   };
   ws.onclose = () => { $("dot").classList.remove("on"); showMeter("Not connected"); setTimeout(connect, 1000); };
@@ -375,6 +378,43 @@ function refresh(ch, id) {
 }
 function show(ch, id, v) { state[rowOf(ch, id)][id] = v; refresh(ch, id); }
 
+// Every control MIDI can move registers here too: right click, or a long press on a touch screen,
+// opens its MIDI learn popup (midimap.js). kind 0 = a parameter, 1 = an action (midimap.js
+// ACTION_NAMES); targets: what it does (learning maps the first); ch: the channel it shows (null: the
+// selected one); host: where its mapped dot shows; band: a slider that shows the mapped range.
+const NOT_LEARNABLE = ["cpuLimit", "output"];   // the board's, not for playing
+const learnEls = [];
+const chOf = r => r.ch === null ? CH : r.ch;
+let learnHold = {};                             // a long press under way
+function learnable(el, kind, targets, ch = null, host = el, band = null) {
+  const r = {el, kind, targets, ch, host, band};
+  if (kind === 0 && NOT_LEARNABLE.includes(PARAMS[targets[0]].name)) return r;
+  learnEls.push(r);
+  el.addEventListener("contextmenu", e => {
+    if (e.mmDone) return;
+    e.mmDone = true; e.preventDefault();
+    learnOpen(r, e.clientX, e.clientY);
+  });
+  el.addEventListener("pointerdown", e => {
+    if (e.pointerType === "mouse" || e.mmDone) return;
+    e.mmDone = true;
+    const id = targets[0], row = kind === 0 ? rowOf(chOf(r), id) : 0, before = kind === 0 ? state[row][id] : 0;
+    clearTimeout(learnHold.t);
+    learnHold = {x: e.clientX, y: e.clientY, t: setTimeout(() => {
+      if (kind === 0 && state[row][id] !== before) setParam(row, id, before);   // a touch on a slider moved it
+      learnHold.fired = performance.now();
+      navigator.vibrate?.(15);
+      learnOpen(r, learnHold.x, learnHold.y);
+    }, 500)};
+  });
+  return r;
+}
+addEventListener("pointerdown", () => { learnHold.fired = 0; }, true);
+addEventListener("pointermove", e => { if (Math.hypot(e.clientX - learnHold.x, e.clientY - learnHold.y) > 6) clearTimeout(learnHold.t); }, true);
+for (const t of ["pointerup", "pointercancel"]) addEventListener(t, () => clearTimeout(learnHold.t), true);
+// The click that ends a long press does not also press the button.
+addEventListener("click", e => { if (learnHold.fired && performance.now() - learnHold.fired < 1500) { learnHold.fired = 0; e.preventDefault(); e.stopPropagation(); } }, true);
+
 const pending = new Map();                     // changes waiting for the next animation frame
 function flush() {
   const byChannel = {};
@@ -396,11 +436,13 @@ function bindSlider(input, out, id, ch) {
   input.oninput = () => setParam(at(), id, +input.value);
   input.ondblclick = () => setParam(at(), id, p.def);
   widgets[id].push({ch, show: v => { if (+input.value !== v) input.value = v; if (out) out.textContent = valueText(p, v); input.title = p.label + " " + valueText(p, v); }});
+  return learnable(input, 0, [id], ch, input.parentElement, input);
 }
 // Wires an on/off button to a two-choice parameter.
 function bindToggle(button, id, ch) {
   button.onclick = () => setParam(ch, id, state[ch][id] >= .5 ? 0 : 1);
   widgets[id].push({ch, show: v => button.classList.toggle("sel", v >= .5)});
+  learnable(button, 0, [id], ch);
 }
 
 // Wires a drop-down list to a parameter with choices.
@@ -408,6 +450,7 @@ function bindSelect(select, id, ch) {
   PARAMS[id].choices.forEach((name, i) => select.add(new Option(name, i)));
   select.onchange = () => setParam(ch === null ? CH : ch, id, +select.value);
   widgets[id].push({ch, show: v => { select.value = Math.round(v); }});
+  learnable(select, 0, [id], ch, select.parentElement);
 }
 
 // A labelled control inside a group box (one box per parameter group). A few choices
@@ -437,6 +480,7 @@ function addControl(parent, boxes, id, ch) {
     fs.appendChild(l);
   }
   fs.children[added].dataset.param = p.name;
+  learnable(fs.children[added], 0, [id], ch);   // its name too, not only the slider or buttons
 }
 // The Synth tab has a Patch page (presets, saved patches, MIDI; it is in index.html) and three
 // pages of boxes. A group that is not listed lands on the first of those.
@@ -498,7 +542,7 @@ patchBoxes["Voice"].after(patchBoxes["Sampler"]);
 patchBoxes["Voice"].after(patchBoxes["Wavetable"]);     // the table comes before the oscillators that play it
 widgets[ID.mode].push({ch: null, show: showMode});
 selectPage("Patch");
-bindSlider($("wheel"), $("wheelOut"), ID.modWheel, null);
+bindSlider($("wheel"), $("wheelOut"), ID.modWheel, null).host = $("wheel").previousElementSibling;
 
 // ---- channels and the mixer ----
 const chanButtons = [], strips = [];
@@ -507,6 +551,7 @@ const chColor = (ch, a = 1) => `hsl(${chHue(ch)} 65% 62% / ${a})`;
 for (let ch = 0; ch < CHANNELS; ch++) {
   const b = el("button", "", `${ch + 1}<i></i>`);
   b.onclick = () => selectChannel(ch);
+  learnable(b, 1, [6, 4, 5]);                  // Channel: a knob picks it, a pad steps on
   b.style.boxShadow = `inset 0 3px 0 ${chColor(ch)}`;
   $("chans").appendChild(b); chanButtons.push(b);
 
@@ -520,9 +565,8 @@ for (let ch = 0; ch < CHANNELS; ch++) {
   const q = c => s.querySelector(c);
   q(".name").onclick = () => selectChannel(ch);
   bindSlider(q(".level"), q(".levelOut"), ID.level, ch);
-  bindSlider(q(".pan"), q(".panOut"), ID.pan, ch);
-  bindSlider(q(".echo"), null, ID.echoSend, ch);
-  bindSlider(q(".rev"), null, ID.reverbSend, ch);
+  for (const [c, out, id] of [[".pan", ".panOut", ID.pan], [".echo", null, ID.echoSend], [".rev", null, ID.reverbSend]])
+    bindSlider(q(c), out && q(out), id, ch).host = q(c).previousElementSibling;   // the dot goes on its caption
   bindToggle(q(".m"), ID.mute, ch);
   bindToggle(q(".s"), ID.solo, ch);
   $("strips").appendChild(s); strips.push(s);
@@ -537,6 +581,7 @@ function selectChannel(ch) {
   PARAMS.forEach((p, id) => { if (p.scope !== "G") refresh(ch, id); });
   showPicker();
   rollDraw();
+  mmBadges();
 }
 // Tabs: Synth, Piano roll, Playlist, Mixer, Song. The piano roll and the playlist take the keyboard's place
 // on the screen; opening one of them while stopped makes Play play its pattern or the song.
@@ -622,6 +667,8 @@ picker.onchange = () => pick(picker.value);
 picker.addEventListener("keydown", e => { if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) e.preventDefault(); });
 $("presetPrev").onclick = () => stepPicker(-1);
 $("presetNext").onclick = () => stepPicker(1);
+learnable($("presetPrev"), 1, [2]);
+learnable($("presetNext"), 1, [3]);
 function showPatchList(names) {
   savedNames = names;
   for (let ch = 0; ch < CHANNELS; ch++) if (source[ch]?.saved && !names.includes(source[ch].name)) { source[ch] = null; delete loading[ch]; }
@@ -723,11 +770,9 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) allOf
 addEventListener("resize", () => { allOff(); buildKeys(); });
 
 // ---- MIDI in (Web MIDI: Chrome / Edge / Firefox; not Safari) ----
-// A controller plugged into this device plays the selected channel. Its knobs follow the
-// parameter table (CC1 mod wheel, CC74 cutoff, CC71 resonance, CC7 level, CC10 pan, CC73 attack,
-// CC72 release, CC91 reverb send, CC94 echo send). CC64 sustain pedal, pitch bend +/-2 semitones.
-const CC_MAP = {};
-PARAMS.forEach((p, id) => { if (p.cc >= 0) CC_MAP[p.cc] = id; });
+// A controller plugged into this device plays the selected channel. The MIDI mappings come first
+// (midimap.js: by default CC1 mod wheel, CC74 cutoff, CC71 resonance, CC7 level, CC10 pan, CC73 attack,
+// CC72 release, CC91 reverb send, CC94 echo send, CC5 glide). CC64 sustain pedal, pitch bend +/-2 semitones.
 const midiChan = $("midiChan");
 for (let c = 1; c <= 16; c++) midiChan.add(new Option("Channel " + c, c - 1));
 const midiStatus = $("midiStatus"), midiLed = $("midiLed");
@@ -743,6 +788,7 @@ function onMidi(e) {
   if (type < 0x80 || type > 0xe0) return;                 // ignore clock / system messages
   if (+midiChan.value >= 0 && ch !== +midiChan.value) return;
   blink();
+  if (mmMidi(type, ch, d1, d2)) return;
   if (type === 0x90 && d2 > 0) { sustained.delete(d1); press("m" + d1, d1, d2); }
   else if (type === 0x80 || type === 0x90) { if (sustain) sustained.add(d1); else release("m" + d1); }
   else if (type === 0xb0) {
@@ -750,10 +796,6 @@ function onMidi(e) {
       sustain = d2 >= 64;
       if (!sustain) { for (const n of sustained) release("m" + n); sustained.clear(); }
     } else if (d1 === 123 || d1 === 120) { $("panic").click(); }
-    else if (d1 in CC_MAP) {
-      const id = CC_MAP[d1], p = PARAMS[id];
-      setParam(CH, id, p.curve === "ENUM" ? Math.round(d2 / 127 * p.hi) : d2 / 127);
-    }
   } else if (type === 0xe0) {                               // pitch bend
     sendBend((((d2 << 7) | d1) - 8192) / 8192);
   }

@@ -9,6 +9,7 @@
 #include "secrets.h"
 #include "store.h"
 #include "samples.h"
+#include "midimap.h"
 
 static WebServer http(80);
 static WebSocketsServer ws(81);
@@ -27,6 +28,9 @@ static uint8_t heldBy[CLIENTS][CHANNELS][16];
 static uint8_t bentBy[CLIENTS];   // a bit per channel whose pitch bend this page moved
 static int scopeClient = -1;      // the page waiting for a snapshot of the output
 static uint8_t silentBy;          // a bit per page that asked for silence at the amp (tests)
+static Engine::Stats lastStats;  // the last meter's (where the sequencer is)
+static int learnClient = -1;      // the page waiting to hear a MIDI control (MSG_MIDI_LEARN)
+static int activeClient = -1;     // the page that sent something last (it gets MIDI actions)
 
 // Silence at the amp lasts while any page that asked for it is still connected.
 static void setSilent(int client, bool on) {
@@ -45,6 +49,7 @@ static void releaseClient(int client) {
   memset(heldBy[client], 0, sizeof(heldBy[client]));
   bentBy[client] = 0;
   setSilent(client, false);
+  if (learnClient == client) learnClient = -1;
 }
 
 static void sendToOthers(const uint8_t *msg, size_t len, int exceptClient) {
@@ -222,6 +227,49 @@ static void sendAutoMoves() {
   }
 }
 
+// ---------- MIDI mappings ----------
+
+static void sendMidiMap(int client) {
+  const size_t room = 2 + MidiMap::MAX * MidiMap::WIRE;
+  uint8_t *msg = (uint8_t *)heap_caps_malloc(room, MALLOC_CAP_SPIRAM);   // internal RAM is for Wi-Fi
+  if (!msg) return;
+  msg[0] = MSG_MIDI_MAP; msg[1] = 0;
+  const size_t n = 2 + midimapToWire(msg + 2, room - 2);
+  if (client >= 0) ws.sendBIN(client, msg, n);
+  else ws.broadcastBIN(msg, n);
+  free(msg);
+}
+
+bool webLearning() { return learnClient >= 0; }
+
+void webMidiHeard(uint8_t src, uint8_t num, int midiCh, uint8_t value, bool learning) {
+  const uint8_t msg[6] = {MSG_MIDI_HEARD, src, num, (uint8_t)midiCh, value, learning};
+  if (learning) { ws.sendBIN(learnClient, msg, sizeof(msg)); return; }
+  static uint16_t last[2][128];        // millis(), low bits
+  const uint16_t now = millis();
+  if ((uint16_t)(now - last[src & 1][num]) < 80) return;
+  last[src & 1][num] = now;
+  ws.broadcastBIN(msg, sizeof(msg));
+}
+
+void webMidiAction(uint8_t action, uint8_t ch, uint8_t value) {
+  int to = activeClient >= 0 && ws.clientIsConnected(activeClient) ? activeClient : -1;
+  for (int i = 0; i < CLIENTS && to < 0; i++) if (ws.clientIsConnected(i)) to = i;
+  if (to >= 0) {
+    const uint8_t msg[4] = {MSG_MIDI_ACTION, action, ch, value};
+    ws.sendBIN(to, msg, sizeof(msg));
+    return;
+  }
+  // No page: play what was played last (the pattern, or the song), and Record.
+  if (action == MidiMap::ACT_PLAY) {
+    if (engine.playing()) engine.seqStop();
+    else {
+      if (recorder.armed()) engine.seqCountIn(Recorder::COUNT_IN_BEATS);
+      if (lastStats.songMode) engine.seqPlaySong(0); else engine.seqPlay(lastStats.pattern, 0);
+    }
+  } else if (action == MidiMap::ACT_RECORD) recorder.arm(!recorder.armed());
+}
+
 // A page that connects gets the protocol version, the board's current settings, the patch list
 // and the patterns and playlist. (Where the sequencer is comes with the next meter, in MSG_PLAYHEAD.)
 static void sendState(uint8_t client) {
@@ -234,6 +282,7 @@ static void sendState(uint8_t client) {
   for (int p = 0; p < Song::PATTERNS; p++) sendPattern(client, p);
   sendPlaylist(client);
   for (int i = 0; i < Song::AUTOS; i++) if (engine.song.getAuto(i).count) sendAuto(client, i);
+  sendMidiMap(client);
 }
 
 // A playlist edit: applied whole, then passed on. If the board refuses it (too many clips), every
@@ -327,6 +376,7 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
   if (type == WStype_CONNECTED) { releaseClient(client); sendState(client); return; }
   if (type == WStype_DISCONNECTED) { releaseClient(client); return; }   // no stuck notes
   if (type != WStype_BIN || len < 1) return;
+  if (p[0] != MSG_PING) activeClient = client;
   const int ch = len >= 2 ? p[1] : 0;
   // Byte 1 is a channel, except in these.
   if (p[0] != MSG_PANIC && p[0] != MSG_SILENT && (p[0] & 0xF0) != 0x20 && ch >= CHANNELS) return;
@@ -410,6 +460,16 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
         ws.sendBIN(client, msg, sizeof(msg));
       }
       break;
+    case MSG_MIDI_MAP:
+      if (len >= 2 && midimapFromWire(p + 2, len - 2)) sendToOthers(p, len, client);
+      else { sendMidiMap(client); sendNotice(client, "Those MIDI mappings were refused", true); }
+      break;
+    case MSG_MIDI_LEARN:
+      if (len >= 3) {
+        if (p[2]) learnClient = client;
+        else if (learnClient == client) learnClient = -1;
+      }
+      break;
     case MSG_PL_MUTE:
       if (len >= 3) { engine.song.setTrackMute(p[1] | p[2] << 8); sendToOthers(p, 3, client); }
       break;
@@ -445,7 +505,6 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
   }
 }
 
-static Engine::Stats lastStats;
 static uint8_t recFlags();
 static void sendMeter() {
   Meter m;

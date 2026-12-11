@@ -10,6 +10,7 @@
 //                         and only while the transport is stopped
 //   /songs/<name>.sng     a named song: the patterns, playlist and automations as in /song.bin,
 //                         then every setting (tempo, each channel's patch and mixer)
+//   /midimap.txt          the MIDI mappings (midimap.cpp), saved like /state.txt
 //
 // Parameters are stored by name, so files keep working when parameters are added or reordered.
 #pragma once
@@ -37,3 +38,6 @@ bool storeSongFile(const String &name, std::vector<uint8_t> &data);
 bool storeSongPut(const String &name, const uint8_t *data, size_t len);
 bool storePatchText(const String &name, String &text);
 bool storePatchPut(const String &name, const String &text);
+// A small text file (at most 16 KB), read whole, and written whole (through tmpPath, the sound faded).
+bool storeReadText(const String &path, String &text);
+bool storeWriteText(const char *path, const char *tmpPath, const String &text);

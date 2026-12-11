@@ -3,13 +3,14 @@
 #include <algorithm>
 #include <vector>
 #include "audio.h"
+#include "midimap.h"
 
 static const char *STATE_FILE = "/state.txt", *STATE_TMP = "/state.tmp", *PATCH_DIR = "/patches";
 static const char *SONG_FILE = "/song.bin", *SONG_TMP = "/song.tmp", *SONG_DIR = "/songs";
 static const size_t SONG_MAX = 512 * 1024;   // 16 full patterns are 328 KB
 static const char SONG_MAGIC[8] = {'S', 'Y', 'N', 'S', 'O', 'N', 'G', '4'};   // the version is set when writing
 static bool mounted = false;
-static uint32_t savedChanges = 0, savedSong = 0;
+static uint32_t savedChanges = 0, savedSong = 0, savedMap = 0;
 static String currentSong;          // the name of the song last saved or loaded ("" after New)
 
 static String patchPath(const String &name) { return String(PATCH_DIR) + "/" + name + ".txt"; }
@@ -47,6 +48,7 @@ static void appendParams(String &text, int ch, ParamScope scope, bool changedOnl
 // Writes a whole file with the sound faded out, because a flash write stops the audio.
 // It goes to a second file first, so a power cut cannot leave half a file behind.
 static bool writeFile(const char *path, const char *tmpPath, const uint8_t *data, size_t len);
+static bool readFile(const String &path, String &text);
 static bool writeFile(const char *path, const char *tmpPath, const String &text) {
   return writeFile(path, tmpPath, (const uint8_t *)text.c_str(), text.length());
 }
@@ -89,6 +91,9 @@ static void applyText(const String &text, int ch, uint8_t scopes, bool sections,
     engine.setParam(ch, id, value);
   }
 }
+
+bool storeReadText(const String &path, String &text) { return readFile(path, text); }
+bool storeWriteText(const char *path, const char *tmpPath, const String &text) { return writeFile(path, tmpPath, text); }
 
 static bool readFile(const String &path, String &text) {
   if (!mounted || !LittleFS.exists(path)) return false;
@@ -328,7 +333,7 @@ bool storePatchPut(const String &name, const String &text) {
 
 void storeStart() {
   mounted = LittleFS.begin(true);   // true: format the partition the first time
-  if (!mounted) { Serial.println("LittleFS did not mount: nothing can be saved"); return; }
+  if (!mounted) { Serial.println("LittleFS did not mount: nothing can be saved"); midimapLoad(); return; }
   LittleFS.mkdir(PATCH_DIR);
   LittleFS.mkdir(SONG_DIR);
   String text;
@@ -337,7 +342,9 @@ void storeStart() {
     Serial.println("Settings loaded from flash");
   }
   loadSong();
+  midimapLoad();
   savedChanges = engine.changes();
+  savedMap = midimapChanges();
   savedSong = engine.song.changes();
   Serial.printf("LittleFS: %u KB used of %u KB\n", (unsigned)(LittleFS.usedBytes() / 1024), (unsigned)(LittleFS.totalBytes() / 1024));
 }
@@ -345,13 +352,14 @@ void storeStart() {
 // Saves the settings and the patterns once they have been left alone for 3 s and the synth has
 // been silent (and stopped) for 3 s, so the write never interrupts playing.
 void storeLoop() {
-  static uint32_t seenChanges = 0, seenSong = 0, lastChange = 0, lastSound = 0;
-  const uint32_t now = millis(), count = engine.changes(), song = engine.song.changes();
-  if (count != seenChanges || song != seenSong) { seenChanges = count; seenSong = song; lastChange = now; }
+  static uint32_t seenChanges = 0, seenSong = 0, seenMap = 0, lastChange = 0, lastSound = 0;
+  const uint32_t now = millis(), count = engine.changes(), song = engine.song.changes(), map = midimapChanges();
+  if (count != seenChanges || song != seenSong || map != seenMap) { seenChanges = count; seenSong = song; seenMap = map; lastChange = now; }
   if (!engine.quiet() || engine.playing()) lastSound = now;
   if (!mounted || now - lastChange <= 3000 || now - lastSound <= 3000) return;
   if (count != savedChanges) saveState();
   if (song != savedSong) saveSong();
+  if (map != savedMap && midimapSave()) savedMap = map;
 }
 
 bool storeSavePatch(int ch, const String &name) {

@@ -212,11 +212,13 @@ function transportToggle() {
   else transport(1, PAT, startTick);
 }
 $("play").onclick = transportToggle;
+learnable($("play"), 1, [0]);
 // Record (R): while it is on, Play counts in a bar with the metronome, then what is played (the keys
 // here, MIDI on the board, knob moves) goes into the pattern; in Song mode into a new pattern on the
 // playlist. The board does the recording (src/engine/rec.h).
 function recordToggle() { send(Uint8Array.of(MSG.RECORD, 0, play.rec & 1 ? 0 : 1)); }
 $("rec").onclick = recordToggle;
+learnable($("rec"), 1, [1]);
 // Pattern or Song: what Play plays. Opening the piano roll or the playlist picks the one that goes
 // with it (while stopped).
 function setSongMode(on) {
@@ -250,6 +252,7 @@ $("tempo").onchange = () => {
 $("tempo").addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") e.target.blur(); });
 widgets[ID.tempo].push({ch: 0, show: v => { if (document.activeElement !== $("tempo")) $("tempo").value = Math.round(realValue(tempoP, v)); }});
 refresh(0, ID.tempo);
+learnable($("tempo"), 0, [ID.tempo], 0, $("tempoBox"));
 
 for (const [name, t] of SNAPS) $("snap").add(new Option(name, t));
 $("snap").value = snap;

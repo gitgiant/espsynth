@@ -32,4 +32,3 @@ extern const ParamInfo PARAM_INFO[PARAM_COUNT];
 float paramClamp(int id, float value);   // a legal stored value (bad numbers become the default)
 float paramReal(int id, float value);    // stored value -> real units (seconds, Hz, ...)
 int paramByName(const char *name);       // -1 if unknown
-int paramByCc(int cc);                   // -1 if no parameter listens to this controller

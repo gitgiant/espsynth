@@ -13,7 +13,8 @@
 // LIN / EXP: the stored value is a 0..1 knob position; lo..hi is the real range it maps to.
 // ENUM:      the stored value is a whole number 0..hi; "unit" lists the choices, split by |.
 // SMOOTH parameters glide over about 10 ms when changed; STEP parameters jump.
-// midiCC is the MIDI controller number that moves it, or -1.
+// midiCC is the MIDI controller number that moves it by default, or -1 (the MIDI mappings start
+// from these: midimap.h; the user can change them).
 // "st" as the unit of a LIN parameter means whole steps (semitones).
 // "key" as the unit of a LIN parameter means a MIDI key (whole steps), shown as a note name.
 // Glide is the one knob whose position 0 means Off (the page says so) rather than its lowest time.

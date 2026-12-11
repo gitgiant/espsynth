@@ -35,8 +35,3 @@ int paramByName(const char *name) {
   for (int i = 0; i < PARAM_COUNT; i++) if (!strcmp(PARAM_INFO[i].name, name)) return i;
   return -1;
 }
-
-int paramByCc(int cc) {
-  for (int i = 0; i < PARAM_COUNT; i++) if (PARAM_INFO[i].cc == cc) return i;
-  return -1;
-}
