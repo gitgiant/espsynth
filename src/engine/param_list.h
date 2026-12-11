@@ -5,8 +5,9 @@
 //   P(id, "Label", "Group", default, CURVE, lo, hi, "unit", SMOOTH|STEP, midiCC)
 //
 // P: part of a channel's patch (each of the 8 channels has its own; saved in patch files).
-// M: a channel's mixer strip (each channel has its own; not part of a patch). The groups other
-//    than "Mixer" are the channel's insert effects.
+// M: a channel's mixer strip (each channel has its own). The groups other than "Mixer" are the
+//    channel's insert effects; those and the Echo and Reverb sends are saved in patch files too
+//    (inPatchFile in store.cpp), the strip's level, pan, mute and solo are not.
 // G: global, one value for the whole synth (shared effects and master).
 //
 // LIN / EXP: the stored value is a 0..1 knob position; lo..hi is the real range it maps to.

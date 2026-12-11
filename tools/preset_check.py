@@ -14,22 +14,27 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "tools" / "out"
 EXE = OUT / ("render.exe" if sys.platform == "win32" else "render")
 RATE = 44100
-DRUMS = {"Kick": 60, "Snare": 60, "Hat": 60}          # measured at the page's first key
-PITCHED_OFF = {"Bell", "Sync", "Chime"}                       # tuned, but the loudest partial is not the note
+DRUM_GROUP = "Drums & Perc"                    # measured at the page's first key, as a hit
+# Tuned, but the loudest partial is not the note (or the pitch moves on purpose).
+PITCHED_OFF = {"Bell", "Sync", "Chime", "Tubular", "Robot", "Riser", "Zap", "Wind", "Comb Drone", "Harmonics"}
 
 
 def presets():
     text = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
     body = re.search(r"const PRESETS = \{(.*?)\n\};", text, re.S).group(1)
     out = {}
-    for name, values in re.findall(r"(\w+):\s*\{(.*?)\}", body, re.S):
-        out[name] = {k: eval(v) for k, v in re.findall(r"(\w+):\s*([-\d./]+)", values)}
+    for name, values in re.findall(r'^\s*"?([\w ]+?)"?:\s*\{(.*?)\}', body, re.S | re.M):
+        group = re.search(r'group:\s*"([^"]*)"', values).group(1)
+        values = re.sub(r'"[^"]*"', '""', values)          # the hint's text is not settings
+        out[name] = (group, {k: eval(v) for k, v in re.findall(r"(\w+):\s*([-\d./]+)", values)})
     return out
 
 
 def render(path, note, hold, seconds, values):
-    args = [str(EXE), str(path), f"note={note}", f"hold={hold}", f"seconds={seconds}", "echoSend=0", "reverbSend=0"]
-    args += [f"{k}={v}" for k, v in values.items()]
+    # The preset's insert effects play; its sends are left out (the echo and reverb tails would
+    # hide how the sound itself ends).
+    args = [str(EXE), str(path), f"note={note}", f"hold={hold}", f"seconds={seconds}"]
+    args += [f"{k}={v}" for k, v in values.items()] + ["echoSend=0", "reverbSend=0"]
     r = subprocess.run(args, capture_output=True, text=True)
     if r.returncode:
         sys.exit(f"render failed: {r.stderr.strip()}")
@@ -57,12 +62,12 @@ def main():
     (OUT / "presets").mkdir(parents=True, exist_ok=True)
     names = set(re.findall(r"^[PMG]\(\s*(\w+)", (ROOT / "src/engine/param_list.h").read_text(), re.M))
     failed = []
-    print(f"{'preset':8} {'note':>4} {'peak':>7} {'held':>7} {'loudest':>9} {'bright':>8} {'rise':>7} {'tail':>7}")
-    for name, values in presets().items():
+    print(f"{'preset':11} {'note':>4} {'peak':>7} {'held':>7} {'loudest':>9} {'bright':>8} {'rise':>7} {'tail':>7}")
+    for name, (group, values) in presets().items():
         problems = [f"unknown parameter {k}" for k in values if k not in names]
         values = {k: v for k, v in values.items() if k in names}
-        drum = name in DRUMS
-        note = DRUMS.get(name, 60)
+        drum = group == DRUM_GROUP
+        note = 60
         hold, seconds = (0.1, 2.0) if drum else (1.5, 6.0)
         x = render(OUT / "presets" / f"{name}.wav", note, hold, seconds, values)
         n_hold = int(hold * RATE)
@@ -89,7 +94,7 @@ def main():
             harmonic = values.get("mode", 0) == 3 and abs(ratio - round(ratio)) < 0.03      # a wavetable's loudest harmonic can be any
             if abs(octaves - round(octaves)) > 0.035 and abs(ratio - 1.5) > 0.03 and not harmonic: problems.append(f"loudest partial {f:.0f} Hz is not the note ({want:.0f} Hz)")
         if drum and tail > 1.0: problems.append("drum rings over a second")
-        print(f"{name:8} {note:4d} {db(peak):6.1f}dB {db(held) if not drum else float('nan'):6.1f}dB {f:7.0f}Hz {bright:6.0f}Hz {rise * 1000:5.0f}ms {tail:6.2f}s"
+        print(f"{name:11} {note:4d} {db(peak):6.1f}dB {db(held) if not drum else float('nan'):6.1f}dB {f:7.0f}Hz {bright:6.0f}Hz {rise * 1000:5.0f}ms {tail:6.2f}s"
               + ("   <-- " + "; ".join(problems) if problems else ""))
         if problems:
             failed.append(name)

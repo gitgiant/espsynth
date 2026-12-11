@@ -57,6 +57,9 @@ input[type=range] { width:100%; accent-color:var(--accent); height:26px; }
 #midiLed { width:9px; height:9px; border-radius:50%; background:var(--line); }
 #midiLed.hit { background:var(--accent); }
 #midiStatus { color:var(--dim); }
+#presetList { flex:1 1 150px; min-width:0; max-width:260px; }
+#presetHint { color:var(--dim); font-size:12px; margin-left:62px; min-height:16px; }
+@media (max-width:560px) { #presetHint { margin-left:0; } }
 #midiHelp { display:none; color:var(--dim); font-size:12px; background:var(--panel); border:1px solid var(--line);
   border-radius:10px; padding:8px 10px; }
 #midiHelp code { color:var(--text); user-select:text; -webkit-user-select:text; }

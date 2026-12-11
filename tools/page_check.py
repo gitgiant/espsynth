@@ -516,12 +516,14 @@ async def drive(tab):
     await tab.js("selectChannel(7)")
     names = await tab.js("Object.keys(PRESETS)")
     for name in names:
-        await tab.js(f"presetButtons[{json.dumps(name)}].click()")
+        await tab.js(f"picker.value = {json.dumps('p:' + name)}; picker.dispatchEvent(new Event('change'))")
         wrong = await tab.js(f"""(() => {{ const want = PRESETS[{json.dumps(name)}], bad = [];
-          PARAMS.forEach((p, id) => {{ if (p.scope !== 'P') return; const v = p.name in want ? want[p.name] : p.def;
+          PATCH_IDS.forEach(id => {{ const p = PARAMS[id], v = p.name in want ? want[p.name] : p.def;
             if (Math.abs(state[7][id] - v) > 1e-6) bad.push(p.name); }});
-          for (const k in want) if (!(k in ID)) bad.push('unknown ' + k);
-          if (!presetButtons[{json.dumps(name)}].classList.contains('sel')) bad.push('button not lit');
+          for (const k in want) if (!(k in ID) && k !== 'group' && k !== 'hint') bad.push('unknown ' + k);
+          if (!PRESET_GROUPS.includes(want.group)) bad.push('no group');
+          if (picker.value !== {json.dumps('p:' + name)}) bad.push('not shown in the picker');
+          if ($('presetHint').textContent !== want.hint) bad.push('hint not shown');
           return bad.join(); }})()""")
         check(f"preset {name} sets the page", not wrong, wrong)
     # The Oscillators page shows the boxes of the patch's Mode and no others.
@@ -529,20 +531,20 @@ async def drive(tab):
     want = {"Pad": "Voice,Oscillator 1,Oscillator 2,Oscillator 3,Mix,Unison", "EPiano": "Voice,FM,Operator 1,Operator 2,Operator 3,Operator 4",
             "Sweep": "Voice,Wavetable,Oscillator 1,Oscillator 2,Oscillator 3,Mix,Unison", "Guitar": "Voice,Tuning,Pluck"}
     for name, boxes in want.items():
-        await tab.js(f"presetButtons[{json.dumps(name)}].click()")
+        await tab.js(f"pick({json.dumps('p:' + name)})")
         got = await tab.js("[...pageEls['Oscillators'].children].filter(f => !f.hidden).map(f => f.firstChild.textContent).join()")
         check(f"mode of {name}: its boxes show", got == boxes, got)
     rows = await tab.js("[...patchBoxes['Oscillator 1'].children].filter(r => r.dataset.param && !r.hidden).map(r => r.dataset.param).join()")
     check("a string's tuning box has octave, semitone and fine", rows == "o1Oct,o1Semi,o1Fine", rows)
     await tab.shot("wide_pluck")
-    await tab.js("presetButtons['Sweep'].click()")
+    await tab.js("pick('p:Sweep')")
     rows = await tab.js("[...patchBoxes['Oscillator 2'].children].filter(r => r.dataset.param && !r.hidden).map(r => r.dataset.param).join()")
     check("a wavetable oscillator has no wave, width or sync", rows == "o2Oct,o2Semi,o2Fine,o2Level", rows)
     await tab.shot("wide_wavetable")
-    await tab.js("presetButtons['EPiano'].click()")
+    await tab.js("pick('p:EPiano')")
     await tab.shot("wide_fm")
     # Out-of-range choices would show as an empty drop-down.
-    empty = await tab.js("[...document.querySelectorAll('main select')].filter(s => s.id !== 'patchList' && s.selectedIndex < 0).length")
+    empty = await tab.js("[...document.querySelectorAll('main select')].filter(s => s.selectedIndex < 0).length")
     check("no drop-down is left empty", empty == 0, f"{empty} empty")
     await tab.js("pageButtons['Modulation'].click()")
     await tab.js("""(() => { const row = document.querySelectorAll('.slot')[2], [src, dst, amt] = row.children;
@@ -551,8 +553,19 @@ async def drive(tab):
     await asyncio.sleep(0.5)
     text = await tab.js("document.querySelectorAll('.slot')[2].querySelector('output').textContent")
     check("matrix slot 3 shows its amount", text == "60%", text)
-    lit = await tab.js("Object.values(presetButtons).some(b => b.classList.contains('sel'))")
-    check("editing un-lights the preset button", not lit)
+    shown = await tab.js("picker.options[picker.selectedIndex].text")
+    check("editing marks the preset as edited", shown == "EPiano *", shown)
+    await tab.js("stepPicker(1); stepPicker(-1)")
+    shown = await tab.js("picker.options[picker.selectedIndex].text + '|' + edited(7)")
+    check("next then previous comes back to the preset, unedited", shown == "EPiano|false", shown)
+    await tab.js("selectChannel(6); selectChannel(7)")
+    shown = await tab.js("picker.value")
+    check("the channel remembers its preset", shown == "p:EPiano", shown)
+    await tab.js("pageButtons['Modulation'].click()")
+    await tab.js("""(() => { const row = document.querySelectorAll('.slot')[2], [src, dst, amt] = row.children;
+      src.value = 2; src.dispatchEvent(new Event('change')); dst.value = 5; dst.dispatchEvent(new Event('change'));
+      amt.value = 0.8; amt.dispatchEvent(new Event('input')); })()""")
+    await asyncio.sleep(0.5)
     await tab.call("Page.reload")
     await tab.wait("document.getElementById('meter')?.textContent.startsWith('CPU')")
     await asyncio.sleep(0.5)

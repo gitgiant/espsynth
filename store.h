@@ -1,7 +1,8 @@
 // Saving to the board's flash (LittleFS): patches, and the current settings of the whole
 // synth so that they survive a restart.
 //
-//   /patches/<name>.txt   one channel's patch: a line "name=value" per patch parameter
+//   /patches/<name>.txt   one channel's patch and its insert effects and sends: a line
+//                         "name=value" per parameter (not level, pan, mute or solo)
 //   /state.txt            every parameter of every channel that is not at its default,
 //                         written by itself a few seconds after the last change, once
 //                         nothing is sounding

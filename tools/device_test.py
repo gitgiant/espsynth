@@ -90,16 +90,17 @@ async def main():
 
     print("Patches")
     name = b"device test"
-    await a.send(setp(2, o1Wave=3, cutoff=0.22, filterType=1, fDecay=0.6, m8Dst=5, level=0.5))
+    await a.send(setp(2, o1Wave=3, cutoff=0.22, filterType=1, fDecay=0.6, m8Dst=5, level=0.5, drvOn=1, choMix=0.75))
     await a.send(bytes([0x10, 2]) + name)
     lst = (await recv_until(b, 0x82, 5))[1:].decode().split("\n")
     check("saving a patch puts it in everyone's list", "device test" in lst, str(lst))
-    await a.send(setp(2, o1Wave=0, cutoff=0.9, filterType=0, fDecay=0.1, m8Dst=0))
+    await a.send(setp(2, o1Wave=0, cutoff=0.9, filterType=0, fDecay=0.1, m8Dst=0, drvOn=0, choMix=0.5))
     await a.send(bytes([0x11, 6]) + name)                         # load it into channel 7
     st = await recv_until(b, 0x81, 5)
     s = state_of(st)
     check("loading it into channel 7 restores the patch", st[1] == 6 and (s["o1Wave"], s["cutoff"], s["filterType"], s["fDecay"], s["m8Dst"]) == (3, 0.22, 1, 0.6, 5), f"ch {st[1]}")
-    check("loading a patch leaves the mixer alone", s["level"] == before[6]["level"])
+    check("loading it brings its insert effects", (s["drvOn"], s["choMix"]) == (1, 0.75), str((s["drvOn"], s["choMix"])))
+    check("loading a patch leaves level, pan, mute and solo alone", all(s[k] == before[6][k] for k in ("level", "pan", "mute", "solo")))
     await drain(a)
     await a.send(bytes([0x11, 2]) + b"../state")
     n = await recv_until(a, 0x83, 3)

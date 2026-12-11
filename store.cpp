@@ -14,6 +14,14 @@ static String currentSong;          // the name of the song last saved or loaded
 
 static String patchPath(const String &name) { return String(PATCH_DIR) + "/" + name + ".txt"; }
 
+// A patch file holds the channel's patch and its insert effects and sends: every mixer parameter
+// but the strip's own level, pan, mute and solo (and the wheel). The page's presets set the same
+// ones (PATCH_IDS in web/app.js).
+static bool inPatchFile(int i) {
+  if (PARAM_INFO[i].scope == PS_PATCH) return true;
+  return PARAM_INFO[i].scope == PS_MIXER && i != P_level && i != P_pan && i != P_mute && i != P_solo && i != P_modWheel;
+}
+
 bool storeNameOk(const String &name) {
   if (name.length() < 1 || name.length() > 24 || name[0] == ' ' || name[name.length() - 1] == ' ') return false;
   for (char c : name) if (!isalnum((unsigned char)c) && c != ' ' && c != '-' && c != '_') return false;
@@ -57,8 +65,8 @@ static bool writeFile(const char *path, const char *tmpPath, const uint8_t *data
 }
 
 // Applies "name=value" lines to a channel. `scopes` is a bit per ParamScope that may be set.
-// "[n]" lines switch the channel (state file only).
-static void applyText(const String &text, int ch, uint8_t scopes, bool sections) {
+// "[n]" lines switch the channel (state file only). A patch file sets only what inPatchFile allows.
+static void applyText(const String &text, int ch, uint8_t scopes, bool sections, bool patchFile = false) {
   int at = 0;
   while (at < (int)text.length()) {
     int end = text.indexOf('\n', at);
@@ -77,6 +85,7 @@ static void applyText(const String &text, int ch, uint8_t scopes, bool sections)
     if (name == "detune" && (scopes & (1 << PS_PATCH))) { engine.setParam(ch, P_o2Fine, 0.5f + 0.3f * value); continue; }
     const int id = paramByName(name.c_str());
     if (id < 0 || !(scopes & (1 << PARAM_INFO[id].scope))) continue;
+    if (patchFile && !inPatchFile(id)) continue;
     engine.setParam(ch, id, value);
   }
 }
@@ -347,18 +356,26 @@ void storeLoop() {
 
 bool storeSavePatch(int ch, const String &name) {
   if (!storeNameOk(name)) return false;
-  String text = "synth patch 1\n";
+  String text = "synth patch 2\n";   // 2: with the insert effects and sends (1 had the patch only)
   appendParams(text, ch, PS_PATCH, false);
+  for (int i = 0; i < PARAM_COUNT; i++) {
+    if (PARAM_INFO[i].scope != PS_MIXER || !inPatchFile(i)) continue;
+    text += PARAM_INFO[i].name;
+    text += '=';
+    text += String(engine.getParam(ch, i), 5);
+    text += '\n';
+  }
   return writeFile(patchPath(name).c_str(), "/patch.tmp", text);
 }
 
 bool storeLoadPatch(int ch, const String &name) {
   String text;
   if (!storeNameOk(name) || !readFile(patchPath(name), text)) return false;
-  // Parameters the file does not mention (added after it was saved) go to their defaults.
+  // Parameters the file does not mention (added after it was saved, or the effects of a file from
+  // before patches had them) go to their defaults.
   for (int i = 0; i < PARAM_COUNT; i++)
-    if (PARAM_INFO[i].scope == PS_PATCH) engine.setParam(ch, i, PARAM_INFO[i].def);
-  applyText(text, ch, 1 << PS_PATCH, false);
+    if (inPatchFile(i)) engine.setParam(ch, i, PARAM_INFO[i].def);
+  applyText(text, ch, (1 << PS_PATCH) | (1 << PS_MIXER), false, true);
   return true;
 }
 
