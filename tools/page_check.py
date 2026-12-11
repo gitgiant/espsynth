@@ -546,15 +546,8 @@ async def drive(tab):
     # Out-of-range choices would show as an empty drop-down.
     empty = await tab.js("[...document.querySelectorAll('main select')].filter(s => s.selectedIndex < 0).length")
     check("no drop-down is left empty", empty == 0, f"{empty} empty")
-    await tab.js("pageButtons['Modulation'].click()")
-    await tab.js("""(() => { const row = document.querySelectorAll('.slot')[2], [src, dst, amt] = row.children;
-      src.value = 2; src.dispatchEvent(new Event('change')); dst.value = 5; dst.dispatchEvent(new Event('change'));
-      amt.value = 0.8; amt.dispatchEvent(new Event('input')); })()""")
-    await asyncio.sleep(0.5)
-    text = await tab.js("document.querySelectorAll('.slot')[2].querySelector('output').textContent")
-    check("matrix slot 3 shows its amount", text == "60%", text)
-    shown = await tab.js("picker.options[picker.selectedIndex].text")
-    check("editing marks the preset as edited", shown == "EPiano *", shown)
+    # The picker: previous / next, and each channel keeps what it was set from.
+    await tab.js("setParam(7, ID.cutoff, 0.2)")
     await tab.js("stepPicker(1); stepPicker(-1)")
     shown = await tab.js("picker.options[picker.selectedIndex].text + '|' + edited(7)")
     check("next then previous comes back to the preset, unedited", shown == "EPiano|false", shown)
@@ -566,6 +559,10 @@ async def drive(tab):
       src.value = 2; src.dispatchEvent(new Event('change')); dst.value = 5; dst.dispatchEvent(new Event('change'));
       amt.value = 0.8; amt.dispatchEvent(new Event('input')); })()""")
     await asyncio.sleep(0.5)
+    text = await tab.js("document.querySelectorAll('.slot')[2].querySelector('output').textContent")
+    check("matrix slot 3 shows its amount", text == "60%", text)
+    shown = await tab.js("picker.options[picker.selectedIndex].text")
+    check("editing marks the preset as edited", shown == "EPiano *", shown)
     await tab.call("Page.reload")
     await tab.wait("document.getElementById('meter')?.textContent.startsWith('CPU')")
     await asyncio.sleep(0.5)
