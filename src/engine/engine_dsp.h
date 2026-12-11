@@ -15,6 +15,21 @@
 static ENGINE_HOT_DATA const int COMB_LEN[8] = {1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617};
 static ENGINE_HOT_DATA const int AP_LEN[4] = {556, 441, 341, 225};
 
+// Reverb types, in the order of the Type choice (param_list.h). scale: delay line lengths against
+// Freeverb's; fbLo + fbRange: comb feedback at Size 0 and 100 %; dampMul: on the Damping knob;
+// dampLo: the least damping (Damping 0 %); apGain: the allpasses' (more is denser, plate-like); preMs: pre-delay; shimmer: octave-up feedback.
+struct RevType { float scale, fbLo, fbRange, dampLo, dampMul, apGain, preMs, shimmer; };
+enum { REV_HALL = 2, REV_TYPES = 7, REV_CLEAR_STEPS = 13 };
+static const RevType REV_TYPE[REV_TYPES] = {
+  {0.42f, 0.50f, 0.32f,  0,    1.20f, 0.50f,  0, 0},        // Small room
+  {0.68f, 0.60f, 0.32f,  0,    1.10f, 0.50f,  4, 0},        // Room
+  {1.00f, 0.70f, 0.28f,  0,    1.00f, 0.50f,  0, 0},        // Hall (the reverb before there were types)
+  {0.55f, 0.76f, 0.225f, 0,    0.35f, 0.65f,  0, 0},        // Plate: dense and bright
+  {1.80f, 0.82f, 0.155f, 0,    1.15f, 0.60f, 30, 0},        // Cathedral
+  {2.30f, 0.88f, 0.115f, 0,    0.55f, 0.60f, 60, 0},        // Space
+  {1.50f, 0.78f, 0.16f,  0.3f,  0.70f, 0.60f, 15, 0.06f},    // Shimmer
+};
+
 enum { SINE, TRIANGLE, SAW, PULSE };
 enum { LP12, LP24, BAND, HIGH, FILTER_OFF };
 enum : uint8_t { ATTACK, DECAY, RELEASE, CHOKE };   // CHOKE: fading out fast to make room

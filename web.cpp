@@ -11,6 +11,15 @@
 #include "samples.h"
 #include "midimap.h"
 
+// A buffer of type T (an array) in PSRAM, made on first use and kept: internal RAM is for Wi-Fi
+// (with too little free the board takes in WebSocket messages slowly). Use it as
+// `static auto &msg = psram<uint8_t[N]>();` so that sizeof(msg) still gives the array's size.
+template <typename T> static T &psram() {
+  void *p = heap_caps_calloc(1, sizeof(T), MALLOC_CAP_SPIRAM);
+  if (!p) p = calloc(1, sizeof(T));
+  return *(T *)p;
+}
+
 static WebServer http(80);
 static WebSocketsServer ws(81);
 static void sendAuto(int client, int index);
@@ -143,7 +152,7 @@ static void sendSongList(int client) {
 void webSendLists() { sendPatchList(-1); sendSongList(-1); }
 
 static void sendSampleList(int client) {
-  static uint8_t msg[5 + Engine::SAMPLE_SLOTS * 34];
+  static auto &msg = psram<uint8_t[5 + Engine::SAMPLE_SLOTS * 34]>();
   size_t n = samplesList(msg, sizeof(msg));
   if (client < 0) ws.broadcastBIN(msg, n); else ws.sendBIN(client, msg, n);
   n = tablesList(msg, sizeof(msg));
@@ -153,7 +162,7 @@ void webSendSampleList() { sendSampleList(-1); }
 
 // One pattern's notes, in parts of at most 200 (2 KB each), to one page or to all (client = -1).
 static void sendPattern(int client, int pattern) {
-  static uint8_t msg[5 + 200 * sizeof(SeqNote)];
+  static auto &msg = psram<uint8_t[5 + 200 * sizeof(SeqNote)]>();
   const Song::Buf &b = engine.song.get(pattern);
   int at = 0;
   do {
@@ -170,7 +179,7 @@ static void sendPattern(int client, int pattern) {
 
 // The playlist, in parts of at most 200 clips (2.4 KB each), to one page or to all (client = -1).
 static void sendPlaylist(int client) {
-  static uint8_t msg[4 + 200 * sizeof(Clip)];
+  static auto &msg = psram<uint8_t[4 + 200 * sizeof(Clip)]>();
   const Song::List &l = engine.song.list();
   int at = 0;
   do {
@@ -186,7 +195,7 @@ static void sendPlaylist(int client) {
 
 // One automation, to one page or to all but one (client = -1 - except).
 static void sendAuto(int client, int index) {
-  static uint8_t msg[6 + Song::MAX_POINTS * sizeof(AutoPoint)];
+  static auto &msg = psram<uint8_t[6 + Song::MAX_POINTS * sizeof(AutoPoint)]>();
   const Song::Auto &a = engine.song.getAuto(index);
   msg[0] = MSG_AUTO; msg[1] = index; msg[2] = a.ch; msg[3] = a.param;
   memcpy(msg + 4, &a.len, 2);
@@ -288,7 +297,7 @@ static void sendState(uint8_t client) {
 // A playlist edit: applied whole, then passed on. If the board refuses it (too many clips), every
 // page gets the playlist as it really is.
 static void onPlaylistEdit(uint8_t client, uint8_t *p, size_t len) {
-  static Song::ClipOp ops[(1500 - 2) / 13 + 1];
+  static auto &ops = psram<Song::ClipOp[(1500 - 2) / 13 + 1]>();
   const int max = sizeof(ops) / sizeof(ops[0]);
   int n = 0;
   bool ok = true;
@@ -305,7 +314,7 @@ static void onPlaylistEdit(uint8_t client, uint8_t *p, size_t len) {
 // A pattern edit: applied in parts of up to 128 changes, then passed on to the other pages as it came.
 // If the board refuses one (the pattern is full), every page gets the pattern as it really is.
 static void onSeqEdit(uint8_t client, uint8_t *p, size_t len) {
-  static Song::Op ops[128];
+  static auto &ops = psram<Song::Op[128]>();
   const int pattern = p[1];
   if (pattern >= Song::PATTERNS) return;
   bool ok = true;
@@ -559,7 +568,8 @@ static void sendScope() {
   if (scopeClient < 0) return;
   const int16_t *samples = engine.scopeTake();
   if (!samples) return;
-  static uint8_t msg[3 + 2 * Engine::SCOPE_LEN] = {MSG_SCOPE_DATA};
+  static auto &msg = psram<uint8_t[3 + 2 * Engine::SCOPE_LEN]>();
+  msg[0] = MSG_SCOPE_DATA;
   const uint16_t rate = AUDIO_SAMPLE_RATE / 10;
   memcpy(msg + 1, &rate, 2);
   memcpy(msg + 3, samples, 2 * Engine::SCOPE_LEN);

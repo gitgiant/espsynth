@@ -175,6 +175,7 @@ G(echoTime,     "Time",      "Echo",     0.45f, EXP,  0.06f, 0.74f, "s",        
 G(echoFeedback, "Feedback",  "Echo",     0.35f, LIN,  0,     100,   "%",                        SMOOTH, -1)
 G(reverbSize,   "Size",      "Reverb",   0.6f,  LIN,  0,     100,   "%",                        SMOOTH, -1)
 G(reverbDamp,   "Damping",   "Reverb",   0.5f,  LIN,  0,     100,   "%",                        SMOOTH, -1)
+G(reverbType,   "Type",      "Reverb",   2,     ENUM, 0,     6,     "Small room|Room|Hall|Plate|Cathedral|Space|Shimmer", STEP, -1)
 G(volume,       "Volume",    "Master",   0.6f,  LIN,  0,     100,   "%",                        SMOOTH, -1)
 G(cpuLimit,     "CPU limit", "Master",   0.6667f, LIN, 40,   100,   "%",                        SMOOTH, -1)
 G(output,       "Output",    "Master",   2,     ENUM, 0,     2,     "Speaker|Headphones|Both",   STEP,   -1)

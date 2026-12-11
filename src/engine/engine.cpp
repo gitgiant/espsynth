@@ -14,8 +14,16 @@ void Engine::init(float sampleRate, void (*wait)()) {
   song.init(wait);
   for (int ch = 0; ch < NUM_CHANNELS; ch++) { monoN[ch] = 0; lastPitch[ch] = -1; }
 
-  // Wave tables. The saw tables are built by adding sine harmonics; combBuf is free to use
-  // as working space here because it is cleared just below.
+  // The reverb's delay lines, in PSRAM. combBuf[0] is also working space for the saw tables just
+  // below: it is cleared after them.
+  if (!combBuf[0]) {
+    for (auto &b : combBuf) b = (float *)engineBigAlloc(COMB_MAX * sizeof(float));
+    for (auto &b : apBuf) b = (float *)engineBigAlloc(AP_MAX * sizeof(float));
+    preBuf = (float *)engineBigAlloc(PRE_MAX * sizeof(float));
+    shimBuf = (float *)engineBigAlloc(SHIM_LEN * sizeof(float));
+  }
+
+  // Wave tables. The saw tables are built by adding sine harmonics.
   for (int i = 0; i <= TAB; i++) sineTab[i] = (int16_t)lrintf(sinf(2.0f * (float)M_PI * i / TAB) * TAB_AMP);
   float *acc = combBuf[0];
   for (int t = 0; t < SAW_TABLES; t++) {
@@ -38,8 +46,14 @@ void Engine::init(float sampleRate, void (*wait)()) {
 
   if (!echoBuf) echoBuf = (int16_t *)engineBigAlloc(DELAY_MAX * sizeof(int16_t));
   memset(echoBuf, 0, DELAY_MAX * sizeof(int16_t));
-  memset(combBuf, 0, sizeof(combBuf));
-  memset(apBuf, 0, sizeof(apBuf));
+  for (auto b : combBuf) memset(b, 0, COMB_MAX * sizeof(float));
+  for (auto b : apBuf) memset(b, 0, AP_MAX * sizeof(float));
+  memset(preBuf, 0, PRE_MAX * sizeof(float));
+  memset(shimBuf, 0, SHIM_LEN * sizeof(float));
+  prePos = shimPos = shimPhase = 0;
+  shimHpIn = shimHpOut = shimLp = shimLp2 = 0;
+  revType = -1;
+  revClear = 0;
   memset(combStore, 0, sizeof(combStore));
   memset(combPos, 0, sizeof(combPos));
   memset(apPos, 0, sizeof(apPos));
@@ -533,8 +547,19 @@ void Engine::updateGlobal() {
   g.echoLen = (int)(paramReal(P_echoTime, p[P_echoTime]) * sr);
   if (g.echoLen >= DELAY_MAX) g.echoLen = DELAY_MAX - 1;
   g.echoFb = p[P_echoFeedback] * 0.85f;
-  g.revFb = 0.7f + p[P_reverbSize] * 0.28f;
-  g.revDamp = p[P_reverbDamp] * 0.4f;
+  int type = (int)p[P_reverbType];
+  if (type < 0 || type >= REV_TYPES) type = REV_HALL;
+  if (type != revType) setReverbType(type);
+  const RevType &t = REV_TYPE[type];
+  g.revFb = t.fbLo + p[P_reverbSize] * t.fbRange;
+  g.revDamp = (t.dampLo + p[P_reverbDamp] * (1.0f - t.dampLo)) * 0.4f * t.dampMul;
+  // Longer, denser rooms ring louder; trim each type to about Hall's level at the default size.
+  const float fbDef = t.fbLo + 0.6f * t.fbRange, hallDef = 0.7f + 0.6f * 0.28f;
+  g.revOut = sqrtf((1.0f - fbDef * fbDef) / (1.0f - hallDef * hallDef));
+  g.revAp = t.apGain;
+  g.revPre = (int)(t.preMs * 0.001f * sr);
+  if (g.revPre >= PRE_MAX) g.revPre = PRE_MAX - 1;
+  g.revShimmer = t.shimmer;
   g.vol = p[P_volume] * p[P_volume] * 1.4f;
   g.cpuLimit = paramReal(P_cpuLimit, p[P_cpuLimit]) * 0.01f;
   // Tempo in hundredths of a beat per minute exactly, so that 120 is 120 and not 119.99992.
@@ -547,16 +572,94 @@ void Engine::updateGlobal() {
   }
 }
 
-// Reverb for one block, in place: 8 parallel damped combs into 4 allpasses in a row.
-// It works through one delay line at a time (every line is longer than a block), which
-// keeps that line's position and state in registers.
+// A new reverb type: set its delay line lengths and clear the lines, a few a block (clearing
+// them all at once in PSRAM would take longer than a block). The reverb is silent until done.
+void Engine::setReverbType(int type) {
+  const bool first = revType < 0;
+  revType = type;
+  const float scale = REV_TYPE[type].scale;
+  for (int c = 0; c < 8; c++) {
+    combLen[c] = (int)(COMB_LEN[c] * scale);
+    if (combLen[c] > COMB_MAX) combLen[c] = COMB_MAX;
+    if (combPos[c] >= combLen[c]) combPos[c] = 0;
+  }
+  for (int c = 0; c < 4; c++) {
+    apLen[c] = (int)(AP_LEN[c] * scale);
+    if (apLen[c] > AP_MAX) apLen[c] = AP_MAX;
+    if (apPos[c] >= apLen[c]) apPos[c] = 0;
+  }
+  if (!first) revClear = REV_CLEAR_STEPS;      // init cleared everything already
+}
+
+// Reverb for one block, in place: an optional pre-delay, 8 parallel damped combs into 4 allpasses
+// in a row (Freeverb's design), their lengths scaled by the type. Shimmer feeds the output back in
+// an octave up. It works through one delay line at a time (every line is longer than a block),
+// which keeps that line's position and state in registers.
 ENGINE_HOT void Engine::reverbBlock(float *x) {
+  if (revClear > 0) {                          // just changed type: clear one more piece, stay silent
+    const int step = REV_CLEAR_STEPS - revClear--;
+    if (step < 8) memset(combBuf[step], 0, COMB_MAX * sizeof(float));
+    else if (step < 12) memset(apBuf[step - 8], 0, AP_MAX * sizeof(float));
+    else {
+      memset(preBuf, 0, PRE_MAX * sizeof(float));
+      memset(shimBuf, 0, SHIM_LEN * sizeof(float));
+      for (float &v : combStore) v = 0;
+      shimHpIn = shimHpOut = shimLp = shimLp2 = 0;
+    }
+    for (int i = 0; i < BLOCK; i++) x[i] = 0;
+    return;
+  }
+
+  // Shimmer: two grains read the output back at double speed (an octave up), each faded in and
+  // out with a Hann window, half a grain apart so the windows add to 1. A high-pass keeps low
+  // rumble from piling up, and a soft clip keeps the loop from running away.
+  // The reverb is loud against what it is fed (it has no input pad) and louder the longer it rings,
+  // so the shimmer's feedback is small and shrinks as Size grows. Measured with tools/render.cpp:
+  // it must die away at every Size and Damping (the Shimmer type keeps some damping for this).
+  const float shim = g.revShimmer * sqrtf(1.0f - g.revFb) / g.revOut;
+  if (shim > 0) {
+    int ph = shimPhase;
+    for (int i = 0; i < BLOCK; i++) {
+      float y = 0;
+      for (int k = 0; k < 2; k++) {
+        int p = ph + k * (SHIM_GRAIN / 2);
+        if (p >= SHIM_GRAIN) p -= SHIM_GRAIN;
+        // This grain's delay shrinks a sample per sample, so it reads at double speed. At least a
+        // block behind, so it never reads what this block has not written yet.
+        int r = shimPos + i - BLOCK - (SHIM_GRAIN - p);
+        if (r < 0) r += SHIM_LEN;
+        const float w = sineTab[p * (TAB / 2) / SHIM_GRAIN] * (1.0f / TAB_AMP);   // sin(pi p / grain)
+        y += shimBuf[r] * w * w;
+      }
+      if (++ph >= SHIM_GRAIN) ph = 0;
+      const float hp = 0.995f * (shimHpOut + y - shimHpIn);   // a high-pass, about 35 Hz
+      shimHpIn = y;
+      shimHpOut = hp;
+      const float fbk = hp * shim;
+      x[i] += fbk / (1.0f + fabsf(fbk));
+    }
+    shimPhase = ph;
+  }
+
+  const int pre = g.revPre;
+  if (pre > 0) {
+    int pos = prePos;
+    for (int i = 0; i < BLOCK; i++) {
+      int r = pos - pre;
+      if (r < 0) r += PRE_MAX;
+      preBuf[pos] = x[i];
+      x[i] = preBuf[r];
+      if (++pos >= PRE_MAX) pos = 0;
+    }
+    prePos = pos;
+  }
+
   float acc[BLOCK];
   for (int i = 0; i < BLOCK; i++) acc[i] = 0;
   const float damp = g.revDamp, keep = 1.0f - g.revDamp, fb = g.revFb;
   for (int c = 0; c < 8; c++) {
     float *buf = combBuf[c];
-    const int len = COMB_LEN[c];
+    const int len = combLen[c];
     int pos = combPos[c];
     float store = combStore[c];
     for (int i = 0; i < BLOCK; i++) {
@@ -569,17 +672,32 @@ ENGINE_HOT void Engine::reverbBlock(float *x) {
     combPos[c] = pos;
     combStore[c] = store;
   }
+  const float apg = g.revAp;
   for (int c = 0; c < 4; c++) {
     float *buf = apBuf[c];
-    const int len = AP_LEN[c];
+    const int len = apLen[c];
     int pos = apPos[c];
     for (int i = 0; i < BLOCK; i++) {
       const float delayed = buf[pos], in = acc[i];
-      buf[pos] = in + delayed * 0.5f;
+      buf[pos] = in + delayed * apg;
       acc[i] = delayed - in;
       if (++pos >= len) pos = 0;
     }
     apPos[c] = pos;
   }
-  for (int i = 0; i < BLOCK; i++) x[i] = acc[i];
+  const float out = g.revOut;
+  for (int i = 0; i < BLOCK; i++) x[i] = acc[i] * out;
+  if (shim > 0) {
+    int pos = shimPos;
+    for (int i = 0; i < BLOCK; i++) {
+      // Low-passed (two poles at about 4 kHz) before it is shifted: an octave up from higher would
+      // fold back below Nyquist and could feed itself for ever. This way each pass climbs an
+      // octave until the filter takes it away.
+      shimLp += (x[i] - shimLp) * 0.43f;
+      shimLp2 += (shimLp - shimLp2) * 0.43f;
+      shimBuf[pos] = shimLp2;
+      if (++pos >= SHIM_LEN) pos = 0;
+    }
+    shimPos = pos;
+  }
 }
