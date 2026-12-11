@@ -7,3 +7,4 @@ page_gz.h
 tools/out/
 __pycache__/
 *.pyc
+.codegraph-wsl/
