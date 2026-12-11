@@ -50,7 +50,7 @@ void keepWifiUp() {
   }
   if (!downSince) downSince = millis();
   if (millis() - downSince > 30000) startBackupNetwork();
-  if (millis() - lastTry > 10000) {
+  if (millis() - lastTry > 20000) {   // longer than the driver's own handshake timeout (10 s), so its reason gets logged
     lastTry = millis();
     WiFi.disconnect();
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
@@ -69,19 +69,32 @@ void setup() {
   WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
     Serial.printf("\nWi-Fi disconnected, reason %d\n", info.wifi_sta_disconnected.reason);
   }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t) { Serial.print("\nWi-Fi joined, waiting for an address"); },
+               ARDUINO_EVENT_WIFI_STA_CONNECTED);
   WiFi.mode(WIFI_STA);
   WiFi.setHostname("synth");
   Serial.print("Connecting to Wi-Fi");
-  // Some routers reject the first attempt or two ("auth expired"), so retry for about 30 s.
-  for (int attempt = 0; attempt < 3 && WiFi.status() != WL_CONNECTED; attempt++) {
+  // Some routers reject the first attempt or two ("auth expired"), so retry for about 30 s. Each try
+  // outlasts the driver's handshake timeout (10 s), so a refused key logs reason 204/15, not 8 (our leave).
+  for (int attempt = 0; attempt < 2 && WiFi.status() != WL_CONNECTED; attempt++) {
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-    for (int i = 0; i < 40 && WiFi.status() != WL_CONNECTED; i++) { delay(250); Serial.print('.'); }
+    for (int i = 0; i < 60 && WiFi.status() != WL_CONNECTED; i++) { delay(250); Serial.print('.'); }
     if (WiFi.status() != WL_CONNECTED) WiFi.disconnect();
   }
   if (WiFi.status() == WL_CONNECTED) {
     WiFi.setSleep(false);  // Wi-Fi power saving adds 100+ ms of lag to key presses
     Serial.printf("\nOpen http://synth.local or http://%s\n", WiFi.localIP().toString().c_str());
   } else {
+    // Say what the board can hear, so a missing or weak home network shows up in the log.
+    const int n = WiFi.scanNetworks();
+    bool seen = false;
+    for (int i = 0; i < n; i++) {
+      if (WiFi.SSID(i) != WIFI_SSID) continue;
+      seen = true;
+      Serial.printf("\nHome network seen: channel %d, signal %d dBm (below -80 is too weak)", WiFi.channel(i), WiFi.RSSI(i));
+    }
+    if (!seen) Serial.printf("\nHome network not seen. %d other networks were.", n);
+    WiFi.scanDelete();
     startBackupNetwork();
   }
   MDNS.begin("synth");

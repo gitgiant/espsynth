@@ -1,6 +1,7 @@
 #include "audio.h"
 #include <Arduino.h>
 #include <driver/i2s_std.h>
+#include <driver/gpio.h>
 
 // Two outputs, each on its own I2S unit, so that either can be silenced (the amp has no SD pin):
 //   line out (PCM5102A DAC, SCK to GND):  BCK -> GPIO 5, LCK -> GPIO 6, DIN -> GPIO 7
@@ -8,6 +9,10 @@
 // The global parameter Output picks which of them plays.
 struct Pins { int bclk, ws, dout; };
 static const Pins PINS_LINE = {5, 6, 7}, PINS_SPEAKER = {9, 10, 11};
+// The DAC's XSMT (soft mute) pin: low = muted. It is held low until the audio has run for a moment
+// (no pop at power-on) and whenever the line out is faded out, so the DAC is quiet, not just fed zeros.
+static const gpio_num_t PIN_LINE_UNMUTE = GPIO_NUM_12;
+static const int UNMUTE_AFTER = AUDIO_SAMPLE_RATE / 10 / 64;   // buffers (about 0.1 s) of running before the DAC unmutes
 static const int SR = AUDIO_SAMPLE_RATE;
 static const int FRAMES = 64;   // frames per I2S write (two engine blocks)
 
@@ -82,14 +87,20 @@ static void toOutput(const int16_t *in, int16_t *out, int &now, bool on) {
 static void audioTask(void *) {
   static int16_t out[FRAMES * 2], line[FRAMES * 2], speaker[FRAMES * 2];
   int sinceMeter = 0;
-  int lineNow = FRAMES, speakerNow = FRAMES;
+  int lineNow = 0, speakerNow = FRAMES;   // the line out fades in once the DAC is unmuted
+  int warmup = UNMUTE_AFTER;
+  bool unmuted = false;
   for (;;) {
     clockNote();
     engine.render(out, FRAMES);
     // Silent mode: what was rendered is thrown away here, after the engine's snapshot and
     // meters have seen it.
     const int which = (int)engine.getParam(0, P_output);   // 0 Speaker, 1 Headphones (the DAC), 2 Both
-    toOutput(out, line, lineNow, !silent && which != 0);
+    const bool lineOn = !silent && which != 0 && warmup == 0;
+    if (warmup) warmup--;
+    if (lineOn && !unmuted) { gpio_set_level(PIN_LINE_UNMUTE, 1); unmuted = true; }   // unmute, then fade in
+    toOutput(out, line, lineNow, lineOn);
+    if (!lineOn && unmuted && lineNow == 0) { gpio_set_level(PIN_LINE_UNMUTE, 0); unmuted = false; }   // faded out: mute
     toOutput(out, speaker, speakerNow, !silent && which != 1);
     size_t written;
     i2s_channel_write(txLine, line, sizeof(line), &written, portMAX_DELAY);
@@ -131,6 +142,9 @@ static i2s_chan_handle_t startOutput(decltype(i2s_chan_config_t::id) port, const
 }
 
 void audioStart() {
+  gpio_reset_pin(PIN_LINE_UNMUTE);
+  gpio_set_direction(PIN_LINE_UNMUTE, GPIO_MODE_OUTPUT);
+  gpio_set_level(PIN_LINE_UNMUTE, 0);
   const uint32_t t0 = millis();
   engine.init(SR, [] { vTaskDelay(1); });   // the wait: a pattern edit waiting for the audio task
   Serial.printf("Engine ready in %u ms (most of it is working out the wavetables)\n", (unsigned)(millis() - t0));

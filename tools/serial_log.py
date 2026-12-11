@@ -3,10 +3,10 @@ plays the start-up chime). Start it just before a Wi-Fi flash to catch the whole
 
     python tools/serial_log.py 400 tools/out/boot.log     (seconds to listen, file to write)
 
-Needs: pip install pyserial. The port is COM11.
+Needs: pip install pyserial. The port is COM10.
 """
 import serial, sys, time
-s = serial.Serial(); s.port = "COM11"; s.baudrate = 115200; s.dtr = False; s.rts = False; s.timeout = 0.5
+s = serial.Serial(); s.port = "COM10"; s.baudrate = 115200; s.dtr = False; s.rts = False; s.timeout = 0.5
 s.open()
 end = time.time() + float(sys.argv[1])
 with open(sys.argv[2], "wb") as f:
