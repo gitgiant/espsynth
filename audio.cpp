@@ -20,6 +20,7 @@ static const int SR = AUDIO_SAMPLE_RATE;
 static const int FRAMES = 64;   // frames per I2S write (two engine blocks)
 
 Engine engine;
+static volatile uint16_t outPeak;   // loudest sample since audioPeak() last read it
 
 static i2s_chan_handle_t txLine, txSpeaker;
 static QueueHandle_t meterQueue;
@@ -96,6 +97,9 @@ static void audioTask(void *) {
   for (;;) {
     clockNote();
     engine.render(out, FRAMES);
+    int peak = outPeak;
+    for (int i = 0; i < FRAMES * 2; i++) peak = max(peak, abs((int)out[i]));
+    outPeak = (uint16_t)min(peak, 32767);
     // Silent mode: what was rendered is thrown away here, after the engine's snapshot and
     // meters have seen it.
     const int which = (int)engine.getParam(0, P_output);   // 0 Speaker, 1 Headphones (the DAC), 2 Both
@@ -168,6 +172,7 @@ void audioStart() {
   xTaskCreatePinnedToCore(audioTask, "audio", 8192, nullptr, configMAX_PRIORITIES - 2, nullptr, 1);
 }
 
+uint16_t audioPeak() { const uint16_t p = outPeak; outPeak = 0; return p; }
 bool audioMeter(Meter &m) { return xQueueReceive(meterQueue, &m, 0) == pdTRUE; }
 void audioSilent(bool on) { silent = on; }
 void audioMute(bool mute) { engine.setMuted(mute); }

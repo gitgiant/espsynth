@@ -26,6 +26,7 @@
 #include "store.h"
 #include "samples.h"
 #include "web.h"
+#include "led.h"
 #include "secrets.h"
 
 // Backup network while home Wi-Fi is down; home Wi-Fi keeps retrying in loop().
@@ -120,5 +121,6 @@ void loop() {
   midiLoop();
   keepWifiUp();
   webLoop();
+  ledLoop();
   delay(1);
 }

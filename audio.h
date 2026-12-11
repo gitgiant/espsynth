@@ -11,6 +11,7 @@ struct Meter {
 };
 
 void audioStart();
+uint16_t audioPeak();         // loudest sample (0..32767) rendered since the last call
 bool audioMeter(Meter &m);     // true when a new reading is ready (about 10 a second)
 // Silence at the amp only: the engine renders as usual, so snapshots, meters and the CPU
 // figures are the same as when it is heard. For tests that should not make a sound.
