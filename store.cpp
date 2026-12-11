@@ -22,10 +22,12 @@ bool storeNameOk(const String &name) {
 
 // Adds a channel's "name=value" lines. With changedOnly, values still at their default are
 // left out (the settings file: 8 channels of 80 parameters would be 11 KB otherwise).
-static void appendParams(String &text, int ch, ParamScope scope, bool changedOnly) {
+// forSong leaves out what belongs to this board rather than to a song (Output).
+static void appendParams(String &text, int ch, ParamScope scope, bool changedOnly, bool forSong = false) {
   for (int i = 0; i < PARAM_COUNT; i++) {
     if (PARAM_INFO[i].scope != scope) continue;
     if (i == P_modWheel) continue;   // where the wheel was left is not a setting
+    if (forSong && i == P_output) continue;
     if (changedOnly && engine.getParam(ch, i) == PARAM_INFO[i].def) continue;
     text += PARAM_INFO[i].name;
     text += '=';
@@ -90,9 +92,9 @@ static bool readFile(const String &path, String &text) {
 
 // The settings of the whole synth as text: global "name=value" lines, then "[n]" and each channel's
 // patch and mixer lines. Values at their default are left out.
-static String settingsText() {
+static String settingsText(bool forSong = false) {
   String text = "synth settings 1\n";
-  appendParams(text, 0, PS_GLOBAL, true);
+  appendParams(text, 0, PS_GLOBAL, true, forSong);
   for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) {
     text += "[" + String(ch + 1) + "]\n";
     appendParams(text, ch, PS_PATCH, true);
@@ -144,7 +146,7 @@ static void songBytes(std::vector<uint8_t> &data, bool settings) {
     data.insert(data.end(), (const uint8_t *)a.pts, (const uint8_t *)(a.pts + a.count));
   }
   if (!settings) return;
-  const String text = settingsText();
+  const String text = settingsText(true);
   const uint32_t n = text.length();
   data.insert(data.end(), (const uint8_t *)&n, (const uint8_t *)&n + 4);
   data.insert(data.end(), (const uint8_t *)text.c_str(), (const uint8_t *)text.c_str() + n);
@@ -234,10 +236,12 @@ static bool songParse(const uint8_t *data, size_t len, bool apply, SongInfo &inf
     if (!r.get(&n, 4) || r.at + n > len) return false;
     info.settings = true;
     if (apply) {
+      const float output = engine.getParam(0, P_output);   // a song does not choose the speaker
       for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++)
         for (int i = 0; i < PARAM_COUNT; i++)
           if (PARAM_INFO[i].scope != PS_GLOBAL || ch == 0) engine.setParam(ch, i, PARAM_INFO[i].def);
       applyText(String((const char *)data + r.at, n), 0, 0xFF, true);
+      engine.setParam(0, P_output, output);
     }
   }
   return true;

@@ -1,5 +1,5 @@
 # Board settings for arduino-cli. USBMode=default is TinyUSB, needed for USB MIDI.
 # PartitionScheme only sets the 3 MB firmware size limit; the real layout is partitions.csv.
 default_fqbn: esp32:esp32:esp32s3:USBMode=default,PSRAM=opi,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB
-default_port: COM11
+default_port: COM10
 default_protocol: serial

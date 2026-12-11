@@ -17,6 +17,7 @@ async def sequencer_checks(a, b, before):
     # Start from an empty pattern 16, one bar long.
     await a.send(seq_edit(PAT, deletes=[(n[0], n[2], n[3]) for n in was_notes]))
     await a.send(bytes([0x21, PAT, 1]))
+    await asyncio.sleep(0.3)   # their echoes to b can take over 100 ms on Wi-Fi; drain only waits 20 ms for each
     await drain(b)
     # Four quarter notes, A4 C5 E5 A5.
     four = [(i * TPQ, TPQ - 8, ch, k) for i, k in enumerate((69, 72, 76, 81))]

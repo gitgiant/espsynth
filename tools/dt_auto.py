@@ -109,6 +109,7 @@ async def automation_checks(a, b, before):
     await a.send(auto_msg(AUTO, 0, ID["cutoff"], BAR, []))
     await a.send(setp(0, tempo=before[0]["tempo"]))
     await a.send(setp(ch, **before[ch]))
+    await asyncio.sleep(0.3)   # let the board take them before a new page looks (Wi-Fi can lag 100+ ms)
     mute, clips = await new_page_playlist()
     check("the playlist and automation are put back", sorted(clips) == sorted(clips_was) and mute == mute_was
           and await new_page_auto(AUTO, 1.0) is None, f"{len(clips)} clips")

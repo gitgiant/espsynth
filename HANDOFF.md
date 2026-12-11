@@ -1,6 +1,6 @@
 # ESP32 web synth (esp32synth): Handoff
 
-_Last updated 2026-12-10 (phase 4d done and checked on the board)_
+_Last updated 2026-12-10 (two outputs: speaker and headphones, on the board; moved to a new PC)_
 
 A web-controlled synth on an ESP32-S3, on its way to an 8-channel groovebox (`PLAN.md`). This folder (`C:\Users\giant\Desktop\esp32synth`) is its own git repository on `main` with no remote; commit straight to main. It was split out of `Desktop\esp32` on 2026-12-09 (that folder is now only the voice assistant; the synth's earlier history came along). `secrets.h` is ignored and must stay out.
 
@@ -16,6 +16,10 @@ The user handed over ownership of the synth on 2026-12-09: make the technical de
 ## Start here (next session)
 
 ### Where things stand
+**Two outputs (2026-12-10), on the board.** A PCM5102A DAC for headphones is on GPIO 5/6/7 and the speaker amp moved to GPIO 9/10/11 (its own I2S unit, because the amp board has no SD pin). The Master box has **Output: Speaker / Headphones / Both** (not in songs, not automatable). See PLAN "Two outputs". `device_test.py` passes (175). Two of its checks were racing Wi-Fi lag on this PC (an echo arriving after `drain`'s 20 ms gap); they now wait 0.3 s first. Not yet tried by ear: ask the user.
+
+**New PC (2026-12-10):** the repo is cloned from GitHub (`gitgiant/espsynth`) into `C:\Users\giant\Desktop\esp32\esp32synth` (the folder must be named after `esp32synth.ino`). The board's CH343 port here is **COM10** (`sketch.yaml`). arduino-cli is in `C:\Program Files\Arduino CLI`, not on WSL's PATH: build with `powershell.exe -NoProfile -Command '$env:Path = "C:\Program Files\Arduino CLI;" + $env:Path; python tools\build.py usb'`. zig is not installed here yet (`engine_check.py` and `render` need it).
+
 **Phase 4d (seeing more) is done and on the board** (protocol still 11; firmware changed: note flag 2 = muted, not played). Mute tool button (click / drag; Alt + M, Alt + Shift + M; a Muted tick in the note box), ghosts in their channel's colour (each channel button has its colour stripe; double right-click a ghost to go to its channel, as FL), Scale root / scale / Lock in the roll bar (shading; Lock puts new, painted, dragged notes and chord keys on the scale), note names on wide notes, wider velocity brightness. Choices: PLAN "Choices made in 4d". Checks: `engine_check.py notes` (2 new), `tools/pc_roll4d.py` (29, `page_check.py 192.168.0.89 --only 4d`); full `page_check.py` (222 ok) and `device_test.py` (178) pass. `tools/out/pat1.py` puts the board back on pattern 1 (a failed `--only` run once left it on 16).
 
 **Phase 4c (editing the roll) is done and on the board** (page only, protocol still 11). Shift + drag on a note clones it; Shift + drag on empty space, or the Paint tool (B), paints a note per grid step; the Slice tool (C) cuts notes along a dragged line or at a click; new notes take the last touched note's length and velocity; double-click a note for a typed properties box; a Chord list stamps chords; Humanize in the Tools panel. Choices: PLAN "Choices made in 4c". Checks: `tools/pc_roll4c.py` (23, in `page_check.py`; `page_check.py 192.168.0.89 --only 4c` runs just them). Full `page_check.py` (193) and `device_test.py` pass. Learned: a test section that ends the run must wait about a second after its clean-up, or the page closes before its last messages reach the board (an `--only` run once left notes and a 2-bar length in pattern 16; `tools/out/pat16.py` lists the patterns' notes, `tools/out/pat16len.py` puts pattern 16 back to 1 bar).
@@ -79,13 +83,13 @@ The playhead goes to the pages 10 times a second while playing and once a second
 - A test script that is killed can leave WebSocket slots taken for about 10 s (5 slots in total).
 
 ## Reference
-A second S3 (MAC c4:9e:7e:14:ae:b0, CH343 port = COM11, 16 MB flash, 8 MB octal PSRAM, both confirmed on the board), with a MAX98357A amp (BCLK -> GPIO 5, LRC -> GPIO 6, DIN -> GPIO 7, power from 3V3, GND). It runs this folder's sketch (Arduino, `esp32synth.ino`): 8 channels sharing up to 24 voices, rendered on both cores; each channel's patch has a Mode (Analog: 3 oscillators plus sub, noise, ring, sync, unison; FM: 4 operators; Pluck: a string; Wavetable: 16 morphing tables) into a filter per voice, 2 LFOs and a mod matrix, a mixer with insert effects (drive, EQ, compressor, chorus), shared echo and reverb, and patches saved on the board. It's played from a web page at **http://synth.local** (192.168.0.89) and over MIDI.
+A second S3 (MAC c4:9e:7e:14:ae:b0, CH343 port = COM10 on the new PC (COM11 on the old one), 16 MB flash, 8 MB octal PSRAM, both confirmed on the board), with a MAX98357A amp (no SD pin; BCLK -> GPIO 9, LRC -> GPIO 10, DIN -> GPIO 11, power from 3V3, GND) and a PCM5102A DAC for headphones (BCK -> GPIO 5, LCK -> GPIO 6, DIN -> GPIO 7, SCK -> GND, VIN 5V). It runs this folder's sketch (Arduino, `esp32synth.ino`): 8 channels sharing up to 24 voices, rendered on both cores; each channel's patch has a Mode (Analog: 3 oscillators plus sub, noise, ring, sync, unison; FM: 4 operators; Pluck: a string; Wavetable: 16 morphing tables) into a filter per voice, 2 LFOs and a mod matrix, a mixer with insert effects (drive, EQ, compressor, chorus), shared echo and reverb, and patches saved on the board. It's played from a web page at **http://synth.local** (192.168.0.89) and over MIDI.
 
 **Where it is going:** `PLAN.md` (an 8-channel groovebox). Phases 0, 1 and 2 are built, and 3a (the playlist), 3b (automation clips), 3c (songs as files, MIDI files) and 3d (samples, Sampler mode, imported wavetables): phase 3 is done.
 
 **Build and flash** (from this folder, with the PC's Python, not WSL's):
 ```
-python tools/build.py usb        # compile + flash over COM11
+python tools/build.py usb        # compile + flash over COM10 (sketch.yaml)
 python tools/build.py ota        # compile + flash over Wi-Fi (http://synth.local/update, password in secrets.h)
 python tools/device_test.py      # check a running board: page, sync, patches, sound, CPU (silent; --loud to hear it)
 ```

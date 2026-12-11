@@ -312,6 +312,11 @@ Sound checks that pass on the board: Drive at 100% gives odd harmonics only (3rd
 - **Scale:** root and scale lists plus Lock in the roll bar, kept in the browser (localStorage), not in the song. Rows outside the scale darker, root rows lighter (in place of the black-key shading). Lock: a new note, a painted note and the grabbed note of a drag go to the nearest key in the scale (the lower if two are as near); the rest of a dragged group keeps its intervals; chord stamps put each chord key on the scale (so Major on D in A minor gives D F A).
 - **Names** on notes at least 24 px wide and 10 px tall. **Brightness from velocity** was already there; its range is now wider (alpha 0.3 to 1).
 
+## Two outputs: speaker and headphones (2026-12-10)
+- The MAX98357A amp board in use has no SD pin, so the ESP cannot switch it off. Each output gets its own I2S unit instead: the PCM5102A DAC (headphones / line out) on I2S 0, GPIO 5/6/7, and the amp on I2S 1, GPIO 9/10/11. One audio task writes the same block to both; each has its own 1.5 ms fade, so switching does not click. Only the DAC's driver counts late buffers (both are written by the same task).
+- A global parameter **Output** (Master box): Speaker / Headphones / Both, default Both. It is saved in `/state.txt` like Volume but not in songs (a song does not choose the speaker; loading one keeps it), and it cannot be automated.
+- Headphone detection: not wired. The DAC module's jack may have a switch pin; if so, GPIO 8 could read it and add an Auto choice.
+
 ## Risks to watch
 - **CPU:** FM or wavetable with unison 4, plus 8 insert chains, can exceed both cores. Handled in 1d: voices are counted against a budget and, past the CPU limit, stolen by the clock. Insert effects are skipped while their channel is silent. If the phase 0 figure is poor, drop to 32 kHz before cutting features (about 38% more headroom; the small speaker will not show the difference).
 - **Core 0 also runs Wi-Fi.** Handled by the shared voice list above.

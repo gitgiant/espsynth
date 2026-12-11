@@ -2,14 +2,18 @@
 #include <Arduino.h>
 #include <driver/i2s_std.h>
 
-// Wiring (MAX98357A): BCLK -> GPIO 5, LRC -> GPIO 6, DIN -> GPIO 7.
-static const int PIN_BCLK = 5, PIN_LRC = 6, PIN_DIN = 7;
+// Two outputs, each on its own I2S unit, so that either can be silenced (the amp has no SD pin):
+//   line out (PCM5102A DAC, SCK to GND):  BCK -> GPIO 5, LCK -> GPIO 6, DIN -> GPIO 7
+//   speaker (MAX98357A amp):              BCLK -> GPIO 9, LRC -> GPIO 10, DIN -> GPIO 11
+// The global parameter Output picks which of them plays.
+struct Pins { int bclk, ws, dout; };
+static const Pins PINS_LINE = {5, 6, 7}, PINS_SPEAKER = {9, 10, 11};
 static const int SR = AUDIO_SAMPLE_RATE;
 static const int FRAMES = 64;   // frames per I2S write (two engine blocks)
 
 Engine engine;
 
-static i2s_chan_handle_t tx;
+static i2s_chan_handle_t txLine, txSpeaker;
 static QueueHandle_t meterQueue;
 static volatile uint32_t dropouts = 0;
 static volatile bool silent = false;
@@ -59,28 +63,37 @@ static void helperLoop(void *) {
 }
 static void IRAM_ATTR wakeHelper(void *) { xTaskNotifyGive(helperTask); }
 
+// Fades a copy of the rendered sound towards on (FRAMES) or off (0) over one buffer (1.5 ms), so
+// switching an output or Silent mode does not click. `now` is how much of it is let through.
+static void toOutput(const int16_t *in, int16_t *out, int &now, bool on) {
+  const int target = on ? FRAMES : 0;
+  if (now == target) {
+    if (now) memcpy(out, in, FRAMES * 4); else memset(out, 0, FRAMES * 4);
+    return;
+  }
+  const int step = target > now ? 1 : -1;
+  for (int i = 0; i < FRAMES; i++) {
+    now += step;
+    out[2 * i] = (int16_t)((int32_t)in[2 * i] * now / FRAMES);
+    out[2 * i + 1] = (int16_t)((int32_t)in[2 * i + 1] * now / FRAMES);
+  }
+}
+
 static void audioTask(void *) {
-  static int16_t out[FRAMES * 2];
+  static int16_t out[FRAMES * 2], line[FRAMES * 2], speaker[FRAMES * 2];
   int sinceMeter = 0;
-  int ampNow = FRAMES;   // how much of the sound reaches the amp, 0..FRAMES (see audioSilent)
+  int lineNow = FRAMES, speakerNow = FRAMES;
   for (;;) {
     clockNote();
     engine.render(out, FRAMES);
     // Silent mode: what was rendered is thrown away here, after the engine's snapshot and
-    // meters have seen it. Going in and out takes one buffer (1.5 ms), so there is no click.
-    const int ampTarget = silent ? 0 : FRAMES;
-    if (ampNow != ampTarget) {
-      const int step = ampTarget > ampNow ? 1 : -1;
-      for (int i = 0; i < FRAMES; i++) {
-        ampNow += step;
-        out[2 * i] = (int16_t)((int32_t)out[2 * i] * ampNow / FRAMES);
-        out[2 * i + 1] = (int16_t)((int32_t)out[2 * i + 1] * ampNow / FRAMES);
-      }
-    } else if (!ampNow) {
-      memset(out, 0, sizeof(out));
-    }
+    // meters have seen it.
+    const int which = (int)engine.getParam(0, P_output);   // 0 Speaker, 1 Headphones (the DAC), 2 Both
+    toOutput(out, line, lineNow, !silent && which != 0);
+    toOutput(out, speaker, speakerNow, !silent && which != 1);
     size_t written;
-    i2s_channel_write(tx, out, sizeof(out), &written, portMAX_DELAY);
+    i2s_channel_write(txLine, line, sizeof(line), &written, portMAX_DELAY);
+    i2s_channel_write(txSpeaker, speaker, sizeof(speaker), &written, portMAX_DELAY);
     if ((sinceMeter += FRAMES) >= SR / 10) {
       sinceMeter = 0;
       Meter m{engine.takeStats(), dropouts};
@@ -89,15 +102,12 @@ static void audioTask(void *) {
   }
 }
 
-void audioStart() {
-  const uint32_t t0 = millis();
-  engine.init(SR, [] { vTaskDelay(1); });   // the wait: a pattern edit waiting for the audio task
-  Serial.printf("Engine ready in %u ms (most of it is working out the wavetables)\n", (unsigned)(millis() - t0));
-  meterQueue = xQueueCreate(1, sizeof(Meter));
-
-  // The IDF driver is used directly with small DMA buffers (about 12 ms);
-  // the Arduino ESP_I2S wrapper's fixed buffers add about 45 ms of lag.
-  i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+// One I2S output: small DMA buffers (about 12 ms; the Arduino ESP_I2S wrapper's fixed buffers
+// add about 45 ms of lag), 16-bit stereo. Only the line out counts late buffers: both are
+// written by the same task, so they are late together.
+static i2s_chan_handle_t startOutput(decltype(i2s_chan_config_t::id) port, const Pins &pins, bool countLate) {
+  i2s_chan_handle_t tx;
+  i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(port, I2S_ROLE_MASTER);
   chan.dma_desc_num = 4;
   chan.dma_frame_num = 128;
   chan.auto_clear = true;
@@ -106,16 +116,30 @@ void audioStart() {
     .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG((uint32_t)SR),
     .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
     .gpio_cfg = {
-      .mclk = I2S_GPIO_UNUSED, .bclk = (gpio_num_t)PIN_BCLK, .ws = (gpio_num_t)PIN_LRC,
-      .dout = (gpio_num_t)PIN_DIN, .din = I2S_GPIO_UNUSED,
+      .mclk = I2S_GPIO_UNUSED, .bclk = (gpio_num_t)pins.bclk, .ws = (gpio_num_t)pins.ws,
+      .dout = (gpio_num_t)pins.dout, .din = I2S_GPIO_UNUSED,
       .invert_flags = { .mclk_inv = false, .bclk_inv = false, .ws_inv = false },
     },
   };
   i2s_channel_init_std_mode(tx, &std);
-  i2s_event_callbacks_t callbacks = {};
-  callbacks.on_send_q_ovf = onLate;
-  i2s_channel_register_event_callback(tx, &callbacks, nullptr);
-  i2s_channel_enable(tx);
+  if (countLate) {
+    i2s_event_callbacks_t callbacks = {};
+    callbacks.on_send_q_ovf = onLate;
+    i2s_channel_register_event_callback(tx, &callbacks, nullptr);
+  }
+  return tx;
+}
+
+void audioStart() {
+  const uint32_t t0 = millis();
+  engine.init(SR, [] { vTaskDelay(1); });   // the wait: a pattern edit waiting for the audio task
+  Serial.printf("Engine ready in %u ms (most of it is working out the wavetables)\n", (unsigned)(millis() - t0));
+  meterQueue = xQueueCreate(1, sizeof(Meter));
+
+  txLine = startOutput(I2S_NUM_0, PINS_LINE, true);
+  txSpeaker = startOutput(I2S_NUM_1, PINS_SPEAKER, false);
+  i2s_channel_enable(txLine);
+  i2s_channel_enable(txSpeaker);
   xTaskCreatePinnedToCore(helperLoop, "audio2", 4096, nullptr, configMAX_PRIORITIES - 1, &helperTask, 0);
   engine.setHelper(wakeHelper, nullptr);
   engine.setGovernor(true);

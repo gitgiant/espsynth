@@ -198,7 +198,7 @@ for (let ch = 0; ch < CHANNELS; ch++) $("autoCh").add(new Option(`Channel ${ch +
 {
   let group = null;
   PARAMS.forEach((p, i) => {
-    if (p.name === "tempo" || p.name === "cpuLimit" || p.name === "modWheel") return;   // not worth automating (or would fight the transport)
+    if (p.name === "tempo" || p.name === "cpuLimit" || p.name === "modWheel" || p.name === "output") return;   // not worth automating (or would fight the transport)
     if (!group || group.label !== p.group) { group = document.createElement("optgroup"); group.label = p.group; $("autoParam").append(group); }
     group.append(new Option(p.label, i));
   });
