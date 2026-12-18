@@ -4,17 +4,18 @@
 #include <driver/gpio.h>
 
 // Two outputs, each on its own I2S unit, so that either can be silenced (the amp has no SD pin):
-//   line out (PCM5102A DAC, SCK to GND):  BCK -> GPIO 5, LCK -> GPIO 6, DIN -> GPIO 7
-//   speaker (MAX98357A amp):              BCLK -> GPIO 9, LRC -> GPIO 10, DIN -> GPIO 11
+//   line out (PCM5102A DAC, SCK to GND):  BCK -> GPIO 15, LCK -> GPIO 16, DIN -> GPIO 17
+//   speaker (MAX98357A amp):              BCLK -> GPIO 41, LRC -> GPIO 40, DIN -> GPIO 39
+// Neither uses GPIO 1-10: those are the analog inputs that work with Wi-Fi on, kept for the knobs (knobs.cpp).
 // The global parameter Output picks which of them plays.
 struct Pins { int bclk, ws, dout; };
-static const Pins PINS_LINE = {5, 6, 7}, PINS_SPEAKER = {9, 10, 11};
+static const Pins PINS_LINE = {15, 16, 17}, PINS_SPEAKER = {41, 40, 39};
 // The DAC's XSMT (soft mute) pin: low = muted. It is held low until the audio has run for a moment
 // (no pop at power-on) and whenever the line out is faded out, so the DAC is quiet, not just fed zeros.
 static const gpio_num_t PIN_LINE_UNMUTE = GPIO_NUM_12;
 // The DAC's other setup pins, held low by the ESP instead of wired to GND:
-// FLT -> GPIO 13 (normal-latency filter), DEMP -> GPIO 14 (de-emphasis off), FMT -> GPIO 15 (I2S format).
-static const gpio_num_t PINS_LINE_LOW[] = {GPIO_NUM_13, GPIO_NUM_14, GPIO_NUM_15};
+// FLT -> GPIO 13 (normal-latency filter), DEMP -> GPIO 14 (de-emphasis off), FMT -> GPIO 21 (I2S format).
+static const gpio_num_t PINS_LINE_LOW[] = {GPIO_NUM_13, GPIO_NUM_14, GPIO_NUM_21};
 static const int UNMUTE_AFTER = AUDIO_SAMPLE_RATE / 10 / 64;   // buffers (about 0.1 s) of running before the DAC unmutes
 static const int SR = AUDIO_SAMPLE_RATE;
 static const int FRAMES = 64;   // frames per I2S write (two engine blocks)

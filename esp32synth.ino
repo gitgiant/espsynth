@@ -13,7 +13,7 @@
 //   python tools/build.py ota      over Wi-Fi
 // Board settings are in sketch.yaml: TinyUSB (for USB MIDI), OPI PSRAM, 16 MB flash.
 //
-// Wiring (MAX98357A): BCLK -> GPIO 5, LRC -> GPIO 6, DIN -> GPIO 7, VIN -> 3V3 or 5V, GND -> GND
+// Wiring: the DAC and amp pins are at the top of audio.cpp, the knobs in knobs.cpp.
 //
 // Wi-Fi credentials live in secrets.h (see secrets.example.h), which is private.
 // If Wi-Fi fails, the board starts its own network "ESP32-Synth" (password synth1234);
@@ -22,6 +22,7 @@
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include "audio.h"
+#include "knobs.h"
 #include "midi.h"
 #include "store.h"
 #include "samples.h"
@@ -67,6 +68,7 @@ void setup() {
   Serial.begin(115200);
   audioStart();
   midiStart();
+  knobsStart();
   Serial.printf("\nESP32 Synth. PSRAM: %u KB, flash: %u MB\n",
                 (unsigned)(ESP.getPsramSize() / 1024), (unsigned)(ESP.getFlashChipSize() >> 20));
   storeStart();   // loads the saved settings
@@ -119,6 +121,7 @@ void setup() {
 
 void loop() {
   midiLoop();
+  knobsLoop();
   keepWifiUp();
   webLoop();
   ledLoop();
