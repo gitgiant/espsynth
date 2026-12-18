@@ -46,7 +46,7 @@ class Engine {
   void setMuted(bool on) { muted.store(on, std::memory_order_relaxed); }   // fades the output out/in over 3 ms
   bool quiet() const { return isQuiet.load(std::memory_order_relaxed); }   // no voices and no effect tails
 
-  // A second thread that helps with the voices (on the board: a task on the other core).
+  // A second thread that helps with the voices and does the reverb (on the board: a task on the other core).
   // `wake` is called from the audio thread when there is work, and must make the second thread
   // call helperWork() soon; it may be late or not come at all, the audio thread then does the
   // work itself. Without setHelper everything runs on the audio thread.
@@ -145,9 +145,9 @@ class Engine {
     float cpu;        // share of real time spent rendering, 0..1, averaged since the last call
     float peak;       // the slowest single block, same scale
     float perVoice;   // average cost of one sounding voice, same scale
-    float effects;    // everything that is not voices (inserts, mixer, echo, reverb, limiter)
+    float effects;    // the audio thread's time outside voices (inserts, mixer, echo, limiter; the reverb when the second thread did not take it)
     float inserts;    // the insert effects' part of `effects`
-    float second;     // work done by the second thread, same scale (cpu is the audio thread alone)
+    float second;     // work done by the second thread (voices and the reverb), same scale (cpu is the audio thread alone)
     float helperShare;   // the second thread's part of the voice work, 0..1
     uint8_t voices;   // voices sounding now
     uint8_t level[NUM_CHANNELS];   // each channel's loudest moment after its fader, 0..255
@@ -387,7 +387,24 @@ class Engine {
   uint32_t chanLfoPhase[NUM_CHANNELS][2];
   float chanLfo[NUM_CHANNELS][2], chanLfoHeld[NUM_CHANNELS][2];
   uint32_t rng = 12345;
-  float echoIn[BLOCK], revIn[BLOCK];
+  float echoIn[BLOCK];
+  // The reverb runs one block behind the mixer, so that the second thread can work on it while
+  // this one renders voices: revIn takes this block's sends, revWork holds the last block's,
+  // which the reverb turns into its output in place. (Its pre-delay is a block shorter to make
+  // up for it; a type without pre-delay comes 0.7 ms later, which a reverb does not show.)
+  // revJob: 0 nothing to do, 1 waiting to be taken, 2 taken, 3 done. Whichever thread takes it
+  // first does it (reverbJob); the audio thread takes it itself if the helper has not come.
+  float revBuf[2][BLOCK] = {};
+  float *revIn = revBuf[0], *revWork = revBuf[1];
+  std::atomic<int> revJob{0};
+  uint32_t revHelpTicks = 0;                   // written by the helper when it did the reverb; read once it is done
+  float revPeak = 0;                           // the reverb's loudest output sample of the block
+  // The reverb sleeps (costs nothing) once nothing was sent to it and its output stayed silent
+  // for REV_SLEEP blocks: longer than anything takes to come through its delay lines.
+  static const int REV_SLEEP = 600;
+  int revQuiet = 0;
+  bool revFed = false;                         // something was sent to the reverb in the block just mixed
+  bool reverbJob(bool helper);
 
   static const int DELAY_MAX = 36000;          // 0.75 s at 48 kHz
   int16_t *echoBuf = nullptr;                  // allocated in init (see engineBigAlloc)
@@ -411,6 +428,7 @@ class Engine {
 
   // Meter accumulators (audio thread only).
   uint32_t ticksTotal = 0, ticksVoices = 0, ticksPeak = 0, blocks = 0, voiceBlocks = 0;
+  uint32_t ticksHelpFx = 0;                    // the reverb, when the helper did it
   uint32_t ticksWork = 0, ticksHelper = 0, ticksInserts = 0;   // voice work on both threads; the helper's part; inserts
   uint8_t voicesNow = 0;
   float chanPeak[NUM_CHANNELS];

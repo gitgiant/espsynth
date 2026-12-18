@@ -16,6 +16,8 @@ The user handed over ownership of the synth on 2026-12-09: make the technical de
 ## Start here (next session)
 
 ### Where things stand
+**Reverb on the second core (2026-12-17): flashed over Wi-Fi and on the board.** The user asked to use the second core more (audio core 50%, second 5%). The reverb, most of "mixer and effects", is now a job the helper takes while the audio core renders voices; it runs one block late for that, and sleeps when silent. Audio core with Space reverb: idle 4.4% (was about 14%), 18 voices 34% + 21% on the second core, 0 dropouts in 60 s. `engine_check.py` passes (153); `device_test.py` not run. PLAN.md "Reverb on the second core". This PC has no zig: the PC checks ran in WSL (`g++`, a Python venv with numpy; `python tools/engine_check.py` there builds `tools/out/render`).
+
 **The board in use (2026-12-17) is a new ESP32-S3**: MAC 68:9d:d2:c3:1c:4c, CH343 port **COM12** (`sketch.yaml`, `tools/serial_log.py`), 16 MB flash, 8 MB PSRAM; it came with a factory LED demo. It joins home Wi-Fi (http://192.168.0.217, `synth.local`), after some seconds of "Wi-Fi disconnected, reason 2" at boot. The old board (c4:9e:7e:14:ae:b0, COM10), which the router has refused since 2026-12-11, is set aside. The new board's flash holds the 12 piano songs and "Backup 2026-12-11" again (`tools/out/song_batch.py` with `tools/out/jobs_newboard.json`; every count equals its MIDI file) but no saved patches and only the MIDI mappings made today.
 
 **Wiring now** (the pin labels on the board follow the DevKitC-1 layout):
@@ -102,7 +104,7 @@ The playhead goes to the pages 10 times a second while playing and once a second
 2. Phase 4 is done. Next: whatever the user picks (PLAN.md has no phase 5 yet; ask).
 3. Possible: notes that start part-way into a block (today up to 0.7 ms early; see PLAN "Choices made in 2a").
 4. Small things: the serial log after a pattern save (`/song.bin`: size and write time); the 229% block in the 1c soak; the 5 dropouts seen once in 1d.
-5. Possible savings, if CPU gets tight: the inserts cost 3.9% a channel with all four on, all on the audio core (the chorus and EQ could move to the helper); a voice's ramps could be skipped when start and end are equal (1b note).
+5. Possible savings, if CPU gets tight: the inserts cost 3.9% a channel with all four on, all on the audio core (they could become jobs either core takes, as the reverb did on 2026-12-17); a voice's ramps could be skipped when start and end are equal (1b note).
 
 **Known gaps**
 - 3d: songs do not carry their samples or tables (a `.sng` names slots by number). Tables cannot be downloaded. A table replaced while it plays may click. Uploading a sound fades the audio out while flash is written (about 0.5 s for a 1 s file; longer files longer). Room for samples is about 68 s at 44.1 kHz (PSRAM). The sample upload in the page has not been tried in a real browser file dialog (the page check stands in for it).

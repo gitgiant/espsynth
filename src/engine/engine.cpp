@@ -557,7 +557,10 @@ void Engine::updateGlobal() {
   const float fbDef = t.fbLo + 0.6f * t.fbRange, hallDef = 0.7f + 0.6f * 0.28f;
   g.revOut = sqrtf((1.0f - fbDef * fbDef) / (1.0f - hallDef * hallDef));
   g.revAp = t.apGain;
-  g.revPre = (int)(t.preMs * 0.001f * sr);
+  // The reverb already runs a block late (see revWork): that much comes off the pre-delay.
+  // (The shimmer's way back in passes through the pre-delay too, so its loop is 0.7 ms shorter.)
+  g.revPre = (int)(t.preMs * 0.001f * sr) - BLOCK;
+  if (g.revPre < 0) g.revPre = 0;
   if (g.revPre >= PRE_MAX) g.revPre = PRE_MAX - 1;
   g.revShimmer = t.shimmer;
   g.vol = p[P_volume] * p[P_volume] * 1.4f;
@@ -607,6 +610,7 @@ ENGINE_HOT void Engine::reverbBlock(float *x) {
       shimHpIn = shimHpOut = shimLp = shimLp2 = 0;
     }
     for (int i = 0; i < BLOCK; i++) x[i] = 0;
+    revPeak = 0;
     return;
   }
 
@@ -686,7 +690,14 @@ ENGINE_HOT void Engine::reverbBlock(float *x) {
     apPos[c] = pos;
   }
   const float out = g.revOut;
-  for (int i = 0; i < BLOCK; i++) x[i] = acc[i] * out;
+  float top = 0;
+  for (int i = 0; i < BLOCK; i++) {
+    const float y = acc[i] * out;
+    x[i] = y;
+    const float mag = fabsf(y);
+    if (mag > top) top = mag;
+  }
+  revPeak = top;
   if (shim > 0) {
     int pos = shimPos;
     for (int i = 0; i < BLOCK; i++) {

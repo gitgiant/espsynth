@@ -203,6 +203,27 @@ Sound checks that pass on the board: Drive at 100% gives odd harmonics only (3rd
 - Protocol 4: `MSG_METER` ends with the inserts' cost and the second core's work.
 - The Sync preset got a plain saw underneath (oscillator 3 at 70%): with oscillator 1 silent it peaked at -27 dB, under the preset check's floor, once the renderer let the knobs settle before the note.
 
+## Reverb on the second core (2026-12-17)
+The user saw the audio core at 50% with the second core at 5%. Measured on the board while a song played (Space reverb, about 5 voices): audio core 26%, second core 7%, and 15 of the 26 were "mixer and effects", nearly all of it the reverb, which only the audio core could do. The voices were already shared about evenly.
+
+- **The reverb is a job that either core takes** (`reverbJob`, `revJob` in `engine.h`). The helper does it first when it is woken, then joins the voices; the audio core leaves it until just before the final mix and does it itself if the helper has not come.
+- **For that the reverb runs one block (0.7 ms) behind the mixer**: it works on the last block's sends (`revWork`) while this block's voices are rendered. The pre-delay is a block shorter to make up for it, so Room, Cathedral, Space sound exactly as before (bit-identical on the PC); Small room, Hall and Plate, which have no pre-delay, come 0.7 ms later; Shimmer's feedback loop is 0.7 ms shorter (not bit-identical, same character and decay). It is one block late on one thread too, so one and two threads still give the same sound.
+- **The reverb sleeps** when nothing was sent to it and its output stayed under 1e-6 for 600 blocks (0.44 s, longer than its delay lines): it then costs nothing on either core. A note after a sleep sounds as the first did (checked on the PC against the old engine).
+- The helper is woken for the reverb only while voices sound (with none, the audio core would reach the reverb first anyway).
+- Meter: "second core" now includes the reverb when the helper did it; "mixer and effects" is the audio core's own time outside voices.
+
+Measured on the board (Space reverb, the patches as they were, silent, `tools/out/load_now.py`, not in git):
+
+| What | Audio core | Second core | Mixer and effects (audio core) |
+|---|---|---|---|
+| Idle, reverb asleep | 4.4% | 0 | 4.4% (before: about 14% with the reverb always running) |
+| Idle, reverb tail ringing | 10.8% | 0 | 10.8% |
+| 1 voice | 11.8% | 6.1% | 8.8% |
+| 12 voices | 27.4% | 14.5% | 8.7% |
+| 18 voices, held 60 s | 34.1% (worst block 46%) | 20.6% | 8.8%, 0 dropouts |
+
+Not done: the insert effects still run on the audio core only (3.9% a channel with all four on); they could become jobs the same way. `OSC_BUDGET` is unchanged, though the audio core now has more room.
+
 ## Measurements (phase 2a, 2026-12-09)
 `python tools/device_test.py <ip> --seq-soak 600` repeats the board figures; `python tools/engine_check.py sequencer` the PC ones.
 

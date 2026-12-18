@@ -156,8 +156,23 @@ ENGINE_HOT void Engine::workVoices(float (*bufs)[BLOCK], uint32_t &usedMask, uin
   }
 }
 
-// The second audio thread, each time it is woken. If it comes late it finds nothing to do.
-ENGINE_HOT void Engine::helperWork() { workVoices(helpBuf, helpUsed, helpTicks, helpCount); }
+// The block's reverb, if no thread has taken it yet. False when there was nothing to take.
+ENGINE_HOT bool Engine::reverbJob(bool helper) {
+  int waiting = 1;
+  if (!revJob.compare_exchange_strong(waiting, 2, std::memory_order_acq_rel)) return false;
+  const uint32_t t0 = engineTicks();
+  reverbBlock(revWork);
+  if (helper) revHelpTicks = engineTicks() - t0;
+  revJob.store(3, std::memory_order_release);
+  return true;
+}
+
+// The second audio thread, each time it is woken: the reverb first (the audio thread leaves
+// it until last), then voices. If it comes late it finds nothing to do.
+ENGINE_HOT void Engine::helperWork() {
+  reverbJob(true);
+  workVoices(helpBuf, helpUsed, helpTicks, helpCount);
+}
 
 void Engine::releaseNote(int ch, int note) {
   for (auto &v : voices) {
@@ -251,11 +266,21 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   uint32_t used = 0;       // channels with something in their buffer
   uint32_t mainTicks = 0, mainCount = 0;
   const uint32_t tv = engineTicks();
+  // The reverb of the last block's sends goes out as a job too, unless it is asleep.
+  { float *const t = revIn; revIn = revWork; revWork = t; }
+  if (revFed || revClear > 0) revQuiet = 0;
+  const bool revOn = revQuiet < REV_SLEEP;
+  revHelpTicks = 0;
   if (sounding) {
     helpUsed = 0;
     jobsDone.store(0, std::memory_order_relaxed);
     jobsLeft.store(sounding, std::memory_order_release);
-    if (wakeHelper && sounding >= 2 && load >= HELPER_FROM) wakeHelper(wakeArg);
+  }
+  revJob.store(revOn ? 1 : 0, std::memory_order_release);
+  // The helper is woken for the reverb only while there are voices for this thread to render
+  // meanwhile: with none it would get to the reverb first anyway, or stand waiting for it.
+  if (wakeHelper && sounding && (revOn || (sounding >= 2 && load >= HELPER_FROM))) wakeHelper(wakeArg);
+  if (sounding) {
     workVoices(chanBuf, used, mainTicks, mainCount);
     while (jobsDone.load(std::memory_order_acquire) != sounding) {}
     for (int ch = 0; helpUsed >> ch; ch++) {
@@ -295,13 +320,15 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   memset(left, 0, sizeof(float) * BLOCK);
   memset(right, 0, sizeof(float) * BLOCK);
   memset(echoIn, 0, sizeof(echoIn));
-  memset(revIn, 0, sizeof(revIn));
+  memset(revIn, 0, sizeof(float) * BLOCK);
+  revFed = false;
   for (int ch = 0; ch < NUM_CHANNELS; ch++) {
     const ChanCoefs &c = cc[ch];
     MixGains &m = mix[ch];
     if (used & (1u << ch)) {
       const float *cb = chanBuf[ch];
       float gl = m.l, gr = m.r, ge = m.echo, gv = m.rev, peak = 0;
+      if (gv != 0 || c.revSend != 0) revFed = true;
       const float dl = (c.gainL - gl) * (1.0f / BLOCK), dr = (c.gainR - gr) * (1.0f / BLOCK);
       const float de = (c.echoSend - ge) * (1.0f / BLOCK), dv = (c.revSend - gv) * (1.0f / BLOCK);
       for (int i = 0; i < BLOCK; i++) {
@@ -325,13 +352,17 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   if (muteNow < muteTarget) muteNow += 0.25f;
   else if (muteNow > muteTarget) muteNow -= 0.25f;
   const float dvol = (g.vol * muteNow - volNow) * (1.0f / BLOCK);
-  reverbBlock(revIn);
-  if (clickAmp > 1e-4f) {                      // the metronome, into the master (revIn holds the reverb's output now)
+  if (revOn) {                                 // the reverb: wait for the helper if it took it, else do it here
+    if (!reverbJob(false)) while (revJob.load(std::memory_order_acquire) != 3) {}
+    revQuiet = revPeak > 1e-6f ? 0 : revQuiet + 1;
+    ticksHelpFx += revHelpTicks;
+  }
+  if (clickAmp > 1e-4f) {                      // the metronome, into the master (revWork holds the reverb's output now)
     for (int i = 0; i < BLOCK; i++) {
       const float y = clickK * clickY1 - clickY2;
       clickY2 = clickY1;
       clickY1 = y;
-      revIn[i] += y * clickAmp;
+      revWork[i] += y * clickAmp;
       clickAmp *= clickDecay;
     }
   }
@@ -346,7 +377,7 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
     if (keep > 1.0f) keep = 1.0f; else if (keep < -1.0f) keep = -1.0f;
     echoBuf[echoPos] = (int16_t)(keep * 32767.0f);
     if (++echoPos >= DELAY_MAX) echoPos = 0;
-    const float wet = echo + revIn[i];
+    const float wet = echo + revWork[i];
     volNow += dvol;
     const float l = (left[i] + wet) * volNow, r = (right[i] + wet) * volNow;
     left[i] = l;
@@ -430,7 +461,7 @@ Engine::Stats Engine::takeStats() {
     s.peak = ticksPeak / blockTicks;
     s.effects = (ticksTotal - ticksVoices) / (blockTicks * blocks);
     s.inserts = ticksInserts / (blockTicks * blocks);
-    s.second = ticksHelper / (blockTicks * blocks);
+    s.second = (ticksHelper + ticksHelpFx) / (blockTicks * blocks);
     if (voiceBlocks) s.perVoice = ticksWork / (blockTicks * voiceBlocks);
     if (ticksWork) s.helperShare = (float)ticksHelper / (float)ticksWork;
   }
@@ -448,6 +479,6 @@ Engine::Stats Engine::takeStats() {
   s.seqNotes = seqStarted;
   s.countIn = seqCount != 0;
   ticksTotal = ticksVoices = ticksPeak = blocks = voiceBlocks = 0;
-  ticksWork = ticksHelper = ticksInserts = 0;
+  ticksWork = ticksHelper = ticksInserts = ticksHelpFx = 0;
   return s;
 }
