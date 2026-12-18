@@ -313,7 +313,7 @@ Sound checks that pass on the board: Drive at 100% gives odd harmonics only (3rd
 - **Names** on notes at least 24 px wide and 10 px tall. **Brightness from velocity** was already there; its range is now wider (alpha 0.3 to 1).
 
 ## Two outputs: speaker and headphones (2026-12-10)
-- The MAX98357A amp board in use has no SD pin, so the ESP cannot switch it off. Each output gets its own I2S unit instead: the PCM5102A DAC (headphones / line out) on I2S 0, GPIO 5/6/7, and the amp on I2S 1, GPIO 9/10/11. One audio task writes the same block to both; each has its own 1.5 ms fade, so switching does not click. Only the DAC's driver counts late buffers (both are written by the same task).
+- The MAX98357A amp board in use has no SD pin, so the ESP cannot switch it off. Each output gets its own I2S unit instead: the PCM5102A DAC (headphones / line out) on I2S 0, GPIO 15/16/17, and the amp on I2S 1, GPIO 41/40/39 (until 2026-12-17: 5/6/7 and 9/10/11; moved so that GPIO 1-10, the analog inputs that work with Wi-Fi on, are free for knobs). One audio task writes the same block to both; each has its own 1.5 ms fade, so switching does not click. Only the DAC's driver counts late buffers (both are written by the same task).
 - A global parameter **Output** (Master box): Speaker / Headphones / Both, default Both. It is saved in `/state.txt` like Volume but not in songs (a song does not choose the speaker; loading one keeps it), and it cannot be automated.
 - Headphone detection: not wired. The DAC module's jack may have a switch pin; if so, GPIO 8 could read it and add an Auto choice.
 
