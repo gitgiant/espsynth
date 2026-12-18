@@ -3,11 +3,12 @@
 #include <driver/i2s_std.h>
 #include <driver/gpio.h>
 
-// Two outputs, each on its own I2S unit, so that either can be silenced (the amp has no SD pin):
+// Two outputs on the board, each on its own I2S unit, so that either can be silenced (the amp has no SD pin):
 //   line out (PCM5102A DAC, SCK to GND):  BCK -> GPIO 15, LCK -> GPIO 16, DIN -> GPIO 17
 //   speaker (MAX98357A amp):              BCLK -> GPIO 41, LRC -> GPIO 40, DIN -> GPIO 39
 // Neither uses GPIO 1-10: those are the analog inputs that work with Wi-Fi on, kept for the knobs (knobs.cpp).
-// The global parameter Output picks which of them plays.
+// The global parameters Speaker and Headphones (the Output box) turn each on or off. Browser, the
+// third, is a copy of the sound kept for web.cpp to send to the pages (see `ring` below).
 struct Pins { int bclk, ws, dout; };
 static const Pins PINS_LINE = {15, 16, 17}, PINS_SPEAKER = {41, 40, 39};
 // The DAC's XSMT (soft mute) pin: low = muted. It is held low until the audio has run for a moment
@@ -27,6 +28,13 @@ static i2s_chan_handle_t txLine, txSpeaker;
 static QueueHandle_t meterQueue;
 static volatile uint32_t dropouts = 0;
 static volatile bool silent = false;
+
+// The browser output: the last RING frames rendered, written by the audio task only while a
+// page wants them. ringCount is how many frames were ever written (its low bits are the place).
+static const uint32_t RING = 8192;   // frames; a power of two and a multiple of FRAMES
+static int16_t *ring;
+static volatile uint32_t ringCount;
+static volatile bool streamOn;
 
 // The sample clock: which engine sample is heard at a given moment, for stamping played notes.
 // Before each render the audio task notes how far the engine's sample count is ahead of the
@@ -103,13 +111,17 @@ static void audioTask(void *) {
     outPeak = (uint16_t)min(peak, 32767);
     // Silent mode: what was rendered is thrown away here, after the engine's snapshot and
     // meters have seen it.
-    const int which = (int)engine.getParam(0, P_output);   // 0 Speaker, 1 Headphones (the DAC), 2 Both
-    const bool lineOn = !silent && which != 0 && warmup == 0;
+    if (streamOn) {
+      int16_t *to = ring + 2 * (ringCount & (RING - 1));
+      if (silent) memset(to, 0, sizeof(out)); else memcpy(to, out, sizeof(out));
+      ringCount = ringCount + FRAMES;
+    }
+    const bool lineOn = !silent && engine.getParam(0, P_outPhones) >= 0.5f && warmup == 0;
     if (warmup) warmup--;
     if (lineOn && !unmuted) { gpio_set_level(PIN_LINE_UNMUTE, 1); unmuted = true; }   // unmute, then fade in
     toOutput(out, line, lineNow, lineOn);
     if (!lineOn && unmuted && lineNow == 0) { gpio_set_level(PIN_LINE_UNMUTE, 0); unmuted = false; }   // faded out: mute
-    toOutput(out, speaker, speakerNow, !silent && which != 1);
+    toOutput(out, speaker, speakerNow, !silent && engine.getParam(0, P_outSpeaker) >= 0.5f);
     size_t written;
     i2s_channel_write(txLine, line, sizeof(line), &written, portMAX_DELAY);
     i2s_channel_write(txSpeaker, speaker, sizeof(speaker), &written, portMAX_DELAY);
@@ -177,6 +189,26 @@ uint16_t audioPeak() { const uint16_t p = outPeak; outPeak = 0; return p; }
 bool audioMeter(Meter &m) { return xQueueReceive(meterQueue, &m, 0) == pdTRUE; }
 void audioSilent(bool on) { silent = on; }
 void audioMute(bool mute) { engine.setMuted(mute); }
+
+void audioStream(bool on) {
+  if (on && !ring) ring = (int16_t *)heap_caps_malloc(RING * 4, MALLOC_CAP_SPIRAM);   // kept: internal RAM is for Wi-Fi
+  streamOn = on && ring;
+}
+uint32_t audioStreamNow() { return ringCount; }
+bool audioStreamRead(uint32_t &at, int16_t *dst, uint32_t frames) {
+  // The oldest quarter is not handed out: the audio task may write over it during the copy.
+  const uint32_t keep = RING - RING / 4;
+  uint32_t now = ringCount;
+  if (now - at > keep) at = now - RING / 2;
+  if (now - at < frames) return false;
+  const uint32_t from = at & (RING - 1), first = min(frames, RING - from);
+  memcpy(dst, ring + 2 * from, first * 4);
+  memcpy(dst + 2 * first, ring, (frames - first) * 4);
+  now = ringCount;
+  if (now - at > RING) { at = now - RING / 2; return false; }   // held up for so long that it was written over
+  at += frames;
+  return true;
+}
 
 static uint32_t dropoutsBefore;
 void audioQuietBegin() {

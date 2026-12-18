@@ -23,6 +23,7 @@ from pc_roll4b import navigation
 from pc_roll4c import editing4c
 from pc_roll4d import seeing4d
 from pc_midimap import midi_learn
+from pc_listen import browser_output
 sys.stdout.reconfigure(encoding="utf-8")   # the page's texts have arrows
 import websockets
 
@@ -637,6 +638,9 @@ async def main():
                 await midi_learn(tab, check, board_map)
                 await look(tab, "phone")
                 await midi_learn(tab, check, board_map)
+            elif ONLY == "listen":              # page_check.py HOST --only listen: just the Output box and the browser output
+                await look(tab, "wide")
+                await browser_output(tab, check)
             elif ONLY == "drive":               # page_check.py HOST --only drive: just the presets, picker and matrix
                 await look(tab, "wide")
                 await drive(tab)
@@ -653,6 +657,7 @@ async def main():
                 await seeing4d(tab, check)
                 await midi_files(tab, check)
                 await midi_learn(tab, check, board_map)
+                await browser_output(tab, check)
                 await look(tab, "phone")
             check("no script errors", not tab.errors, "; ".join(tab.errors[:5]))
             pump.cancel()

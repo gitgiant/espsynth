@@ -178,5 +178,7 @@ G(reverbDamp,   "Damping",   "Reverb",   0.5f,  LIN,  0,     100,   "%",        
 G(reverbType,   "Type",      "Reverb",   2,     ENUM, 0,     6,     "Small room|Room|Hall|Plate|Cathedral|Space|Shimmer", STEP, -1)
 G(volume,       "Volume",    "Master",   0.6f,  LIN,  0,     100,   "%",                        SMOOTH, -1)
 G(cpuLimit,     "CPU limit", "Master",   0.6667f, LIN, 40,   100,   "%",                        SMOOTH, -1)
-G(output,       "Output",    "Master",   2,     ENUM, 0,     2,     "Speaker|Headphones|Both",   STEP,   -1)
+G(outSpeaker,   "Speaker",   "Output",   0,     ENUM, 0,     1,     "Off|On",                   STEP,   -1)
+G(outPhones,    "Headphones", "Output",  1,     ENUM, 0,     1,     "Off|On",                   STEP,   -1)
+G(outBrowser,   "Browser",   "Output",   0,     ENUM, 0,     1,     "Off|On",                   STEP,   -1)
 G(tempo,        "Tempo",     "Transport", 0.357143f, LIN, 20, 300,  "bpm",                      STEP,   -1)

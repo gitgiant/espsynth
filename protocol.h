@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 
-const uint8_t PROTOCOL_VERSION = 13;
+const uint8_t PROTOCOL_VERSION = 14;
 
 enum : uint8_t {
   // page -> board
@@ -20,6 +20,8 @@ enum : uint8_t {
   MSG_SILENT       = 0x07,  // 1 or 0: send silence to the amp while everything else carries on (snapshots,
                             //   meters and CPU load are as if it played). For tests. It lasts until the
                             //   page that asked says 0 or disconnects.
+  MSG_LISTEN       = 0x08,  // 1 or 0: send this page the sound (MSG_AUDIO) while the global parameter Browser is
+                            //   on. It lasts until the page says 0 or disconnects.
   MSG_PATCH_SAVE   = 0x10,  // channel, then the patch name: save that channel's patch
   MSG_PATCH_LOAD   = 0x11,  // channel, then the patch name: load it into that channel
   MSG_PATCH_DELETE = 0x12,  // 0, then the patch name
@@ -97,6 +99,9 @@ enum : uint8_t {
                             //   (not applied) or 0 = a mapped control moved (for its blink; at most every 80 ms)
   MSG_MIDI_ACTION  = 0x96,  // action (midimap.h ACT_*), synth channel (255: the page's own), value (0..127):
                             //   do it. To the page that sent something last.
+  MSG_AUDIO        = 0x97,  // 0, uint16 sample rate / 10, uint32 the first frame's count since the board started
+                            //   (a jump means frames were left out), then 512 frames of the sound as it goes to
+                            //   the outputs: int16 left, int16 right   (86 a second, to the pages that asked)
   MSG_REC_NOTES    = 0x94,  // pattern, uint16 group, int32 the first note's start before rounding (1/256 tick),
                             //   then notes: recorded, already in the pattern (an add, as MSG_SEQ_EDIT's). Notes
                             //   of one group are one pass of the loop: one undo step.

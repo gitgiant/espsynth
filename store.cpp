@@ -31,12 +31,13 @@ bool storeNameOk(const String &name) {
 
 // Adds a channel's "name=value" lines. With changedOnly, values still at their default are
 // left out (the settings file: 8 channels of 80 parameters would be 11 KB otherwise).
-// forSong leaves out what belongs to this board rather than to a song (Output).
+// forSong leaves out what belongs to this board rather than to a song (the Output box).
+static bool boardsOwn(int id) { return id == P_outSpeaker || id == P_outPhones || id == P_outBrowser; }
 static void appendParams(String &text, int ch, ParamScope scope, bool changedOnly, bool forSong = false) {
   for (int i = 0; i < PARAM_COUNT; i++) {
     if (PARAM_INFO[i].scope != scope) continue;
     if (i == P_modWheel) continue;   // where the wheel was left is not a setting
-    if (forSong && i == P_output) continue;
+    if (forSong && boardsOwn(i)) continue;
     if (changedOnly && engine.getParam(ch, i) == PARAM_INFO[i].def) continue;
     text += PARAM_INFO[i].name;
     text += '=';
@@ -250,12 +251,14 @@ static bool songParse(const uint8_t *data, size_t len, bool apply, SongInfo &inf
     if (!r.get(&n, 4) || r.at + n > len) return false;
     info.settings = true;
     if (apply) {
-      const float output = engine.getParam(0, P_output);   // a song does not choose the speaker
+      const int outs[3] = {P_outSpeaker, P_outPhones, P_outBrowser};   // a song does not choose where it is heard
+      float out[3];
+      for (int i = 0; i < 3; i++) out[i] = engine.getParam(0, outs[i]);
       for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++)
         for (int i = 0; i < PARAM_COUNT; i++)
           if (PARAM_INFO[i].scope != PS_GLOBAL || ch == 0) engine.setParam(ch, i, PARAM_INFO[i].def);
       applyText(String((const char *)data + r.at, n), 0, 0xFF, true);
-      engine.setParam(0, P_output, output);
+      for (int i = 0; i < 3; i++) engine.setParam(0, outs[i], out[i]);
     }
   }
   return true;

@@ -12,7 +12,7 @@ the same as when it plays.
     python tools/device_test.py [host] --loud       the same, out loud
 
 host defaults to synth.local. Needs: pip install websockets numpy pyserial (the MIDI mapping checks send
-MIDI on the board's COM port; --only midimap runs just those, as --only files / samples / rec do theirs)
+MIDI on the board's COM port; --only midimap runs just those, as --only files / samples / rec / listen do theirs)
 The sound checks ask the board for a snapshot of its output and measure it.
 """
 from dt_common import *
@@ -23,6 +23,7 @@ from dt_files import song_file_checks
 from dt_sampler import sampler_checks
 from dt_rec import rec_checks
 from dt_midimap import midimap_checks
+from dt_listen import listen_checks
 
 
 async def main():
@@ -54,9 +55,9 @@ async def main():
     print("        channel 1:", states[0])
     print("        saved patches:", patches)
     before = states
-    if ONLY in ("files", "samples", "rec", "midimap"):
+    if ONLY in ("files", "samples", "rec", "midimap", "listen"):
         await {"files": lambda: song_file_checks(a, b), "samples": lambda: sampler_checks(a, b, before), "rec": lambda: rec_checks(a, b, before),
-               "midimap": lambda: midimap_checks(a, b, before)}[ONLY]()
+               "midimap": lambda: midimap_checks(a, b, before), "listen": lambda: listen_checks(a, b, before)}[ONLY]()
         print("\nAll checks passed." if not failures else f"\n{len(failures)} FAILED: " + "; ".join(failures))
         sys.exit(1 if failures else 0)
 
@@ -121,6 +122,7 @@ async def main():
     await sampler_checks(a, b, before)
     await rec_checks(a, b, before)
     await midimap_checks(a, b, before)
+    await listen_checks(a, b, before)
 
     print("Sound (measured from snapshots of the output, on channel 8)")
     await sound_checks(a)

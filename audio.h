@@ -1,4 +1,4 @@
-// Audio output: the I2S amp, the task that renders the engine into it, and the meter.
+// Audio output: the I2S DAC and amp, the copy for the browsers, the task that renders the engine into them, and the meter.
 #pragma once
 #include "src/engine/engine.h"
 
@@ -17,6 +17,14 @@ bool audioMeter(Meter &m);     // true when a new reading is ready (about 10 a s
 // figures are the same as when it is heard. For tests that should not make a sound.
 void audioSilent(bool on);
 void audioMute(bool mute);
+// The browser output (web.cpp sends it to the pages that asked). While it is on, the audio task
+// keeps a copy of the last 0.19 s it rendered (silence in Silent mode). Frames are counted from
+// when the board started; a frame is two int16 (left, right).
+void audioStream(bool on);
+uint32_t audioStreamNow();    // the count of the frame rendered next
+// Copies `frames` frames from frame `at` on and moves `at` past them; false if they are not all
+// rendered yet. A reader that fell too far behind is moved on to what is still kept.
+bool audioStreamRead(uint32_t &at, int16_t *dst, uint32_t frames);
 // The engine sample (Engine::samplesRendered's count) heard at the amp at that moment (esp_timer
 // microseconds), give or take a fraction of a millisecond. For recording.
 int64_t audioHeardSample(int64_t micros);     // fade the output out (or back in), e.g. while new firmware is written

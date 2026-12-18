@@ -40,6 +40,7 @@ static uint8_t silentBy;          // a bit per page that asked for silence at th
 static Engine::Stats lastStats;  // the last meter's (where the sequencer is)
 static int learnClient = -1;      // the page waiting to hear a MIDI control (MSG_MIDI_LEARN)
 static int activeClient = -1;     // the page that sent something last (it gets MIDI actions)
+static uint8_t listenBy;          // a bit per page that plays the sound itself (MSG_LISTEN)
 
 // Silence at the amp lasts while any page that asked for it is still connected.
 static void setSilent(int client, bool on) {
@@ -58,6 +59,7 @@ static void releaseClient(int client) {
   memset(heldBy[client], 0, sizeof(heldBy[client]));
   bentBy[client] = 0;
   setSilent(client, false);
+  listenBy &= ~(1 << client);
   if (learnClient == client) learnClient = -1;
 }
 
@@ -388,7 +390,7 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
   if (p[0] != MSG_PING) activeClient = client;
   const int ch = len >= 2 ? p[1] : 0;
   // Byte 1 is a channel, except in these.
-  if (p[0] != MSG_PANIC && p[0] != MSG_SILENT && (p[0] & 0xF0) != 0x20 && ch >= CHANNELS) return;
+  if (p[0] != MSG_PANIC && p[0] != MSG_SILENT && p[0] != MSG_LISTEN && (p[0] & 0xF0) != 0x20 && ch >= CHANNELS) return;
   switch (p[0]) {
     case MSG_NOTE_ON:
       if (len >= 4) {
@@ -500,6 +502,9 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
         sendNotice(was != (silentBy != 0) ? -1 : client, silentBy ? "Silent: a test is running" : "Sound back on");
       }
       break;
+    case MSG_LISTEN:
+      if (len >= 2) { if (p[1]) listenBy |= 1 << client; else listenBy &= ~(1 << client); }
+      break;
     case MSG_PATCH_SAVE:
     case MSG_PATCH_LOAD:
     case MSG_PATCH_DELETE:
@@ -577,6 +582,38 @@ static void sendScope() {
   scopeClient = -1;
 }
 
+// ---------- the browser output ----------
+// While the global parameter Browser is on, the pages that asked (MSG_LISTEN) get everything the
+// audio task renders, in MSG_AUDIO messages of 512 frames (11.6 ms, 2 KB; 176 KB a second for
+// each page). At most 4 are sent in one pass, so a held-up loop catches up without starving the
+// rest; if it falls further behind than audio.cpp keeps, the pages hear a gap.
+static void sendAudio() {
+  static const int FRAMES = 512, HEAD = WEBSOCKETS_MAX_HEADER_SIZE;   // the library writes its header in front
+  static auto &msg = psram<uint8_t[HEAD + 8 + FRAMES * 4]>();
+  static bool on = false;
+  static uint32_t at;
+  const bool want = listenBy && engine.getParam(0, P_outBrowser) >= 0.5f;
+  if (want != on) {
+    on = want;
+    audioStream(on);
+    at = audioStreamNow();
+  }
+  if (!on) return;
+  for (int part = 0; part < 4; part++) {
+    uint8_t *m = msg + HEAD;
+    const uint16_t rate = AUDIO_SAMPLE_RATE / 10;
+    uint32_t first = at;
+    if (!audioStreamRead(first, (int16_t *)(m + 8), FRAMES)) { at = first; return; }
+    at = first;
+    first -= FRAMES;
+    m[0] = MSG_AUDIO; m[1] = 0;
+    memcpy(m + 2, &rate, 2);
+    memcpy(m + 4, &first, 4);
+    for (int c = 0; c < CLIENTS; c++)
+      if ((listenBy & (1 << c)) && ws.clientIsConnected(c)) ws.sendBIN(c, msg, 8 + FRAMES * 4, true);
+  }
+}
+
 // ---------- firmware update over Wi-Fi ----------
 // POST the compiled .bin to /update as a form upload, user "synth", password OTA_PASSWORD
 // (secrets.h). tools/build.py ota does this. Without OTA_PASSWORD the endpoint is off.
@@ -643,5 +680,6 @@ void webLoop() {
   recorder.poll(audioHeardSample(esp_timer_get_time()));
   sendMeter();
   sendScope();
+  sendAudio();
   storeLoop();
 }

@@ -1,8 +1,8 @@
 // The synth's page. PARAMS (the parameter table) is put in front of this file by
 // tools/build.py, straight from src/engine/param_list.h. Messages mirror protocol.h.
-// The page's script is this file, then the piano roll (roll.js, roll_tools.js, roll_view.js, roll_pointer.js), the playlist (playlist.js, playlist_view.js, auto.js), the Song tab (midifile.js, files.js), the Sampler box (sampler.js), the MIDI mappings (midimap.js), then start.js (the order is in tools/build.py).
-const PROTOCOL = 13;
-const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12, SONG_SAVE:0x13, SONG_LOAD:0x14, SONG_DELETE:0x15, SONG_NEW:0x16, AUTO:0x25,
+// The page's script is this file, then the piano roll (roll.js, roll_tools.js, roll_view.js, roll_pointer.js), the playlist (playlist.js, playlist_view.js, auto.js), the Song tab (midifile.js, files.js), the Sampler box (sampler.js), the MIDI mappings (midimap.js), the browser output (listen.js), then start.js (the order is in tools/build.py).
+const PROTOCOL = 14;
+const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, LISTEN:8, AUDIO:0x97, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12, SONG_SAVE:0x13, SONG_LOAD:0x14, SONG_DELETE:0x15, SONG_NEW:0x16, AUTO:0x25,
              SEQ_EDIT:0x20, SEQ_LENGTH:0x21, TRANSPORT:0x22, PL_EDIT:0x23, PL_MUTE:0x24, RECORD:0x26, PING:0x27, PONG:0x93, REC_NOTES:0x94, MIDI_MAP:0x28, MIDI_LEARN:0x29, MIDI_HEARD:0x95, MIDI_ACTION:0x96,
              HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, PATTERN:0x84, PLAYLIST:0x85, SONG_LIST:0x86, SAMPLE_LIST:0x87, TABLE_LIST:0x88, METER:0x90, SCOPE_DATA:0x91, PLAYHEAD:0x92};
 const CHANNELS = 8;
@@ -277,7 +277,7 @@ function connect() {
     if (type === MSG.HELLO) {                  // the board's firmware must match this page
       outdated = d.getUint8(1) !== PROTOCOL || d.getUint8(2) !== PARAMS.length || d.getUint8(3) !== CHANNELS;
       if (outdated) showMeter("This page is older than the synth's firmware. Reload it.", true);
-      else filesOnHello();
+      else { filesOnHello(); listenOnHello(); }
       return;
     }
     if (outdated) return;
@@ -306,6 +306,7 @@ function connect() {
       case MSG.TABLE_LIST: tablesOnList(d); break;
       case MSG.NOTICE: notice(textFrom(d, 2), d.getUint8(1) === 1); if (d.getUint8(1) === 1) loadFailed(); break;
       case MSG.METER: onMeter(d); break;
+      case MSG.AUDIO: listenOnAudio(d); break;
       case MSG.PATTERN: rollOnPattern(d); break;
       case MSG.SEQ_EDIT: rollOnEdit(d); break;
       case MSG.SEQ_LENGTH: rollOnLength(d); break;
@@ -382,7 +383,7 @@ function show(ch, id, v) { state[rowOf(ch, id)][id] = v; refresh(ch, id); }
 // opens its MIDI learn popup (midimap.js). kind 0 = a parameter, 1 = an action (midimap.js
 // ACTION_NAMES); targets: what it does (learning maps the first); ch: the channel it shows (null: the
 // selected one); host: where its mapped dot shows; band: a slider that shows the mapped range.
-const NOT_LEARNABLE = ["cpuLimit", "output"];   // the board's, not for playing
+const NOT_LEARNABLE = ["cpuLimit", "outSpeaker", "outPhones", "outBrowser"];   // the board's, not for playing
 const learnEls = [];
 const chOf = r => r.ch === null ? CH : r.ch;
 let learnHold = {};                             // a long press under way

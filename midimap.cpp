@@ -23,7 +23,7 @@ static void allocate() {
 }
 
 // Not worth a knob: they belong to the board, not to playing (as on the page).
-static bool learnable(int id) { return id >= 0 && id < PARAM_COUNT && id != P_cpuLimit && id != P_output; }
+static bool learnable(int id) { return id >= 0 && id < PARAM_COUNT && id != P_cpuLimit && id != P_outSpeaker && id != P_outPhones && id != P_outBrowser; }
 
 static bool valid(const Map &m) {
   if (m.src > SRC_NOTE || m.num > 127 || (m.midiCh > 15 && m.midiCh != ANY) || m.curve > CURVE_EXP) return false;
