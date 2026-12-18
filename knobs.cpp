@@ -13,7 +13,7 @@ struct Knob { int high, wiper, low; };
 static const Knob KNOBS[] = {
   // red, blue (wiper), yellow: the plug's three pins as they sit on the header
   {1, 2, 42},     // knob 1
-  {18, 8, 3},     // knob 2
+  {8, 3, 46},     // knob 2 (GPIO 18 is left empty: the plug's tabs need room beside the DAC on 15-17)
   {4, 5, 6},      // knob 3
   {9, 10, 11},    // knob 4
   {-1, 7, -1},    // knob 5: on jumper wires, red -> 3V3, blue -> GPIO 7, yellow -> GND
