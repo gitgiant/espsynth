@@ -42,7 +42,7 @@ public:
     const float dt = last ? (nowUs - last) / 1e6f : 0;
     last = nowUs;
     const int mode = (int)param(P_dspMatrix);
-    if (mode == 0 && !text.active()) { if (lit) { chip.power(false); lit = false; } audioTapChannel(-1); return; }
+    if (mode == 0 && !text.active()) { if (lit) { chip.power(false); lit = false; } audioTapChannel(-1); notesSeen = engine.noteCount(); return; }
     if (!lit) { chip.power(true); lit = true; }
 
     // What it shows: the mix, or one channel.
@@ -50,6 +50,15 @@ public:
     if (source >= 0) audioTapChannel(source);
     audioTapRead(source, samples, Analyzer::FFT_N);
     analyzer->update(*d, samples, AUDIO_SAMPLE_RATE);
+    readNotes(source);
+    Engine::SeqClock clock;
+    engine.seqClock(clock);
+    d->playing = clock.on;
+    d->beat = clock.on ? (float)((double)clock.total / 4294967296.0 / Song::TPQ) : 0;
+    // A new tempo is shown for a moment.
+    const int bpm = (int)(param(P_tempo) + 0.5f);
+    if (shownBpm && bpm != shownBpm) { char t[8]; snprintf(t, sizeof t, "%d", bpm); popup.show(t, 1.5f); }
+    shownBpm = bpm;
 
     const uint32_t now = (uint32_t)(nowUs / 1000);
     if (d->sound || lastSound == 0) lastSound = now;
@@ -63,8 +72,8 @@ public:
     c.clear();
     if (text.active()) text.draw(c, dt);
     else if (idle) idler.draw(c, *d, dt);
-    else if (mode == 1) spectrum.draw(c, *d, dt);
-    else if (mode == 2) scope.draw(c, *d, dt);
+    else if (Effect *e = EFFECTS[mode < MODES ? mode : 0]) e->draw(c, *d, dt);
+    if (!text.active() && !idle) popup.draw(c, dt);
     // This module's chip nearest DIN is on the right; upside down turns everything round.
     const bool turned = param(P_dspMatrixTurn) >= 0.5f;
     chip.show(c, {!turned, turned, turned});
@@ -73,11 +82,11 @@ public:
   }
 
   String state() override {
-    static const char *const MODES[] = {"Off", "Spectrum", "Scope"};
+    static const char *const NAMES[MODES] = {"Off", "Spectrum", "Scope", "Cubes", "Stars", "Terrain", "Balls", "Rain"};
     static const char *const FPS[] = {"15", "30", "60"};
-    const int mode = (int)param(P_dspMatrix) % 3, source = (int)param(P_dspMatrixSource);
+    const int mode = (int)param(P_dspMatrix) % MODES, source = (int)param(P_dspMatrixSource);
     if (!mode) return "Off";
-    return String("On: ") + MODES[mode] + " of " + (source ? "channel " + String(source) : String("the mix")) + ", " +
+    return String("On: ") + NAMES[mode] + " of " + (source ? "channel " + String(source) : String("the mix")) + ", " +
            FPS[(int)param(P_dspMatrixFps) % 3] + " fps, " + String(frameMs, 1) + " ms a frame";
   }
   void scroll(const char *t) override { text.start(t, c.w); }
@@ -90,6 +99,29 @@ private:
   int16_t *samples;
   Spectrum spectrum;
   Scope scope;
+  Cubes cubes;
+  Stars stars;
+  Terrain terrain;
+  Balls balls;
+  Rain rain;
+  static const int MODES = 8;   // the Mode parameter's choices, in its order
+  Effect *const EFFECTS[MODES] = {nullptr, &spectrum, &scope, &cubes, &stars, &terrain, &balls, &rain};
+  Popup popup;
+  int shownBpm = 0;
+  uint32_t notesSeen = 0;
+
+  // The notes that started since the last frame, of the source's channel (or every channel).
+  void readNotes(int source) {
+    const uint32_t n = engine.noteCount();
+    if (n - notesSeen > Engine::NOTE_RING) notesSeen = n - Engine::NOTE_RING;   // fell behind: the newest
+    d->noteN = 0;
+    for (; notesSeen != n; notesSeen++) {
+      const Engine::NoteEvent e = engine.note(notesSeen);
+      if (source >= 0 && e.ch != source) continue;
+      if (d->noteN == VizData::NOTES) memmove(d->notes, d->notes + 1, sizeof d->notes - sizeof d->notes[0]), d->noteN--;
+      d->notes[d->noteN++] = {e.ch, e.key, e.vel};
+    }
+  }
   Idle idler;
   Scroller text;
   int64_t last = 0;

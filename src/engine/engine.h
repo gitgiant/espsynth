@@ -141,6 +141,13 @@ class Engine {
   void setChannelTap(int16_t *buf, uint32_t len) { tapBuf = buf; tapMask = len - 1; }
   void tapChannel(int ch) { tapCh.store(ch, std::memory_order_relaxed); }
   uint32_t tapCount() const { return tapWritten.load(std::memory_order_acquire); }
+  // For the displays: the notes that started (keys, the page, MIDI, the sequencer), newest last in a
+  // ring of NOTE_RING. noteCount() is how many ever started; note(i) is the i-th (i < noteCount(),
+  // and within NOTE_RING of it). Written by the audio thread only.
+  struct NoteEvent { uint8_t ch, key, vel; };
+  static const int NOTE_RING = 32;
+  uint32_t noteCount() const { return noteWritten.load(std::memory_order_acquire); }
+  NoteEvent note(uint32_t i) const { return noteRing[i & (NOTE_RING - 1)]; }
   const int16_t *scopeTake() { int full = 2; return scopeState.compare_exchange_strong(full, 0) ? scopeBuf : nullptr; }
 
   // ---- audio thread ----
@@ -443,6 +450,8 @@ class Engine {
   uint32_t tapMask = 0;
   std::atomic<uint32_t> tapWritten{0};
   std::atomic<int> tapCh{-1};
+  NoteEvent noteRing[NOTE_RING] = {};
+  std::atomic<uint32_t> noteWritten{0};
 
   // Sequencer state (audio thread). Positions are ticks in 32.32 fixed point.
   bool seqOn = false, seqSong = false;         // playing; in Song mode

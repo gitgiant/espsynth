@@ -37,6 +37,77 @@ private:
   float wait = 0;
 };
 
+// ---- Animations (animations.cpp): moved by the sound, the notes and the beat ----
+
+// A wireframe cube spinning in each 8x8 block; each grows with its quarter of the spectrum,
+// and all of them kick on the beat while the sequencer plays.
+class Cubes : public Effect {
+public:
+  void draw(Canvas &c, const VizData &d, float dt) override;
+private:
+  float angle[4][2] = {{0, 0}, {0.8f, 0.3f}, {1.6f, 0.9f}, {2.4f, 1.5f}};
+  float size[4] = {};
+  float kick = 0, lastBeat = -1;
+  Canvas block{8, 8};
+};
+
+// Flying through stars: faster with the level, a burst on each note.
+class Stars : public Effect {
+public:
+  void draw(Canvas &c, const VizData &d, float dt) override;
+private:
+  static const int N = 24;
+  float x[N], y[N], z[N];
+  bool ready = false;
+  float boost = 0;
+  void place(int i, bool anywhere);
+};
+
+// The spectrum as a landscape: the newest at the front, the past going off towards the horizon,
+// nearer ridges hiding those behind.
+class Terrain : public Effect {
+public:
+  void draw(Canvas &c, const VizData &d, float dt) override;
+private:
+  static const int ROWS = 10, COLS = 16;
+  float row[ROWS][COLS] = {};
+  float now[COLS] = {};
+  float move = 0;   // 0..1: how far the rows have moved towards the next place
+};
+
+// A ball for each note, thrown up from its key (low notes left), higher for harder notes,
+// bouncing until it settles.
+class Balls : public Effect {
+public:
+  void draw(Canvas &c, const VizData &d, float dt) override;
+private:
+  static const int N = 12;
+  struct Ball { float x, y, vx, vy, life; } b[N] = {};
+  int next = 0;
+};
+
+// A drop for each note, falling from its key's column (faster for harder notes), splashing
+// on the bottom row.
+class Rain : public Effect {
+public:
+  void draw(Canvas &c, const VizData &d, float dt) override;
+private:
+  static const int N = 24;
+  struct Drop { float x, y, v, splash; bool on; } r[N] = {};
+  int next = 0;
+};
+
+// A short message held in the middle (a new tempo, say), over whatever is playing.
+class Popup {
+public:
+  void show(const char *text, float seconds);
+  bool active() const { return left > 0; }
+  void draw(Canvas &c, float dt);
+private:
+  char text[16] = "";
+  float left = 0;
+};
+
 // Text moving right to left, once.
 class Scroller {
 public:

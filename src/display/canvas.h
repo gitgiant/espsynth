@@ -17,5 +17,7 @@ struct Canvas {
   void bar(int x, int n, uint8_t v = 255) { for (int i = 0; i < n && i < h; i++) set(x, h - 1 - i, v); }
   // Text in the 5x7 font, one empty column between characters, top row at `y`. Returns its width.
   int text(int x, int y, const char *s);
+  // A line, both ends included.
+  void line(int x0, int y0, int x1, int y1, uint8_t v = 255);
   static int textWidth(const char *s) { return (int)strlen(s) * 6; }
 };

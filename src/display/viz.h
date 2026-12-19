@@ -9,6 +9,13 @@ struct VizData {
   float band[BANDS];        // the spectrum, 50 Hz .. 16 kHz in log-spaced bands, same scale
   int16_t scope[SCOPE];     // the newest samples, mono, oldest first
   bool sound;               // anything above the noise floor this frame
+  // Filled by the display task, not the Analyzer: the notes that started since the last frame
+  // (of the display's source: every channel, or the one shown), oldest first, and the sequencer.
+  static const int NOTES = 8;
+  struct Note { uint8_t ch, key, vel; } notes[NOTES];
+  int noteN;
+  bool playing;             // the sequencer runs
+  float beat;               // beats since play started, with the fraction (0 when stopped)
 };
 
 class Analyzer {

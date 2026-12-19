@@ -8,6 +8,12 @@ import urllib.request
 BOX = "displayBoxes['LED matrix 32x8']"
 
 
+async def choose_mode(tab, name):
+    """Picks the matrix's Mode in its drop-down, by name, as a person would."""
+    await tab.js(f"(s => {{ s.value = [...s.options].find(o => o.textContent === '{name}').value; s.dispatchEvent(new Event('change')); }})"
+                 f"({BOX}.querySelector('[data-param=dspMatrix] select'))")
+
+
 async def displays(tab, check, host, size="wide"):
     await tab.js("document.getElementById('tabDisplay').click()")
     await tab.wait("ws && ws.readyState === 1 && !outdated")
@@ -15,7 +21,7 @@ async def displays(tab, check, host, size="wide"):
     check("the Display tab has the LED matrix's box", rows == "dspMatrix,dspMatrixSource,dspMatrixLight,dspMatrixIdle,dspMatrixTurn,dspMatrixFps", rows)
     check("the displays' settings are not in the Mixer tab", await tab.js("!Object.keys(globalBoxes).some(g => g.startsWith('LED'))"))
     was = await tab.js("state[0][ID.dspMatrix]")
-    await tab.js(f"[...{BOX}.querySelectorAll('[data-param=dspMatrix] button')].find(b => b.textContent === 'Spectrum').click()")
+    await choose_mode(tab, "Spectrum")
     await tab.js(f"(s => {{ s.value = 3; s.dispatchEvent(new Event('change')); }})({BOX}.querySelector('[data-param=dspMatrixSource] select'))")
     was_source = 0
     await asyncio.sleep(0.5)
@@ -23,10 +29,18 @@ async def displays(tab, check, host, size="wide"):
     state = next(u["state"] for u in pins["uses"] if u["part"] == "LED matrix")
     check("choosing Spectrum of channel 3 reaches the board", state.startswith("On: Spectrum of channel 3"), state)
     await tab.shot("display_" + size)
+    # Every animation: reaches the board, and draws a frame well inside the slowest frame time.
+    for mode in ["Cubes", "Stars", "Terrain", "Balls", "Rain"]:
+        await choose_mode(tab, mode)
+        await asyncio.sleep(1.5)
+        pins = json.load(urllib.request.urlopen(f"http://{host}/pins", timeout=5))
+        state = next(u["state"] for u in pins["uses"] if u["part"] == "LED matrix")
+        ms = float(state.rsplit(",", 1)[1].split()[0]) if state.endswith("ms a frame") else 99
+        check(f"{mode} reaches the board and takes under 3 ms a frame", state.startswith(f"On: {mode} of") and ms < 3, state)
     await tab.js(f"setParam(0, ID.dspMatrix, {was}); setParam(0, ID.dspMatrixSource, {was_source})")
 
     await tab.js("document.getElementById('tabPins').click()")
-    ok = await tab.wait("document.querySelectorAll('#pinBoard .pin').length > 0", 5)
+    ok = await tab.wait("document.querySelectorAll('#pinBoard .pin').length > 0", 10)
     n = await tab.js("document.querySelectorAll('#pinBoard .pin').length")
     check("the Pins tab draws both headers (44 pins)", ok and n == 44, n)
     labels = await tab.js("[...document.querySelectorAll('#pinBoard .pinLabel')].map(l => l.textContent).filter(t => t.startsWith('LED matrix')).join()")

@@ -270,6 +270,11 @@ Engine::Voice *Engine::heldVoice(int ch) {
 // Glide is on; Legato only between keys held together (otherwise it starts on its own pitch).
 void Engine::noteStart(int ch, uint8_t key, uint8_t velocity, float pitch) {
   const ChanCoefs &c = cc[ch];
+  {
+    const uint32_t n = noteWritten.load(std::memory_order_relaxed);
+    noteRing[n & (NOTE_RING - 1)] = {(uint8_t)ch, key, velocity};
+    noteWritten.store(n + 1, std::memory_order_release);
+  }
   const float from = lastPitch[ch];
   lastPitch[ch] = pitch;
   const int glide = from >= 0 ? c.glideBlocks : 0;
