@@ -322,6 +322,12 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   memset(echoIn, 0, sizeof(echoIn));
   memset(revIn, 0, sizeof(float) * BLOCK);
   revFed = false;
+  const int tapping = tapBuf ? tapCh.load(std::memory_order_relaxed) : -1;
+  if (tapping >= 0 && !(used & (1u << tapping))) {   // the tapped channel is silent: silence
+    const uint32_t at = tapWritten.load(std::memory_order_relaxed);
+    for (int i = 0; i < BLOCK; i++) tapBuf[(at + i) & tapMask] = 0;
+    tapWritten.store(at + BLOCK, std::memory_order_release);
+  }
   for (int ch = 0; ch < NUM_CHANNELS; ch++) {
     const ChanCoefs &c = cc[ch];
     MixGains &m = mix[ch];
@@ -342,8 +348,16 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
         if (mag > peak) peak = mag;
       }
       peak *= 0.5f * (c.gainL + c.gainR);
+      if (ch == tapping) {
+        const uint32_t at = tapWritten.load(std::memory_order_relaxed);
+        const float g = 0.5f * (c.gainL + c.gainR) * 30000.0f;   // the output's scale (render())
+        for (int i = 0; i < BLOCK; i++) {
+          const float v = cb[i] * g;
+          tapBuf[(at + i) & tapMask] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+        }
+        tapWritten.store(at + BLOCK, std::memory_order_release);
+      }
       if (peak > chanPeak[ch]) chanPeak[ch] = peak;
-      if (peak > vizPeak[ch]) vizPeak[ch] = peak;
     }
     m = {c.gainL, c.gainR, c.echoSend, c.revSend};
   }

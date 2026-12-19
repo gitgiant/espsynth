@@ -135,8 +135,12 @@ class Engine {
   // scopeStart() asks for one; scopeTake() returns it once it is complete, else nullptr.
   static const int SCOPE_LEN = 4096;
   void scopeStart() { int idle = 0; scopeState.compare_exchange_strong(idle, 1); }
-  // Each channel's loudest moment after its fader (0..1) since the last call, for the displays.
-  void takeChannelPeaks(float *out) { for (int ch = 0; ch < NUM_CHANNELS; ch++) { out[ch] = vizPeak[ch]; vizPeak[ch] = 0; } }
+  // For the displays: one channel's sound after its fader (mono, the mix's scale) copied into
+  // `buf` (len a power of two) as it is rendered. tapChannel(-1) stops it; tapCount() is how many
+  // samples were ever written (its low bits are the place).
+  void setChannelTap(int16_t *buf, uint32_t len) { tapBuf = buf; tapMask = len - 1; }
+  void tapChannel(int ch) { tapCh.store(ch, std::memory_order_relaxed); }
+  uint32_t tapCount() const { return tapWritten.load(std::memory_order_acquire); }
   const int16_t *scopeTake() { int full = 2; return scopeState.compare_exchange_strong(full, 0) ? scopeBuf : nullptr; }
 
   // ---- audio thread ----
@@ -434,7 +438,11 @@ class Engine {
   uint32_t ticksWork = 0, ticksHelper = 0, ticksInserts = 0;   // voice work on both threads; the helper's part; inserts
   uint8_t voicesNow = 0;
   float chanPeak[NUM_CHANNELS];
-  float vizPeak[NUM_CHANNELS];   // the same, for the displays (takeChannelPeaks), on its own clock
+  // The displays' channel tap (setChannelTap): one channel after its fader, mono, into a ring.
+  int16_t *tapBuf = nullptr;
+  uint32_t tapMask = 0;
+  std::atomic<uint32_t> tapWritten{0};
+  std::atomic<int> tapCh{-1};
 
   // Sequencer state (audio thread). Positions are ticks in 32.32 fixed point.
   bool seqOn = false, seqSong = false;         // playing; in Song mode

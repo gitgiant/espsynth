@@ -1,14 +1,15 @@
 #include "effects.h"
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
-// A bar rises at once and falls a little each frame; its peak dot waits, then falls.
-static void fall(float target, float &bar, float &hold, int &holdFor) {
-  bar = target > bar ? target : bar - 0.04f;
+// A bar rises at once and falls over about 0.8 s; its peak dot waits 0.7 s, then falls over 1.7 s.
+static void fall(float target, float &bar, float &hold, float &holdFor, float dt) {
+  bar = target > bar ? target : bar - 1.2f * dt;
   if (bar < 0) bar = 0;
-  if (target >= hold) { hold = target; holdFor = 20; }
-  else if (holdFor > 0) holdFor--;
-  else hold -= 0.02f;
+  if (target >= hold) { hold = target; holdFor = 0.67f; }
+  else if (holdFor > 0) holdFor -= dt;
+  else hold -= 0.6f * dt;
   if (hold < 0) hold = 0;
 }
 
@@ -19,29 +20,17 @@ static int pixels(float v, int h) {
   return n < 1 ? 1 : n > h ? h : n;
 }
 
-void Meters::draw(Canvas &c, const VizData &d) {
-  const int w = c.w / VizData::CHANNELS;
-  for (int ch = 0; ch < VizData::CHANNELS; ch++) {
-    fall(d.chan[ch], bar[ch], hold[ch], holdFor[ch]);
-    const int n = pixels(bar[ch], c.h), p = pixels(hold[ch], c.h);
-    for (int x = 0; x < w - 1; x++) {
-      c.bar(ch * w + x, n);
-      if (p > n) c.set(ch * w + x, c.h - p);
-    }
-  }
-}
-
-void Spectrum::draw(Canvas &c, const VizData &d) {
+void Spectrum::draw(Canvas &c, const VizData &d, float dt) {
   for (int x = 0; x < c.w; x++) {
     const int b = x * VizData::BANDS / c.w;
-    if (x == b * c.w / VizData::BANDS) fall(d.band[b], bar[b], hold[b], holdFor[b]);
+    if (x == b * c.w / VizData::BANDS) fall(d.band[b], bar[b], hold[b], holdFor[b], dt);
     const int n = pixels(bar[b], c.h), p = pixels(hold[b], c.h);
     c.bar(x, n);
     if (p > n) c.set(x, c.h - p);
   }
 }
 
-void Scope::draw(Canvas &c, const VizData &d) {
+void Scope::draw(Canvas &c, const VizData &d, float dt) {
   const int STEP = 4;   // samples a column: 32 columns are about 3 ms
   const int need = c.w * STEP;
   // The first rising zero crossing that leaves room for the whole trace.
@@ -53,7 +42,8 @@ void Scope::draw(Canvas &c, const VizData &d) {
   // Quiet sounds are drawn larger, up to 16 times, the gain gliding so the trace does not jump.
   float want = 0.9f / (peak / 32768.0f);
   if (want > 16) want = 16;
-  gain += (want - gain) * (want < gain ? 0.5f : 0.05f);
+  const float tau = want < gain ? 0.03f : 0.6f;   // seconds: down at once (no clipping), up slowly
+  gain += (want - gain) * (1 - expf(-dt / tau));
   const float mid = (c.h - 1) / 2.0f;
   int prev = -1;
   for (int x = 0; x < c.w; x++) {
@@ -67,8 +57,9 @@ void Scope::draw(Canvas &c, const VizData &d) {
   }
 }
 
-void Idle::draw(Canvas &c, const VizData &) {
-  if (++tick % 6 == 0) {   // about 5 steps a second
+void Idle::draw(Canvas &c, const VizData &, float dt) {
+  if ((wait -= dt) <= 0) {   // 5 steps a second
+    wait = 0.2f;
     if (rand() % 4 == 0) dx = rand() % 3 - 1;
     if (rand() % 4 == 0) dy = rand() % 3 - 1;
     if (x + dx < 0 || x + dx >= c.w) dx = -dx;
@@ -84,8 +75,9 @@ void Scroller::start(const char *t, int width) {
   on = true;
 }
 
-void Scroller::draw(Canvas &c) {
+void Scroller::draw(Canvas &c, float dt) {
   if (!on) return;
-  c.text(x, 0, text);
-  if (--x < -Canvas::textWidth(text)) on = false;
+  c.text((int)x, 0, text);
+  x -= 25 * dt;   // pixels a second
+  if (x < -Canvas::textWidth(text)) on = false;
 }

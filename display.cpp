@@ -6,32 +6,53 @@
 #include <WiFi.h>
 #include <new>
 #include <esp_heap_caps.h>
+#include <esp_timer.h>
 
-static const int FPS = 30;
+// The task ticks at the fastest frame rate on offer; each output draws when its own rate is due.
+static const int TICK_HZ = 60;
 
-// One physical display. frame() draws and sends the frame; it reads its settings itself.
+static float param(int id) { return engine.getParam(0, id); }
+
+// One physical display. tick() is called TICK_HZ times a second; it reads its settings itself
+// and draws when a frame is due.
 class Output {
 public:
   virtual ~Output() {}
   virtual void begin() = 0;
-  virtual void frame(const VizData &d, uint32_t now) = 0;
+  virtual void tick(int64_t nowUs) = 0;
   virtual String state() = 0;
   virtual void scroll(const char *text) = 0;   // show this once, over whatever is playing
 };
-
-static float param(int id) { return engine.getParam(0, id); }
 
 // The MAX7219 4-in-1 (32 x 8). Settings: the "LED matrix 32x8" parameters.
 class MatrixOutput : public Output {
 public:
   void begin() override {
     chip.begin(PIN_MATRIX_DIN, PIN_MATRIX_CLK, PIN_MATRIX_CS, 4);
+    // In PSRAM (about 14 KB): internal RAM is for Wi-Fi.
+    analyzer = new (heap_caps_malloc(sizeof(Analyzer), MALLOC_CAP_SPIRAM)) Analyzer();
+    d = (VizData *)heap_caps_calloc(1, sizeof(VizData), MALLOC_CAP_SPIRAM);
+    samples = (int16_t *)heap_caps_calloc(Analyzer::FFT_N, 2, MALLOC_CAP_SPIRAM);
   }
-  void frame(const VizData &d, uint32_t now) override {
+
+  void tick(int64_t nowUs) override {
+    static const int FPS[] = {15, 30, 60};
+    const int fps = FPS[(int)param(P_dspMatrixFps) % 3];
+    if (nowUs - last < 1000000 / fps - 4000) return;   // a few ms early is the same tick
+    const float dt = last ? (nowUs - last) / 1e6f : 0;
+    last = nowUs;
     const int mode = (int)param(P_dspMatrix);
-    if (mode == 0 && !text.active()) { if (lit) { chip.power(false); lit = false; } return; }
+    if (mode == 0 && !text.active()) { if (lit) { chip.power(false); lit = false; } audioTapChannel(-1); return; }
     if (!lit) { chip.power(true); lit = true; }
-    if (d.sound || lastSound == 0) lastSound = now;
+
+    // What it shows: the mix, or one channel.
+    const int source = (int)param(P_dspMatrixSource) - 1;
+    if (source >= 0) audioTapChannel(source);
+    audioTapRead(source, samples, Analyzer::FFT_N);
+    analyzer->update(*d, samples, AUDIO_SAMPLE_RATE);
+
+    const uint32_t now = (uint32_t)(nowUs / 1000);
+    if (d->sound || lastSound == 0) lastSound = now;
     static const uint32_t IDLE_MS[] = {0, 30000, 60000, 300000};
     const uint32_t idleAfter = IDLE_MS[(int)param(P_dspMatrixIdle) & 3];
     const bool idle = idleAfter && now - lastSound > idleAfter && !text.active();
@@ -40,30 +61,40 @@ public:
     if (want != shownLight) { chip.brightness(want); shownLight = want; }
 
     c.clear();
-    if (text.active()) text.draw(c);
-    else if (idle) idler.draw(c, d);
-    else if (mode == 1) meters.draw(c, d);
-    else if (mode == 2) spectrum.draw(c, d);
-    else if (mode == 3) scope.draw(c, d);
+    if (text.active()) text.draw(c, dt);
+    else if (idle) idler.draw(c, *d, dt);
+    else if (mode == 1) spectrum.draw(c, *d, dt);
+    else if (mode == 2) scope.draw(c, *d, dt);
     // This module's chip nearest DIN is on the right; upside down turns everything round.
     const bool turned = param(P_dspMatrixTurn) >= 0.5f;
     chip.show(c, {!turned, turned, turned});
+    const float took = (esp_timer_get_time() - nowUs) / 1000.0f;
+    frameMs += (took - frameMs) * 0.05f;
   }
+
   String state() override {
-    static const char *const MODES[] = {"Off", "Meters", "Spectrum", "Scope"};
-    return String("On: ") + MODES[(int)param(P_dspMatrix) & 3];
+    static const char *const MODES[] = {"Off", "Spectrum", "Scope"};
+    static const char *const FPS[] = {"15", "30", "60"};
+    const int mode = (int)param(P_dspMatrix) % 3, source = (int)param(P_dspMatrixSource);
+    if (!mode) return "Off";
+    return String("On: ") + MODES[mode] + " of " + (source ? "channel " + String(source) : String("the mix")) + ", " +
+           FPS[(int)param(P_dspMatrixFps) % 3] + " fps, " + String(frameMs, 1) + " ms a frame";
   }
   void scroll(const char *t) override { text.start(t, c.w); }
 
 private:
   Max7219 chip;
   Canvas c{32, 8};
-  Meters meters;
+  Analyzer *analyzer;
+  VizData *d;
+  int16_t *samples;
   Spectrum spectrum;
   Scope scope;
   Idle idler;
   Scroller text;
+  int64_t last = 0;
   uint32_t lastSound = 0;
+  float frameMs = 0;
   int shownLight = -1;
   bool lit = true;
 };
@@ -71,21 +102,16 @@ private:
 static MatrixOutput matrix;
 static Output *const OUTPUTS[] = {&matrix};
 
-String displayStateText() { return (int)param(P_dspMatrix) ? matrix.state() : String("Off"); }
+String displayStateText() { return matrix.state(); }
 
 static void displayTask(void *) {
-  // In PSRAM (about 15 KB): internal RAM is for Wi-Fi.
-  Analyzer &analyzer = *new (heap_caps_malloc(sizeof(Analyzer), MALLOC_CAP_SPIRAM)) Analyzer();
-  VizData &d = *(VizData *)heap_caps_calloc(1, sizeof(VizData), MALLOC_CAP_SPIRAM);
-  int16_t *samples = (int16_t *)heap_caps_calloc(Analyzer::FFT_N, 2, MALLOC_CAP_SPIRAM);
   bool told = false;   // the address has been scrolled
-  TickType_t wake = xTaskGetTickCount();
+  int64_t next = esp_timer_get_time();
   for (;;) {
-    vTaskDelayUntil(&wake, pdMS_TO_TICKS(1000 / FPS));
-    float peaks[VizData::CHANNELS];
-    engine.takeChannelPeaks(peaks);
-    audioTapRead(samples, Analyzer::FFT_N);
-    analyzer.update(d, samples, peaks, AUDIO_SAMPLE_RATE);
+    next += 1000000 / TICK_HZ;
+    const int64_t wait = next - esp_timer_get_time();
+    if (wait > 0) vTaskDelay(pdMS_TO_TICKS((wait + 999) / 1000));
+    else next = esp_timer_get_time();   // fell behind: start again from now
     // Once the board has an address, say it: on home Wi-Fi, or on its own network.
     if (!told && (WiFi.status() == WL_CONNECTED || WiFi.getMode() == WIFI_AP_STA)) {
       told = true;
@@ -94,8 +120,8 @@ static void displayTask(void *) {
                WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "ESP32-Synth 192.168.4.1");
       for (Output *o : OUTPUTS) o->scroll(msg);
     }
-    const uint32_t now = millis();
-    for (Output *o : OUTPUTS) o->frame(d, now);
+    const int64_t now = esp_timer_get_time();
+    for (Output *o : OUTPUTS) o->tick(now);
   }
 }
 

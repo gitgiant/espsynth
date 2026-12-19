@@ -199,15 +199,21 @@ void audioStream(bool on) {
   streamOn = on && ring;
 }
 uint32_t audioStreamNow() { return ringCount; }
+static int16_t *chanTap;   // written by the engine (Engine::setChannelTap)
 void audioTap(bool on) {
   if (on && !tap) tap = (int16_t *)heap_caps_calloc(TAP, 2, MALLOC_CAP_SPIRAM);
+  if (on && !chanTap && (chanTap = (int16_t *)heap_caps_calloc(TAP, 2, MALLOC_CAP_SPIRAM))) engine.setChannelTap(chanTap, TAP);
   tapOn = on && tap;
+  if (!on) engine.tapChannel(-1);
 }
-void audioTapRead(int16_t *dst, int n) {
-  if (!tap) { memset(dst, 0, n * 2); return; }
+void audioTapChannel(int ch) { engine.tapChannel(ch); }
+void audioTapRead(int ch, int16_t *dst, int n) {
+  const int16_t *from = ch < 0 ? tap : chanTap;
+  if (!from) { memset(dst, 0, n * 2); return; }
   if (n > (int)TAP) n = TAP;
-  const uint32_t end = tapCount;   // the audio task writes ahead of this, at most a block at a time
-  for (int i = 0; i < n; i++) dst[i] = tap[(end - n + i) & (TAP - 1)];
+  // The audio task writes ahead of the count, at most a block or two at a time.
+  const uint32_t end = ch < 0 ? (uint32_t)tapCount : engine.tapCount();
+  for (int i = 0; i < n; i++) dst[i] = from[(end - n + i) & (TAP - 1)];
 }
 bool audioStreamRead(uint32_t &at, int16_t *dst, uint32_t frames) {
   // The oldest quarter is not handed out: the audio task may write over it during the copy.

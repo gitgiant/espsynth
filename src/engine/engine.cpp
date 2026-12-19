@@ -58,7 +58,6 @@ void Engine::init(float sampleRate, void (*wait)()) {
   memset(combPos, 0, sizeof(combPos));
   memset(apPos, 0, sizeof(apPos));
   memset(chanPeak, 0, sizeof(chanPeak));
-  memset(vizPeak, 0, sizeof(vizPeak));
   memset(chanLfoPhase, 0, sizeof(chanLfoPhase));
   memset(chanLfo, 0, sizeof(chanLfo));
   for (auto &ch : chanLfoHeld) for (float &x : ch) x = randomUnit();

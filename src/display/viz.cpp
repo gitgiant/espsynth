@@ -39,7 +39,7 @@ void Analyzer::fft() {
   }
 }
 
-void Analyzer::update(VizData &d, const int16_t *s, const float *chanPeaks, float sr) {
+void Analyzer::update(VizData &d, const int16_t *s, float sr) {
   if (sr != lastRate) {   // the bands' bins: log-spaced edges, each band at least one bin wide
     lastRate = sr;
     const float lo = 50, hi = 16000, binHz = sr / FFT_N;
@@ -59,7 +59,6 @@ void Analyzer::update(VizData &d, const int16_t *s, const float *chanPeaks, floa
     im[i] = 0;
   }
   d.level = vizDb(peak / 30000.0f);   // the engine's full scale is 30000
-  for (int ch = 0; ch < VizData::CHANNELS; ch++) d.chan[ch] = vizDb(chanPeaks[ch]);
   memcpy(d.scope, s + FFT_N - VizData::SCOPE, sizeof d.scope);
   d.sound = peak > 60;   // about -54 dB
   if (!d.sound) { memset(d.band, 0, sizeof d.band); return; }
