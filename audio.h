@@ -21,6 +21,11 @@ void audioMute(bool mute);
 // keeps a copy of the last 0.19 s it rendered (silence in Silent mode). Frames are counted from
 // when the board started; a frame is two int16 (left, right).
 void audioStream(bool on);
+// The displays' copy: the last 2048 samples rendered, mono, kept while audioTap(true). Unlike the
+// browser copy it is the sound as rendered, also in Silent mode.
+void audioTap(bool on);
+void audioTapRead(int16_t *dst, int n);   // the newest n samples, oldest first; n up to 1024 (the audio
+                                          // task may be writing over the oldest part of the copy)
 uint32_t audioStreamNow();    // the count of the frame rendered next
 // Copies `frames` frames from frame `at` on and moves `at` past them; false if they are not all
 // rendered yet. A reader that fell too far behind is moved on to what is still kept.

@@ -2,4 +2,5 @@
 // Knobs (potentiometers) wired to the board. Each one arrives as a MIDI controller on MIDI
 // channel 16 (CC 20 for the first knob, 21 for the next...), so MIDI learn maps it like any other.
 void knobsStart();
+bool knobPresent(int i);   // knob i (from 0) was found plugged in
 void knobsLoop();   // call from loop(); reads each knob about 100 times a second

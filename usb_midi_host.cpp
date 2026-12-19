@@ -12,6 +12,8 @@ static usb_transfer_t *inTransfer;
 static int claimedInterface = -1;
 static volatile uint8_t arrivedAddress;   // set by the host library's callback, used by the client task
 static volatile bool deviceGone;
+static char state[48] = "Nothing plugged in";   // for the Pins tab
+const char *usbMidiHostState() { return state; }
 
 // A USB MIDI packet is 4 bytes: a code index (low 4 bits of byte 0), then the MIDI message.
 // Codes 0x8 to 0xE are the channel messages (note off ... pitch bend); the rest is sysex and
@@ -46,6 +48,7 @@ static bool findMidiIn(const usb_config_desc_t *config, uint8_t &interface, uint
 }
 
 static void closeDevice() {
+  strcpy(state, "Nothing plugged in");
   if (!device) return;
   if (claimedInterface >= 0) usb_host_interface_release(client, device, claimedInterface);
   if (inTransfer) usb_host_transfer_free(inTransfer);
@@ -68,7 +71,9 @@ static void openDevice(uint8_t address) {
   uint16_t packetSize = 0;
   if (!findMidiIn(config, interface, alternate, endpoint, packetSize) || !packetSize) {
     Serial.printf("USB: device %04x:%04x connected. It has no MIDI interface, so it does nothing here.\n", dd->idVendor, dd->idProduct);
+    const uint16_t v = dd->idVendor, p = dd->idProduct;
     closeDevice();
+    snprintf(state, sizeof state, "Device %04x:%04x, no MIDI interface", v, p);
     return;
   }
   if (usb_host_interface_claim(client, device, interface, alternate) != ESP_OK) {
@@ -85,6 +90,7 @@ static void openDevice(uint8_t address) {
   { const esp_err_t e = usb_host_transfer_submit(inTransfer);
     if (e != ESP_OK) { Serial.printf("USB: the first read was refused (error %x, endpoint %02x, size %d)\n", e, endpoint, packetSize); closeDevice(); return; } }
   Serial.printf("USB: MIDI device %04x:%04x connected\n", dd->idVendor, dd->idProduct);
+  snprintf(state, sizeof state, "MIDI device %04x:%04x", dd->idVendor, dd->idProduct);
 }
 
 static void clientEvent(const usb_host_client_event_msg_t *msg, void *) {

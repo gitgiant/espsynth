@@ -361,6 +361,7 @@ function valueText(p, v) {
   if (p.unit === "s") return x < 1 ? Math.round(x * 1000) + " ms" : x.toFixed(2) + " s";
   if (p.unit === "Hz") return x < 10 ? x.toFixed(2) + " Hz" : x < 1000 ? Math.round(x) + " Hz" : (x / 1000).toFixed(1) + " kHz";
   if (p.unit === "st") return (x > 0 ? "+" : "") + Math.round(x) + " st";
+  if (p.unit === "n") return String(Math.round(x));   // a whole number
   if (p.unit === "key") return keyName(Math.round(x));
   if (p.unit === "%") return Math.round(x) + "%";
   if (p.unit === "x") return "x " + x.toFixed(3);
@@ -433,7 +434,7 @@ function setParam(ch, id, v) {                 // a change made here: show it, t
 // Wires a slider to a parameter. Double-click puts it back to its default.
 function bindSlider(input, out, id, ch) {
   const p = PARAMS[id], at = () => ch === null ? CH : ch;
-  input.min = 0; input.max = 1; input.step = p.unit === "st" || p.unit === "key" ? 1 / (p.hi - p.lo) : 0.001;   // whole semitones
+  input.min = 0; input.max = 1; input.step = p.unit === "st" || p.unit === "key" || p.unit === "n" ? 1 / (p.hi - p.lo) : 0.001;   // whole semitones
   input.oninput = () => setParam(at(), id, +input.value);
   input.ondblclick = () => setParam(at(), id, p.def);
   widgets[id].push({ch, show: v => { if (+input.value !== v) input.value = v; if (out) out.textContent = valueText(p, v); input.title = p.label + " " + valueText(p, v); }});
@@ -516,11 +517,12 @@ function addMatrix(parent) {
 
 // A channel's insert effects are the mixer parameters outside the strip itself. Their boxes sit
 // under the strips and show the selected channel.
-const patchBoxes = {}, globalBoxes = {}, insertBoxes = {};
+const patchBoxes = {}, globalBoxes = {}, insertBoxes = {}, displayBoxes = {};
 PARAMS.forEach((p, id) => {
   if (p.scope === "P" && p.group !== "Mod matrix") addControl(pageOf(p.group), patchBoxes, id, null);
   if (p.scope === "M" && p.group !== "Mixer") addControl($("inserts"), insertBoxes, id, null);
-  if (p.scope === "G" && p.group !== "Transport") addControl($("globals"), globalBoxes, id, 0);   // the tempo is in the header
+  if (p.scope === "G" && p.name.startsWith("dsp")) addControl($("displays"), displayBoxes, id, 0);   // a box per display (param_list.h)
+  else if (p.scope === "G" && p.group !== "Transport") addControl($("globals"), globalBoxes, id, 0);   // the tempo is in the header
 });
 addMatrix(pageOf("Mod matrix"));
 
@@ -584,9 +586,9 @@ function selectChannel(ch) {
   rollDraw();
   mmBadges();
 }
-// Tabs: Synth, Piano roll, Playlist, Mixer, Song. The piano roll and the playlist take the keyboard's place
+// Tabs: Synth, Piano roll, Playlist, Mixer, Song, Display (the displays' settings), Pins (pins.js). The piano roll and the playlist take the keyboard's place
 // on the screen; opening one of them while stopped makes Play play its pattern or the song.
-const TABS = ["Synth", "Roll", "Playlist", "Mixer", "Song"];
+const TABS = ["Synth", "Roll", "Playlist", "Mixer", "Song", "Display", "Pins"];
 let tab = "Synth";
 function selectTab(name) {
   tab = name;
@@ -594,6 +596,7 @@ function selectTab(name) {
   document.body.classList.toggle("rolling", name === "Roll" || name === "Playlist");
   if ((name === "Roll" || name === "Playlist") && !play.on) setSongMode(name === "Playlist");
   if (name === "Roll") rollShown(); else if (name === "Playlist") plShown(); else { allOff(); buildKeys(); }
+  pinsShown(name === "Pins");
 }
 for (const t of TABS) $("tab" + t).onclick = () => selectTab(t);
 for (let ch = 0; ch < CHANNELS; ch++) PARAMS.forEach((p, id) => refresh(ch, id));

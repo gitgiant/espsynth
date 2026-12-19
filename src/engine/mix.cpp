@@ -343,6 +343,7 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
       }
       peak *= 0.5f * (c.gainL + c.gainR);
       if (peak > chanPeak[ch]) chanPeak[ch] = peak;
+      if (peak > vizPeak[ch]) vizPeak[ch] = peak;
     }
     m = {c.gainL, c.gainR, c.echoSend, c.revSend};
   }

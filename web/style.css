@@ -169,3 +169,25 @@ canvas.smpView { display:block; width:100%; height:64px; margin:4px 0; border:1p
 .mmRow > .mmLine:first-child { padding-right:38px; }
 .mmDel { position:absolute; top:8px; right:8px; }
 .mmBtns { display:flex; gap:6px; flex-wrap:wrap; position:sticky; bottom:-12px; margin:0 -12px -12px; padding:8px 12px 12px; background:var(--panel); }
+/* Pins tab (pins.js) */
+#pinsWrap { display:flex; gap:16px; flex-wrap:wrap; align-items:flex-start; }
+#pinBoard { display:grid; grid-template-columns:minmax(0, 160px) 34px 90px 34px minmax(0, 160px); flex:0 1 520px; column-gap:4px; row-gap:2px; font-size:12px; }
+.pinAntenna { grid-row:1; grid-column:3; background:#26402e; border-radius:6px 6px 0 0; color:#9bc4a6; text-align:center; font-size:10px; line-height:28px; }
+.pinBody { grid-column:3; background:#1f3a27; display:flex; align-items:center; justify-content:center; text-align:center; color:#9bc4a6; }
+.pinUsb { grid-row:-2; grid-column:3; background:#1f3a27; border-radius:0 0 6px 6px; display:flex; justify-content:space-around; align-items:flex-end; color:#9bc4a6; font-size:10px; }
+.pinUsb span { background:#888; color:#111; padding:1px 4px; border-radius:2px; }
+.pin { border:2px solid var(--line); border-radius:12px; text-align:center; line-height:20px; background:var(--panel); cursor:pointer; }
+.pin.left { grid-column:2; } .pin.right { grid-column:4; }
+.pin.power { color:#e0607a; font-weight:600; }
+.pin.reserved { color:var(--dim); border-style:dashed; }
+.pin.lit { box-shadow:0 0 6px currentColor; }
+.pinLabel { line-height:24px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; }
+.pinLabel.left { grid-column:1; text-align:right; } .pinLabel.right { grid-column:5; }
+.pinLabel.reserved, .pinLabel.free { color:var(--dim); } .pinLabel.free { opacity:.6; }
+.pinLabel.unfitted { font-style:italic; opacity:.6; }
+.pin.dim, .pinLabel.dim { opacity:.15; }
+.dimText { color:var(--dim); }
+#pinPart { min-width:260px; flex:1; } #pinPart h3 { margin:4px 0; }
+#pinPart td, #pinTable td, #pinTable th { padding:3px 8px; text-align:left; }
+#pinTable { border-collapse:collapse; font-size:13px; } #pinTable tr { border-top:1px solid var(--line); }
+#pinTable tr.reserved, #pinTable tr.free { color:var(--dim); }

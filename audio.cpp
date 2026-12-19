@@ -1,3 +1,4 @@
+#include "pins.h"
 #include "audio.h"
 #include <Arduino.h>
 #include <driver/i2s_std.h>
@@ -10,10 +11,10 @@
 // The global parameters Speaker and Headphones (the Output box) turn each on or off. Browser, the
 // third, is a copy of the sound kept for web.cpp to send to the pages (see `ring` below).
 struct Pins { int bclk, ws, dout; };
-static const Pins PINS_LINE = {15, 16, 17}, PINS_SPEAKER = {41, 40, 39};
+static const Pins PINS_LINE = {PIN_DAC_BCK, PIN_DAC_LCK, PIN_DAC_DIN}, PINS_SPEAKER = {PIN_AMP_BCLK, PIN_AMP_LRC, PIN_AMP_DIN};
 // The DAC's XSMT (soft mute) pin: low = muted. It is held low until the audio has run for a moment
 // (no pop at power-on) and whenever the line out is faded out, so the DAC is quiet, not just fed zeros.
-static const gpio_num_t PIN_LINE_UNMUTE = GPIO_NUM_12;
+static const gpio_num_t PIN_LINE_UNMUTE = (gpio_num_t)PIN_DAC_XSMT;
 // The DAC's FLT, DEMP and FMT pins are soldered low on its board (pads H1L, H2L, H4L).
 static const int UNMUTE_AFTER = AUDIO_SAMPLE_RATE / 10 / 64;   // buffers (about 0.1 s) of running before the DAC unmutes
 static const int SR = AUDIO_SAMPLE_RATE;
@@ -33,6 +34,11 @@ static const uint32_t RING = 8192;   // frames; a power of two and a multiple of
 static int16_t *ring;
 static volatile uint32_t ringCount;
 static volatile bool streamOn;
+
+static const uint32_t TAP = 2048;   // the displays' mono copy (audioTap)
+static int16_t *tap;
+static volatile uint32_t tapCount;
+static volatile bool tapOn;
 
 // The sample clock: which engine sample is heard at a given moment, for stamping played notes.
 // Before each render the audio task notes how far the engine's sample count is ahead of the
@@ -109,6 +115,11 @@ static void audioTask(void *) {
     outPeak = (uint16_t)min(peak, 32767);
     // Silent mode: what was rendered is thrown away here, after the engine's snapshot and
     // meters have seen it.
+    if (tapOn) {
+      int16_t *to = tap + (tapCount & (TAP - 1));   // FRAMES divides TAP, so a block never wraps
+      for (int i = 0; i < FRAMES; i++) to[i] = (int16_t)(((int)out[2 * i] + out[2 * i + 1]) >> 1);
+      tapCount = tapCount + FRAMES;
+    }
     if (streamOn) {
       int16_t *to = ring + 2 * (ringCount & (RING - 1));
       if (silent) memset(to, 0, sizeof(out)); else memcpy(to, out, sizeof(out));
@@ -188,6 +199,16 @@ void audioStream(bool on) {
   streamOn = on && ring;
 }
 uint32_t audioStreamNow() { return ringCount; }
+void audioTap(bool on) {
+  if (on && !tap) tap = (int16_t *)heap_caps_calloc(TAP, 2, MALLOC_CAP_SPIRAM);
+  tapOn = on && tap;
+}
+void audioTapRead(int16_t *dst, int n) {
+  if (!tap) { memset(dst, 0, n * 2); return; }
+  if (n > (int)TAP) n = TAP;
+  const uint32_t end = tapCount;   // the audio task writes ahead of this, at most a block at a time
+  for (int i = 0; i < n; i++) dst[i] = tap[(end - n + i) & (TAP - 1)];
+}
 bool audioStreamRead(uint32_t &at, int16_t *dst, uint32_t frames) {
   // The oldest quarter is not handed out: the audio task may write over it during the copy.
   const uint32_t keep = RING - RING / 4;

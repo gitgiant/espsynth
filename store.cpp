@@ -32,7 +32,10 @@ bool storeNameOk(const String &name) {
 // Adds a channel's "name=value" lines. With changedOnly, values still at their default are
 // left out (the settings file: 8 channels of 80 parameters would be 11 KB otherwise).
 // forSong leaves out what belongs to this board rather than to a song (the Output box).
-static bool boardsOwn(int id) { return id == P_outSpeaker || id == P_outPhones || id == P_outBrowser; }
+// The board's own settings, which a song does not carry: the outputs, and the displays ("dsp").
+static bool boardsOwn(int id) {
+  return id == P_outSpeaker || id == P_outPhones || id == P_outBrowser || strncmp(PARAM_INFO[id].name, "dsp", 3) == 0;
+}
 static void appendParams(String &text, int ch, ParamScope scope, bool changedOnly, bool forSong = false) {
   for (int i = 0; i < PARAM_COUNT; i++) {
     if (PARAM_INFO[i].scope != scope) continue;
@@ -251,14 +254,16 @@ static bool songParse(const uint8_t *data, size_t len, bool apply, SongInfo &inf
     if (!r.get(&n, 4) || r.at + n > len) return false;
     info.settings = true;
     if (apply) {
-      const int outs[3] = {P_outSpeaker, P_outPhones, P_outBrowser};   // a song does not choose where it is heard
-      float out[3];
-      for (int i = 0; i < 3; i++) out[i] = engine.getParam(0, outs[i]);
+      // A song does not choose where it is heard, nor what the displays show: the board's own stay.
+      int keptId[16], kept = 0;
+      float keptValue[16];
+      for (int i = 0; i < PARAM_COUNT && kept < 16; i++)
+        if (boardsOwn(i)) { keptId[kept] = i; keptValue[kept++] = engine.getParam(0, i); }
       for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++)
         for (int i = 0; i < PARAM_COUNT; i++)
-          if (PARAM_INFO[i].scope != PS_GLOBAL || ch == 0) engine.setParam(ch, i, PARAM_INFO[i].def);
+          if ((PARAM_INFO[i].scope != PS_GLOBAL || ch == 0) && !boardsOwn(i)) engine.setParam(ch, i, PARAM_INFO[i].def);
       applyText(String((const char *)data + r.at, n), 0, 0xFF, true);
-      for (int i = 0; i < 3; i++) engine.setParam(0, outs[i], out[i]);
+      for (int k = 0; k < kept; k++) engine.setParam(0, keptId[k], keptValue[k]);
     }
   }
   return true;

@@ -24,6 +24,7 @@ from pc_roll4c import editing4c
 from pc_roll4d import seeing4d
 from pc_midimap import midi_learn
 from pc_listen import browser_output
+from pc_displays import displays
 sys.stdout.reconfigure(encoding="utf-8")   # the page's texts have arrows
 import websockets
 
@@ -43,7 +44,7 @@ def check(what, ok, detail=""):
 
 
 def find_chrome():
-    for p in (shutil.which("chrome"), r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    for p in (shutil.which("chrome"), "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", r"C:\Program Files\Google\Chrome\Application\chrome.exe",
               r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
               r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"):
         if p and os.path.isfile(p):
@@ -641,6 +642,11 @@ async def main():
             elif ONLY == "listen":              # page_check.py HOST --only listen: just the Output box and the browser output
                 await look(tab, "wide")
                 await browser_output(tab, check)
+            elif ONLY == "display":             # page_check.py HOST --only display: just the Display and Pins tabs
+                await look(tab, "wide")
+                await displays(tab, check, HOST)
+                await look(tab, "phone")
+                await displays(tab, check, HOST, "phone")
             elif ONLY == "drive":               # page_check.py HOST --only drive: just the presets, picker and matrix
                 await look(tab, "wide")
                 await drive(tab)
@@ -658,6 +664,7 @@ async def main():
                 await midi_files(tab, check)
                 await midi_learn(tab, check, board_map)
                 await browser_output(tab, check)
+                await displays(tab, check, HOST)
                 await look(tab, "phone")
             check("no script errors", not tab.errors, "; ".join(tab.errors[:5]))
             pump.cancel()

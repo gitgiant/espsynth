@@ -9,6 +9,8 @@
 //    channel's insert effects; those and the Echo and Reverb sends are saved in patch files too
 //    (inPatchFile in store.cpp), the strip's level, pan, mute and solo are not.
 // G: global, one value for the whole synth (shared effects and master).
+//    Ids starting "dsp" are the displays' settings (display.cpp): the page puts them on its Display
+//    tab, a box per display (the group), and they belong to the board, not to songs (store.cpp).
 //
 // LIN / EXP: the stored value is a 0..1 knob position; lo..hi is the real range it maps to.
 // ENUM:      the stored value is a whole number 0..hi; "unit" lists the choices, split by |.
@@ -181,4 +183,8 @@ G(cpuLimit,     "CPU limit", "Master",   0.6667f, LIN, 40,   100,   "%",        
 G(outSpeaker,   "Speaker",   "Output",   0,     ENUM, 0,     1,     "Off|On",                   STEP,   -1)
 G(outPhones,    "Headphones", "Output",  1,     ENUM, 0,     1,     "Off|On",                   STEP,   -1)
 G(outBrowser,   "Browser",   "Output",   0,     ENUM, 0,     1,     "Off|On",                   STEP,   -1)
+G(dspMatrix,    "Mode",      "LED matrix 32x8", 1, ENUM, 0,   3,     "Off|Meters|Spectrum|Scope", STEP,  -1)
+G(dspMatrixLight, "Brightness", "LED matrix 32x8", 0.0667f, LIN, 0, 15, "n",                    STEP,   -1)
+G(dspMatrixIdle, "Idle after", "LED matrix 32x8", 2, ENUM, 0,   3,     "Never|30 s|60 s|5 min",    STEP,   -1)
+G(dspMatrixTurn, "Mounted",  "LED matrix 32x8", 0,  ENUM, 0,   1,     "Upright|Upside down",      STEP,   -1)
 G(tempo,        "Tempo",     "Transport", 0.357143f, LIN, 20, 300,  "bpm",                      STEP,   -1)

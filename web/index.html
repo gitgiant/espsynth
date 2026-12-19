@@ -27,7 +27,7 @@
 <nav>
   <span class="label">Channel</span><span id="chans" class="row"></span>
   <div class="spacer"></div>
-  <button id="tabSynth" class="sel">Synth</button><button id="tabRoll">Piano roll</button><button id="tabPlaylist">Playlist</button><button id="tabMixer">Mixer</button><button id="tabSong">Song</button>
+  <button id="tabSynth" class="sel">Synth</button><button id="tabRoll">Piano roll</button><button id="tabPlaylist">Playlist</button><button id="tabMixer">Mixer</button><button id="tabSong">Song</button><button id="tabDisplay">Display</button><button id="tabPins">Pins</button>
 </nav>
 <main>
   <section id="viewSynth">
@@ -115,6 +115,14 @@
     <div class="row"><span id="insertsTitle" class="label wide"></span></div>
     <div class="groups" id="inserts"></div>
     <div class="groups" id="globals"></div>
+  </section>
+  <section id="viewDisplay" hidden>
+    <div class="groups" id="displays"></div>
+  </section>
+  <section id="viewPins" hidden>
+    <div class="row"><span class="label">Part</span><span id="pinParts" class="row"></span></div>
+    <div id="pinsWrap"><div id="pinBoard"></div><div id="pinPart"></div></div>
+    <table id="pinTable"></table>
   </section>
   <section id="viewSong" hidden>
     <div class="stack">

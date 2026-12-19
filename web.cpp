@@ -1,3 +1,4 @@
+#include "pins.h"
 #include "web.h"
 #include <Arduino.h>
 #include <WebServer.h>
@@ -663,6 +664,7 @@ void webStart() {
 #ifdef OTA_PASSWORD
   http.on("/update", HTTP_POST, onUpdateDone, onUpdateChunk);
 #endif
+  http.on("/pins", [] { http.sendHeader("Cache-Control", "no-cache"); http.send(200, "application/json", pinsJson()); });
   webFilesStart(http);
   samplesStart(http);
   http.begin();
