@@ -1,0 +1,3 @@
+[submodule "keychron"]
+	path = keychron
+	url = https://github.com/gitgiant/k0max-fw

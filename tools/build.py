@@ -84,9 +84,48 @@ def arduino_cli(*args):
         sys.exit(1)
 
 
+def sketch_dir():
+    """The folder to hand arduino-cli. It wants a sketch's folder named after its .ino file, and a
+    port that exists; where this checkout is not like that (another folder name, or sketch.yaml's
+    COM port on a Mac or Linux), the sketch is copied to tools/out/esp32synth and built there."""
+    com_port_elsewhere = sys.platform != "win32"
+    if ROOT.name == "esp32synth" and not com_port_elsewhere:
+        return ROOT
+    stage = ROOT / "tools" / "out" / "esp32synth"
+    wanted = {}
+    for f in ROOT.iterdir():
+        if f.is_file() and f.suffix in (".ino", ".cpp", ".h", ".csv", ".yaml"):
+            wanted[f.name] = f
+    for f in (ROOT / "src").rglob("*"):
+        if f.is_file():
+            wanted[str(f.relative_to(ROOT))] = f
+    for name, f in wanted.items():
+        data = f.read_bytes()
+        if name == "sketch.yaml" and com_port_elsewhere:
+            data = b"".join(line for line in data.splitlines(True) if not line.startswith(b"default_port: COM"))
+        to = stage / name
+        if not to.exists() or to.read_bytes() != data:   # untouched files keep their time, so they are not recompiled
+            to.parent.mkdir(parents=True, exist_ok=True)
+            to.write_bytes(data)
+    for f in list(stage.rglob("*")):
+        if f.is_file() and str(f.relative_to(stage)) not in wanted:
+            f.unlink()
+    return stage
+
+
+def default_port():
+    """The board's serial port where sketch.yaml's COM port means nothing: the only USB serial port."""
+    if sys.platform == "win32":
+        return None
+    ports = [str(p) for pattern in ("cu.usbmodem*", "cu.wchusbserial*", "cu.usbserial*", "ttyACM*", "ttyUSB*") for p in Path("/dev").glob(pattern)]
+    if len(ports) != 1:
+        sys.exit("Give the board's port with --port. Found: " + (", ".join(ports) or "none"))
+    return ports[0]
+
+
 def compile_firmware():
     build_page()
-    arduino_cli("compile", "--output-dir", str(ROOT / "build"), str(ROOT))
+    arduino_cli("compile", "--output-dir", str(ROOT / "build"), str(sketch_dir()))
 
 
 def flash_ota(host):
@@ -154,7 +193,8 @@ def main():
         compile_firmware()
     elif args.command == "usb":
         compile_firmware()
-        arduino_cli("upload", "--input-dir", str(ROOT / "build"), *(["-p", args.port] if args.port else []), str(ROOT))
+        port = args.port or default_port()
+        arduino_cli("upload", "--input-dir", str(ROOT / "build"), *(["-p", port] if port else []), str(sketch_dir()))
     elif args.command == "ota":
         compile_firmware()
         flash_ota(args.host)

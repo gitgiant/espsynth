@@ -1,12 +1,10 @@
 #include "midi.h"
 #include <Arduino.h>
-#include "USB.h"
-#include "USBMIDI.h"
+#include "usb_midi_host.h"
 #include "audio.h"
 #include "web.h"
 #include "midimap.h"
 
-static USBMIDI usbMidi("ESP32 Synth");
 static const int CHANNELS = Engine::NUM_CHANNELS;
 static bool sustainPedal[CHANNELS];
 static bool sustainedNotes[CHANNELS][128];
@@ -46,9 +44,9 @@ static void handleMidi(uint8_t status, uint8_t d1, uint8_t d2, int64_t at) {
   }
 }
 
-// MIDI is read by a small task of its own every millisecond, which notes when each message came
-// (recording places notes by it); loop() then plays them (midiLoop), as the one thread that
-// talks to the engine.
+// MIDI comes in on tasks of its own (the USB host's, and one reading the COM port every
+// millisecond), which note when each message came (recording places notes by it); loop() then
+// plays them (midiLoop), as the one thread that talks to the engine.
 struct MidiIn { int64_t at; uint8_t b[3]; };
 static QueueHandle_t midiQueue;
 static void queueMidi(uint8_t a, uint8_t b, uint8_t c) {
@@ -72,19 +70,14 @@ static void readSerialMidi() {
 
 static void midiTask(void *) {
   for (;;) {
-    midiEventPacket_t pkt;
-    while (usbMidi.readPacket(&pkt)) queueMidi(pkt.byte1, pkt.byte2, pkt.byte3);
     readSerialMidi();
     vTaskDelay(1);
   }
 }
 
 void midiStart() {
-  usbMidi.begin();
-  USB.productName("ESP32 Synth");
-  USB.usbPower(100);   // ask for 100 mA, not 500: an iPhone refuses more. The board is powered from the COM port.
-  USB.begin();
   midiQueue = xQueueCreate(256, sizeof(MidiIn));
+  usbMidiHostStart(queueMidi);   // a controller on the native USB port (usb_midi_host.cpp)
   xTaskCreatePinnedToCore(midiTask, "midi", 3072, nullptr, 3, nullptr, 1);
 }
 

@@ -3,7 +3,7 @@
 //
 // Files:
 //   src/engine/    the synth itself, plain C++ (also builds on a PC: tools/render.cpp)
-//   audio.*        I2S output and the audio task        midi.*   USB and serial MIDI
+//   audio.*        I2S output and the audio task        midi.*   USB (host) and serial MIDI
 //   web.*          page, WebSocket, Wi-Fi firmware update   protocol.h  the WebSocket messages
 //   store.*        patches and settings in flash (LittleFS)
 //   web/           the page's source; tools/build.py packs it into page_gz.h
@@ -11,7 +11,8 @@
 // Build and flash with tools/build.py (it makes page_gz.h first):
 //   python tools/build.py usb      over the CH343 "COM" port
 //   python tools/build.py ota      over Wi-Fi
-// Board settings are in sketch.yaml: TinyUSB (for USB MIDI), OPI PSRAM, 16 MB flash.
+// Board settings are in sketch.yaml: OPI PSRAM, 16 MB flash. The native USB port is a USB host
+// for a MIDI controller (usb_midi_host.*).
 //
 // Wiring: the DAC and amp pins are at the top of audio.cpp, the knobs in knobs.cpp.
 //
