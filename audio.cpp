@@ -14,9 +14,7 @@ static const Pins PINS_LINE = {15, 16, 17}, PINS_SPEAKER = {41, 40, 39};
 // The DAC's XSMT (soft mute) pin: low = muted. It is held low until the audio has run for a moment
 // (no pop at power-on) and whenever the line out is faded out, so the DAC is quiet, not just fed zeros.
 static const gpio_num_t PIN_LINE_UNMUTE = GPIO_NUM_12;
-// The DAC's other setup pins, held low by the ESP instead of wired to GND:
-// FLT -> GPIO 13 (normal-latency filter), DEMP -> GPIO 14 (de-emphasis off), FMT -> GPIO 21 (I2S format).
-static const gpio_num_t PINS_LINE_LOW[] = {GPIO_NUM_13, GPIO_NUM_14, GPIO_NUM_21};
+// The DAC's FLT, DEMP and FMT pins are soldered low on its board (pads H1L, H2L, H4L).
 static const int UNMUTE_AFTER = AUDIO_SAMPLE_RATE / 10 / 64;   // buffers (about 0.1 s) of running before the DAC unmutes
 static const int SR = AUDIO_SAMPLE_RATE;
 static const int FRAMES = 64;   // frames per I2S write (two engine blocks)
@@ -165,11 +163,6 @@ void audioStart() {
   gpio_reset_pin(PIN_LINE_UNMUTE);
   gpio_set_direction(PIN_LINE_UNMUTE, GPIO_MODE_OUTPUT);
   gpio_set_level(PIN_LINE_UNMUTE, 0);
-  for (gpio_num_t pin : PINS_LINE_LOW) {
-    gpio_reset_pin(pin);
-    gpio_set_direction(pin, GPIO_MODE_OUTPUT);
-    gpio_set_level(pin, 0);
-  }
   const uint32_t t0 = millis();
   engine.init(SR, [] { vTaskDelay(1); });   // the wait: a pattern edit waiting for the audio task
   Serial.printf("Engine ready in %u ms (most of it is working out the wavetables)\n", (unsigned)(millis() - t0));

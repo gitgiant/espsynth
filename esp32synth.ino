@@ -29,6 +29,7 @@
 #include "samples.h"
 #include "web.h"
 #include "led.h"
+#include "display.h"
 #include "secrets.h"
 
 // Backup network while home Wi-Fi is down; home Wi-Fi keeps retrying in loop().
@@ -70,6 +71,7 @@ void setup() {
   audioStart();
   midiStart();
   knobsStart();
+  displayStart();
   Serial.printf("\nESP32 Synth. PSRAM: %u KB, flash: %u MB\n",
                 (unsigned)(ESP.getPsramSize() / 1024), (unsigned)(ESP.getFlashChipSize() >> 20));
   storeStart();   // loads the saved settings

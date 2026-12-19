@@ -1,0 +1,21 @@
+// A pixel canvas the effects draw on, apart from any hardware. One byte a pixel (0 off, 1..255
+// lit; a driver that has only on/off treats any non-zero as on), so grey levels can come later.
+#pragma once
+#include <stdint.h>
+#include <string.h>
+
+struct Canvas {
+  static const int MAX_W = 64, MAX_H = 16;
+  int w, h;
+  uint8_t px[MAX_W * MAX_H];
+
+  Canvas(int width = 32, int height = 8) : w(width), h(height) { clear(); }
+  void clear() { memset(px, 0, sizeof px); }
+  void set(int x, int y, uint8_t v = 255) { if (x >= 0 && x < w && y >= 0 && y < h) px[y * MAX_W + x] = v; }
+  uint8_t get(int x, int y) const { return (x >= 0 && x < w && y >= 0 && y < h) ? px[y * MAX_W + x] : 0; }
+  // A column from the bottom: `n` lit pixels counted up from row h-1.
+  void bar(int x, int n, uint8_t v = 255) { for (int i = 0; i < n && i < h; i++) set(x, h - 1 - i, v); }
+  // Text in the 5x7 font, one empty column between characters, top row at `y`. Returns its width.
+  int text(int x, int y, const char *s);
+  static int textWidth(const char *s) { return (int)strlen(s) * 6; }
+};
