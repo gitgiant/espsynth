@@ -20,37 +20,50 @@ static void follow(float &v, float target, float fall, float dt) {
 // ---- Cubes ----
 
 void Cubes::draw(Canvas &c, const VizData &d, float dt) {
-  // A kick on every beat while the sequencer plays.
+  float low = 0, high = 0;   // the loudest band in the bottom and top quarters
+  for (int b = 0; b < VizData::BANDS / 4; b++) if (low < d.band[b]) low = d.band[b];
+  for (int b = VizData::BANDS * 3 / 4; b < VizData::BANDS; b++) if (high < d.band[b]) high = d.band[b];
+
+  // Pulses: the sequencer's beat, a note, or the level jumping above where it has been.
   if (d.playing && floorf(d.beat) != floorf(lastBeat)) kick = 1;
   lastBeat = d.playing ? d.beat : -1;
-  kick = kick > dt * 5 ? kick - dt * 5 : 0;
+  if (d.level - slow > 0.15f) kick = 1;
+  slow += (d.level - slow) * (1 - expf(-dt / 0.3f));
+  if (d.noteN) { kick = kick > 0.7f ? kick : 0.7f; spin += 2.5f; }
+  kick = kick > dt * 4 ? kick - dt * 4 : 0;
+  spin -= spin * (1 - expf(-dt / 0.6f));
+  if (spin > 8) spin = 8;
 
-  const int blocks = c.w / 8 < 4 ? c.w / 8 : 4;
-  for (int i = 0; i < blocks; i++) {
-    float loud = 0;   // the loudest band in this cube's quarter
-    for (int b = i * VizData::BANDS / 4; b < (i + 1) * VizData::BANDS / 4; b++) if (loud < d.band[b]) loud = d.band[b];
-    follow(size[i], loud, 0.5f, dt);
-    const float spin = 0.6f + 0.15f * i + 2.0f * d.level;
-    angle[i][0] += dt * spin * (i & 1 ? -1 : 1);
-    angle[i][1] += dt * spin * 0.7f;
-    const float scale = 0.65f + 0.25f * size[i] + 0.1f * kick;
-    const float sa = sinf(angle[i][0]), ca = cosf(angle[i][0]), sb = sinf(angle[i][1]), cb = cosf(angle[i][1]);
-    int px[8], py[8];
-    for (int v = 0; v < 8; v++) {
-      const float x = (v & 1 ? 1 : -1) * scale, y = (v & 2 ? 1 : -1) * scale, z = (v & 4 ? 1 : -1) * scale;
-      const float x1 = x * ca + z * sa, z1 = -x * sa + z * ca;   // round the vertical axis
-      const float y2 = y * cb - z1 * sb, z2 = y * sb + z1 * cb;  // then round the horizontal one
-      const float f = 7.0f / (z2 + 4);
-      px[v] = roundi(3.5f + x1 * f);
-      py[v] = roundi(3.5f + y2 * f);
-    }
-    // Drawn in a block of its own, so a corner that reaches out is cut off, not drawn on its neighbour.
-    block.clear();
-    for (int v = 0; v < 8; v++)
-      for (int bit = 1; bit < 8; bit <<= 1)
-        if (!(v & bit)) block.line(px[v], py[v], px[v | bit], py[v | bit]);   // each edge once
-    for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) if (block.get(x, y)) c.set(i * 8 + x, y);
+  // Zoom follows the level: in quickly, out over about a second.
+  const float tau = d.level > zoom ? 0.12f : 1.0f;
+  zoom += (d.level - zoom) * (1 - expf(-dt / tau));
+
+  angle[0] += dt * (0.5f + 2.5f * low + spin);           // about the vertical axis
+  angle[1] += dt * (0.35f + 2.0f * high + 0.5f * spin);  // about the horizontal one
+  angle[2] += dt * (0.15f + 0.8f * d.level);             // a slow roll
+  sway += dt * (0.25f + 0.6f * d.level);
+
+  const float D = 3.5f;   // the eye's distance (cube half-edge 1): near enough for strong perspective
+  // Half-edge in pixels at the cube's centre: 2.6 fits the height; zooming starts above -17 dB
+  // (level 0.65 on its scale), so ordinary music is not always zoomed right in.
+  const float in = zoom > 0.65f ? (zoom - 0.65f) / 0.35f : 0;
+  const float R = 2.6f + 11 * in * in + 2.0f * kick;
+  const float cx = (c.w - 1) / 2.0f + sinf(sway) * (c.w / 2.0f - 5) * (1 - 0.7f * in), cy = (c.h - 1) / 2.0f;
+  float s[3], k[3];
+  for (int a = 0; a < 3; a++) { s[a] = sinf(angle[a]); k[a] = cosf(angle[a]); }
+  int px[8], py[8];
+  for (int v = 0; v < 8; v++) {
+    float x = v & 1 ? 1 : -1, y = v & 2 ? 1 : -1, z = v & 4 ? 1 : -1, t;
+    t = x * k[0] + z * s[0]; z = -x * s[0] + z * k[0]; x = t;   // round the vertical axis
+    t = y * k[1] - z * s[1]; z = y * s[1] + z * k[1]; y = t;    // round the horizontal one
+    t = x * k[2] - y * s[2]; y = x * s[2] + y * k[2]; x = t;    // roll
+    const float f = R * D / (z + D);
+    px[v] = roundi(cx + x * f);
+    py[v] = roundi(cy + y * f);
   }
+  for (int v = 0; v < 8; v++)
+    for (int bit = 1; bit < 8; bit <<= 1)
+      if (!(v & bit)) c.line(px[v], py[v], px[v | bit], py[v | bit]);   // each edge once
 }
 
 // ---- Stars ----

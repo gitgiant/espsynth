@@ -39,16 +39,18 @@ private:
 
 // ---- Animations (animations.cpp): moved by the sound, the notes and the beat ----
 
-// A wireframe cube spinning in each 8x8 block; each grows with its quarter of the spectrum,
-// and all of them kick on the beat while the sequencer plays.
+// One wireframe cube over the whole display. Louder sound zooms it in (past the top and bottom,
+// its edges sweeping across every block); the lows and highs turn it about different axes; notes
+// throw extra spin; the beat (or a sudden jump in level) pulses it; it sways across the width.
 class Cubes : public Effect {
 public:
   void draw(Canvas &c, const VizData &d, float dt) override;
 private:
-  float angle[4][2] = {{0, 0}, {0.8f, 0.3f}, {1.6f, 0.9f}, {2.4f, 1.5f}};
-  float size[4] = {};
-  float kick = 0, lastBeat = -1;
-  Canvas block{8, 8};
+  float angle[3] = {0.4f, 0.7f, 0};
+  float spin = 0;         // extra turning from notes, dying away
+  float zoom = 0;         // the level, smoothed: 0 small .. 1 large
+  float kick = 0, lastBeat = -1, slow = 0;   // slow: the level followed slowly, to spot jumps
+  float sway = 0;
 };
 
 // Flying through stars: faster with the level, a burst on each note.
