@@ -155,6 +155,26 @@ void Terrain::draw(Canvas &c, const VizData &d, float dt) {
   }
 }
 
+// ---- Sweep ----
+
+void Sweep::draw(Canvas &c, const VizData &d, float dt) {
+  if (d.noteN) boost = 1;
+  if (d.playing && floorf(d.beat) != floorf(lastBeat)) boost = boost > 0.6f ? boost : 0.6f;
+  lastBeat = d.playing ? d.beat : -1;
+  boost = boost > dt * 1.5f ? boost - dt * 1.5f : 0;
+  phase += dt * (0.3f + 1.2f * d.level + 2.0f * boost);   // bands a second
+  phase -= floorf(phase);
+  slant += dt * 0.15f;
+  const float WAVE = 16, tilt = 0.6f * sinf(slant * 6.2832f);   // pixels a band; pixels across per row
+  for (int y = 0; y < c.h; y++)
+    for (int x = 0; x < c.w; x++) {
+      const float s = 0.5f + 0.5f * sinf(6.2832f * ((x + tilt * (y - c.h / 2.0f)) / WAVE - phase));
+      const float v = s * s;   // more of the band dark, so the bright crest reads as moving
+      if (c.grey) c.set(x, y, (uint8_t)(v * 255));
+      else if (v > 0.35f) c.set(x, y);
+    }
+}
+
 // ---- Balls ----
 
 void Balls::draw(Canvas &c, const VizData &d, float dt) {

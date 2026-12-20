@@ -101,7 +101,7 @@ public:
   }
 
   String state() override {
-    static const char *const NAMES[MODES] = {"Off", "Spectrum", "Scope", "Cubes", "Stars", "Terrain", "Balls", "Rain"};
+    static const char *const NAMES[MODES] = {"Off", "Spectrum", "Scope", "Cubes", "Stars", "Terrain", "Balls", "Rain", "Sweep"};
     static const char *const FPS[] = {"15", "30", "60"};
     static const char *const SHADES[] = {"", ", 4 shades", ", 8 shades"};
     const int mode = (int)param(P_dspMatrix) % MODES, source = (int)param(P_dspMatrixSource);
@@ -125,8 +125,9 @@ private:
   Terrain terrain;
   Balls balls;
   Rain rain;
-  static const int MODES = 8;   // the Mode parameter's choices, in its order
-  Effect *const EFFECTS[MODES] = {nullptr, &spectrum, &scope, &cubes, &stars, &terrain, &balls, &rain};
+  Sweep sweep;
+  static const int MODES = 9;   // the Mode parameter's choices, in its order
+  Effect *const EFFECTS[MODES] = {nullptr, &spectrum, &scope, &cubes, &stars, &terrain, &balls, &rain, &sweep};
   Popup popup;
   int shownBpm = 0;
   uint32_t notesSeen = 0;

@@ -32,7 +32,7 @@ async def displays(tab, check, host, size="wide"):
     check("choosing Spectrum of channel 3 reaches the board", state.startswith("On: Spectrum of channel 3"), state)
     await tab.shot("display_" + size)
     # Every animation: reaches the board, and draws a frame well inside the slowest frame time.
-    for mode in ["Cubes", "Stars", "Terrain", "Balls", "Rain"]:
+    for mode in ["Cubes", "Stars", "Terrain", "Balls", "Rain", "Sweep"]:
         await choose_mode(tab, mode)
         await asyncio.sleep(1.5)
         pins = json.load(urllib.request.urlopen(f"http://{host}/pins", timeout=5))

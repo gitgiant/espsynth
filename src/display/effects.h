@@ -79,6 +79,15 @@ private:
   float move = 0;   // 0..1: towards the next shift back
 };
 
+// A gradient sweeping across the panel (made for fake grey; with shades off it is moving stripes):
+// a sine band, faster with the level, pushed on by notes and beats; its slant sways slowly.
+class Sweep : public Effect {
+public:
+  void draw(Canvas &c, const VizData &d, float dt) override;
+private:
+  float phase = 0, slant = 0, boost = 0, lastBeat = -1;
+};
+
 // A ball for each note, thrown up from its key (low notes left), higher for harder notes,
 // bouncing until it settles.
 class Balls : public Effect {
