@@ -56,6 +56,7 @@ PARTS = {
     # Keychron K0 Max: drops into a pocket open to the front. 99 x 116 is Keychron's figure.
     "k0":     dict(win=(99.6, 116.6), lip=0.0, pcb=(99.6, 116.6), r=3.0, name="K0 Max"),
 }
+USB_ROOM = 30.0    # K0 top edge (USB-C in) to the pot bodies: room for the plug and cable
 HEADER = (16.6, 21.5, 13.0, 1.0)   # seg header relief: x from, x to (from the window centre), height, depth
 GAUGE = [6.2, 6.6, 7.0, 7.4, 7.8, 9.4, 9.8, 10.2, 12.2, 12.6]   # pot hole gauge, diameters
 
@@ -75,12 +76,15 @@ def layout_a():
 
 def layout_p():
     """Fitting prototype: only the parts whose test fits passed, all on the centre line. The
-    displays and knobs share columns at an even pitch."""
-    w, h = 236.0, 236.0
-    p = [("matrix", w / 2, 208.0)]
+    displays and knobs share columns at an even pitch. The K0's USB-C plug goes in its top edge,
+    behind the panel: USB_ROOM clear from there to the pot bodies."""
+    w, h = 236.0, 250.0
+    k0_top = 8.0 + PARTS["k0"]["win"][1]
+    pot = math.ceil(k0_top + USB_ROOM + POT_BODY / 2)
+    p = [("matrix", w / 2, 226.0)]
     for x in cols(5, 44.0, w / 2):
-        p += [("seg", x, 174.0), ("pot", x, 142.0)]
-    p += [("k0", w / 2, 10.0 + 58.3)]
+        p += [("seg", x, pot + 30.0), ("pot", x, pot)]
+    p += [("k0", w / 2, k0_top - PARTS["k0"]["win"][1] / 2)]
     return dict(key="P", title="Fitting prototype", size=(w, h), parts=p, spare=[])
 
 LAYOUTS = [layout_a, layout_p]   # A chosen by the user on 2026-12-19; P is its first print, cut down
