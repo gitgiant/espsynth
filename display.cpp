@@ -8,8 +8,9 @@
 #include <esp_heap_caps.h>
 #include <esp_timer.h>
 
-// The task ticks at the fastest frame rate on offer; each output draws when its own rate is due.
-static const int TICK_HZ = 60;
+// The task ticks 500 times a second: an output draws when its own frame rate is due, and one that
+// fakes grey sends a sub-frame on every tick.
+static const int TICK_HZ = 500;
 
 static float param(int id) { return engine.getParam(0, id); }
 
@@ -38,11 +39,25 @@ public:
   void tick(int64_t nowUs) override {
     static const int FPS[] = {15, 30, 60};
     const int fps = FPS[(int)param(P_dspMatrixFps) % 3];
-    if (nowUs - last < 1000000 / fps - 4000) return;   // a few ms early is the same tick
+    static const int STEPS[] = {0, 3, 7};   // sub-frames a cycle: 4 or 8 shades with off
+    const int steps = STEPS[(int)param(P_dspMatrixShades) % 3];
+    const bool turned = param(P_dspMatrixTurn) >= 0.5f;
+    const Max7219::Layout layout = {!turned, turned, turned};   // this module's chip nearest DIN is on the right
+    c.grey = steps != 0;
+    if (nowUs < nextFrame) {   // no new frame: with shades, the next sub-frame of this one
+      if (steps && lit) {
+        chip.show(c, layout, sub = (sub + 1) % steps, steps);
+        busyUs += esp_timer_get_time() - nowUs;
+      }
+      account(nowUs);
+      return;
+    }
+    nextFrame += 1000000 / fps;
+    if (nowUs - nextFrame > 100000) nextFrame = nowUs + 1000000 / fps;   // fell behind: from now
     const float dt = last ? (nowUs - last) / 1e6f : 0;
     last = nowUs;
     const int mode = (int)param(P_dspMatrix);
-    if (mode == 0 && !text.active()) { if (lit) { chip.power(false); lit = false; } audioTapChannel(-1); notesSeen = engine.noteCount(); return; }
+    if (mode == 0 && !text.active()) { if (lit) { chip.power(false); lit = false; } audioTapChannel(-1); notesSeen = engine.noteCount(); account(nowUs); return; }
     if (!lit) { chip.power(true); lit = true; }
 
     // What it shows: the mix, or one channel.
@@ -74,20 +89,22 @@ public:
     else if (idle) idler.draw(c, *d, dt);
     else if (Effect *e = EFFECTS[mode < MODES ? mode : 0]) e->draw(c, *d, dt);
     if (!text.active() && !idle) popup.draw(c, dt);
-    // This module's chip nearest DIN is on the right; upside down turns everything round.
-    const bool turned = param(P_dspMatrixTurn) >= 0.5f;
-    chip.show(c, {!turned, turned, turned});
-    const float took = (esp_timer_get_time() - nowUs) / 1000.0f;
-    frameMs += (took - frameMs) * 0.05f;
+    chip.show(c, layout, sub = steps ? (sub + 1) % steps : 0, steps);
+    const int64_t tookUs = esp_timer_get_time() - nowUs;
+    busyUs += tookUs;
+    frameMs += (tookUs / 1000.0f - frameMs) * 0.05f;
+    account(nowUs);
   }
 
   String state() override {
     static const char *const NAMES[MODES] = {"Off", "Spectrum", "Scope", "Cubes", "Stars", "Terrain", "Balls", "Rain"};
     static const char *const FPS[] = {"15", "30", "60"};
+    static const char *const SHADES[] = {"", ", 4 shades", ", 8 shades"};
     const int mode = (int)param(P_dspMatrix) % MODES, source = (int)param(P_dspMatrixSource);
     if (!mode) return "Off";
     return String("On: ") + NAMES[mode] + " of " + (source ? "channel " + String(source) : String("the mix")) + ", " +
-           FPS[(int)param(P_dspMatrixFps) % 3] + " fps, " + String(frameMs, 1) + " ms a frame";
+           FPS[(int)param(P_dspMatrixFps) % 3] + " fps" + SHADES[(int)param(P_dspMatrixShades) % 3] + ", " +
+           String(frameMs, 1) + " ms a frame, " + String(busyPct, 1) + "% of a core";
   }
   void scroll(const char *t) override { text.start(t, c.w); }
 
@@ -122,9 +139,18 @@ private:
       d->notes[d->noteN++] = {e.ch, e.key, e.vel};
     }
   }
+  // The share of core 1 this display took, over each second.
+  void account(int64_t nowUs) {
+    if (nowUs - busyFrom < 1000000) return;
+    busyPct = busyUs * 100.0f / (nowUs - busyFrom);
+    busyUs = 0;
+    busyFrom = nowUs;
+  }
   Idle idler;
   Scroller text;
-  int64_t last = 0;
+  int64_t last = 0, nextFrame = 0, busyUs = 0, busyFrom = 0;
+  int sub = 0;
+  float busyPct = 0;
   uint32_t lastSound = 0;
   float frameMs = 0;
   int shownLight = -1;

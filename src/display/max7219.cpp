@@ -4,7 +4,9 @@
 #include <driver/gpio.h>
 
 static SPIClass spi(FSPI);
-static const uint32_t SPI_HZ = 1000000;   // the chip takes 10 MHz; a low rate is kinder to loose wires and 3.3 V logic
+// The chip takes 10 MHz. Was 1 MHz (kind to loose wires); fake grey sends rows hundreds of
+// times a second, so 4 MHz. The setup sent again every second puts a glitch right.
+static const uint32_t SPI_HZ = 4000000;
 
 enum : uint8_t { REG_DIGIT0 = 1, REG_DECODE = 9, REG_INTENSITY = 10, REG_SCANLIMIT = 11, REG_SHUTDOWN = 12, REG_TEST = 15 };
 
@@ -46,12 +48,15 @@ void Max7219::sendRow(uint8_t reg, const uint8_t *perChip) {
   if (cs < 0) return;
   spi.beginTransaction(SPISettings(SPI_HZ, MSBFIRST, SPI_MODE0));
   digitalWrite(cs, LOW);
-  for (int d = chips - 1; d >= 0; d--) { spi.transfer(reg); spi.transfer(perChip[d]); }
+  uint8_t buf[16];
+  int n = 0;
+  for (int d = chips - 1; d >= 0; d--) { buf[n++] = reg; buf[n++] = perChip[d]; }
+  spi.writeBytes(buf, n);
   digitalWrite(cs, HIGH);
   spi.endTransaction();
 }
 
-void Max7219::show(const Canvas &c, Layout l) {
+void Max7219::show(const Canvas &c, Layout l, int sub, int steps) {
   uint8_t rows[8][8] = {};
   for (int d = 0; d < chips; d++) {
     const int block = l.reverse ? chips - 1 - d : d;   // which 8 columns of the canvas chip d shows
@@ -60,7 +65,10 @@ void Max7219::show(const Canvas &c, Layout l) {
       uint8_t bits = 0;
       for (int b = 0; b < 8; b++) {
         const int x = block * 8 + (l.mirror ? b : 7 - b);   // bit 7 is the block's left column unless mirrored
-        if (c.get(x, y)) bits |= 1 << b;
+        const uint8_t v = c.get(x, y);
+        // Lit for q of the steps sub-frames, from the pixel's own phase on.
+        const bool lit = steps ? (sub + x + 2 * y) % steps < (v * steps + 127) / 255 : v != 0;
+        if (lit) bits |= 1 << b;
       }
       rows[r][d] = bits;
     }

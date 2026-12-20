@@ -3,6 +3,7 @@
 Saves tools/out/page_display.png and page_pins.png."""
 import asyncio
 import json
+import re
 import urllib.request
 
 BOX = "displayBoxes['LED matrix 32x8']"
@@ -18,7 +19,7 @@ async def displays(tab, check, host, size="wide"):
     await tab.js("document.getElementById('tabDisplay').click()")
     await tab.wait("ws && ws.readyState === 1 && !outdated")
     rows = await tab.js(f"{BOX} ? [...{BOX}.querySelectorAll('[data-param]')].map(r => r.dataset.param).join() : ''")
-    check("the Display tab has the LED matrix's box", rows == "dspMatrix,dspMatrixSource,dspMatrixLight,dspMatrixIdle,dspMatrixTurn,dspMatrixFps", rows)
+    check("the Display tab has the LED matrix's box", rows == "dspMatrix,dspMatrixSource,dspMatrixLight,dspMatrixIdle,dspMatrixTurn,dspMatrixFps,dspMatrixShades", rows)
     check("the displays' settings are not in the Mixer tab", await tab.js("!Object.keys(globalBoxes).some(g => g.startsWith('LED'))"))
     was = await tab.js("state[0][ID.dspMatrix]")
     await choose_mode(tab, "Spectrum")
@@ -35,9 +36,18 @@ async def displays(tab, check, host, size="wide"):
         await asyncio.sleep(1.5)
         pins = json.load(urllib.request.urlopen(f"http://{host}/pins", timeout=5))
         state = next(u["state"] for u in pins["uses"] if u["part"] == "LED matrix")
-        ms = float(state.rsplit(",", 1)[1].split()[0]) if state.endswith("ms a frame") else 99
+        m = re.search(r"([\d.]+) ms a frame", state)
+        ms = float(m.group(1)) if m else 99
         check(f"{mode} reaches the board and takes under 3 ms a frame", state.startswith(f"On: {mode} of") and ms < 3, state)
-    await tab.js(f"setParam(0, ID.dspMatrix, {was}); setParam(0, ID.dspMatrixSource, {was_source})")
+    # Fake grey: 8 shades reach the board, and the display takes under 15% of its core.
+    was_shades = await tab.js("state[0][ID.dspMatrixShades]")
+    await tab.js(f"[...{BOX}.querySelectorAll('[data-param=dspMatrixShades] button')].find(b => b.textContent === '8').click()")
+    await asyncio.sleep(2.5)
+    pins = json.load(urllib.request.urlopen(f"http://{host}/pins", timeout=5))
+    state = next(u["state"] for u in pins["uses"] if u["part"] == "LED matrix")
+    m = re.search(r"([\d.]+)% of a core", state)
+    check("8 shades reach the board and take under 15% of a core", "8 shades" in state and m and float(m.group(1)) < 15, state)
+    await tab.js(f"setParam(0, ID.dspMatrix, {was}); setParam(0, ID.dspMatrixSource, {was_source}); setParam(0, ID.dspMatrixShades, {was_shades})")
 
     await tab.js("document.getElementById('tabPins').click()")
     ok = await tab.wait("document.querySelectorAll('#pinBoard .pin').length > 0", 10)

@@ -15,8 +15,11 @@ public:
   void begin(int din, int clk, int cs, int chips);
   void brightness(uint8_t level);    // 0..15
   void power(bool on);
-  // Sends the canvas's top-left chips*8 x 8 pixels. Skips the send when nothing changed.
-  void show(const Canvas &c, Layout l);
+  // Sends the canvas's top-left chips*8 x 8 pixels. Skips the rows that did not change.
+  // steps 0: any non-zero pixel is lit. steps n (fake grey): this is sub-frame `sub` of n; a pixel
+  // is lit in about value/255 of each n sub-frames, each pixel starting at its own place in the
+  // cycle so a grey area does not blink as one.
+  void show(const Canvas &c, Layout l, int sub = 0, int steps = 0);
 
 private:
   int cs = -1, chips = 0;

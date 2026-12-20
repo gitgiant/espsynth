@@ -1,5 +1,5 @@
 // A pixel canvas the effects draw on, apart from any hardware. One byte a pixel (0 off, 1..255
-// lit; a driver that has only on/off treats any non-zero as on), so grey levels can come later.
+// lit). A driver with only on and off treats any non-zero as on, unless it fakes grey (`grey`).
 #pragma once
 #include <stdint.h>
 #include <string.h>
@@ -8,6 +8,7 @@ struct Canvas {
   static const int MAX_W = 64, MAX_H = 16;
   int w, h;
   uint8_t px[MAX_W * MAX_H];
+  bool grey = false;   // the output shows shades: effects may draw dim pixels and part pixels
 
   Canvas(int width = 32, int height = 8) : w(width), h(height) { clear(); }
   void clear() { memset(px, 0, sizeof px); }
@@ -17,7 +18,9 @@ struct Canvas {
   void bar(int x, int n, uint8_t v = 255) { for (int i = 0; i < n && i < h; i++) set(x, h - 1 - i, v); }
   // Text in the 5x7 font, one empty column between characters, top row at `y`. Returns its width.
   int text(int x, int y, const char *s);
-  // A line, both ends included.
+  // Keeps the brighter of what is there and `v`.
+  void add(int x, int y, uint8_t v) { if (get(x, y) < v) set(x, y, v); }
+  // A line, both ends included (where lines cross, the brighter wins).
   void line(int x0, int y0, int x1, int y1, uint8_t v = 255);
   static int textWidth(const char *s) { return (int)strlen(s) * 6; }
 };

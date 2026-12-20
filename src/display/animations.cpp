@@ -52,6 +52,7 @@ void Cubes::draw(Canvas &c, const VizData &d, float dt) {
   float s[3], k[3];
   for (int a = 0; a < 3; a++) { s[a] = sinf(angle[a]); k[a] = cosf(angle[a]); }
   int px[8], py[8];
+  float pz[8];
   for (int v = 0; v < 8; v++) {
     float x = v & 1 ? 1 : -1, y = v & 2 ? 1 : -1, z = v & 4 ? 1 : -1, t;
     t = x * k[0] + z * s[0]; z = -x * s[0] + z * k[0]; x = t;   // round the vertical axis
@@ -60,10 +61,15 @@ void Cubes::draw(Canvas &c, const VizData &d, float dt) {
     const float f = R * D / (z + D);
     px[v] = roundi(cx + x * f);
     py[v] = roundi(cy + y * f);
+    pz[v] = z;
   }
+  // With shades, the far edges are dimmer (z is the depth, about -1.7 near to 1.7 far).
   for (int v = 0; v < 8; v++)
     for (int bit = 1; bit < 8; bit <<= 1)
-      if (!(v & bit)) c.line(px[v], py[v], px[v | bit], py[v | bit]);   // each edge once
+      if (!(v & bit)) {   // each edge once
+        const float far = clampf((pz[v] + pz[v | bit] + 2.4f) / 4.8f, 0, 1);
+        c.line(px[v], py[v], px[v | bit], py[v | bit], (uint8_t)(255 - 190 * far));
+      }
 }
 
 // ---- Stars ----
@@ -89,7 +95,7 @@ void Stars::draw(Canvas &c, const VizData &d, float dt) {
     if (x1 < 0 || x1 >= c.w || y1 < 0 || y1 >= c.h) { place(i, false); continue; }
     // Near and fast: a streak from where it was.
     if (z[i] < 0.25f) c.line(roundi(cx + x[i] / was * sx), roundi(cy + y[i] / was * sy), x1, y1);
-    else c.set(x1, y1);
+    else c.set(x1, y1, (uint8_t)(255 * clampf((1.15f - z[i]) / 0.9f, 0.3f, 1)));   // far ones dim
   }
 }
 
@@ -132,7 +138,8 @@ void Terrain::draw(Canvas &c, const VizData &d, float dt) {
   for (int x = 0; x < c.w; x++) top[x] = c.h;
   for (int r = 0; r < ROWS && r * GAP < c.h; r++) {
     const int base = c.h - 1 - r * GAP;
-    const uint8_t shade = (uint8_t)(255 - r * 40);
+    static const uint8_t SHADE[] = {255, 140, 70, 35};   // older lines fade (with shades on)
+    const uint8_t shade = SHADE[r < 4 ? r : 3];
     int y[Canvas::MAX_W];
     for (int x = 0; x < c.w; x++) y[x] = roundi(base - row[r][x]);
     for (int x = 0; x < c.w; x++) {
@@ -200,7 +207,8 @@ void Rain::draw(Canvas &c, const VizData &d, float dt) {
     if (n.y < bottom) {
       n.y += n.v * dt;
       const int y = roundi(n.y), tail = n.v > 22 ? 2 : 1;
-      for (int t = 0; t <= tail; t++) c.set(x, (y < bottom ? y : bottom) - t);
+      static const uint8_t FADE[] = {255, 110, 45};   // the tail fades (with shades on)
+      for (int t = 0; t <= tail; t++) c.set(x, (y < bottom ? y : bottom) - t, FADE[t]);
     } else {   // a splash spreading out on the bottom row for a quarter of a second
       n.splash += dt;
       const int s = 1 + (int)(n.splash * 8);

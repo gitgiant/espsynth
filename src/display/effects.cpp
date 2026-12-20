@@ -24,6 +24,14 @@ void Spectrum::draw(Canvas &c, const VizData &d, float dt) {
   for (int x = 0; x < c.w; x++) {
     const int b = x * VizData::BANDS / c.w;
     if (x == b * c.w / VizData::BANDS) fall(d.band[b], bar[b], hold[b], holdFor[b], dt);
+    if (c.grey) {   // the bar's top pixel lit as far as the bar reaches into it; a dim peak dot
+      const float f = bar[b] * c.h;
+      const int n = (int)f, p = pixels(hold[b], c.h);
+      c.bar(x, n);
+      if (n < c.h) c.set(x, c.h - 1 - n, (uint8_t)((f - n) * 255));
+      if (p > n + 1) c.set(x, c.h - p, 110);
+      continue;
+    }
     const int n = pixels(bar[b], c.h), p = pixels(hold[b], c.h);
     c.bar(x, n);
     if (p > n) c.set(x, c.h - p);

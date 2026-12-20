@@ -189,4 +189,5 @@ G(dspMatrixLight, "Brightness", "LED matrix 32x8", 0.0667f, LIN, 0, 15, "n",    
 G(dspMatrixIdle, "Idle after", "LED matrix 32x8", 2, ENUM, 0,   3,     "Never|30 s|60 s|5 min",    STEP,   -1)
 G(dspMatrixTurn, "Mounted",  "LED matrix 32x8", 0,  ENUM, 0,   1,     "Upright|Upside down",      STEP,   -1)
 G(dspMatrixFps, "FPS",       "LED matrix 32x8", 1,  ENUM, 0,   2,     "15|30|60",                 STEP,   -1)
+G(dspMatrixShades, "Shades", "LED matrix 32x8", 0,  ENUM, 0,   2,     "Off|4|8",                  STEP,   -1)
 G(tempo,        "Tempo",     "Transport", 0.357143f, LIN, 20, 300,  "bpm",                      STEP,   -1)
