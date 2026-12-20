@@ -57,8 +57,31 @@ PARTS = {
     # Keychron K0 Max: drops into a pocket open to the front. 99 x 116 is Keychron's figure.
     # A 10 mm wall round it on the back (1.6 thick), open in the middle of the top for the USB-C
     # port and the switch (positions not measured, so the notch is wide).
+    # The bed: the case top sits flush with the panel's front face, so its sloped underside (3 deg
+    # typing angle, 13.27 mm at the front edge without keycaps: Keychron's figures) rests on BED_BARS
+    # cross bars bridging the pocket, each at the depth the slope gives it. The wall grows to reach.
     "k0":     dict(win=(99.6, 116.6), lip=10.0, wall=1.6, notch=70.0, pcb=(99.6, 116.6), r=3.0, name="K0 Max"),
 }
+K0_FRONT, K0_ANGLE = 13.27, 3.0   # case height at its front (bottom) edge, typing angle
+BED_BARS, BAR_W, BAR_T, BAR_IN = 3, 5.0, 2.0, 7.0   # cross bars: count, width, thickness, inset from the ends
+
+def k0_depth(dy):
+    """Depth of the K0's underside from the panel's front face, dy mm up from its bottom edge."""
+    return K0_FRONT + dy * math.tan(math.radians(K0_ANGLE))
+
+def k0_bars(cx, cy):
+    """The bed's cross bars as solids, in panel coordinates (z from the front face)."""
+    w, h = PARTS["k0"]["win"]
+    t = PARTS["k0"]["wall"]
+    out = []
+    for i in range(BED_BARS):
+        dy = BAR_IN + i * (h - 2 * BAR_IN) / (BED_BARS - 1)
+        z = k0_depth(dy)
+        bar = rect(w + 2 * t, BAR_W, cx, cy - h / 2 + dy).extrude(BAR_T).translate([0, 0, z])
+        out.append(bar)
+    return out
+
+PARTS["k0"]["lip"] = math.ceil(k0_depth(PARTS["k0"]["win"][1] - BAR_IN) + BAR_T - T)
 USB_ROOM = 30.0    # K0 top edge (USB-C in) to the pot bodies: room for the plug and cable
 HEADER = (16.6, 21.5, 13.0, 1.0)   # seg header relief: x from, x to (from the window centre), height, depth
 GAUGE = [6.2, 6.6, 7.0, 7.4, 7.8, 9.4, 9.8, 10.2, 12.2, 12.6]   # pot hole gauge, diameters
@@ -159,6 +182,10 @@ def solid(outline, parts, labels=()):
         lip = lip_of(k, x, y)
         if lip:
             body += ((lip[0] ^ outline) - cuts).extrude(lip[1]).translate([0, 0, T])
+    for k, x, y in parts:
+        if k == "k0":
+            for bar in k0_bars(x, y):
+                body += bar
     pots = [tab_slots(x, y) for k, x, y in parts if k == "pot"]
     if pots:
         body = sink(body, union(pots))
@@ -384,6 +411,9 @@ def draw_layout(lay, bad):
             o.append(r_(x - kw / 2 - t, h - y - kh / 2 - t, kw + 2 * t, kh + 2 * t, "none", d["r"] + t, 'stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"'))
             o.append(r_(x - n / 2, h - y - kh / 2 - t - 0.6, n, t + 1.2, PLATE))
             o.append(t_(x, h - y - kh / 2 - t - 2.5, f"{n:g} mm notch: USB-C and switch", 3.0, "#555"))
+            for bar in k0_bars(x, y):                     # the bed's cross bars, behind the K0
+                bx0, by0, _, bx1, by1, _ = bar.bounding_box()
+                o.append(r_(bx0, h - by1, bx1 - bx0, by1 - by0, "none", 0, 'stroke="#ff6a13" stroke-width="0.4" stroke-dasharray="2 1.2"'))
         if PARTS.get(k, {}).get("side_notch"):          # the gap in the lip for the header
             d = PARTS[k]
             o.append(r_(x + d["win"][0] / 2, h - y - d["side_notch"] / 2, WALL + 0.6, d["side_notch"], "#c9c9c3", 0.3, 'stroke="#77776f" stroke-width="0.3"'))

@@ -32,6 +32,9 @@
 <rect x="10.40" y="121.80" width="102.80" height="119.80" rx="4.6" fill="none" stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"/>
 <rect x="26.80" y="121.20" width="70.00" height="2.80" rx="0.0" fill="#d9d9d4" />
 <text x="61.80" y="119.30" font-size="3.0" fill="#555" text-anchor="middle" font-family="'IBM Plex Mono', monospace" >70 mm notch: USB-C and switch</text>
+<rect x="10.40" y="230.50" width="102.80" height="5.00" rx="0" fill="none" stroke="#ff6a13" stroke-width="0.4" stroke-dasharray="2 1.2"/>
+<rect x="10.40" y="179.20" width="102.80" height="5.00" rx="0" fill="none" stroke="#ff6a13" stroke-width="0.4" stroke-dasharray="2 1.2"/>
+<rect x="10.40" y="127.90" width="102.80" height="5.00" rx="0" fill="none" stroke="#ff6a13" stroke-width="0.4" stroke-dasharray="2 1.2"/>
 <rect x="137.50" y="126.00" width="71.00" height="44.00" rx="0.5" fill="none" stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"/>
 <rect x="138.00" y="178.50" width="70.00" height="23.00" rx="0.5" fill="none" stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"/>
 <rect x="15.30" y="13.80" width="129.40" height="32.40" rx="0.0" fill="#141414" />
