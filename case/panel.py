@@ -30,19 +30,25 @@ DEBOSS = 0.6       # depth of the letters in the front face
 
 # NOMINAL sizes: from listings and datasheets, not from the parts on the desk. The test fits
 # are there to prove or correct them. Windows are the part plus the clearance given here.
-POT_HOLE = 7.4     # the pots are WH148 (B10K, 6 mm knurled shaft, M7 bushing); the gauge strip decides
+POT_HOLE = 7.4     # the pots are WH148 (B10K, 6 mm knurled shaft, M7 bushing). Test fit: 7.4 right, 7.0 too tight on the thread
 # The WH148's locating tab: a blind slot in the back, left and right of the hole so either way
-# round fits. NOMINAL (7.8 mm out, 2.8 x 1.2 mm tab): not measured on the user's pots yet.
+# round fits. NOMINAL (7.8 mm out, 2.8 x 1.2 mm tab). Test fit: the tab drops in, but 3.8 across let the
+# pot turn, so 3.0 now (tab + 0.2).
 TAB_R = 7.8        # shaft centre to tab centre
-TAB_SLOT = (2.2, 3.8)   # slot: along the radius, across it
+TAB_SLOT = (2.2, 3.0)   # slot: along the radius, across it
 TAB_DEPTH = 2.6    # leaves 0.4 mm of front face
 POT_BODY = 17.0    # the can behind the panel
 POT_CAP = 20.0     # knob cap, for spacing only
 PARTS = {
     # MAX7219 4-in-1: four 32 x 32 LED blocks pass through the panel, their faces flush.
-    "matrix": dict(win=(128.8, 32.4), lip=4.0, pcb=(148.0, 32.4), name="MAX7219 32x8"),
+    # Test fit: 128.8 wide bowed the blocks, so 129.4.
+    "matrix": dict(win=(129.4, 32.4), lip=4.0, pcb=(148.0, 32.4), name="MAX7219 32x8"),
     # TM1637 4-digit 0.36": the display body passes through; the board (42 x 24) stays behind.
+    # Test fit: window good. The 90-degree header on the right lies flat on the panel's back; the user
+    # bends the pins to point back, and HEADER is a shallow relief under the header's plastic strip.
     "seg":    dict(win=(30.4, 14.4), lip=3.0, pcb=(42.0, 24.0), name="TM1637"),
+    # OLED and strip: test fit failed (OLED window too short, a black bar along its bottom not counted;
+    # strip window a little short). Left off the prototype; to be measured and fitted later.
     # SSD1309 2.42" OLED: the glass stays behind the panel; the window shows the lit area.
     "oled":   dict(win=(57.0, 29.5), lip=0.0, pcb=(71.0, 44.0), name='OLED 2.42"'),
     # ST7789 2.25" 76 x 284 strip: as the OLED.
@@ -50,6 +56,7 @@ PARTS = {
     # Keychron K0 Max: drops into a pocket open to the front. 99 x 116 is Keychron's figure.
     "k0":     dict(win=(99.6, 116.6), lip=0.0, pcb=(99.6, 116.6), r=3.0, name="K0 Max"),
 }
+HEADER = (16.6, 21.5, 13.0, 1.0)   # seg header relief: x from, x to (from the window centre), height, depth
 GAUGE = [6.2, 6.6, 7.0, 7.4, 7.8, 9.4, 9.8, 10.2, 12.2, 12.6]   # pot hole gauge, diameters
 
 # ---------------------------------------------------------------- layouts
@@ -66,7 +73,17 @@ def layout_a():
     spare = [(120.0, 10.0, 106.0, 30.0, "spare: pads / speaker")]
     return dict(key="A", title="Tall slab", size=(w, h), parts=p, spare=spare)
 
-LAYOUTS = [layout_a]   # chosen by the user on 2026-12-19 (a wide deck and a deck without the pad were dropped)
+def layout_p():
+    """Fitting prototype: only the parts whose test fits passed, all on the centre line. The
+    displays and knobs share columns at an even pitch."""
+    w, h = 236.0, 236.0
+    p = [("matrix", w / 2, 208.0)]
+    for x in cols(5, 44.0, w / 2):
+        p += [("seg", x, 174.0), ("pot", x, 142.0)]
+    p += [("k0", w / 2, 10.0 + 58.3)]
+    return dict(key="P", title="Fitting prototype", size=(w, h), parts=p, spare=[])
+
+LAYOUTS = [layout_a, layout_p]   # A chosen by the user on 2026-12-19; P is its first print, cut down
 
 # ---------------------------------------------------------------- 2D shapes
 def rect(w, h, cx=0.0, cy=0.0, r=0.0):
@@ -132,6 +149,10 @@ def solid(outline, parts, labels=()):
     pots = [tab_slots(x, y) for k, x, y in parts if k == "pot"]
     if pots:
         body = sink(body, union(pots))
+    x0, x1, hh, depth = HEADER
+    heads = [rect(x1 - x0, hh, x + (x0 + x1) / 2, y) for k, x, y in parts if k == "seg"]
+    if heads:
+        body -= union(heads).extrude(depth + 0.1).translate([0, 0, T - depth])
     for lab in labels:
         body -= lab.extrude(DEBOSS + 0.1).translate([0, 0, -0.1])
     return body.mirror([1, 0, 0])
@@ -288,6 +309,9 @@ def draw_layout(lay, bad):
             o.append(f'<circle cx="{x}" cy="{h - y}" r="{POT_BODY / 2}" fill="none" stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"/>')
         elif k != "k0":
             o.append(r_(b[0], h - b[3], b[2] - b[0], b[3] - b[1], "none", 0.5, 'stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"'))
+        if k == "seg":                                   # the header relief, sunk 1 mm in the back
+            x0, x1, hh, _ = HEADER
+            o.append(r_(x + x0, h - y - hh / 2, x1 - x0, hh, "#c9c9c3", 0.4, 'stroke="#77776f" stroke-width="0.3"'))
     count = {}
     for k, x, y in lay["parts"]:
         n = count.get(k, 0)
