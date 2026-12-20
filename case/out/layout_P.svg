@@ -20,6 +20,9 @@
 <rect x="185.00" y="44.00" width="42.00" height="24.00" rx="0.5" fill="none" stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"/>
 <rect x="222.60" y="49.50" width="4.90" height="13.00" rx="0.4" fill="#c9c9c3" stroke="#77776f" stroke-width="0.3"/>
 <circle cx="206.0" cy="86.0" r="8.5" fill="none" stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"/>
+<rect x="66.60" y="123.80" width="102.80" height="119.80" rx="4.6" fill="none" stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"/>
+<rect x="83.00" y="123.20" width="70.00" height="2.80" rx="0.0" fill="#d9d9d4" />
+<text x="118.00" y="121.30" font-size="3.0" fill="#555" text-anchor="middle" font-family="'IBM Plex Mono', monospace" >70 mm notch: USB-C and switch</text>
 <rect x="53.30" y="7.80" width="129.40" height="32.40" rx="0.0" fill="#141414" />
 <circle cx="55.7" cy="10.0" r="1.5" fill="#3a1410"/>
 <circle cx="55.7" cy="14.0" r="1.5" fill="#3a1410"/>

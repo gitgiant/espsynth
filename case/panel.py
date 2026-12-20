@@ -54,7 +54,9 @@ PARTS = {
     # ST7789 2.25" 76 x 284 strip: as the OLED.
     "strip":  dict(win=(57.0, 16.5), lip=0.0, pcb=(70.0, 23.0), name='ST7789 2.25"'),
     # Keychron K0 Max: drops into a pocket open to the front. 99 x 116 is Keychron's figure.
-    "k0":     dict(win=(99.6, 116.6), lip=0.0, pcb=(99.6, 116.6), r=3.0, name="K0 Max"),
+    # A 10 mm wall round it on the back (1.6 thick), open in the middle of the top for the USB-C
+    # port and the switch (positions not measured, so the notch is wide).
+    "k0":     dict(win=(99.6, 116.6), lip=10.0, wall=1.6, notch=70.0, pcb=(99.6, 116.6), r=3.0, name="K0 Max"),
 }
 USB_ROOM = 30.0    # K0 top edge (USB-C in) to the pot bodies: room for the plug and cable
 HEADER = (16.6, 21.5, 13.0, 1.0)   # seg header relief: x from, x to (from the window centre), height, depth
@@ -133,7 +135,11 @@ def lip_of(kind, cx, cy):
     if not d or not d["lip"]:
         return None
     w, h = d["win"]
-    return rect(w + 2 * WALL, h + 2 * WALL, cx, cy), d["lip"]
+    t, r = d.get("wall", WALL), d.get("r", 0.0)
+    ring = rect(w + 2 * t, h + 2 * t, cx, cy, r + t if r else 0.0)
+    if d.get("notch"):
+        ring -= rect(d["notch"], 2 * t + 2, cx, cy + h / 2 + t / 2)
+    return ring, d["lip"]
 
 def behind(kind, cx, cy):
     """The room a part takes behind the panel: x0, y0, x1, y1."""
@@ -313,6 +319,12 @@ def draw_layout(lay, bad):
             o.append(f'<circle cx="{x}" cy="{h - y}" r="{POT_BODY / 2}" fill="none" stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"/>')
         elif k != "k0":
             o.append(r_(b[0], h - b[3], b[2] - b[0], b[3] - b[1], "none", 0.5, 'stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"'))
+        else:                                            # the wall round the K0, and its top notch
+            d = PARTS["k0"]
+            t, n, (kw, kh) = d["wall"], d["notch"], d["win"]
+            o.append(r_(x - kw / 2 - t, h - y - kh / 2 - t, kw + 2 * t, kh + 2 * t, "none", d["r"] + t, 'stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"'))
+            o.append(r_(x - n / 2, h - y - kh / 2 - t - 0.6, n, t + 1.2, PLATE))
+            o.append(t_(x, h - y - kh / 2 - t - 2.5, f"{n:g} mm notch: USB-C and switch", 3.0, "#555"))
         if k == "seg":                                   # the header relief, sunk 1 mm in the back
             x0, x1, hh, _ = HEADER
             o.append(r_(x + x0, h - y - hh / 2, x1 - x0, hh, "#c9c9c3", 0.4, 'stroke="#77776f" stroke-width="0.3"'))
