@@ -5,6 +5,7 @@
 #include <WebSocketsServer.h>
 #include <Update.h>
 #include "audio.h"
+#include "k0.h"
 #include "protocol.h"
 #include "page_gz.h"   // made by tools/build.py from web/
 #include "secrets.h"
@@ -301,6 +302,16 @@ void webMidiAction(uint8_t action, uint8_t ch, uint8_t value) {
 
 // A page that connects gets the protocol version, the board's current settings, the patch list
 // and the patterns and playlist. (Where the sequencer is comes with the next meter, in MSG_PLAYHEAD.)
+// The number pad's settings (k0.h), to one page or to all.
+static void sendK0(int client) {
+  const K0State &k = k0State();
+  uint8_t msg[4 + K0_SETTINGS + sizeof k.name] = {MSG_K0, k.present, k.firmware[0], k.firmware[1]};
+  memcpy(msg + 4, k.v, K0_SETTINGS);
+  const size_t n = strlen(k.name);
+  memcpy(msg + 4 + K0_SETTINGS, k.name, n);
+  if (client < 0) toAll(msg, 4 + K0_SETTINGS + n); else toPage(client, msg, 4 + K0_SETTINGS + n);
+}
+
 static void sendState(uint8_t client) {
   const uint8_t hello[] = {MSG_HELLO, PROTOCOL_VERSION, PARAM_COUNT, CHANNELS};
   toPage(client, hello, sizeof(hello));
@@ -312,6 +323,7 @@ static void sendState(uint8_t client) {
   sendPlaylist(client);
   for (int i = 0; i < Song::AUTOS; i++) if (engine.song.getAuto(i).count) sendAuto(client, i);
   sendMidiMap(client);
+  sendK0(client);
 }
 
 // A playlist edit: applied whole, then passed on. If the board refuses it (too many clips), every
@@ -498,6 +510,11 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
         if (p[2]) learnClient = client;
         else if (learnClient == client) learnClient = -1;
       }
+      break;
+    case MSG_K0:
+      if (len < 3 || !k0State().present) break;
+      if (p[1] == K0_SAVE) { k0Save(); sendNotice(-1, "Number pad: profile " + String(k0State().v[K0_PROFILE] + 1) + " saved"); }
+      else k0Set(p[1], p[2]);
       break;
     case MSG_PL_MUTE:
       if (len >= 3) { engine.song.setTrackMute(p[1] | p[2] << 8); sendToOthers(p, 3, client); }
@@ -707,6 +724,9 @@ void webLoop() {
   sendMeter();
   sendScope();
   sendAudio();
+  k0Loop();
+  static uint32_t k0Seen;
+  if (k0Seen != k0Version()) { k0Seen = k0Version(); sendK0(-1); }
   terminalLoop();
   storeLoop();
 }

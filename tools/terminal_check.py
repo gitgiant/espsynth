@@ -134,7 +134,7 @@ def main():
     ready = tree[-1] if tree else {}
     check(nodes.get(ready.get("home"), {}).get("k") == "p" and nodes.get(ready.get("menu"), {}).get("k") == "m", "home is a page and the menu a menu")
     top = [m["n"] for m in nodes.values() if m.get("p") == ready.get("menu")]
-    check(top == ["Channel", "Transport", "Presets", "Load patch", "Load song", "Sound", "Channel effects", "Mixer", "Display", "Global"], f"the menu: {', '.join(top)}")
+    check(top == ["Channel", "Transport", "Presets", "Load patch", "Load song", "Sound", "Channel effects", "Mixer", "Display", "Number pad", "Global"], f"the menu: {', '.join(top)}")
     under = lambda name: [m["n"] for m in nodes.values() if nodes.get(m.get("p"), {}).get("n") == name and nodes[m["p"]].get("p") == ready.get("menu")]
     check(under("Display") == ["LED matrix 32x8", "Number displays"] and not set(under("Display")) & set(under("Global")),
           f"Display holds the displays' groups, Global does not ({', '.join(under('Display'))} / {', '.join(under('Global'))})")
@@ -164,6 +164,19 @@ def main():
     t.say(t="v", id=tone["id"], v=was)
     back = [row for m in t.read(1) if m["t"] == "vs" for row in m["s"] if row[0] == tone["id"]]
     check(bool(back) and back[-1][2] == tone["x"], f"put back: {back[-1][2] if back else '?'}")
+
+    # The number pad on the USB port: its menu, and its settings when the menu is opened. Nothing
+    # is changed here: with a numpad plugged in they are what it says, with none they say so.
+    pad = next((i for i, m in nodes.items() if m.get("n") == "Number pad" and m.get("p") == ready.get("menu")), None)
+    kids = [m for m in nodes.values() if m.get("p") == pad]
+    check([m["n"] for m in kids] == ["Profile", "Layout", "Scale", "Root", "Octave", "MIDI channel", "Keys", "Chord", "Save profile"],
+          f"Number pad: {', '.join(m['n'] for m in kids)}")
+    t.say(t="open", id=pad)
+    rows = {row[0]: row for m in t.read(1) if m["t"] == "vs" for row in m["s"]}
+    shown = [rows.get(m["id"]) for m in kids[:-1]]
+    check(all(r and r[2] and 0 <= r[1] <= m["max"] for r, m in zip(shown, kids)), "opening it brings the eight settings: " + ", ".join(str(r[2]) for r in shown if r))
+    absent = all(r and r[2] == "Not plugged in" for r in shown)
+    print("      (" + ("no numpad is plugged in" if absent else "a numpad is plugged in") + ")")
 
     # The channel: the home page and "this channel's" values follow.
     channel = next(m for m in nodes.values() if m.get("n") == "Channel" and m.get("p") == ready.get("menu"))

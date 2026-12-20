@@ -25,6 +25,7 @@ from pc_roll4d import seeing4d
 from pc_midimap import midi_learn
 from pc_listen import browser_output
 from pc_displays import displays
+from pc_k0 import numpad
 sys.stdout.reconfigure(encoding="utf-8")   # the page's texts have arrows
 import websockets
 
@@ -647,6 +648,11 @@ async def main():
                 await displays(tab, check, HOST)
                 await look(tab, "phone")
                 await displays(tab, check, HOST, "phone")
+            elif ONLY == "numpad":              # page_check.py HOST --only numpad: just the number pad row
+                await look(tab, "wide")
+                await numpad(tab, check)
+                await look(tab, "phone")
+                await numpad(tab, check, "phone")
             elif ONLY == "drive":               # page_check.py HOST --only drive: just the presets, picker and matrix
                 await look(tab, "wide")
                 await drive(tab)
@@ -665,6 +671,7 @@ async def main():
                 await midi_learn(tab, check, board_map)
                 await browser_output(tab, check)
                 await displays(tab, check, HOST)
+                await numpad(tab, check)
                 await look(tab, "phone")
             check("no script errors", not tab.errors, "; ".join(tab.errors[:5]))
             pump.cancel()

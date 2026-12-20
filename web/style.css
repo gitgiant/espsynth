@@ -56,7 +56,8 @@ input[type=range] { width:100%; accent-color:var(--accent); height:26px; }
 .black.down { background:#b9772a; }
 #midiLed { width:9px; height:9px; border-radius:50%; background:var(--line); }
 #midiLed.hit { background:var(--accent); }
-#midiStatus { color:var(--dim); }
+#midiStatus, #k0Status { color:var(--dim); }
+#k0Box[hidden] { display:none; }
 #presetList { flex:1 1 150px; min-width:0; max-width:260px; }
 #presetHint { color:var(--dim); font-size:12px; margin-left:62px; min-height:16px; }
 @media (max-width:560px) { #presetHint { margin-left:0; } }
