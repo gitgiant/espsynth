@@ -67,7 +67,7 @@ public:
     if (nowUs - nextFrame > 100000) nextFrame = nowUs + 1000000 / fps;   // fell behind: from now
     const float dt = last ? (nowUs - last) / 1e6f : 0;
     last = nowUs;
-    const int mode = (int)param(P_dspMatrix) % MODES;
+    const int mode = shuffled((int)param(P_dspMatrix) % MODES, nowUs);
     if (mode == 0 && !text.active()) { if (lit) { chip.power(false); lit = false; } audioTapChannel(-1); notesSeen = engine.noteCount(); shownMode = 0; account(nowUs); return; }
     if (!lit) { chip.power(true); lit = true; }
 
@@ -139,9 +139,9 @@ public:
                                              "Steps", "Meters", "Waterfall", "Orbit", "Fire", "Plasma", "Ripples", "Fireworks", "Life"};
     static const char *const FPS[] = {"15", "30", "60"};
     static const char *const SHADES[] = {"", ", 4 shades", ", 8 shades", ", smooth shades"};
-    const int mode = (int)param(P_dspMatrix) % MODES, source = (int)param(P_dspMatrixSource);
+    const int picked = (int)param(P_dspMatrix) % MODES, mode = tourMode ? tourMode : picked, source = (int)param(P_dspMatrixSource);
     if (!mode) return "Off";
-    return String("On: ") + NAMES[mode] + " of " + (source ? "channel " + String(source) : String("the mix")) + ", " +
+    return String("On: ") + NAMES[mode] + (tourMode ? " (shuffle)" : "") + " of " + (source ? "channel " + String(source) : String("the mix")) + ", " +
            FPS[(int)param(P_dspMatrixFps) % 3] + " fps" + SHADES[(int)param(P_dspMatrixShades) % 4] + ", " +
            String(frameMs, 1) + " ms a frame, " + String(busyPct, 1) + "% of a core";
   }
@@ -292,6 +292,32 @@ private:
   int peekCh = 0, peekGroup = 0;
 
   // The share of core 1 this display took, over each second.
+  // Shuffle: every so often it moves on to another mode (the fade in tick() joins them). The Mode
+  // setting is where it starts, and picking a mode goes to it. The setting itself is left alone,
+  // so nothing is written to flash. Random shows every mode once before any comes again.
+  int shuffled(int picked, int64_t nowUs) {
+    static const int EVERY_S[] = {5, 10, 15, 30, 60, 120, 300};
+    const int how = (int)param(P_dspMatrixShuffle) % 3;
+    if (!how || !picked) { tourPicked = picked; return tourMode = 0, picked; }
+    if (!tourMode || picked != tourPicked) { tourMode = picked; tourAt = nowUs; tourSeen = 1u << picked; }
+    else if (nowUs - tourAt >= EVERY_S[(int)param(P_dspMatrixEvery) % 7] * 1000000LL) {
+      tourAt = nowUs;
+      if (how == 1) tourMode = tourMode % (MODES - 1) + 1;
+      else {
+        const uint32_t all = ((1u << MODES) - 1) & ~1u;
+        if ((tourSeen & all) == all) tourSeen = 1u << tourMode;
+        int n = esp_random() % __builtin_popcount(all & ~tourSeen);
+        for (int m = 1; m < MODES; m++) if (!(tourSeen >> m & 1) && n-- == 0) { tourMode = m; break; }
+        tourSeen |= 1u << tourMode;
+      }
+    }
+    tourPicked = picked;
+    return tourMode;
+  }
+  int tourMode = 0, tourPicked = 0;   // tourMode: what shuffle shows now, 0 when it is off
+  uint32_t tourSeen = 0;
+  int64_t tourAt = 0;
+
   void account(int64_t nowUs) {
     if (nowUs - busyFrom < 1000000) return;
     busyPct = busyUs * 100.0f / (nowUs - busyFrom);

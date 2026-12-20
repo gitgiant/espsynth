@@ -192,6 +192,8 @@ G(dspMatrixFps, "FPS",       "LED matrix 32x8", 1,  ENUM, 0,   2,     "15|30|60"
 G(dspMatrixShades, "Shades", "LED matrix 32x8", 0,  ENUM, 0,   3,     "Off|4|8|Smooth",           STEP,   -1)
 G(dspMatrixPulse, "Pulse",   "LED matrix 32x8", 0,  ENUM, 0,   2,     "Off|Beat|Kick",            STEP,   -1)
 G(dspMatrixPeek, "Peek",     "LED matrix 32x8", 1,  ENUM, 0,   1,     "Off|On",                   STEP,   -1)
+G(dspMatrixShuffle, "Shuffle", "LED matrix 32x8", 0, ENUM, 0,  2,     "Off|In order|Random",      STEP,   -1)
+G(dspMatrixEvery, "Change every", "LED matrix 32x8", 3, ENUM, 0, 6,  "5 s|10 s|15 s|30 s|1 min|2 min|5 min", STEP, -1)
 G(dspSeg,       "Show",      "Number displays", 1, ENUM, 0,   3,     "Off|0-127|%|Value",        STEP,   -1)
 G(dspSegLight,  "Brightness", "Number displays", 0.2857f, LIN, 0, 7, "n",                     STEP,   -1)
 G(tempo,        "Tempo",     "Transport", 0.357143f, LIN, 20, 300,  "bpm",                      STEP,   -1)

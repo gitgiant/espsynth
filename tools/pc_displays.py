@@ -20,9 +20,12 @@ async def displays(tab, check, host, size="wide"):
     await tab.js("document.getElementById('tabDisplay').click()")
     await tab.wait("ws && ws.readyState === 1 && !outdated")
     rows = await tab.js(f"{BOX} ? [...{BOX}.querySelectorAll('[data-param]')].map(r => r.dataset.param).join() : ''")
-    check("the Display tab has the LED matrix's box", rows == "dspMatrix,dspMatrixSource,dspMatrixLight,dspMatrixIdle,dspMatrixTurn,dspMatrixFps,dspMatrixShades,dspMatrixPulse,dspMatrixPeek", rows)
+    check("the Display tab has the LED matrix's box", rows == "dspMatrix,dspMatrixSource,dspMatrixLight,dspMatrixIdle,dspMatrixTurn,dspMatrixFps,dspMatrixShades,dspMatrixPulse,dspMatrixPeek,dspMatrixShuffle,dspMatrixEvery", rows)
     check("the displays' settings are not in the Mixer tab", await tab.js("!Object.keys(globalBoxes).some(g => g.startsWith('LED'))"))
     was = await tab.js("state[0][ID.dspMatrix]")
+    was_shuffle = await tab.js("state[0][ID.dspMatrixShuffle]")
+    was_every = await tab.js("state[0][ID.dspMatrixEvery]")
+    await tab.js("setParam(0, ID.dspMatrixShuffle, 0)")
     await choose_mode(tab, "Spectrum")
     await tab.js(f"(s => {{ s.value = 3; s.dispatchEvent(new Event('change')); }})({BOX}.querySelector('[data-param=dspMatrixSource] select'))")
     was_source = 0
@@ -57,6 +60,19 @@ async def displays(tab, check, host, size="wide"):
     state = next(u["state"] for u in pins["uses"] if u["part"] == "LED matrix")
     m = re.search(r"([\d.]+)% of a core", state)
     check("smooth shades reach the board and take under 15% of a core", "smooth shades" in state and m and float(m.group(1)) < 15, state)
+    # Shuffle: in order, every 5 s, Plasma gives way to Ripples; the Mode setting stays.
+    await tab.js("setParam(0, ID.dspMatrixEvery, 0)")
+    await tab.js(f"[...{BOX}.querySelectorAll('[data-param=dspMatrixShuffle] button')].find(b => b.textContent === 'In order').click()")
+    await asyncio.sleep(1.5)
+    pins = json.load(urllib.request.urlopen(f"http://{host}/pins", timeout=5))
+    state = next(u["state"] for u in pins["uses"] if u["part"] == "LED matrix")
+    check("Shuffle starts on the mode chosen", state.startswith("On: Plasma (shuffle) of"), state)
+    await asyncio.sleep(5)
+    pins = json.load(urllib.request.urlopen(f"http://{host}/pins", timeout=5))
+    state = next(u["state"] for u in pins["uses"] if u["part"] == "LED matrix")
+    mode_now = await tab.js("state[0][ID.dspMatrix]")
+    check("Shuffle moves on to the next mode after 5 s and leaves the Mode setting", state.startswith("On: Ripples (shuffle) of") and mode_now == 14, f"{state} / Mode {mode_now}")
+    await tab.js(f"setParam(0, ID.dspMatrixShuffle, {was_shuffle}); setParam(0, ID.dspMatrixEvery, {was_every})")
     await tab.js(f"setParam(0, ID.dspMatrix, {was}); setParam(0, ID.dspMatrixSource, {was_source}); setParam(0, ID.dspMatrixShades, {was_shades})")
 
     # The number displays: each Show choice reaches the board, which says what each display is
