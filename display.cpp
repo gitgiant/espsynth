@@ -4,6 +4,8 @@
 #include "knobs.h"
 #include "src/display/max7219.h"
 #include "src/display/tm1637.h"
+#include "src/display/segtext.h"
+#include "midimap.h"
 #include "src/display/effects.h"
 #include <WiFi.h>
 #include <new>
@@ -159,7 +161,9 @@ private:
   bool lit = true;
 };
 
-// The five TM1637 number displays, one above each knob, showing where that knob stands.
+// The five TM1637 number displays, one above each knob, showing where that knob stands, or (Show:
+// Value) the parameter that knob is mapped to, in its own units: it follows the parameter, so a
+// change made on the page shows too. A knob with no mapping shows its position.
 // Settings: the "Number displays" parameters. They share a clock wire, so one is written at a
 // time, a byte a tick (0.2 ms), and only when its digits change.
 class SegOutput : public Output {
@@ -178,14 +182,20 @@ public:
     }
     if (now - lastLook >= 20) {   // what each should show, 50 times a second
       lastLook = now;
-      const int mode = (int)param(P_dspSeg) % 3, level = (int)(param(P_dspSegLight) * 7 + 0.5f);
+      const int mode = (int)param(P_dspSeg) % 4, level = (int)(param(P_dspSegLight) * 7 + 0.5f);
       for (int i = 0; i < SEG_COUNT; i++) {
-        uint8_t seg[4] = {0, 0, 0, 0};
         const int v = knobValue(i);
-        if (v < 0) seg[0] = seg[1] = seg[2] = seg[3] = Tm1637::DASH;   // no knob there
-        else {
-          int n = mode == 2 ? (v * 100 + 63) / 127 : v;
-          for (int p = 3; p >= 0; p--, n /= 10) { seg[p] = Tm1637::digit(n); if (n < 10) break; }
+        char t[8];
+        if (v < 0) strcpy(t, "----");   // no knob there
+        else if (mode == 3) valueText(i, v, t);
+        else segText(mode == 2 ? (v * 100 + 63) / 127 : v, true, t);
+        memcpy(text[i], t, sizeof t);
+        uint8_t seg[4] = {0, 0, 0, 0};
+        int place = 0;
+        for (const char *c = t; *c; c++) {
+          if (*c == '.') { if (place) seg[place - 1] |= 0x80; continue; }
+          if (place == 4) break;
+          seg[place++] = *c == '-' ? Tm1637::DASH : *c == ' ' ? 0 : Tm1637::digit(*c - '0');
         }
         chip[i].set(seg, level, mode != 0);
       }
@@ -202,13 +212,31 @@ public:
   String state() override {
     int found = 0;
     for (int i = 0; i < SEG_COUNT; i++) found += chip[i].found();
-    static const char *const SHOWS[] = {"off", "showing each knob, 0 to 127", "showing each knob in %"};
-    return String(found) + " of " + SEG_COUNT + " found, " + SHOWS[(int)param(P_dspSeg) % 3] + ", " + String(busyPct, 1) + "% of a core";
+    static const char *const SHOWS[] = {"off", "showing each knob, 0 to 127", "showing each knob in %", "showing each knob's parameter"};
+    const int mode = (int)param(P_dspSeg) % 4;
+    String s = String(found) + " of " + SEG_COUNT + " found, " + SHOWS[mode];
+    if (mode) {   // what each is told to show, left to right
+      s += " [";
+      for (int i = 0; i < SEG_COUNT; i++) { char t[8]; memcpy(t, text[i], sizeof t); t[7] = 0; s += i ? " | " : ""; s += t; }
+      s += "]";
+    }
+    return s + ", " + String(busyPct, 1) + "% of a core";
   }
   void scroll(const char *) override {}
 
 private:
+  // The parameter knob i moves, as it stands now, in its own units.
+  static void valueText(int i, int position, char *t) {
+    int ch, id;
+    if (!midimapParamOf(KNOB_FIRST_CC + i, KNOB_MIDI_CH, ch, id)) { segText(position, true, t); return; }
+    const ParamInfo &p = PARAM_INFO[id];
+    const float v = engine.getParam(ch, id);
+    if (p.curve == PC_ENUM) segText(segChoice(p.unit, (int)lroundf(v)), true, t);
+    else segText(paramReal(id, v), !strcmp(p.unit, "st") || !strcmp(p.unit, "key") || !strcmp(p.unit, "n"), t);
+  }
+
   Tm1637 chip[SEG_COUNT];
+  char text[SEG_COUNT][8] = {};
   int busy = -1, next = 0;
   uint32_t lastLook = 0, busyFrom = 0;
   int64_t busyUs = 0;

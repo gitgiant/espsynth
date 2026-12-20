@@ -198,3 +198,22 @@ bool midimapHandle(uint8_t type, int midiCh, uint8_t d1, uint8_t d2, int64_t hea
   if (took && !noteOff) webMidiHeard(src, d1, midiCh, d2, false);
   return took;
 }
+
+// Other tasks ask (the display); a table being replaced at that moment gives an old or a new
+// answer, never a bad one: both tables stay allocated and every entry in them was checked.
+bool midimapParamOf(uint8_t cc, int midiCh, int &ch, int &id) {
+  const Map *table = maps;
+  const int n = count;
+  for (int i = 0; table && i < n; i++) {
+    const Map &m = table[i];
+    if (m.src != SRC_CC || m.kind != KIND_PARAM || m.num != cc || (m.midiCh != ANY && m.midiCh != midiCh)) continue;
+    if (m.target >= PARAM_COUNT) continue;
+    int c = m.ch == PLAYED ? midiCh : m.ch;
+    if (PARAM_INFO[m.target].scope == PS_GLOBAL) c = 0;
+    else if (c >= CHANNELS) continue;   // as in apply(): no synth channel, so it moves nothing
+    ch = c;
+    id = m.target;
+    return true;
+  }
+  return false;
+}

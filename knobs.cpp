@@ -12,7 +12,6 @@
 
 #define KNOBS KNOB_PINS
 static const int COUNT = KNOB_COUNT;
-static const int MIDI_CH = 15, FIRST_CC = 20;   // MIDI channel 16: reaches the mappings only
 static const float FULL_MV = 3050;              // the analog input tops out a little under 3.3 V
 
 static float smooth[COUNT];
@@ -69,7 +68,7 @@ void knobsLoop() {
     const float pos = position(i);
     if (fabsf(pos - rest[i]) < 0.8f) continue;    // within its step: noise, not a turn
     rest[i] = (int)lroundf(pos);
-    midimapHandle(0xB0, MIDI_CH, FIRST_CC + i, rest[i], audioHeardSample(esp_timer_get_time()));
+    midimapHandle(0xB0, KNOB_MIDI_CH, KNOB_FIRST_CC + i, rest[i], audioHeardSample(esp_timer_get_time()));
   }
 }
 
