@@ -23,6 +23,8 @@ static bool inPatchFile(int i) {
   return PARAM_INFO[i].scope == PS_MIXER && i != P_level && i != P_pan && i != P_mute && i != P_solo && i != P_modWheel;
 }
 
+bool storeInPatch(int param) { return inPatchFile(param); }
+
 bool storeNameOk(const String &name) {
   if (name.length() < 1 || name.length() > 24 || name[0] == ' ' || name[name.length() - 1] == ' ') return false;
   for (char c : name) if (!isalnum((unsigned char)c) && c != ' ' && c != '-' && c != '_') return false;

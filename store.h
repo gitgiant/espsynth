@@ -22,6 +22,7 @@ void storeLoop();                               // saves the settings when they 
 bool storeNameOk(const String &name);           // 1-24 of: letters, digits, space, - and _
 bool storeSavePatch(int channel, const String &name);
 bool storeLoadPatch(int channel, const String &name);
+bool storeInPatch(int param);                     // a patch (a file or a preset) sets it
 bool storeDeletePatch(const String &name);
 String storeListPatches();                      // names separated by '\n', sorted
 String storeListSongs();                         // the same, for songs

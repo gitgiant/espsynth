@@ -4,6 +4,7 @@ secrets.h
 # Generated
 build/
 page_gz.h
+presets_gen.h
 tools/out/
 __pycache__/
 *.pyc

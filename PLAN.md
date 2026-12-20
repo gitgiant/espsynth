@@ -456,7 +456,7 @@ Panel dashboard first, then the e-ink board hosts the web dashboard. Decided wit
 ### Checks
 - Each step flashed and tested, silently, on both boards; `page_check.py` must pass against the e-ink host unchanged.
 - Measure the synth before and after its Wi-Fi goes off: CPU, dropouts, free memory.
-- `tools/build.py usb` made to name the synth's port, now that two boards are plugged in.
+- `tools/build.py usb` made to name the synth's port, now that two boards are plugged in (done: it takes the only usbmodem port).
 
 ### Risks
 - The split of `web.cpp` touches the most-used code on the synth; done behind passing checks before anything new is added.
@@ -470,5 +470,6 @@ Panel dashboard first, then the e-ink board hosts the web dashboard. Decided wit
 - Found on the way: sending every value after each change held up the synth's main loop, so the synth sends only the open menu's values, and the terminal redraws only when a value it is told is new.
 - Not as planned: the terminal's own messages stay JSON (the terminal is generic); the synth's binary messages will ride other channels of the same frames in step 4. The parameter table is not sent: the synth turns it into menus itself.
 - The terminal listens for a host at its header too (GPIO 17 TX, 18 RX, 921600 baud; pins from Elecrow's schematic, which also agrees with the key pins). Unwired, so untested.
-- Next: the user presses the keys and wires the cable (synth 38 to terminal 18, synth 9 to terminal 17, ground); then the relay goes; presets on the board.
+- Presets on the terminal (step 3): the build turns the page's `PRESETS` into a table in the firmware (`presets_gen.h`), so the page's list is still the one source; Menu, Presets lists them by group and loads one onto the terminal's channel as one parameter message, as the page's picker does. The page keeps applying its own copy (no protocol change). Not shown on the panel: a preset's hint, and which preset a channel was set from (the synth does not keep that).
+- Next: the user presses the keys and wires the cable (synth 38 to terminal 18, synth 9 to terminal 17, ground); then the relay goes.
 - Still open for the cable: the whole menu tree is about 20 KB, sent in one go when the terminal says hello; at 921600 baud that holds the synth's main loop for about a quarter of a second. If that is heard or felt, send it in pieces from the loop.

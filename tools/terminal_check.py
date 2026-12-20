@@ -1,17 +1,25 @@
 """Checks the synth's end of the e-ink terminal link (terminal.cpp) with no terminal: it joins
-the development port as a terminal would, asks for the menus, and turns one value and puts it
-back. Silent: it plays nothing and loads nothing.
+the development port as a terminal would, asks for the menus, turns one value and puts it
+back, and loads one preset on channel 8 and puts the channel back as it was (it watches that
+as a page, over the WebSocket). Silent: it plays nothing and loads no song.
 
     tools/out/venv/bin/python tools/terminal_check.py [synth.local]
 """
 import json
 import socket
+import struct
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "eink" / "tools"))
 from eink_host import CH_UI, frame, split_frames   # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from build import read_params, read_presets   # noqa: E402
+from websockets.sync.client import connect   # noqa: E402
+
+MSG_PARAMS, MSG_STATE = 0x03, 0x81
+NOT_IN_PATCH = ("level", "pan", "mute", "solo", "modWheel")
 
 failed = 0
 
@@ -50,8 +58,69 @@ class Fake:
         return got
 
 
+def channel_state(host, ch):
+    """A channel's settings as a new page is sent them."""
+    with connect(f"ws://{host}:81/", max_size=None) as ws:
+        end = time.time() + 5
+        while time.time() < end:
+            m = ws.recv(timeout=5)
+            if isinstance(m, bytes) and m[:2] == bytes([MSG_STATE, ch]):
+                return list(struct.unpack(f"<{(len(m) - 2) // 4}f", m[2:]))
+    return []
+
+
+def presets(t, host, nodes, channel):
+    """Loads one preset on channel 8 through the Presets menu, and puts the channel back."""
+    params = read_params()
+    groups, table = read_presets()
+    menu = next((i for i, m in nodes.items() if m.get("n") == "Presets"), None)
+    lists = {m["n"]: i for i, m in nodes.items() if m.get("p") == menu and m["k"] == "l"}
+    check(list(lists) == groups, f"Presets has a list for each of the page's {len(groups)} groups")
+    names = {m["id"]: m["i"] for m in t.tree if m["t"] == "l"}
+    check(all(names.get(lists.get(g)) == [n for n, (its, _) in table.items() if its == g] for g in groups),
+          f"each list holds the page's presets of its group ({sum(len(names.get(i, [])) for i in lists.values())} in all)")
+    ch, group, index = 7, "Keys", 1
+    name, wanted = [(n, v) for n, (its, v) in table.items() if its == group][index]
+    in_patch = [i for i, p in enumerate(params) if p["scope"] == "P" or (p["scope"] == "M" and p["name"] not in NOT_IN_PATCH)]
+    before = channel_state(host, ch)
+    check(len(before) == len(params), f"channel {ch + 1} as it is now: {len(before)} settings")
+    if len(before) != len(params):
+        return
+    t.say(t="v", id=channel["id"], v=ch)
+    t.read(0.5)
+    with connect(f"ws://{host}:81/", max_size=None) as ws:
+        time.sleep(1)                      # past what a new page is sent
+        end = time.time() + 0.5
+        while time.time() < end:           # meters keep coming: read for a while, not until quiet
+            try:
+                ws.recv(timeout=0.1)
+            except TimeoutError:
+                pass
+        t.say(t="p", id=lists[group], i=index)
+        got, end = {}, time.time() + 2
+        while time.time() < end and not got:
+            try:
+                m = ws.recv(timeout=0.5)
+            except TimeoutError:
+                continue
+            if isinstance(m, bytes) and m[:2] == bytes([MSG_PARAMS, ch]) and len(m) > 7:
+                got = {m[o]: struct.unpack_from("<f", m, o + 1)[0] for o in range(2, len(m) - 4, 5)}
+        want = {i: float(wanted.get(params[i]["name"], params[i]["def"])) for i in in_patch}
+        off = [params[i]["name"] for i in want if i not in got or abs(got[i] - want[i]) > 1e-4]
+        check(sorted(got) == in_patch and not off, f"{name} on channel {ch + 1}: a page is told its {len(got)} settings, the preset's or the default" + (f" (wrong: {', '.join(off[:6])})" if off else ""))
+        status = [row[2] for m in t.read(0.5) if m["t"] == "vs" for row in m["s"]]
+        check(any(str(x).startswith(f"Channel {ch + 1}:") for x in status), "the home page is drawn again")
+        ws.send(bytes([MSG_PARAMS, ch]) + b"".join(bytes([i]) + struct.pack("<f", before[i]) for i in in_patch))
+        time.sleep(0.5)
+    after = channel_state(host, ch)
+    check(len(after) == len(before) and all(abs(a - b) < 1e-5 for a, b in zip(after, before)), f"channel {ch + 1} put back as it was")
+    t.say(t="v", id=channel["id"], v=0)
+    t.read(0.5)
+
+
 def main():
-    t = Fake(sys.argv[1] if len(sys.argv) > 1 else "synth.local")
+    host = sys.argv[1] if len(sys.argv) > 1 else "synth.local"
+    t = Fake(host)
     t.say(t="key", k="up", r=0)
     check([m["t"] for m in t.read(1)] == ["reset"], "a terminal it has not met is told to ask again")
     t.say(t="hello", w=792, h=272)
@@ -65,10 +134,10 @@ def main():
     ready = tree[-1] if tree else {}
     check(nodes.get(ready.get("home"), {}).get("k") == "p" and nodes.get(ready.get("menu"), {}).get("k") == "m", "home is a page and the menu a menu")
     top = [m["n"] for m in nodes.values() if m.get("p") == ready.get("menu")]
-    check(top == ["Channel", "Transport", "Load patch", "Load song", "Sound", "Channel effects", "Mixer", "Global"], f"the menu: {', '.join(top)}")
+    check(top == ["Channel", "Transport", "Presets", "Load patch", "Load song", "Sound", "Channel effects", "Mixer", "Global"], f"the menu: {', '.join(top)}")
     values = [m for m in nodes.values() if m["k"] == "v" and "x" in m]
     check(all(0 <= m["v"] <= m["max"] and m["x"] for m in values), f"{len(values)} values in range, each with its text")
-    check(sum(m["t"] == "l" for m in tree) == 2, "the patch and song lists came")
+    check(sum(m["t"] == "l" for m in tree) == 2 + len(read_presets()[0]), "the preset, patch and song lists came")
     texts = {}
     for m in tree:
         for row in m.get("s", []) if m["t"] == "vs" else []:
@@ -104,6 +173,8 @@ def main():
     check(any(r[0] == tone["id"] for r in rows) and len(rows) < 30, f"and the open menu's values were sent again ({len(rows)} rows)")
     t.say(t="v", id=channel["id"], v=0)
     t.read(1)
+    t.tree = tree
+    presets(t, host, nodes, channel)
     print("All passed" if not failed else f"{failed} FAILED")
     sys.exit(1 if failed else 0)
 

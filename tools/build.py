@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build, flash and test the synth.
 
-    python tools/build.py page       make page_gz.h from web/ and the parameter table
+    python tools/build.py page       make page_gz.h and presets_gen.h from web/ and the parameter table
     python tools/build.py compile    page + compile the firmware into build/
     python tools/build.py usb        compile + flash over the COM port (default COM11, --port to change)
     python tools/build.py ota        compile + flash over Wi-Fi (default synth.local, --host to change)
@@ -53,6 +53,53 @@ def read_params():
     if not params:
         sys.exit("no parameters found in param_list.h")
     return params
+
+
+def read_presets():
+    """The page's presets (PRESETS in web/app.js): the groups in the picker's order, and for each
+    preset its group and its settings by parameter name."""
+    text = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    groups = re.findall(r'"([^"]*)"', re.search(r"const PRESET_GROUPS = \[(.*?)\];", text).group(1))
+    body = re.search(r"const PRESETS = \{(.*?)\n\};", text, re.S).group(1)
+    out = {}
+    for name, values in re.findall(r'^\s*"?([\w ]+?)"?:\s*\{(.*?)\}', body, re.S | re.M):
+        group = re.search(r'group:\s*"([^"]*)"', values).group(1)
+        values = re.sub(r'"[^"]*"', '""', values)          # the hint's text is not settings
+        out[name] = (group, {k: eval(v) for k, v in re.findall(r"(\w+):\s*([-\d./]+)", values)})
+    return groups, out
+
+
+def build_presets():
+    """presets_gen.h: the page's presets as a table for the firmware (the e-ink terminal loads
+    them), so that the page's list stays the only place they are written."""
+    ids = {p["name"]: i for i, p in enumerate(read_params())}
+    groups, presets = read_presets()
+    values, rows = [], []
+    for g, group in enumerate(groups):
+        for name, (its_group, settings) in presets.items():
+            if its_group != group:
+                continue
+            unknown = [k for k in settings if k not in ids]
+            if unknown:
+                sys.exit(f"preset {name}: unknown parameter {', '.join(unknown)}")
+            rows.append(f'  {{{json.dumps(name)}, {g}, {len(values)}, {len(settings)}}}')
+            values += [f"{{{ids[k]}, {float(v)!r}f}}" for k, v in settings.items()]
+    missing = [n for n, (g, _) in presets.items() if g not in groups]
+    if missing:
+        sys.exit(f"presets in no group of PRESET_GROUPS: {', '.join(missing)}")
+    header = ("// Made by tools/build.py from PRESETS in web/app.js. Do not edit.\n"
+              "#pragma once\n#include <stdint.h>\n"
+              "struct PresetValue { uint8_t id; float v; };\n"
+              "struct PresetInfo { const char *name; uint8_t group; uint16_t from, count; };   // its settings: PRESET_VALUES[from .. from + count)\n"
+              f"static const int PRESET_GROUP_COUNT = {len(groups)}, PRESET_COUNT = {len(rows)};\n"
+              "static const char *const PRESET_GROUPS[] = {" + ", ".join(json.dumps(g) for g in groups) + "};\n"
+              "static const PresetValue PRESET_VALUES[] = {\n  " +
+              ",\n  ".join(", ".join(values[i:i + 8]) for i in range(0, len(values), 8)) + "\n};\n"
+              "static const PresetInfo PRESETS[] = {\n" + ",\n".join(rows) + "\n};\n")
+    out = ROOT / "presets_gen.h"
+    if not out.exists() or out.read_text(encoding="utf-8") != header:
+        out.write_text(header, encoding="utf-8", newline="\n")
+    print(f"presets: {len(rows)} in {len(groups)} groups, {len(values)} settings")
 
 
 def build_page():
@@ -114,10 +161,15 @@ def sketch_dir():
 
 
 def default_port():
-    """The board's serial port where sketch.yaml's COM port means nothing: the only USB serial port."""
+    """The board's serial port where sketch.yaml's COM port means nothing: the only USB serial port,
+    or with several plugged in (the e-ink terminal's CH340 is a usbserial / ttyUSB port) the only
+    one of the kind the synth's CH343 shows up as (usbmodem / ttyACM)."""
     if sys.platform == "win32":
         return None
     ports = [str(p) for pattern in ("cu.usbmodem*", "cu.wchusbserial*", "cu.usbserial*", "ttyACM*", "ttyUSB*") for p in Path("/dev").glob(pattern)]
+    synth_kind = [p for p in ports if "usbmodem" in p or "ttyACM" in p]
+    if len(ports) != 1 and len(synth_kind) == 1:
+        return synth_kind[0]
     if len(ports) != 1:
         sys.exit("Give the board's port with --port. Found: " + (", ".join(ports) or "none"))
     return ports[0]
@@ -125,6 +177,7 @@ def default_port():
 
 def compile_firmware():
     build_page()
+    build_presets()
     arduino_cli("compile", "--output-dir", str(ROOT / "build"), str(sketch_dir()))
 
 
@@ -189,6 +242,7 @@ def main():
     args, extra = ap.parse_known_args()
     if args.command == "page":
         build_page()
+        build_presets()
     elif args.command == "compile":
         compile_firmware()
     elif args.command == "usb":

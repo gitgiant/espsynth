@@ -20,14 +20,9 @@ PITCHED_OFF = {"Bell", "Sync", "Chime", "Tubular", "Robot", "Riser", "Zap", "Win
 
 
 def presets():
-    text = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
-    body = re.search(r"const PRESETS = \{(.*?)\n\};", text, re.S).group(1)
-    out = {}
-    for name, values in re.findall(r'^\s*"?([\w ]+?)"?:\s*\{(.*?)\}', body, re.S | re.M):
-        group = re.search(r'group:\s*"([^"]*)"', values).group(1)
-        values = re.sub(r'"[^"]*"', '""', values)          # the hint's text is not settings
-        out[name] = (group, {k: eval(v) for k, v in re.findall(r"(\w+):\s*([-\d./]+)", values)})
-    return out
+    sys.path.insert(0, str(ROOT / "tools"))
+    from build import read_presets
+    return read_presets()[1]
 
 
 def render(path, note, hold, seconds, values):

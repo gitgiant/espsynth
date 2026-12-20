@@ -3,6 +3,7 @@
 #include <driver/gpio.h>
 #include "audio.h"
 #include "pins.h"
+#include "presets_gen.h"
 #include "protocol.h"
 #include "store.h"
 #include "web.h"
@@ -166,6 +167,7 @@ int nextId = 1;
 // is opened: a loaded song changes hundreds, and sending them all holds up the board's main loop.
 int openId = 0;
 int home, hSong, hChannel, hPlay, hTempo, homeChannel, menu, nChannel, nPlay, nRecord, nPlays, nPattern, nPatches, nSongs;
+int nPresets[PRESET_GROUP_COUNT];           // a list for each group of presets
 
 int cur = 0;                                // the channel the terminal is on
 bool playing = false, songMode = false;
@@ -309,6 +311,8 @@ void sendTree() {
   nPlays = valueNode(transport, "Plays", 1);
   nPattern = valueNode(transport, "Pattern", Song::PATTERNS - 1);
   paramNode(transport, P_tempo, 0);
+  const int presets = menuNode(menu, "Presets");
+  for (int g = 0; g < PRESET_GROUP_COUNT; g++) nPresets[g] = otherNode(presets, 'l', PRESET_GROUPS[g]);
   nPatches = otherNode(menu, 'l', "Load patch");
   nSongs = otherNode(menu, 'l', "Load song");
   groupMenus(menuNode(menu, "Sound"), CUR, [](const ParamInfo &p) { return p.scope == PS_PATCH; });
@@ -324,6 +328,11 @@ void sendTree() {
   homeChannel = node(home, ",\"k\":\"v\",\"max\":" + String(CHANNELS - 1));
   say("{\"t\":\"page\",\"id\":" + String(home) + ",\"dial\":" + String(homeChannel) + ",\"ok\":" + String(nPlay) + "}");
   openId = home;
+  for (int g = 0; g < PRESET_GROUP_COUNT; g++) {
+    String names;
+    for (int i = 0; i < PRESET_COUNT; i++) if (PRESETS[i].group == g) names += String(PRESETS[i].name) + "\n";
+    sendList(nPresets[g], names, "");
+  }
   sendLists();
   sendStatus();
   say("{\"t\":\"ready\",\"home\":" + String(home) + ",\"menu\":" + String(menu) + "}");
@@ -339,6 +348,28 @@ void toSynth(std::initializer_list<uint8_t> bytes, const String &name = "") {
   for (uint8_t b : bytes) msg[n++] = b;
   for (size_t i = 0; i < name.length() && n < sizeof msg; i++) msg[n++] = name[i];
   webTerminalMessage(msg, n);
+}
+
+// A preset onto the terminal's channel, as the page's picker does it: every setting a patch holds
+// goes to the preset's value, or to its default. One message of many parameters, so the pages
+// follow and a recording does not take it for a knob.
+void loadPreset(const PresetInfo &preset) {
+  uint8_t *msg = (uint8_t *)ps_malloc(2 + 5 * PARAM_COUNT);
+  if (!msg) return;
+  size_t n = 0;
+  msg[n++] = MSG_PARAMS;
+  msg[n++] = cur;
+  for (int id = 0; id < PARAM_COUNT; id++) {
+    if (!storeInPatch(id)) continue;
+    float v = PARAM_INFO[id].def;
+    for (int i = 0; i < preset.count; i++) if (PRESET_VALUES[preset.from + i].id == id) v = PRESET_VALUES[preset.from + i].v;
+    msg[n++] = id;
+    memcpy(msg + n, &v, 4);
+    n += 4;
+  }
+  webTerminalMessage(msg, n);
+  free(msg);
+  sendStatus();
 }
 
 void fromTerminal(Line &from, const char *json) {
@@ -390,6 +421,12 @@ void fromTerminal(Line &from, const char *json) {
     } else if (id == nRecord) toSynth({MSG_RECORD, 0, (uint8_t)(rec & 1 ? 0 : 1)});
   } else if (jsonIs(json, "t", "p")) {
     const int i = jsonInt(json, "i", -1);
+    for (int g = 0; g < PRESET_GROUP_COUNT; g++) {
+      if (id != nPresets[g]) continue;
+      for (int k = 0, at = 0; k < PRESET_COUNT; k++)
+        if (PRESETS[k].group == g && at++ == i) loadPreset(PRESETS[k]);
+      return;
+    }
     const String name = i < 0 ? String() : nth(id == nPatches ? patches : songs, i);
     if (!name.length()) return;
     if (id == nPatches) toSynth({MSG_PATCH_LOAD, (uint8_t)cur}, name);
