@@ -395,3 +395,73 @@ Decided with the user (a grilling session; the user's "ESP synth front panel" ca
 - **Flash size:** checked 2026-12-09 with `esptool flash_id`: **16 MB**, quad. Resolved.
 - **The page grows to about 150 KB or more.** Serve it gzipped (build script, phase 0).
 - **Web MIDI needs a secure page** (see HANDOFF.md); USB MIDI is the dependable route.
+
+## E-ink terminal (2026-12-19)
+
+Panel dashboard first, then the e-ink board hosts the web dashboard. Decided with the user in a grilling session.
+
+### Goal
+- A laptopless setup: synth, e-ink terminal and numpad work on their own, with no computer in the chain.
+- The laptop link (e-ink on USB serial, a relay script on the Mac, the synth over its Wi-Fi WebSocket) is for development only.
+- It is done when the relay script is gone: the synth itself speaks the link over the three-wire cable (step 2).
+
+### Decided in the grilling
+- Link: serial wire on its own pins (TX, RX, ground). Synth side GPIO 38 and 9 (free today); e-ink side from its header, to be confirmed on the board.
+- The e-ink board is a generic terminal: it knows nothing about the synth at build time.
+- Order: panel screens first, then the e-ink board hosts the web dashboard.
+- The synth keeps its own Wi-Fi dashboard as a fallback for when no e-ink board is attached.
+- Other displays stay as planned; the e-ink is an extra, added one by one with the rest.
+- Power: the e-ink board's own USB cable for now.
+- Editing: sound changes at once, the screen follows.
+- Picture is clean with a faint ghost after 50 partial updates.
+
+### Measured
+- Full refresh 4.2 s; partial update 0.46 to 0.49 s whatever the size; whole screen partial 0.77 s.
+- So: full refresh on screen change or after about 30 partials, never while a value is being turned.
+
+### Step 0: the repo
+- Create public `gitgiant/eink`; always commit and push to main there.
+- Move `eink/poc` into it; replace espsynth's `eink/` folder with the submodule.
+- Layout: `board/` (panel, dial, buttons, pins), `ui/` (lists, value editor, status page), `link/` (serial framing), `apps/terminal/` (the firmware), `apps/poc/`.
+- Ignored: `secrets.h`, `backup/`, `build/`.
+
+### Step 1: board basics (eink repo only)
+- Confirm dial and button pins (Menu 2, Back 1, dial 6 / 4 / 5 are unverified).
+- UI kit: scrolling list, value editor with a bar, status page, held-dial repeat that speeds up.
+- Refresh policy from the measurements above.
+
+### Step 2: the serial link
+- Same binary messages as the WebSocket, in frames with a length, a check value and a page number, so one wire can carry several pages.
+- Synth side: split `web.cpp` into "a page" and "how it is reached"; WebSocket and serial are two transports of one code path, nothing copied.
+- Start at 921600 baud; measure errors and raise if clean.
+- Synth sends on connect: its name, protocol version, the parameter table (names, groups, ranges, choices) and a description of the panel menus.
+
+### Step 3: panel dashboard (all four chosen)
+- Home and transport: song, channel, patch, tempo, Play, Stop, Record, Pattern or Song mode, pattern pick.
+- Patches and songs: pick a preset or saved patch, load a song. Needs the 55 presets moved from the web page to the board, as one source both use.
+- Mixer: level, pan, mute, solo, sends per channel.
+- Sound parameters: every parameter by group, built from the table the synth sends.
+- No piano roll, playlist, automation or MIDI learn on the panel.
+
+### Step 4: e-ink board hosts the web dashboard
+- The synth sends its page files over the wire; the e-ink board keeps them in flash by checksum and serves them.
+- Each browser becomes a page number on the wire; songs, patches and WAV uploads are relayed.
+- At start the synth asks the wire: if a host answers, its own Wi-Fi stays off; if not, Wi-Fi as today.
+- The e-ink board takes the name `synth.local` while it hosts.
+- Synth firmware updates are relayed over the wire into the existing updater.
+- Browser audio last, only if 2 Mbaud holds; measured before promising it.
+
+### Checks
+- Each step flashed and tested, silently, on both boards; `page_check.py` must pass against the e-ink host unchanged.
+- Measure the synth before and after its Wi-Fi goes off: CPU, dropouts, free memory.
+- `tools/build.py usb` made to name the synth's port, now that two boards are plugged in.
+
+### Risks
+- The split of `web.cpp` touches the most-used code on the synth; done behind passing checks before anything new is added.
+- Throughput for WAV uploads and browser audio over the wire is unproven.
+- GPIO 9 is one of the last three analog pins; if a knob or pad needs it, the link moves to another pin.
+- Another session shares the espsynth checkout (`display.cpp` has its uncommitted change): commit by path.
+
+### Done so far (2026-12-19)
+- Step 0, and the terminal side of steps 1 to 3 over the laptop link: `eink/` firmware (panel, keys, framed link, menus described by the host, screenshots) and `tools/eink_relay.py` standing in for the synth's side.
+- Next: confirm the keys with the user, presets on the board, then the synth's own link code (step 2) so the relay can go.
