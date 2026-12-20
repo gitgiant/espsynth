@@ -31,7 +31,11 @@ DEBOSS = 0.6       # depth of the letters in the front face
 # NOMINAL sizes: from listings and datasheets, not from the parts on the desk. The test fits
 # are there to prove or correct them. Windows are the part plus the clearance given here.
 POT_HOLE = 7.4     # the pots are WH148 (B10K, 6 mm knurled shaft, M7 bushing); the gauge strip decides
-                   # They have a locating tab beside the bushing: no slot for it yet (position not measured)
+# The WH148's locating tab: a blind slot in the back, left and right of the hole so either way
+# round fits. NOMINAL (7.8 mm out, 2.8 x 1.2 mm tab): not measured on the user's pots yet.
+TAB_R = 7.8        # shaft centre to tab centre
+TAB_SLOT = (2.2, 3.8)   # slot: along the radius, across it
+TAB_DEPTH = 2.6    # leaves 0.4 mm of front face
 POT_BODY = 17.0    # the can behind the panel
 POT_CAP = 20.0     # knob cap, for spacing only
 PARTS = {
@@ -95,6 +99,13 @@ def cut_of(kind, cx, cy):
     d = PARTS[kind]
     return rect(*d["win"], cx, cy, d.get("r", 0.0))
 
+def tab_slots(cx, cy):
+    return rect(*TAB_SLOT, cx - TAB_R, cy) + rect(*TAB_SLOT, cx + TAB_R, cy)
+
+def sink(body, shape):
+    """Cut a blind pocket TAB_DEPTH deep into the back of a plate."""
+    return body - shape.extrude(TAB_DEPTH + 0.1).translate([0, 0, T - TAB_DEPTH])
+
 def lip_of(kind, cx, cy):
     """The wall on the back that grips the part: (shape, height) or None."""
     d = PARTS.get(kind)
@@ -118,6 +129,9 @@ def solid(outline, parts, labels=()):
         lip = lip_of(k, x, y)
         if lip:
             body += ((lip[0] ^ outline) - cuts).extrude(lip[1]).translate([0, 0, T])
+    pots = [tab_slots(x, y) for k, x, y in parts if k == "pot"]
+    if pots:
+        body = sink(body, union(pots))
     for lab in labels:
         body -= lab.extrude(DEBOSS + 0.1).translate([0, 0, -0.1])
     return body.mirror([1, 0, 0])
@@ -168,6 +182,7 @@ def gauge(pitch=19.0, height=27.0):
     cuts = union([circle(d, x, 3.5) for d, x in zip(GAUGE, xs)])
     labels = [text(f"{d:g}", 5.0, x, -height / 2 + 4.0) for d, x in zip(GAUGE, xs)]
     body = (outline - cuts).extrude(T)
+    body = sink(body, union([tab_slots(x, 3.5) for d, x in zip(GAUGE, xs) if 6.9 < d < 8]))   # the M7 holes
     for lab in labels:
         body -= lab.extrude(DEBOSS + 0.1).translate([0, 0, -0.1])
     return body.mirror([1, 0, 0]), outline - cuts, labels
