@@ -7,6 +7,7 @@
 <rect x="120.00" y="210.00" width="106.00" height="30.00" rx="2" fill="none" stroke="#8a8a84" stroke-width="0.4" stroke-dasharray="2 1.5"/>
 <text x="173.00" y="226.00" font-size="3.0" fill="#555" text-anchor="middle" font-family="'IBM Plex Mono', monospace" >spare: pads / speaker</text>
 <rect x="6.00" y="13.80" width="148.00" height="32.40" rx="0.5" fill="none" stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"/>
+<rect x="144.70" y="22.00" width="1.80" height="16.00" rx="0.3" fill="#c9c9c3" stroke="#77776f" stroke-width="0.3"/>
 <rect x="156.50" y="8.00" width="71.00" height="44.00" rx="0.5" fill="none" stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"/>
 <rect x="9.00" y="58.00" width="42.00" height="24.00" rx="0.5" fill="none" stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"/>
 <rect x="46.60" y="63.50" width="4.90" height="13.00" rx="0.4" fill="#c9c9c3" stroke="#77776f" stroke-width="0.3"/>

@@ -5,6 +5,7 @@
 <circle cx="230.0" cy="6.0" r="2.6" fill="#b9b9b3" stroke="#8f8f8a" stroke-width="0.3"/>
 <circle cx="230.0" cy="244.0" r="2.6" fill="#b9b9b3" stroke="#8f8f8a" stroke-width="0.3"/>
 <rect x="44.00" y="7.80" width="148.00" height="32.40" rx="0.5" fill="none" stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"/>
+<rect x="182.70" y="16.00" width="1.80" height="16.00" rx="0.3" fill="#c9c9c3" stroke="#77776f" stroke-width="0.3"/>
 <rect x="9.00" y="44.00" width="42.00" height="24.00" rx="0.5" fill="none" stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"/>
 <rect x="46.60" y="49.50" width="4.90" height="13.00" rx="0.4" fill="#c9c9c3" stroke="#77776f" stroke-width="0.3"/>
 <circle cx="30.0" cy="86.0" r="8.5" fill="none" stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"/>

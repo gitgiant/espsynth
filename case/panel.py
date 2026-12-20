@@ -41,8 +41,9 @@ POT_BODY = 17.0    # the can behind the panel
 POT_CAP = 20.0     # knob cap, for spacing only
 PARTS = {
     # MAX7219 4-in-1: four 32 x 32 LED blocks pass through the panel, their faces flush.
-    # Test fit: 128.8 wide bowed the blocks, so 129.4.
-    "matrix": dict(win=(129.4, 32.4), lip=4.0, pcb=(148.0, 32.4), name="MAX7219 32x8"),
+    # Test fit: 128.8 wide bowed the blocks, so 129.4. The header on the right end pressed on the
+    # lip too: the right lip wall is open where the header sits (side_notch: its height).
+    "matrix": dict(win=(129.4, 32.4), lip=4.0, side_notch=16.0, pcb=(148.0, 32.4), name="MAX7219 32x8"),
     # TM1637 4-digit 0.36": the display body passes through; the board (42 x 24) stays behind.
     # Test fit: window good. The 90-degree header on the right lies flat on the panel's back; the user
     # bends the pins to point back, and HEADER is a shallow relief under the header's plastic strip.
@@ -139,6 +140,8 @@ def lip_of(kind, cx, cy):
     ring = rect(w + 2 * t, h + 2 * t, cx, cy, r + t if r else 0.0)
     if d.get("notch"):
         ring -= rect(d["notch"], 2 * t + 2, cx, cy + h / 2 + t / 2)
+    if d.get("side_notch"):
+        ring -= rect(2 * t + 2, d["side_notch"], cx + w / 2 + t / 2, cy)
     return ring, d["lip"]
 
 def behind(kind, cx, cy):
@@ -325,6 +328,9 @@ def draw_layout(lay, bad):
             o.append(r_(x - kw / 2 - t, h - y - kh / 2 - t, kw + 2 * t, kh + 2 * t, "none", d["r"] + t, 'stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"'))
             o.append(r_(x - n / 2, h - y - kh / 2 - t - 0.6, n, t + 1.2, PLATE))
             o.append(t_(x, h - y - kh / 2 - t - 2.5, f"{n:g} mm notch: USB-C and switch", 3.0, "#555"))
+        if k == "matrix":                                # the gap in the lip for the header
+            d = PARTS["matrix"]
+            o.append(r_(x + d["win"][0] / 2, h - y - d["side_notch"] / 2, WALL + 0.6, d["side_notch"], "#c9c9c3", 0.3, 'stroke="#77776f" stroke-width="0.3"'))
         if k == "seg":                                   # the header relief, sunk 1 mm in the back
             x0, x1, hh, _ = HEADER
             o.append(r_(x + x0, h - y - hh / 2, x1 - x0, hh, "#c9c9c3", 0.4, 'stroke="#77776f" stroke-width="0.3"'))
