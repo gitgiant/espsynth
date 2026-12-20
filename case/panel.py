@@ -124,7 +124,21 @@ def layout_t():
     parts = [(k, x, y - cut) for k, x, y in p["parts"] if k != "k0"]
     return dict(key="T", title="Prototype, top", size=(w, h - cut), parts=parts, spare=[])
 
-LAYOUTS = [layout_a, layout_p, layout_t]   # A chosen by the user on 2026-12-19; P is its first print, cut down; T is P's top
+def layout_s():
+    """Slim (asked for on 2026-12-20, after panel_T): no number displays (their pins would not fit
+    side by side, and they told little). Stacked: matrix on top, five knobs in a row, the K0 centred
+    below with USB_ROOM clear above it for a straight plug. As narrow as the matrix board allows."""
+    edge = SCREW_INSET + POST / 2 + 1.5    # the matrix board clears the box's corner posts
+    w = math.ceil(PARTS["matrix"]["pcb"][0] + 2 * edge)
+    k0_top = 8.0 + PARTS["k0"]["win"][1]
+    pot = math.ceil(k0_top + USB_ROOM + POT_BODY / 2)
+    mat = pot + POT_BODY / 2 + 6.0 + PARTS["matrix"]["pcb"][1] / 2
+    h = math.ceil(mat + PARTS["matrix"]["pcb"][1] / 2 + edge)
+    p = [("matrix", w / 2, mat)] + [("pot", x, pot) for x in cols(5, 32.0, w / 2)]
+    p += [("k0", w / 2, k0_top - PARTS["k0"]["win"][1] / 2)]
+    return dict(key="S", title="Slim", size=(w, h), parts=p, spare=[])
+
+LAYOUTS = [layout_a, layout_p, layout_t, layout_s]   # A chosen by the user on 2026-12-19; P is its first print, cut down; T is P's top
 
 # ---------------------------------------------------------------- 2D shapes
 def rect(w, h, cx=0.0, cy=0.0, r=0.0):
@@ -495,13 +509,13 @@ def main():
         save_3mf([(f"panel_{lay['key']}", body, 246.0, 3.0)], f"panel_{lay['key']}")
         (OUT / f"layout_{lay['key']}.svg").write_text(draw_layout(lay, bad))
     print("Box (fits any front panel of this size):")
-    size = layout_p()["size"]
-    tag = f"{size[0]:g}x{size[1]:g}"
-    f, b = frame(size), back(size)
-    save(f, f"frame_{tag}")
-    save(b, f"back_{tag}")
-    save_3mf([(f"frame_{tag}", f, 10.0, 3.0)], f"frame_{tag}")
-    save_3mf([(f"back_{tag}", b, 10.0, 3.0)], f"back_{tag}")
+    for size in (layout_p()["size"], layout_s()["size"]):
+        tag = f"{size[0]:g}x{size[1]:g}"
+        f, b = frame(size), back(size)
+        save(f, f"frame_{tag}")
+        save(b, f"back_{tag}")
+        save_3mf([(f"frame_{tag}", f, 10.0, 3.0)], f"frame_{tag}")
+        save_3mf([(f"back_{tag}", b, 10.0, 3.0)], f"back_{tag}")
 
 if __name__ == "__main__":
     main()
