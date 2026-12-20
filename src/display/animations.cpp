@@ -83,49 +83,55 @@ void Stars::draw(Canvas &c, const VizData &d, float dt) {
 // ---- Terrain ----
 
 void Terrain::draw(Canvas &c, const VizData &d, float dt) {
-  for (int k = 0; k < COLS; k++) {
-    const int b = k * VizData::BANDS / COLS;
-    float v = 0;
-    for (int j = b; j < b + VizData::BANDS / COLS; j++) if (v < d.band[j]) v = d.band[j];
-    follow(now[k], v, 0.4f, dt);
+  // The newest line: the spectrum (lows left) across the middle, under a bell so the line rises
+  // out of flat ends. Quiet bands stay flat; a loud one stands up to 7 pixels.
+  const int margin = c.w / 6, span = c.w - 2 * margin;
+  float raw[COLS];
+  for (int x = 0; x < c.w; x++) {
+    float h = 0;
+    if (x >= margin && x < margin + span) {
+      const float u = (x - margin + 0.5f) / span;
+      const int b0 = (int)(u * VizData::BANDS - 0.5f * VizData::BANDS / span), b1 = (int)(u * VizData::BANDS + 0.5f * VizData::BANDS / span);
+      float v = 0;
+      for (int b = b0 < 0 ? 0 : b0; b <= b1 && b < VizData::BANDS; b++) if (v < d.band[b]) v = d.band[b];
+      const float bell = sqrtf(sinf(3.14159f * u));
+      v = (v - 0.25f) / 0.75f;
+      h = v > 0 ? v * bell * 7 : 0;
+    }
+    raw[x] = h;
   }
-  move += dt * 5;   // rows a second
+  // Smoothed across neighbouring columns, so a loud band is a round hill, not a one-pixel spike.
+  static const float K[5] = {0.15f, 0.25f, 0.3f, 0.25f, 0.15f};   // sums to 1.1: a little taller
+  for (int x = 0; x < c.w; x++) {
+    float h = 0;
+    for (int k = -2; k <= 2; k++) if (x + k >= 0 && x + k < c.w) h += raw[x + k] * K[k + 2];
+    follow(now[x], h, 0.08f, dt);   // pixels fall back over about half a second (0.08 s a pixel)
+  }
+  move += dt * 4;   // lines a second
   while (move >= 1) {
     move -= 1;
     memmove(row[1], row[0], sizeof row - sizeof row[0]);
   }
   memcpy(row[0], now, sizeof now);
 
-  // Front to back, each ridge drawn only above everything nearer (the "floating horizon").
+  // Front to back, each line drawn only above everything nearer (the "floating horizon").
   int top[Canvas::MAX_W];
   for (int x = 0; x < c.w; x++) top[x] = c.h;
-  const float cx = (c.w - 1) / 2.0f, wide = c.w * 1.3f, ground = c.h - 0.5f, tall = c.h * 0.9f;
-  for (int r = 0; r < ROWS; r++) {
-    const float z = 1 + (r + move) * 0.5f;
-    int prev = -1;
+  for (int r = 0; r < ROWS && r * GAP < c.h; r++) {
+    const int base = c.h - 1 - r * GAP;
+    const uint8_t shade = (uint8_t)(255 - r * 40);
+    int y[Canvas::MAX_W];
+    for (int x = 0; x < c.w; x++) y[x] = roundi(base - row[r][x]);
     for (int x = 0; x < c.w; x++) {
-      const float u = ((x - cx) * z / wide + 0.5f) * (COLS - 1);
-      if (u < 0 || u > COLS - 1) { prev = -1; continue; }
-      const int k = (int)u;
-      const float f = u - k, v = k + 1 < COLS ? row[r][k] * (1 - f) + row[r][k + 1] * f : row[r][k];
-      const int y = roundi((ground - v * tall) / z);
-      const uint8_t shade = (uint8_t)(255 - r * 18);
-      if (y < top[x]) {
-        c.set(x, y, shade);
-        // A steep slope: join to the last column so it reads as a line.
-        if (prev >= 0) for (int j = y + 1; j < prev && j < top[x]; j++) c.set(x, j, shade);
-        if (prev >= 0) for (int j = prev + 1; j < y && j < top[x - 1]; j++) c.set(x - 1, j, shade);
+      // From this column's height to the next one's, so steep sides read as lines.
+      const int to = x + 1 < c.w ? y[x + 1] : y[x];
+      const int lo = y[x] < to ? y[x] : to, hi = y[x] > to ? y[x] : to;
+      for (int k = lo; k <= hi; k++) {
+        const int col = (k == y[x] || to >= y[x]) ? x : x + 1;   // the side the slope is on
+        if (k < top[col]) c.set(col, k, shade);
       }
-      prev = y;
     }
-    for (int x = 0; x < c.w; x++) {   // what this ridge hides, for the ridges behind it
-      const float u = ((x - cx) * z / wide + 0.5f) * (COLS - 1);
-      if (u < 0 || u > COLS - 1) continue;
-      const int k = (int)u;
-      const float f = u - k, v = k + 1 < COLS ? row[r][k] * (1 - f) + row[r][k + 1] * f : row[r][k];
-      const int y = roundi((ground - v * tall) / z);
-      if (y < top[x]) top[x] = y;
-    }
+    for (int x = 0; x < c.w; x++) if (y[x] < top[x]) top[x] = y[x];
   }
 }
 

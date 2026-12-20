@@ -63,16 +63,18 @@ private:
   void place(int i, bool anywhere);
 };
 
-// The spectrum as a landscape: the newest at the front, the past going off towards the horizon,
-// nearer ridges hiding those behind.
+// The spectrum as stacked ridge lines (the "Unknown Pleasures" look): the newest line at the
+// bottom, each older one two pixels higher, peaks rising out of the middle of flat lines, and every
+// ridge hiding the lines behind it.
 class Terrain : public Effect {
 public:
   void draw(Canvas &c, const VizData &d, float dt) override;
 private:
-  static const int ROWS = 10, COLS = 16;
-  float row[ROWS][COLS] = {};
+  static const int GAP = 2;   // pixels between lines: one dark row, so they do not merge
+  static const int ROWS = Canvas::MAX_H / GAP, COLS = Canvas::MAX_W;
+  float row[ROWS][COLS] = {};   // heights in pixels, one a column
   float now[COLS] = {};
-  float move = 0;   // 0..1: how far the rows have moved towards the next place
+  float move = 0;   // 0..1: towards the next shift back
 };
 
 // A ball for each note, thrown up from its key (low notes left), higher for harder notes,
