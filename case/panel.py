@@ -221,6 +221,62 @@ def gauge(pitch=19.0, height=27.0):
         body -= lab.extrude(DEBOSS + 0.1).translate([0, 0, -0.1])
     return body.mirror([1, 0, 0]), outline - cuts, labels
 
+
+# ---------------------------------------------------------------- the box behind a front panel
+# A separate frame, so front panels can be swapped: the panel screws on through its four corner
+# holes into heat-set inserts in the frame's corner posts. The back slides in grooves in the left,
+# right and bottom walls and out of the top, over the lower top wall; a ridge under its top end
+# clicks into a channel in the top wall to hold it shut. Printed: frame front end down, back flat.
+DEPTH = 40.0       # inside, from the front panel's back face to the back panel
+BOX_WALL = 3.2
+GROOVE = 1.4       # how far the groove goes into a wall (leaves 1.8)
+BACK_T = 2.0       # back panel thickness
+BACK_GAP = 0.4     # groove height = BACK_T + BACK_GAP
+LAND = 2.0         # wall above the groove
+INSERT = (4.0, 6.0)     # M3 heat-set insert: hole diameter, depth
+POST = 9.0         # corner post diameter
+POST_H = 12.0
+SLOT = (40.0, 12.0)     # cable slot at the top edge of the back
+DETENT = 0.6       # ridge radius under the back's top end
+
+def frame(size):
+    w, h = size
+    t, g = BOX_WALL, GROOVE
+    z0, z1 = DEPTH, DEPTH + BACK_T + BACK_GAP
+    H = z1 + LAND
+    outer = rect(w, h, w / 2, h / 2, CORNER)
+    inner = rect(w - 2 * t, h - 2 * t, w / 2, h / 2, 1.0)
+    body = (outer - inner).extrude(H)
+    # the top wall stops at the groove, so the back slides out over it
+    body -= rect(w - 2 * t + 0.01, t + 1, w / 2, h - t / 2 + 0.5).extrude(H).translate([0, 0, z0])
+    # grooves: left, right, bottom (and on through the top end)
+    groove = rect(w - 2 * (t - g), h - (t - g) + 1, w / 2, (t - g + h + 1) / 2)
+    body -= groove.extrude(z1 - z0).translate([0, 0, z0])
+    # detent channel across the top wall's top face
+    ch = Manifold.cylinder(w - 2 * t, DETENT + 0.15, DETENT + 0.15, 32).rotate([0, 90, 0])
+    body -= ch.translate([t, h - t / 2, z0])
+    i = SCREW_INSET
+    for x in (i, w - i):
+        for y in (i, h - i):
+            post = circle(POST, x, y).extrude(POST_H)
+            body += post ^ outer.extrude(POST_H)
+            body -= circle(INSERT[0], x, y).extrude(INSERT[1] + 0.1).translate([0, 0, -0.1])
+    return body
+
+def back(size):
+    """The sliding back, ridge on top as printed (it faces the frame's inside when fitted)."""
+    w, h = size
+    t, g = BOX_WALL, GROOVE
+    bw = w - 2 * (t - g) - 0.6
+    y0, y1 = (t - g) + 0.3, h
+    plate = rect(bw, y1 - y0, w / 2, (y0 + y1) / 2, 1.0)
+    plate -= rect(SLOT[0], SLOT[1] * 2, w / 2, h)
+    body = plate.extrude(BACK_T)
+    ridge = Manifold.cylinder(bw - 2 * g - 1.0, DETENT, DETENT, 32).rotate([0, 90, 0])
+    ridge = ridge.translate([w / 2 - (bw - 2 * g - 1.0) / 2, h - t / 2, BACK_T])
+    body += ridge ^ plate.extrude(BACK_T + DETENT + 1)
+    return body
+
 # ---------------------------------------------------------------- checks
 def check(lay):
     w, h = lay["size"]
@@ -397,6 +453,14 @@ def main():
         save(body, f"panel_{lay['key']}")
         save_3mf([(f"panel_{lay['key']}", body, 246.0, 3.0)], f"panel_{lay['key']}")
         (OUT / f"layout_{lay['key']}.svg").write_text(draw_layout(lay, bad))
+    print("Box (fits any front panel of this size):")
+    size = LAYOUTS[-1]().get("size")
+    tag = f"{size[0]:g}x{size[1]:g}"
+    f, b = frame(size), back(size)
+    save(f, f"frame_{tag}")
+    save(b, f"back_{tag}")
+    save_3mf([(f"frame_{tag}", f, 10.0, 3.0)], f"frame_{tag}")
+    save_3mf([(f"back_{tag}", b, 10.0, 3.0)], f"back_{tag}")
 
 if __name__ == "__main__":
     main()
