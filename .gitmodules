@@ -1,3 +1,6 @@
 [submodule "keychron"]
 	path = keychron
 	url = https://github.com/gitgiant/k0max-fw
+[submodule "eink"]
+	path = eink
+	url = https://github.com/gitgiant/eink
