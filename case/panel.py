@@ -1,0 +1,342 @@
+#!/usr/bin/env python3
+"""The synth's front panel: one description, drawn (SVG mock-ups) and printed (STL) from the
+same numbers.
+
+    tools/out/cadvenv/bin/python case/panel.py          # writes case/out/
+
+Needs manifold3d, trimesh, numpy and matplotlib (for the letters):
+    python3 -m venv tools/out/cadvenv && tools/out/cadvenv/bin/pip install manifold3d trimesh numpy matplotlib
+
+Everything is in mm, seen from the FRONT (x right, y up). A part is printed front face down, so
+the solids are mirrored left-right on the way out: load the STL as it is, do not flip it.
+"""
+from pathlib import Path
+import math
+import numpy as np
+import trimesh
+from manifold3d import Manifold, CrossSection, JoinType
+from matplotlib.textpath import TextPath
+from matplotlib.font_manager import FontProperties
+
+OUT = Path(__file__).parent / "out"
+
+# ---------------------------------------------------------------- the numbers to tune
+T = 3.0            # panel thickness
+WALL = 1.2         # the lip round a window, on the back
+CORNER = 4.0       # panel corner radius
+SCREW = 3.4        # M3 clearance hole
+SCREW_INSET = 6.0
+DEBOSS = 0.6       # depth of the letters in the front face
+
+# NOMINAL sizes: from listings and datasheets, not from the parts on the desk. The test fits
+# are there to prove or correct them. Windows are the part plus the clearance given here.
+POT_HOLE = 7.4     # M7 bushing; the gauge strip decides
+POT_BODY = 17.0    # the can behind the panel
+POT_CAP = 20.0     # knob cap, for spacing only
+PARTS = {
+    # MAX7219 4-in-1: four 32 x 32 LED blocks pass through the panel, their faces flush.
+    "matrix": dict(win=(128.8, 32.4), lip=4.0, pcb=(148.0, 32.4), name="MAX7219 32x8"),
+    # TM1637 4-digit 0.36": the display body passes through; the board (42 x 24) stays behind.
+    "seg":    dict(win=(30.4, 14.4), lip=3.0, pcb=(42.0, 24.0), name="TM1637"),
+    # SSD1309 2.42" OLED: the glass stays behind the panel; the window shows the lit area.
+    "oled":   dict(win=(57.0, 29.5), lip=0.0, pcb=(71.0, 44.0), name='OLED 2.42"'),
+    # ST7789 2.25" 76 x 284 strip: as the OLED.
+    "strip":  dict(win=(57.0, 16.5), lip=0.0, pcb=(70.0, 23.0), name='ST7789 2.25"'),
+    # Keychron K0 Max: drops into a pocket open to the front. 99 x 116 is Keychron's figure.
+    "k0":     dict(win=(99.6, 116.6), lip=0.0, pcb=(99.6, 116.6), r=3.0, name="K0 Max"),
+}
+GAUGE = [6.2, 6.6, 7.0, 7.4, 7.8, 9.4, 9.8, 10.2, 12.2, 12.6]   # pot hole gauge, diameters
+
+# ---------------------------------------------------------------- layouts
+def cols(n, pitch, centre):
+    return [centre + (i - (n - 1) / 2) * pitch for i in range(n)]
+
+def layout_a():
+    """Tall slab: everything on one panel."""
+    w, h = 236.0, 250.0
+    p = [("matrix", 80.0, 220.0), ("oled", 192.0, 220.0)]
+    for x in cols(5, 44.0, w / 2):
+        p += [("seg", x, 180.0), ("pot", x, 148.0)]
+    p += [("k0", 12.0 + 49.8, 10.0 + 58.3), ("oled", 173.0, 102.0), ("strip", 173.0, 60.0)]
+    spare = [(120.0, 10.0, 106.0, 30.0, "spare: pads / speaker")]
+    return dict(key="A", title="Tall slab", size=(w, h), parts=p, spare=spare)
+
+def layout_b():
+    """Wide deck: number pad left, controls right, in two rows."""
+    w, h = 250.0, 188.0
+    p = [("matrix", 80.4, 158.0), ("oled", 206.5, 158.0), ("k0", 8.0 + 49.8, 8.0 + 58.3)]
+    for x in cols(3, 43.0, 179.0):
+        p += [("seg", x, 114.0), ("pot", x, 86.0)]
+    for x in cols(2, 43.0, 179.0):
+        p += [("seg", x, 56.0), ("pot", x, 28.0)]
+    return dict(key="B", title="Wide deck", size=(w, h), parts=p, spare=[])
+
+def layout_c():
+    """Deck only: the number pad stays loose in front, on its cable."""
+    w, h = 236.0, 124.0
+    p = [("matrix", 80.0, 94.0), ("oled", 192.0, 94.0)]
+    for x in cols(5, 44.0, w / 2):
+        p += [("seg", x, 54.0), ("pot", x, 22.0)]
+    return dict(key="C", title="Deck only", size=(w, h), parts=p, spare=[])
+
+LAYOUTS = [layout_a, layout_b, layout_c]
+
+# ---------------------------------------------------------------- 2D shapes
+def rect(w, h, cx=0.0, cy=0.0, r=0.0):
+    c = CrossSection.square([w - 2 * r, h - 2 * r], center=True)
+    if r > 0:
+        c = c.offset(r, JoinType.Round, 2.0, 48)
+    return c.translate([cx, cy])
+
+def circle(d, cx=0.0, cy=0.0):
+    return CrossSection.circle(d / 2, 72).translate([cx, cy])
+
+def union(shapes):
+    out = CrossSection()
+    for s in shapes:
+        out = out + s
+    return out
+
+FONT = FontProperties(family="DejaVu Sans", weight="bold")
+
+def text(s, size, cx, cy):
+    """Letters as a shape, centred on (cx, cy). size is about 1.37 x the height of a digit."""
+    polys = [p[:-1].tolist() for p in TextPath((0, 0), s, size=size, prop=FONT).to_polygons() if len(p) > 3]
+    c = CrossSection.even_odd(polys)
+    x0, y0, x1, y1 = c.bounds()
+    return c.translate([cx - (x0 + x1) / 2, cy - (y0 + y1) / 2])
+
+def cut_of(kind, cx, cy):
+    if kind == "pot":
+        return circle(POT_HOLE, cx, cy)
+    d = PARTS[kind]
+    return rect(*d["win"], cx, cy, d.get("r", 0.0))
+
+def lip_of(kind, cx, cy):
+    """The wall on the back that grips the part: (shape, height) or None."""
+    d = PARTS.get(kind)
+    if not d or not d["lip"]:
+        return None
+    w, h = d["win"]
+    return rect(w + 2 * WALL, h + 2 * WALL, cx, cy), d["lip"]
+
+def behind(kind, cx, cy):
+    """The room a part takes behind the panel: x0, y0, x1, y1."""
+    w, h = (POT_BODY, POT_BODY) if kind == "pot" else PARTS[kind]["pcb"]
+    return cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2
+
+# ---------------------------------------------------------------- solids
+def solid(outline, parts, labels=()):
+    """A plate: front face on z = 0, cut through for each part, lips on the back, labels sunk in
+    the front. Mirrored so that it reads right when turned over."""
+    cuts = union([cut_of(k, x, y) for k, x, y in parts])
+    body = (outline - cuts).extrude(T)
+    for k, x, y in parts:
+        lip = lip_of(k, x, y)
+        if lip:
+            body += ((lip[0] ^ outline) - cuts).extrude(lip[1]).translate([0, 0, T])
+    for lab in labels:
+        body -= lab.extrude(DEBOSS + 0.1).translate([0, 0, -0.1])
+    return body.mirror([1, 0, 0])
+
+def save(body, name):
+    m = body.to_mesh()
+    mesh = trimesh.Trimesh(np.asarray(m.vert_properties)[:, :3], np.asarray(m.tri_verts), process=False)
+    assert mesh.is_watertight and body.genus() >= 0, name
+    OUT.mkdir(exist_ok=True)
+    mesh.export(OUT / f"{name}.stl")
+    (x0, y0, z0), (x1, y1, z1) = mesh.bounds
+    print(f"  {name}.stl  {x1 - x0:.1f} x {y1 - y0:.1f} x {z1 - z0:.1f} mm, {mesh.volume / 1000:.1f} cm3")
+
+def panel(lay):
+    w, h = lay["size"]
+    outline = rect(w, h, w / 2, h / 2, CORNER)
+    i = SCREW_INSET
+    holes = union([circle(SCREW, x, y) for x in (i, w - i) for y in (i, h - i)])
+    return solid(outline - holes, lay["parts"])
+
+def coupon(kind, border=6.0, foot=9.0):
+    """One part's cut on a small plate, with its window size in the bottom margin."""
+    w, h = PARTS[kind]["win"]
+    lw = WALL if PARTS[kind]["lip"] else 0
+    ow, oh = w + 2 * (lw + border), h + 2 * lw + border + foot
+    cy = (foot - border) / 2
+    outline = rect(ow, oh, 0, 0, 2.0)
+    label = text(f"{w:g} x {h:g}", 5.0, 0, -oh / 2 + foot / 2 + 0.3)
+    return solid(outline, [(kind, 0.0, cy)], [label]), outline, [(kind, 0.0, cy)], [label]
+
+def gauge(pitch=19.0, height=27.0):
+    n = len(GAUGE)
+    outline = rect(n * pitch, height, 0, 0, 2.0)
+    xs = cols(n, pitch, 0)
+    cuts = union([circle(d, x, 3.5) for d, x in zip(GAUGE, xs)])
+    labels = [text(f"{d:g}", 5.0, x, -height / 2 + 4.0) for d, x in zip(GAUGE, xs)]
+    body = (outline - cuts).extrude(T)
+    for lab in labels:
+        body -= lab.extrude(DEBOSS + 0.1).translate([0, 0, -0.1])
+    return body.mirror([1, 0, 0]), outline - cuts, labels
+
+# ---------------------------------------------------------------- checks
+def check(lay):
+    w, h = lay["size"]
+    boxes = [(k, behind(k, x, y)) for k, x, y in lay["parts"]]
+    bad = []
+    for n, (k, b) in enumerate(boxes):
+        if b[0] < 2 or b[1] < 2 or b[2] > w - 2 or b[3] > h - 2:
+            bad.append(f"{k} within 2 mm of the edge")
+        for k2, c in boxes[n + 1:]:
+            if b[0] < c[2] and c[0] < b[2] and b[1] < c[3] and c[1] < b[3]:
+                bad.append(f"{k} and {k2} collide behind the panel")
+    return bad
+
+# ---------------------------------------------------------------- drawings
+INK, PLATE, DARK, RED, DIM, ORANGE = "#1a1a1a", "#d9d9d4", "#141414", "#ff3b1f", "#3a1410", "#ff6a13"
+MONO = "font-family=\"'IBM Plex Mono', monospace\""
+K0_KEYS = [(0, 0, 1, 1), (1.25, 0, 1, 1), (2.25, 0, 1, 1), (3.25, 0, 1, 1), (4.25, 0, 1, 1),
+           (0, 1.25, 1, 1), (1.25, 1.25, 1, 1), (2.25, 1.25, 1, 1), (3.25, 1.25, 1, 1), (4.25, 1.25, 1, 1),
+           (0, 2.25, 1, 1), (1.25, 2.25, 1, 1), (2.25, 2.25, 1, 1), (3.25, 2.25, 1, 1), (4.25, 2.25, 1, 2),
+           (0, 3.25, 1, 1), (1.25, 3.25, 1, 1), (2.25, 3.25, 1, 1), (3.25, 3.25, 1, 1),
+           (0, 4.25, 1, 1), (1.25, 4.25, 1, 1), (2.25, 4.25, 1, 1), (3.25, 4.25, 1, 1),
+           (0, 5.25, 1, 1), (1.25, 5.25, 2, 1), (3.25, 5.25, 1, 1), (4.25, 4.25, 1, 2)]
+
+def path(shape, flip):
+    """An SVG path for a CrossSection; flip is the height to turn y over with."""
+    d = []
+    for poly in shape.to_polygons():
+        d.append("M" + " L".join(f"{x:.2f},{flip - y:.2f}" for x, y in poly) + "Z")
+    return " ".join(d)
+
+def r_(x, y, w, h, fill, rx=0.0, extra=""):
+    return f'<rect x="{x:.2f}" y="{y:.2f}" width="{w:.2f}" height="{h:.2f}" rx="{rx}" fill="{fill}" {extra}/>'
+
+def t_(x, y, s, size=3.0, fill="#555", anchor="middle", extra=""):
+    return f'<text x="{x:.2f}" y="{y:.2f}" font-size="{size}" fill="{fill}" text-anchor="{anchor}" {MONO} {extra}>{s}</text>'
+
+def draw_part(kind, cx, cy, H, n):
+    """A part as it looks from the front. H turns y over; n counts parts of this kind."""
+    o, y = [], H - cy
+    if kind == "pot":
+        a = math.radians(-130 + 65 * n)
+        o.append(f'<circle cx="{cx}" cy="{y}" r="{POT_CAP / 2}" fill="{INK}"/>')
+        o.append(f'<line x1="{cx + 3 * math.sin(a):.2f}" y1="{y - 3 * math.cos(a):.2f}" x2="{cx + 8.5 * math.sin(a):.2f}" '
+                 f'y2="{y - 8.5 * math.cos(a):.2f}" stroke="{ORANGE}" stroke-width="1.4" stroke-linecap="round"/>')
+        o.append(t_(cx, y + POT_CAP / 2 + 4.2, f"K{n + 1}", 3.0))
+        return o
+    w, h = PARTS[kind]["win"]
+    x0, y0 = cx - w / 2, y - h / 2
+    if kind == "matrix":
+        o.append(r_(x0, y0, w, h, DARK))
+        for c in range(32):
+            top = 1.2 + 3.4 * abs(math.sin(c * 0.41 + 0.6)) + 2.6 * abs(math.sin(c * 0.13))
+            for row in range(8):
+                lit = (7 - row) < top
+                o.append(f'<circle cx="{x0 + 0.4 + 2 + 4 * c:.1f}" cy="{y0 + 0.2 + 2 + 4 * row:.1f}" r="1.5" fill="{RED if lit else DIM}"/>')
+    elif kind == "seg":
+        o.append(r_(x0, y0, w, h, "#140606"))
+        o.append(t_(cx, y + 3.4, ["PAGE", " 440", "  72", " 0.35", "  12"][n % 5].replace(" ", "&#160;"), 9.0, RED,
+                    extra='font-weight="700" letter-spacing="0.6"'))
+    elif kind == "oled":
+        o.append(r_(x0, y0, w, h, "#05070a"))
+        pts = " ".join(f"{x0 + 3 + i * (w - 6) / 40:.1f},{y + (h / 2 - 5) * math.sin(i * 0.55) * math.exp(-i / 30):.1f}" for i in range(41))
+        o.append(f'<polyline points="{pts}" fill="none" stroke="#bfe9ff" stroke-width="0.6"/>')
+        o.append(t_(x0 + 3, y0 + 5.5, "CH 1 &#183; SCOPE", 3.0, "#bfe9ff", "start"))
+    elif kind == "strip":
+        o.append(r_(x0, y0, w, h, "#05070a"))
+        for i, c in enumerate(["#ff6a13", "#ffd23f", "#3ddc97", "#4aa3ff", "#b388ff", "#ff5c8a", "#9aa0a6", "#e9e8e1"]):
+            o.append(r_(x0 + 2.5 + i * 6.6, y0 + 3, 5.4, h - 6, c, 0.8))
+    elif kind == "k0":
+        o.append(r_(x0, y0, w, h, "#9f9f99", PARTS[kind]["r"]))
+        o.append(r_(x0 + 0.3, y0 + 0.3, w - 0.6, h - 0.6, "#1c1c1c", PARTS[kind]["r"]))
+        u = min((w - 5) / 5.25, (h - 5) / 6.25)
+        kx, ky = cx - 5.25 * u / 2, y - 6.25 * u / 2
+        for i, (a, b, kw, kh) in enumerate(K0_KEYS):
+            if i == 0:
+                o.append(f'<circle cx="{kx + u / 2:.2f}" cy="{ky + u / 2:.2f}" r="{u * 0.42:.2f}" fill="#555" stroke="#2a2a2a" stroke-width="1"/>')
+                continue
+            fill = ORANGE if (a > 4 and b < 4) else "#e9e8e1" if a > 4 else "#3a3a3a"
+            o.append(r_(kx + a * u + 0.8, ky + b * u + 0.8, kw * u - 1.6, kh * u - 1.6, fill, 1.5))
+    return o
+
+def draw_layout(lay, bad):
+    w, h = lay["size"]
+    m, foot = 12.0, 12.0
+    o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{-m} {-m} {w + 2 * m} {h + m + foot + 8}" '
+         f'width="{(w + 2 * m) * 3:.0f}" height="{(h + m + foot + 8) * 3:.0f}" role="img" '
+         f'aria-label="Layout {lay["key"]}, {lay["title"]}, {w:g} by {h:g} mm, seen from the front">']
+    o.append(r_(0, 0, w, h, PLATE, CORNER))
+    i = SCREW_INSET
+    for x in (i, w - i):
+        for y in (i, h - i):
+            o.append(f'<circle cx="{x}" cy="{y}" r="2.6" fill="#b9b9b3" stroke="#8f8f8a" stroke-width="0.3"/>')
+    for x, y, sw, sh, label in lay["spare"]:
+        o.append(r_(x, h - y - sh, sw, sh, "none", 2, 'stroke="#8a8a84" stroke-width="0.4" stroke-dasharray="2 1.5"'))
+        o.append(t_(x + sw / 2, h - y - sh / 2 + 1, label, 3.0, "#555"))
+    for k, x, y in lay["parts"]:                       # what hides behind the panel
+        b = behind(k, x, y)
+        if k == "pot":
+            o.append(f'<circle cx="{x}" cy="{h - y}" r="{POT_BODY / 2}" fill="none" stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"/>')
+        elif k != "k0":
+            o.append(r_(b[0], h - b[3], b[2] - b[0], b[3] - b[1], "none", 0.5, 'stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"'))
+    count = {}
+    for k, x, y in lay["parts"]:
+        n = count.get(k, 0)
+        count[k] = n + 1
+        o += draw_part(k, x, y, h, n)
+    if lay["key"] == "B":
+        o.append(t_(w - 12, h - 4, "ESP&#183;SYN", 4.2, INK, "end", 'font-weight="700"'))
+    # the size, under the panel
+    y = h + 6
+    o.append(f'<line x1="0" y1="{y}" x2="{w}" y2="{y}" stroke="#aaa" stroke-width="0.3"/>')
+    for x in (0, w):
+        o.append(f'<line x1="{x}" y1="{y - 2}" x2="{x}" y2="{y + 2}" stroke="#aaa" stroke-width="0.3"/>')
+    o.append(t_(w / 2, y + 6, f"{w:g} mm wide &#183; {h:g} mm tall &#183; bed 256 x 256", 4.0, "#bbb"))
+    if bad:
+        o.append(t_(w / 2, y + 11, "; ".join(bad), 3.5, RED))
+    o.append("</svg>")
+    return "\n".join(o)
+
+def draw_tests(items):
+    """The test-fit pieces on the 256 mm bed, seen from the front."""
+    B = 256.0
+    o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 -6 {B + 12} {B + 12}" width="{(B + 12) * 3:.0f}" '
+         f'height="{(B + 12) * 3:.0f}" role="img" aria-label="The test-fit pieces laid out on the 256 mm bed">']
+    o.append(r_(0, 0, B, B, "#232323", 3, 'stroke="#555" stroke-width="0.4"'))
+    for g in range(1, 10):
+        o.append(f'<line x1="{g * 25.6}" y1="0" x2="{g * 25.6}" y2="{B}" stroke="#2e2e2e" stroke-width="0.3"/>')
+        o.append(f'<line x1="0" y1="{g * 25.6}" x2="{B}" y2="{g * 25.6}" stroke="#2e2e2e" stroke-width="0.3"/>')
+    for name, shape, labels, cx, cy in items:
+        s = shape.translate([cx, cy])
+        o.append(f'<path d="{path(s, B)}" fill="{PLATE}" fill-rule="evenodd"/>')
+        for lab in labels:
+            o.append(f'<path d="{path(lab.translate([cx, cy]), B)}" fill="#8f8f8a" fill-rule="evenodd"/>')
+        x0, y0, x1, y1 = s.bounds()
+        o.append(t_(x0, B - y1 - 2.5, name, 3.6, "#bbb", "start"))
+    o.append("</svg>")
+    return "\n".join(o)
+
+# ---------------------------------------------------------------- main
+def main():
+    OUT.mkdir(exist_ok=True)
+    print("Test fits:")
+    items = []
+    body, shape, labels = gauge()
+    save(body, "test_pot_gauge")
+    items.append(("test_pot_gauge: pot holes, diameters in mm", shape, labels, 128, 236))
+    spots = {"matrix": (128, 186), "k0": (64, 82), "oled": (188, 128), "strip": (188, 78), "seg": (160, 30)}
+    for kind in ("matrix", "seg", "oled", "strip", "k0"):
+        body, outline, parts, labels = coupon(kind, border=7.0 if kind == "k0" else 6.0)
+        save(body, f"test_{kind}")
+        shape = outline - union([cut_of(k, x, y) for k, x, y in parts])
+        items.append((f"test_{kind}: {PARTS[kind]['name']}", shape, labels, *spots[kind]))
+    (OUT / "testfit.svg").write_text(draw_tests(items))
+    print("Panels (not for printing until the test fits are in):")
+    for make in LAYOUTS:
+        lay = make()
+        bad = check(lay)
+        for b in bad:
+            print(f"  ! layout {lay['key']}: {b}")
+        save(panel(lay), f"panel_{lay['key']}")
+        (OUT / f"layout_{lay['key']}.svg").write_text(draw_layout(lay, bad))
+
+if __name__ == "__main__":
+    main()
