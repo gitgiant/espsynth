@@ -41,9 +41,10 @@ POT_BODY = 17.0    # the can behind the panel
 POT_CAP = 20.0     # knob cap, for spacing only
 PARTS = {
     # MAX7219 4-in-1: four 32 x 32 LED blocks pass through the panel, their faces flush.
-    # Test fit: 128.8 wide bowed the blocks, so 129.4. The header on the right end pressed on the
+    # Test fit: 128.8 wide bowed the blocks: the four blocks sit with gaps (under 1 mm, not measured), so
+    # 131.4 = 4 x 32 + 3 x 1 + 0.4 for the worst case. The header on the right end pressed on the
     # lip too: the right lip wall is open where the header sits (side_notch: its height).
-    "matrix": dict(win=(129.4, 32.4), lip=4.0, side_notch=28.0, pcb=(148.0, 32.4), name="MAX7219 32x8"),
+    "matrix": dict(win=(131.4, 32.4), lip=4.0, side_notch=28.0, pcb=(148.0, 32.4), name="MAX7219 32x8"),
     # TM1637 4-digit 0.36": the display body passes through; the board (42 x 24) stays behind.
     # Test fit: window good. The 90-degree header on the right lies flat on the panel's back; the user
     # bends the pins to point back, and HEADER is a shallow relief under the header's plastic strip.
