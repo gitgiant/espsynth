@@ -34,23 +34,30 @@ class MatrixOutput : public Output {
 public:
   void begin() override {
     chip.begin(PIN_MATRIX_DIN, PIN_MATRIX_CLK, PIN_MATRIX_CS, 4);
-    // In PSRAM (about 14 KB): internal RAM is for Wi-Fi.
+    // In PSRAM (about 14 KB, and the newer effects' buffers): internal RAM is for Wi-Fi.
     analyzer = new (heap_caps_malloc(sizeof(Analyzer), MALLOC_CAP_SPIRAM)) Analyzer();
     d = (VizData *)heap_caps_calloc(1, sizeof(VizData), MALLOC_CAP_SPIRAM);
     samples = (int16_t *)heap_caps_calloc(Analyzer::FFT_N, 2, MALLOC_CAP_SPIRAM);
+    old = make<Canvas>();
+    Effect *more[] = {make<Steps>(), make<Meters>(), make<Waterfall>(), make<Orbit>(), make<Fire>(),
+                      make<Plasma>(), make<Ripples>(), make<Fireworks>(), make<Life>()};
+    for (int i = 0; i < 9; i++) EFFECTS[9 + i] = more[i];
+    peek = make<Peek>();
   }
 
   void tick(int64_t nowUs) override {
     static const int FPS[] = {15, 30, 60};
     const int fps = FPS[(int)param(P_dspMatrixFps) % 3];
-    static const int STEPS[] = {0, 3, 7};   // sub-frames a cycle: 4 or 8 shades with off
-    const int steps = STEPS[(int)param(P_dspMatrixShades) % 3];
+    const int shades = (int)param(P_dspMatrixShades) % 4;
+    static const int STEPS[] = {0, 3, 7, 8};   // sub-frames a cycle: 4 or 8 shades with off; Smooth ticks too
+    const int steps = STEPS[shades];
+    const bool smooth = shades == 3;
     const bool turned = param(P_dspMatrixTurn) >= 0.5f;
     const Max7219::Layout layout = {!turned, turned, turned};   // this module's chip nearest DIN is on the right
     c.grey = steps != 0;
     if (nowUs < nextFrame) {   // no new frame: with shades, the next sub-frame of this one
       if (steps && lit) {
-        chip.show(c, layout, sub = (sub + 1) % steps, steps);
+        chip.show(c, layout, sub = (sub + 1) % steps, steps, smooth);
         busyUs += esp_timer_get_time() - nowUs;
       }
       account(nowUs);
@@ -60,8 +67,8 @@ public:
     if (nowUs - nextFrame > 100000) nextFrame = nowUs + 1000000 / fps;   // fell behind: from now
     const float dt = last ? (nowUs - last) / 1e6f : 0;
     last = nowUs;
-    const int mode = (int)param(P_dspMatrix);
-    if (mode == 0 && !text.active()) { if (lit) { chip.power(false); lit = false; } audioTapChannel(-1); notesSeen = engine.noteCount(); account(nowUs); return; }
+    const int mode = (int)param(P_dspMatrix) % MODES;
+    if (mode == 0 && !text.active()) { if (lit) { chip.power(false); lit = false; } audioTapChannel(-1); notesSeen = engine.noteCount(); shownMode = 0; account(nowUs); return; }
     if (!lit) { chip.power(true); lit = true; }
 
     // What it shows: the mix, or one channel.
@@ -70,30 +77,57 @@ public:
     audioTapRead(source, samples, Analyzer::FFT_N);
     analyzer->update(*d, samples, AUDIO_SAMPLE_RATE);
     readNotes(source);
+    engine.channelPeaks(d->chLevel);
     Engine::SeqClock clock;
     engine.seqClock(clock);
     d->playing = clock.on;
     d->beat = clock.on ? (float)((double)clock.total / 4294967296.0 / Song::TPQ) : 0;
+    if (mode == STEPS_MODE || shownMode == STEPS_MODE) fillGrid(source, clock);
     // A new tempo is shown for a moment.
     const int bpm = (int)(param(P_tempo) + 0.5f);
     if (shownBpm && bpm != shownBpm) { char t[8]; snprintf(t, sizeof t, "%d", bpm); popup.show(t, 1.5f); }
     shownBpm = bpm;
+    watchParams(source, param(P_dspMatrixPeek) >= 0.5f);
 
     const uint32_t now = (uint32_t)(nowUs / 1000);
     if (d->sound || lastSound == 0) lastSound = now;
     static const uint32_t IDLE_MS[] = {0, 30000, 60000, 300000};
     const uint32_t idleAfter = IDLE_MS[(int)param(P_dspMatrixIdle) & 3];
     const bool idle = idleAfter && now - lastSound > idleAfter && !text.active();
-    const int light = (int)(param(P_dspMatrixLight) * 15 + 0.5f);
-    const int want = idle ? 0 : light;   // the idle dot at the dimmest
-    if (want != shownLight) { chip.brightness(want); shownLight = want; }
 
+    // A change of mode fades from the old one over half a second (both drawn meanwhile).
+    if (mode != shownMode) {
+      if (shownMode > 0 && mode) { fadeFrom = shownMode; fade = 0; }   // -1: nothing shown yet
+      shownMode = mode;
+    }
     c.clear();
     if (text.active()) text.draw(c, dt);
     else if (idle) idler.draw(c, *d, dt);
-    else if (Effect *e = EFFECTS[mode < MODES ? mode : 0]) e->draw(c, *d, dt);
-    if (!text.active() && !idle) popup.draw(c, dt);
-    chip.show(c, layout, sub = steps ? (sub + 1) % steps : 0, steps);
+    else {
+      if (Effect *e = EFFECTS[mode]) e->draw(c, *d, dt);
+      if (fade < 1) {
+        fade += dt / 0.5f;
+        old->clear();
+        old->grey = c.grey;
+        if (Effect *e = EFFECTS[fadeFrom]) e->draw(*old, *d, dt);
+        if (fade < 1) c.blend(*old, 1 - fade);
+      }
+      if (peek->active()) peek->draw(c, dt);
+      popup.draw(c, dt);
+    }
+
+    // Brightness: the setting, each block's share (an effect may light some blocks more), the pulse.
+    const int pulse = (int)param(P_dspMatrixPulse) % 3;
+    if (pulse == 1 && newBeat()) beatGlow = 1;
+    if (pulse == 2 && d->level - slow > 0.12f) beatGlow = 1;
+    slow += (d->level - slow) * (1 - expf(-dt / 0.3f));
+    beatGlow *= expf(-dt / 0.15f);
+    const float light = param(P_dspMatrixLight) * 15 * (pulse ? 0.25f + 0.75f * beatGlow : 1);
+    uint8_t want[Canvas::BLOCKS];
+    for (int b = 0; b < Canvas::BLOCKS; b++) want[b] = idle ? 0 : (uint8_t)(light * c.block[b] / 255 + 0.5f);   // the idle dot at the dimmest
+    if (memcmp(want, shownLight, 4)) { chip.brightness(want, layout); memcpy(shownLight, want, 4); }
+
+    chip.show(c, layout, sub = steps ? (sub + 1) % steps : 0, steps, smooth);
     const int64_t tookUs = esp_timer_get_time() - nowUs;
     busyUs += tookUs;
     frameMs += (tookUs / 1000.0f - frameMs) * 0.05f;
@@ -101,20 +135,24 @@ public:
   }
 
   String state() override {
-    static const char *const NAMES[MODES] = {"Off", "Spectrum", "Scope", "Cubes", "Stars", "Terrain", "Balls", "Rain", "Sweep"};
+    static const char *const NAMES[MODES] = {"Off", "Spectrum", "Scope", "Cubes", "Stars", "Terrain", "Balls", "Rain", "Sweep",
+                                             "Steps", "Meters", "Waterfall", "Orbit", "Fire", "Plasma", "Ripples", "Fireworks", "Life"};
     static const char *const FPS[] = {"15", "30", "60"};
-    static const char *const SHADES[] = {"", ", 4 shades", ", 8 shades"};
+    static const char *const SHADES[] = {"", ", 4 shades", ", 8 shades", ", smooth shades"};
     const int mode = (int)param(P_dspMatrix) % MODES, source = (int)param(P_dspMatrixSource);
     if (!mode) return "Off";
     return String("On: ") + NAMES[mode] + " of " + (source ? "channel " + String(source) : String("the mix")) + ", " +
-           FPS[(int)param(P_dspMatrixFps) % 3] + " fps" + SHADES[(int)param(P_dspMatrixShades) % 3] + ", " +
+           FPS[(int)param(P_dspMatrixFps) % 3] + " fps" + SHADES[(int)param(P_dspMatrixShades) % 4] + ", " +
            String(frameMs, 1) + " ms a frame, " + String(busyPct, 1) + "% of a core";
   }
   void scroll(const char *t) override { text.start(t, c.w); }
 
 private:
+  template <class T> static T *make() { return new (heap_caps_malloc(sizeof(T), MALLOC_CAP_SPIRAM)) T(); }
+
   Max7219 chip;
   Canvas c{32, 8};
+  Canvas *old = nullptr;   // the mode faded out of, drawn here while it fades
   Analyzer *analyzer;
   VizData *d;
   int16_t *samples;
@@ -126,11 +164,19 @@ private:
   Balls balls;
   Rain rain;
   Sweep sweep;
-  static const int MODES = 9;   // the Mode parameter's choices, in its order
-  Effect *const EFFECTS[MODES] = {nullptr, &spectrum, &scope, &cubes, &stars, &terrain, &balls, &rain, &sweep};
+  static const int MODES = 18, STEPS_MODE = 9;   // the Mode parameter's choices, in its order
+  Effect *EFFECTS[MODES] = {nullptr, &spectrum, &scope, &cubes, &stars, &terrain, &balls, &rain, &sweep};   // the rest made in begin()
   Popup popup;
-  int shownBpm = 0;
+  Peek *peek = nullptr;
+  int shownBpm = 0, shownMode = -1, fadeFrom = 0;
+  float fade = 1, beatGlow = 0, slow = 0, lastBeat = -1;
   uint32_t notesSeen = 0;
+
+  bool newBeat() {
+    const bool hit = d->playing && lastBeat >= 0 && floorf(d->beat) != floorf(lastBeat);
+    lastBeat = d->playing ? d->beat : -1;
+    return hit;
+  }
 
   // The notes that started since the last frame, of the source's channel (or every channel).
   void readNotes(int source) {
@@ -144,6 +190,107 @@ private:
       d->notes[d->noteN++] = {e.ch, e.key, e.vel};
     }
   }
+
+  // Steps: the notes in the 32 steps around where the sequencer plays (stopped: the start of its
+  // pattern). A pattern of one bar fills the width in 32nd notes; longer ones and songs show two
+  // bars of 16ths at a time. Read from the audio thread's buffers: an edit made while this reads
+  // can show wrong for a frame, nothing worse (the buffers stay allocated).
+  void fillGrid(int source, const Engine::SeqClock &k) {
+    memset(d->grid, 0, sizeof d->grid);
+    const uint32_t pos = k.on ? (uint32_t)(k.pos >> 32) : 0;
+    int stepT = Song::TPQ / 4;
+    uint32_t win = 0;
+    // Each note in the window, by channel or key; two passes when rows are keys (find the range).
+    int lo = 127, hi = 0;
+    for (int pass = source >= 0 ? 0 : 1; pass < 2; pass++) {
+      auto mark = [&](uint32_t t, const SeqNote &n) {
+        if (source >= 0 && n.ch != source) return;
+        if (pass == 0) { if (n.key < lo) lo = n.key; if (n.key > hi) hi = n.key; return; }
+        int row = n.ch;
+        if (source >= 0) {
+          const int span = hi - lo;
+          row = span > 7 ? 7 - (n.key - lo) * 7 / span : 7 - (n.key - lo) - (7 - span) / 2;
+        }
+        if (row < 0 || row > 7) return;
+        const int s0 = (int)(t - win) / stepT, s1 = (int)(t - win + n.len - 1) / stepT;
+        for (int s = s0 + 1; s <= s1 && s < VizData::GRID_W; s++) if (!d->grid[row][s]) d->grid[row][s] = 1;
+        const int v = n.flags & NOTE_MUTED ? 1 : 2 + n.vel * 2;
+        if (s0 >= 0 && s0 < VizData::GRID_W) d->grid[row][s0] = v > 255 ? 255 : v;
+      };
+      if (!k.on || !k.song) {
+        const Song::Buf *b = engine.song.live(k.pat < Song::PATTERNS ? k.pat : 0);
+        if (!b->len) return;
+        if (b->len <= Song::BAR) stepT = Song::BAR / 32;
+        const uint32_t winLen = stepT * 32;
+        win = pos % b->len / winLen * winLen;
+        for (int i = 0; i < b->count; i++) {
+          const SeqNote &n = b->notes[i];
+          if (n.start >= win && n.start < win + winLen && n.start < b->len) mark(n.start, n);
+        }
+      } else {
+        const uint32_t winLen = stepT * 32;
+        win = pos / winLen * winLen;
+        const Song::List *l = engine.song.liveList();
+        for (int c = 0; c < l->count; c++) {
+          const Clip &cl = l->clips[c];
+          if (cl.kind != CLIP_PATTERN || cl.flags & CLIP_MUTED || l->mute >> cl.track & 1 || cl.index >= Song::PATTERNS) continue;
+          if (cl.start >= win + winLen || cl.start + cl.len <= win) continue;
+          const Song::Buf *b = engine.song.live(cl.index);
+          if (!b->len) continue;
+          for (int i = 0; i < b->count; i++) {
+            const SeqNote &n = b->notes[i];
+            if (n.start >= b->len) continue;
+            for (uint32_t t = cl.start + (n.start + b->len - cl.offset % b->len) % b->len; t < cl.start + cl.len && t < win + winLen; t += b->len)
+              if (t >= win) mark(t, n);
+          }
+        }
+      }
+    }
+    d->playStep = k.on ? (int)(pos - win) / stepT : -1;
+    if (d->playStep >= VizData::GRID_W) d->playStep = -1;
+  }
+
+  // Peek: a filter, amp envelope or wavetable setting that moves on any channel (only the source's,
+  // when it is one) shows its shape for a moment. Automation that moves one shows it too.
+  void watchParams(int source, bool on) {
+    static const uint8_t IDS[] = {P_filterType, P_cutoff, P_resonance, P_attack, P_decay, P_sustain, P_release, P_wtTable, P_wtPos};
+    static const uint8_t GROUP[] = {0, 0, 0, 1, 1, 1, 1, 2, 2};
+    const int N = sizeof IDS;
+    bool changed = false;
+    for (int ch = 0; ch < 8; ch++) {
+      for (int i = 0; i < N; i++) {
+        const float v = engine.getParam(ch, IDS[i]);
+        if (v == seen[ch][i]) continue;
+        seen[ch][i] = v;
+        const bool wavetable = (int)engine.getParam(ch, P_mode) == 3;
+        if (watched && on && (source < 0 || ch == source) && (GROUP[i] != 2 || wavetable)) { peekCh = ch; peekGroup = GROUP[i]; changed = true; }
+      }
+    }
+    watched = true;
+    if (!on || !changed) return;
+    const int ch = peekCh;
+    if (peekGroup == 0)
+      peek->filter((int)engine.getParam(ch, P_filterType), paramReal(P_cutoff, engine.getParam(ch, P_cutoff)), engine.getParam(ch, P_resonance));
+    else if (peekGroup == 1)
+      peek->envelope(paramReal(P_attack, engine.getParam(ch, P_attack)), paramReal(P_decay, engine.getParam(ch, P_decay)),
+                     engine.getParam(ch, P_sustain), paramReal(P_release, engine.getParam(ch, P_release)));
+    else {
+      // The wave at the position: the two nearest frames mixed, 32 points.
+      const float at = engine.getParam(ch, P_wtPos) * (WT_FRAMES - 1);
+      const int f0 = (int)at, f1 = f0 + 1 < WT_FRAMES ? f0 + 1 : f0;
+      const float m = at - f0;
+      const int table = (int)engine.getParam(ch, P_wtTable) % WT_TABLES;
+      const int16_t *a = engine.wavetableFrame(table, f0), *b = engine.wavetableFrame(table, f1);
+      if (!a) return;
+      int16_t w[32];
+      for (int i = 0; i < 32; i++) w[i] = (int16_t)(a[i * 16] * (1 - m) + b[i * 16] * m);
+      peek->wave(w, 32);
+    }
+  }
+  float seen[8][9] = {};
+  bool watched = false;
+  int peekCh = 0, peekGroup = 0;
+
   // The share of core 1 this display took, over each second.
   void account(int64_t nowUs) {
     if (nowUs - busyFrom < 1000000) return;
@@ -158,7 +305,7 @@ private:
   float busyPct = 0;
   uint32_t lastSound = 0;
   float frameMs = 0;
-  int shownLight = -1;
+  uint8_t shownLight[Canvas::BLOCKS] = {255, 255, 255, 255, 255, 255, 255, 255};
   bool lit = true;
 };
 

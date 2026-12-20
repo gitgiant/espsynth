@@ -20,7 +20,7 @@ async def displays(tab, check, host, size="wide"):
     await tab.js("document.getElementById('tabDisplay').click()")
     await tab.wait("ws && ws.readyState === 1 && !outdated")
     rows = await tab.js(f"{BOX} ? [...{BOX}.querySelectorAll('[data-param]')].map(r => r.dataset.param).join() : ''")
-    check("the Display tab has the LED matrix's box", rows == "dspMatrix,dspMatrixSource,dspMatrixLight,dspMatrixIdle,dspMatrixTurn,dspMatrixFps,dspMatrixShades", rows)
+    check("the Display tab has the LED matrix's box", rows == "dspMatrix,dspMatrixSource,dspMatrixLight,dspMatrixIdle,dspMatrixTurn,dspMatrixFps,dspMatrixShades,dspMatrixPulse,dspMatrixPeek", rows)
     check("the displays' settings are not in the Mixer tab", await tab.js("!Object.keys(globalBoxes).some(g => g.startsWith('LED'))"))
     was = await tab.js("state[0][ID.dspMatrix]")
     await choose_mode(tab, "Spectrum")
@@ -32,7 +32,8 @@ async def displays(tab, check, host, size="wide"):
     check("choosing Spectrum of channel 3 reaches the board", state.startswith("On: Spectrum of channel 3"), state)
     await tab.shot("display_" + size)
     # Every animation: reaches the board, and draws a frame well inside the slowest frame time.
-    for mode in ["Cubes", "Stars", "Terrain", "Balls", "Rain", "Sweep"]:
+    for mode in ["Cubes", "Stars", "Terrain", "Balls", "Rain", "Sweep", "Steps", "Meters", "Waterfall", "Orbit",
+                 "Fire", "Plasma", "Ripples", "Fireworks", "Life"]:
         await choose_mode(tab, mode)
         await asyncio.sleep(1.5)
         pins = json.load(urllib.request.urlopen(f"http://{host}/pins", timeout=5))
@@ -48,6 +49,14 @@ async def displays(tab, check, host, size="wide"):
     state = next(u["state"] for u in pins["uses"] if u["part"] == "LED matrix")
     m = re.search(r"([\d.]+)% of a core", state)
     check("8 shades reach the board and take under 15% of a core", "8 shades" in state and m and float(m.group(1)) < 15, state)
+    # Smooth shading (a running sum a pixel), on the busiest grey animation.
+    await choose_mode(tab, "Plasma")
+    await tab.js(f"[...{BOX}.querySelectorAll('[data-param=dspMatrixShades] button')].find(b => b.textContent === 'Smooth').click()")
+    await asyncio.sleep(2.5)
+    pins = json.load(urllib.request.urlopen(f"http://{host}/pins", timeout=5))
+    state = next(u["state"] for u in pins["uses"] if u["part"] == "LED matrix")
+    m = re.search(r"([\d.]+)% of a core", state)
+    check("smooth shades reach the board and take under 15% of a core", "smooth shades" in state and m and float(m.group(1)) < 15, state)
     await tab.js(f"setParam(0, ID.dspMatrix, {was}); setParam(0, ID.dspMatrixSource, {was_source}); setParam(0, ID.dspMatrixShades, {was_shades})")
 
     # The number displays: each Show choice reaches the board, which says what each display is

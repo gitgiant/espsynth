@@ -1,4 +1,5 @@
 #include "effects.h"
+#include "font5x7.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -85,7 +86,24 @@ void Scroller::start(const char *t, int width) {
 
 void Scroller::draw(Canvas &c, float dt) {
   if (!on) return;
-  c.text((int)x, 0, text);
+  if (!c.grey) c.text((int)floorf(x), 0, text);
+  else {
+    // Between pixels: each column a mix of the two text columns it lies between, so it glides.
+    const int i = (int)floorf(x), n = (int)strlen(text) * 6;
+    const float f = x - i;
+    auto column = [&](int k) -> uint8_t {   // text column k's bits (the gap column is empty)
+      if (k < 0 || k >= n || k % 6 == 5) return 0;
+      const char ch = text[k / 6] >= 32 && text[k / 6] <= 126 ? text[k / 6] : '?';
+      return FONT5X7[ch - 32][k % 6];
+    };
+    for (int sx = 0; sx < c.w; sx++) {
+      const uint8_t a = column(sx - i), b = column(sx - i - 1);
+      for (int row = 0; row < 7; row++) {
+        const float v = (a >> row & 1) * (1 - f) + (b >> row & 1) * f;
+        if (v > 0) c.set(sx, row, (uint8_t)(v * 255 + 0.5f));
+      }
+    }
+  }
   x -= 25 * dt;   // pixels a second
   if (x < -Canvas::textWidth(text)) on = false;
 }

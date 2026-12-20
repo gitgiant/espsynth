@@ -16,6 +16,13 @@ struct VizData {
   int noteN;
   bool playing;             // the sequencer runs
   float beat;               // beats since play started, with the fraction (0 when stopped)
+  uint8_t chLevel[8];       // each channel's loudest moment after its fader since the last frame, 0..255 (square-root scale)
+  // The sequencer's notes where it plays (Steps): a row a channel (channel 1 at the top), or with
+  // one channel as the source a row a key (high at the top); a column a step. 0 nothing, 1 a note
+  // held on from an earlier step (or a muted one), 2..255 a note starting there, louder brighter.
+  static const int GRID_W = 32, GRID_H = 8;
+  uint8_t grid[GRID_H][GRID_W];
+  int playStep;             // the column playing now; -1 when stopped
 };
 
 class Analyzer {

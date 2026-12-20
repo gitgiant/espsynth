@@ -20,6 +20,7 @@
 // first, from the same list, so whichever thread is free takes the next voice.
 #pragma once
 #include <atomic>
+#include <math.h>
 #include <stdint.h>
 #include "params.h"
 #include "song.h"
@@ -148,6 +149,19 @@ class Engine {
   static const int NOTE_RING = 32;
   uint32_t noteCount() const { return noteWritten.load(std::memory_order_acquire); }
   NoteEvent note(uint32_t i) const { return noteRing[i & (NOTE_RING - 1)]; }
+  // For the displays: each channel's loudest moment after its fader since the last call, 0..255
+  // (square-root scale, as Stats::level). Apart from the meter's own figures. One reader.
+  void channelPeaks(uint8_t *out) {
+    for (int ch = 0; ch < NUM_CHANNELS; ch++) {
+      const float x = sqrtf(dispPeak[ch].exchange(0, std::memory_order_relaxed)) * 255.0f;
+      out[ch] = x > 255.0f ? 255 : (uint8_t)x;
+    }
+  }
+  // For the displays: one frame of a wavetable (table 0..WT_TABLES-1, frame 0..WT_FRAMES-1) at its
+  // level with 32 harmonics, 512 samples; nullptr before init.
+  const int16_t *wavetableFrame(int table, int frame) const {
+    return wtBuf ? wtBuf + ((size_t)table * WT_FRAMES + frame) * WT_FRAME_LEN + WT_LEVEL_AT[5] : nullptr;
+  }
   const int16_t *scopeTake() { int full = 2; return scopeState.compare_exchange_strong(full, 0) ? scopeBuf : nullptr; }
 
   // ---- audio thread ----
@@ -445,6 +459,7 @@ class Engine {
   uint32_t ticksWork = 0, ticksHelper = 0, ticksInserts = 0;   // voice work on both threads; the helper's part; inserts
   uint8_t voicesNow = 0;
   float chanPeak[NUM_CHANNELS];
+  std::atomic<float> dispPeak[NUM_CHANNELS] = {};   // channelPeaks(): written here, taken by the display
   // The displays' channel tap (setChannelTap): one channel after its fader, mono, into a ring.
   int16_t *tapBuf = nullptr;
   uint32_t tapMask = 0;

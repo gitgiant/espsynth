@@ -110,6 +110,121 @@ private:
   int next = 0;
 };
 
+// ---- Views and more animations (views.cpp, motion.cpp) ----
+
+// The sequencer's steps: a row a channel, a column a step, the column playing lit up.
+class Steps : public Effect {
+public:
+  void draw(Canvas &c, const VizData &d, float dt) override;
+private:
+  float flash = 0;
+  int lastStep = -1;
+};
+
+// A level meter a channel, one row each (channel 1 at the top), with a peak dot that holds.
+class Meters : public Effect {
+public:
+  void draw(Canvas &c, const VizData &d, float dt) override;
+private:
+  float bar[8] = {}, peak[8] = {}, holdFor[8] = {};
+};
+
+// A scrolling spectrum: time across (newest on the right), frequency up the side (lows at the
+// bottom), loudness as brightness.
+class Waterfall : public Effect {
+public:
+  void draw(Canvas &c, const VizData &d, float dt) override;
+private:
+  uint8_t hist[Canvas::MAX_W][8] = {};
+  float move = 0;
+};
+
+// The waveform against itself a quarter of a cycle later: a sine draws an ellipse, a rich sound a
+// knot. Traces fade.
+class Orbit : public Effect {
+public:
+  void draw(Canvas &c, const VizData &d, float dt) override;
+private:
+  uint8_t trail[8][Canvas::MAX_W] = {};
+  float gain = 1;
+};
+
+// Flames, taller with the level; a note throws a hot spot up from its key.
+class Fire : public Effect {
+public:
+  void draw(Canvas &c, const VizData &d, float dt) override;
+private:
+  float heat[9][Canvas::MAX_W] = {};   // row 8 is the source under the bottom row
+  float spark[Canvas::MAX_W] = {};
+  float step = 0;
+};
+
+// Soft moving waves, in time with the tempo while the sequencer plays.
+class Plasma : public Effect {
+public:
+  void draw(Canvas &c, const VizData &d, float dt) override;
+private:
+  float t = 0, lastBeat = -1, kick = 0;
+};
+
+// A ring spreading out from the middle on each beat (or kick), and from a note's key; the blocks
+// the rings pass light up.
+class Ripples : public Effect {
+public:
+  void draw(Canvas &c, const VizData &d, float dt) override;
+private:
+  static const int N = 8;
+  struct Ring { float x, r, life; } ring[N] = {};
+  int next = 0;
+  float lastBeat = -1, slow = 0;
+  void start(float x, float strength);
+};
+
+// A rocket from each note's key, bursting into sparks; the burst's block flashes.
+class Fireworks : public Effect {
+public:
+  void draw(Canvas &c, const VizData &d, float dt) override;
+private:
+  static const int ROCKETS = 6, SPARKS = 72;
+  struct Rocket { float x, y, vy, top; bool on; } rocket[ROCKETS] = {};
+  struct Spark { float x, y, vx, vy, life, full; } spark[SPARKS] = {};
+  float flash[Canvas::BLOCKS] = {};
+  int nextRocket = 0, nextSpark = 0;
+  void burst(float x, float y);
+};
+
+// Conway's Game of Life on a 32x8 ring: a generation every eighth note (or 5 a second when
+// stopped); notes drop new shapes in at their key; a dead or stuck board starts again.
+class Life : public Effect {
+public:
+  void draw(Canvas &c, const VizData &d, float dt) override;
+private:
+  uint8_t cell[8][Canvas::MAX_W] = {};   // 1 alive
+  float fade[8][Canvas::MAX_W] = {};     // the glow a cell leaves when it dies
+  float wait = 0, lastBeat = -1;
+  uint32_t seen[4] = {};                 // the last few boards' hashes, to spot a stuck one
+  int gens = -1;   // generations since the last scatter; -1 before the first
+  void seed(int x, int y, int shape);
+  void scatter(int w, int h);
+  void step(int w, int h);
+};
+
+// A parameter's shape, shown for a moment while it is turned (over any mode): the filter's
+// curve, the amp envelope, or the wavetable's wave.
+class Peek {
+public:
+  void filter(int type, float cutoffHz, float resonance);   // type as the filterType choices; resonance 0..1
+  void envelope(float a, float d, float s, float r);          // seconds; s 0..1
+  void wave(const int16_t *frame, int len);                   // one cycle (len samples)
+  bool active() const { return left > 0; }
+  void draw(Canvas &c, float dt);
+private:
+  enum { FILTER, ENVELOPE, WAVE } kind = FILTER;
+  float y[Canvas::MAX_W] = {};   // the curve, a height in rows (0 top) a column
+  float base = 7;                // what is under the curve is filled down to this row
+  float left = 0;
+};
+
 // A short message held in the middle (a new tempo, say), over whatever is playing.
 class Popup {
 public:

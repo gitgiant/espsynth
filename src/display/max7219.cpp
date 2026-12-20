@@ -20,6 +20,8 @@ void Max7219::begin(int din, int clk, int csPin, int n) {
   for (int p : {din, clk, csPin}) gpio_set_drive_capability((gpio_num_t)p, GPIO_DRIVE_CAP_0);
   setup();
   for (int r = 0; r < 8; r++) sendAll(REG_DIGIT0 + r, 0);
+  // Smooth shading: each pixel starts its sum at its own place, so a grey area does not blink as one.
+  for (int y = 0; y < 8; y++) for (int x = 0; x < 64; x++) acc[y][x] = (uint8_t)(((x * 5 + y * 3) & 7) * 32);
   sendAll(REG_SHUTDOWN, 1);
   valid = false;
 }
@@ -30,11 +32,18 @@ void Max7219::setup() {
   sendAll(REG_TEST, 0);
   sendAll(REG_DECODE, 0);
   sendAll(REG_SCANLIMIT, 7);
-  sendAll(REG_INTENSITY, level);
+  sendRow(REG_INTENSITY, level);
   sendAll(REG_SHUTDOWN, on ? 1 : 0);
 }
 
-void Max7219::brightness(uint8_t l) { level = l > 15 ? 15 : l; sendAll(REG_INTENSITY, level); }
+void Max7219::brightness(uint8_t l) { memset(level, l > 15 ? 15 : l, sizeof level); sendRow(REG_INTENSITY, level); }
+void Max7219::brightness(const uint8_t *perBlock, Layout l) {
+  for (int d = 0; d < chips; d++) {
+    const uint8_t v = perBlock[l.reverse ? chips - 1 - d : d];
+    level[d] = v > 15 ? 15 : v;
+  }
+  sendRow(REG_INTENSITY, level);
+}
 void Max7219::power(bool o) { on = o; sendAll(REG_SHUTDOWN, on ? 1 : 0); }
 
 void Max7219::sendAll(uint8_t reg, uint8_t value) {
@@ -56,7 +65,11 @@ void Max7219::sendRow(uint8_t reg, const uint8_t *perChip) {
   spi.endTransaction();
 }
 
-void Max7219::show(const Canvas &c, Layout l, int sub, int steps) {
+// Smooth shading: a value's share of on time, in 256ths, on the eye's curve (about the square), at
+// least 32 (1 tick in 8: 62 Hz at 500 ticks a second, past where it flickers).
+static uint16_t smoothDuty(uint8_t v) { return v == 0 ? 0 : 32 + (uint16_t)(224u * v * v / 65025u); }
+
+void Max7219::show(const Canvas &c, Layout l, int sub, int steps, bool smooth) {
   uint8_t rows[8][8] = {};
   for (int d = 0; d < chips; d++) {
     const int block = l.reverse ? chips - 1 - d : d;   // which 8 columns of the canvas chip d shows
@@ -67,7 +80,12 @@ void Max7219::show(const Canvas &c, Layout l, int sub, int steps) {
         const int x = block * 8 + (l.mirror ? b : 7 - b);   // bit 7 is the block's left column unless mirrored
         const uint8_t v = c.get(x, y);
         // Lit for q of the steps sub-frames, from the pixel's own phase on.
-        const bool lit = steps ? (sub + x + 2 * y) % steps < (v * steps + 127) / 255 : v != 0;
+        bool lit;
+        if (smooth) {
+          const uint16_t sum = acc[y][x] + smoothDuty(v);
+          lit = sum >= 256 || v == 255;
+          acc[y][x] = (uint8_t)sum;
+        } else lit = steps ? (sub + x + 2 * y) % steps < (v * steps + 127) / 255 : v != 0;
         if (lit) bits |= 1 << b;
       }
       rows[r][d] = bits;

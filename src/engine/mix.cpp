@@ -358,6 +358,7 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
         tapWritten.store(at + BLOCK, std::memory_order_release);
       }
       if (peak > chanPeak[ch]) chanPeak[ch] = peak;
+      if (peak > dispPeak[ch].load(std::memory_order_relaxed)) dispPeak[ch].store(peak, std::memory_order_relaxed);
     }
     m = {c.gainL, c.gainR, c.echoSend, c.revSend};
   }

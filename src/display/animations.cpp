@@ -1,21 +1,9 @@
 // The animations (see effects.h). Positions are in pixels and floats; speeds in pixels a second.
 #include "effects.h"
+#include "fx_util.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
-
-static float frand(float lo, float hi) { return lo + (hi - lo) * (rand() & 0xFFFF) / 65535.0f; }
-static int roundi(float v) { return (int)floorf(v + 0.5f); }
-static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
-
-// A key's column: C2 (36) at the left edge to C7 (96) at the right.
-static float keyX(int key, int w) { return clampf((key - 36) * (w - 1) / 60.0f, 0, w - 1); }
-
-// Up at once, down over about `fall` seconds.
-static void follow(float &v, float target, float fall, float dt) {
-  v = target > v ? target : v - dt / fall;
-  if (v < target) v = target;
-}
 
 // ---- Cubes ----
 
