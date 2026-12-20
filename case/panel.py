@@ -116,7 +116,15 @@ def layout_p():
     p += [("k0", w / 2, k0_top - PARTS["k0"]["win"][1] / 2)]
     return dict(key="P", title="Fitting prototype", size=(w, h), parts=p, spare=[])
 
-LAYOUTS = [layout_a, layout_p]   # A chosen by the user on 2026-12-19; P is its first print, cut down
+def layout_t():
+    """Top of the prototype only (asked for on 2026-12-20): P's matrix, displays and knobs at the
+    same spacing, the K0 and everything below the pot bodies cut off. A test print."""
+    p, cut = layout_p(), 142.0
+    w, h = p["size"]
+    parts = [(k, x, y - cut) for k, x, y in p["parts"] if k != "k0"]
+    return dict(key="T", title="Prototype, top", size=(w, h - cut), parts=parts, spare=[])
+
+LAYOUTS = [layout_a, layout_p, layout_t]   # A chosen by the user on 2026-12-19; P is its first print, cut down; T is P's top
 
 # ---------------------------------------------------------------- 2D shapes
 def rect(w, h, cx=0.0, cy=0.0, r=0.0):
@@ -487,7 +495,7 @@ def main():
         save_3mf([(f"panel_{lay['key']}", body, 246.0, 3.0)], f"panel_{lay['key']}")
         (OUT / f"layout_{lay['key']}.svg").write_text(draw_layout(lay, bad))
     print("Box (fits any front panel of this size):")
-    size = LAYOUTS[-1]().get("size")
+    size = layout_p()["size"]
     tag = f"{size[0]:g}x{size[1]:g}"
     f, b = frame(size), back(size)
     save(f, f"frame_{tag}")
