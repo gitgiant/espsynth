@@ -129,6 +129,7 @@ async def song_checks(a, b):
     for n in ("dt song", "dt song2"):
         await a.send(song_msg(0x15, n))
         await song_list(a)
+    await asyncio.sleep(0.5)   # the "Deleted" notices can be this late on Wi-Fi
     await drain(a)
     await a.send(song_msg(0x14, "dt song"))
     level, text = await notice(a, "dt song")

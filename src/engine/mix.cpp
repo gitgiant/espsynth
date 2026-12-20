@@ -179,6 +179,7 @@ void Engine::releaseNote(int ch, int note) {
     if (!v.active || (ch != 255 && v.ch != ch) || (note != 255 && v.note != note)) continue;
     // A sample set to play to the end ignores its key coming up (unless it loops: it would never end).
     if (note != 255 && v.mode == MODE_SAMPLER && cc[v.ch].smpToEnd && !cc[v.ch].smpLoop) continue;
+    if (note != 255 && v.mode == MODE_KIT) continue;   // a drum plays to its end
     if (v.stage != CHOKE) v.stage = RELEASE;
     v.fStage = v.mStage[0] = v.mStage[1] = RELEASE;
     for (uint8_t &stage : v.fmStage) stage = RELEASE;
@@ -190,6 +191,7 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   const uint32_t t0 = engineTicks();
 
   followParams();    // before the notes, so that a note sent right after a patch change starts with it
+  if (clockMilli.load(std::memory_order_relaxed) != clockSeen) updateTempo();   // a MIDI clock's tempo
 
   // Note and transport events.
   uint32_t tail = evTail.load(std::memory_order_relaxed);
@@ -213,7 +215,9 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
         seqTotal = 0;
         seqSamples = seqStarted = seqLoops = 0;
         // A count-in is a whole number of blocks, so that play starts on a block like always.
-        seqCount = countNext && seqInc ? (uint32_t)((((uint64_t)countNext * Song::TPQ << 32) + seqInc - 1) / seqInc) : 0;
+        seqCount = countNext && seqInc ? (uint32_t)((((uint64_t)countNext * Song::BAR << 32) + seqInc - 1) / seqInc) : 0;
+        for (int ch = 0; ch < NUM_CHANNELS; ch++)   // LFOs in sync start with the song
+          for (int l = 0; l < 2; l++) if (cc[ch].lfoSync[l]) chanLfoPhase[ch][l] = 0;
         countEnd = seqCount * seqInc;
         countNext = 0;
         break;
@@ -231,7 +235,7 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
     if (!seqSong) seqBounds(start, len);
     else if (recSong.load(std::memory_order_relaxed)) len = (uint64_t)Song::MAX_SONG << 32;
     else { const uint32_t e = song.liveList()->end; len = (uint64_t)(e ? e : Song::BAR) << 32; }
-    clockPub = {rendered, seqPos, seqInc, len, start, seqTotal, countEnd, seqLoops, seqOn, seqSong, seqPat};
+    clockPub = {rendered, seqPos, seqInc, len, start, seqTotal, countEnd, seqLoops, swingA, seqOn, seqSong, seqPat};
     clockSeq.store(s + 2, std::memory_order_release);
   }
   seqBlock();
@@ -257,7 +261,7 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   }
 
   for (int ch = 0; ch < NUM_CHANNELS; ch++)
-    for (int l = 0; l < 2; l++) chanLfo[ch][l] = lfoStep(cc[ch].lfoWave[l], chanLfoPhase[ch][l], cc[ch].lfoInc[l], chanLfoHeld[ch][l], rng);
+    for (int l = 0; l < 2; l++) chanLfo[ch][l] = lfoStep(cc[ch].lfoWave[l], chanLfoPhase[ch][l], lfoRate(cc[ch], l), chanLfoHeld[ch][l], rng);
 
   // Voices, each added to its channel's buffer. They go on a list that this thread and the
   // helper both take from; then this thread waits for the helper to finish the voice it is on.

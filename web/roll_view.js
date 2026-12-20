@@ -88,11 +88,12 @@ function paint() {
   if (endX < W) { ctx.fillStyle = "rgba(0,0,0,.45)"; ctx.fillRect(Math.max(KEYS_W, endX), RULER_H, W, H); }
   // Grid: the snap (when it is wide enough to see), beats, bars.
   const t0 = Math.max(0, Math.floor(view.x / TPQ) * TPQ), t1 = xTick(W);
-  const fine = snap > 1 && snap * view.ppt >= 6 ? snap : TPQ * view.ppt >= 6 ? TPQ : BAR;
+  let fine = snap > 1 && snap * view.ppt >= 6 ? snap : BEAT * view.ppt >= 6 ? BEAT : BAR;
+  if (BAR % fine) fine = BEAT * view.ppt >= 6 ? BEAT : BAR;   // a snap that does not fit the bar: its beats
   for (let t = Math.floor(t0 / fine) * fine; t <= t1; t += fine) {
     const x = Math.round(tickX(t)) + 0.5;
     if (x < KEYS_W) continue;
-    ctx.fillStyle = t % BAR === 0 ? "#3a3f49" : t % TPQ === 0 ? "#2a2e36" : "#20232a";
+    ctx.fillStyle = t % BAR === 0 ? "#3a3f49" : t % BEAT === 0 ? "#2a2e36" : "#20232a";
     ctx.fillRect(x, RULER_H, 1, H - RULER_H);
   }
   // Other channels' notes, faint (ghost notes), then the selected channel's.

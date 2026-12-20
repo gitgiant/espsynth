@@ -62,7 +62,7 @@ function plPaint() {
   const end = songEnd(), endX = pTickX(end);
   if (endX < PW) { g.fillStyle = "rgba(0,0,0,.3)"; g.fillRect(Math.max(HEAD_W, endX), RULER_H, PW, PH); }
   const right = pXTick(PW);
-  const step = TPQ * pv.ppt >= 8 ? TPQ : BAR * pv.ppt >= 6 ? BAR : 4 * BAR;
+  const step = BEAT * pv.ppt >= 8 ? BEAT : BAR * pv.ppt >= 6 ? BAR : 4 * BAR;
   for (let t = Math.floor(pv.x / step) * step; t <= right; t += step) {
     const x = Math.round(pTickX(t)) + 0.5;
     if (x < HEAD_W) continue;
@@ -352,7 +352,7 @@ addEventListener("keydown", e => {
   else if (!ctrl && e.target.tagName !== "SELECT" && plSel.size && k.startsWith("arrow")) {
     e.preventDefault();
     const cs = plChosen();
-    const step = e.shiftKey ? BAR : Math.max(TPQ, plSnap);
+    const step = e.shiftKey ? BAR : Math.max(BEAT, plSnap);
     let dt = {arrowleft: -step, arrowright: step}[k] || 0, dk = {arrowup: -1, arrowdown: 1}[k] || 0;
     dt = Math.max(dt, -Math.min(...cs.map(c => c.start)));
     dk = Math.max(-Math.min(...cs.map(c => c.track)), Math.min(TRACKS - 1 - Math.max(...cs.map(c => c.track)), dk));

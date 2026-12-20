@@ -294,10 +294,16 @@ void webMidiAction(uint8_t action, uint8_t ch, uint8_t value) {
   if (action == MidiMap::ACT_PLAY) {
     if (engine.playing()) engine.seqStop();
     else {
-      if (recorder.armed()) engine.seqCountIn(Recorder::COUNT_IN_BEATS);
+      if (recorder.armed()) engine.seqCountIn(Recorder::COUNT_IN_BARS);
       if (lastStats.songMode) engine.seqPlaySong(0); else engine.seqPlay(lastStats.pattern, 0);
     }
   } else if (action == MidiMap::ACT_RECORD) recorder.arm(!recorder.armed());
+}
+
+void webTransport(bool play) {
+  if (!play) engine.seqStop();
+  else if (lastStats.songMode) engine.seqPlaySong(0);
+  else engine.seqPlay(lastStats.pattern, 0);
 }
 
 // A page that connects gets the protocol version, the board's current settings, the patch list
@@ -316,6 +322,29 @@ static void sendK0(int client) {
   if (client < 0) toAll(msg, n); else toPage(client, msg, n);
 }
 
+// A channel's drum kit, to one page, or (client < 0) to every page but `except`.
+static void sendKit(int client, int ch, int except = -1) {
+  uint8_t msg[2 + Engine::KIT_PADS * 5] = {MSG_KIT, (uint8_t)ch};
+  for (int pad = 0; pad < Engine::KIT_PADS; pad++) {
+    const Engine::KitPad k = engine.kitPad(ch, pad);
+    const uint8_t b[5] = {k.slot, (uint8_t)k.tune, k.level, k.decay, k.choke};
+    memcpy(msg + 2 + pad * 5, b, 5);
+  }
+  if (client >= 0) toPage(client, msg, sizeof(msg)); else sendToOthers(msg, sizeof(msg), except);
+}
+
+// The time signature changed (the Beats or Beat parameter): the bar is that long from now on,
+// every pattern keeps its number of bars, and every page is told the lengths.
+static void followSignature() {
+  int beats;
+  bool eighths;
+  storeSignature(beats, eighths);
+  const int old = Song::BAR;
+  if (!Song::setBar(beats, eighths)) return;
+  engine.song.rebar(old);
+  for (int p = 0; p < Song::PATTERNS; p++) recOut.length(p);
+}
+
 static void sendState(uint8_t client) {
   const uint8_t hello[] = {MSG_HELLO, PROTOCOL_VERSION, PARAM_COUNT, CHANNELS};
   toPage(client, hello, sizeof(hello));
@@ -328,6 +357,7 @@ static void sendState(uint8_t client) {
   for (int i = 0; i < Song::AUTOS; i++) if (engine.song.getAuto(i).count) sendAuto(client, i);
   sendMidiMap(client);
   sendK0(client);
+  for (int ch = 0; ch < CHANNELS; ch++) sendKit(client, ch);
 }
 
 // A playlist edit: applied whole, then passed on. If the board refuses it (too many clips), every
@@ -377,7 +407,7 @@ static void onPatchMessage(uint8_t client, uint8_t *p, size_t len) {
     if (storeSavePatch(ch, name)) { sendPatchList(-1); sendNotice(client, "Saved \"" + name + "\""); }
     else sendNotice(client, "Could not save \"" + name + "\"", true);
   } else if (p[0] == MSG_PATCH_LOAD) {
-    if (storeLoadPatch(ch, name)) { sendChannel(-1, ch); sendNotice(client, "Loaded \"" + name + "\" into channel " + String(ch + 1)); }
+    if (storeLoadPatch(ch, name)) { sendChannel(-1, ch); sendKit(-1, ch); sendNotice(client, "Loaded \"" + name + "\" into channel " + String(ch + 1)); }
     else sendNotice(client, "Could not load \"" + name + "\"", true);
   } else {
     if (storeDeletePatch(name)) { sendPatchList(-1); sendNotice(client, "Deleted \"" + name + "\""); }
@@ -469,13 +499,22 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
     case MSG_SEQ_EDIT:
       if (len >= 2) onSeqEdit(client, p, len);
       break;
+    case MSG_KIT:
+      if (len >= 2 + Engine::KIT_PADS * 5 && ch < CHANNELS) {
+        for (int pad = 0; pad < Engine::KIT_PADS; pad++) {
+          const uint8_t *b = p + 2 + pad * 5;
+          engine.setKitPad(ch, pad, {b[0], (int8_t)b[1], b[2], b[3], b[4]});
+        }
+        sendKit(-1, ch, client);              // as the engine took it
+      }
+      break;
     case MSG_SEQ_LENGTH:
       if (len >= 3 && p[1] < Song::PATTERNS && engine.song.setLength(p[1], p[2])) sendToOthers(p, 3, client);
       break;
     case MSG_TRANSPORT:
       if (len >= 3 && p[2] < Song::PATTERNS) {
         // Play with Record on counts in a bar first (not when it is already playing).
-        if ((p[1] == 1 || p[1] == 3) && recorder.armed() && !engine.playing()) engine.seqCountIn(Recorder::COUNT_IN_BEATS);
+        if ((p[1] == 1 || p[1] == 3) && recorder.armed() && !engine.playing()) engine.seqCountIn(Recorder::COUNT_IN_BARS);
         if (p[1] == 0) engine.seqStop();
         else if (p[1] == 1) engine.seqPlay(p[2], len >= 5 ? p[3] | p[4] << 8 : 0);
         else if (p[1] == 4) { engine.setLoop(p[2], len >= 5 ? p[3] | p[4] << 8 : 0, len >= 7 ? p[5] | p[6] << 8 : 0); sendPlayhead(); }
@@ -729,6 +768,7 @@ void webLoop() {
   sendMeter();
   sendScope();
   sendAudio();
+  followSignature();
   k0Loop();
   static uint32_t k0Seen;
   if (k0Seen != k0Version()) { k0Seen = k0Version(); sendK0(-1); }

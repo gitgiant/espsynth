@@ -94,7 +94,9 @@ void Engine::init(float sampleRate, void (*wait)()) {
   smoothK = 1.0f - expf(-BLOCK / (0.010f * sr));          // 10 ms glide
   limiterRelease = 1.0f - expf(-BLOCK / (0.150f * sr));   // 150 ms
 
+  kitScale = 1.0f / (incA4 * powf(2.0f, -9.0f / 12.0f) * sr);
   for (int ch = 0; ch < NUM_CHANNELS; ch++) {
+    for (int pad = 0; pad < KIT_PADS; pad++) kit[ch][pad] = kitDefault(pad);
     bendRatio[ch].store(1.0f);
     for (int i = 0; i < PARAM_COUNT; i++) { cur[ch][i] = PARAM_INFO[i].def; target[ch][i].store(cur[ch][i]); }
   }
@@ -165,6 +167,25 @@ void Engine::setParam(int ch, int id, float value) {
   target[ch][id].store(value, std::memory_order_relaxed);
   dirty.fetch_or(1u << ch, std::memory_order_release);
   changeCount.fetch_add(1, std::memory_order_relaxed);
+}
+
+// A pad is five separate bytes, each read once when a note starts: the audio thread may see a
+// pad half changed for one note, which is harmless.
+void Engine::setKitPad(int ch, int pad, KitPad k) {
+  if (!channelOk(ch) || pad < 0 || pad >= KIT_PADS) return;
+  if (k.slot >= SAMPLE_SLOTS) k.slot = 255;
+  k.tune = k.tune < -24 ? -24 : k.tune > 24 ? 24 : k.tune;
+  if (k.level > 100) k.level = 100;
+  if (k.decay > 127) k.decay = 127;
+  if (k.choke > 4) k.choke = 0;
+  KitPad &now = kit[ch][pad];
+  if (now.slot == k.slot && now.tune == k.tune && now.level == k.level && now.decay == k.decay && now.choke == k.choke) return;
+  now = k;
+  changeCount.fetch_add(1, std::memory_order_relaxed);
+}
+
+Engine::KitPad Engine::kitPad(int ch, int pad) const {
+  return channelOk(ch) && pad >= 0 && pad < KIT_PADS ? kit[ch][pad] : KitPad{255, 0, 0, 0, 0};
 }
 
 float Engine::getParam(int ch, int id) const {
@@ -275,6 +296,27 @@ void Engine::noteStart(int ch, uint8_t key, uint8_t velocity, float pitch) {
     noteRing[n & (NOTE_RING - 1)] = {(uint8_t)ch, key, velocity};
     noteWritten.store(n + 1, std::memory_order_release);
   }
+  if (c.mode == MODE_KIT) {
+    // Drum kit: the key picks a pad, the pad a sound. It plays to its end whatever the key does,
+    // and silences what is still sounding of itself and of its choke group.
+    const int pad = key - c.kitKey;
+    if (pad < 0 || pad >= KIT_PADS) return;
+    const KitPad k = kit[ch][pad];
+    const Sample *s = k.slot < SAMPLE_SLOTS ? smp[k.slot].load(std::memory_order_acquire) : nullptr;
+    if (!s) return;
+    for (auto &x : voices)
+      if (x.active && x.ch == ch && x.mode == MODE_KIT && (x.note == key || (k.choke && x.kitChoke == k.choke))) { x.stage = CHOKE; x.note = 255; }
+    Voice *v = startNote(ch, key, velocity, 60.0f + k.tune);
+    v->smpSlot = k.slot;
+    v->smp = s;
+    v->smpPos = 0;
+    v->kitChoke = k.choke;
+    // Decay: 10 ms at 1 to 4 s at 127, the time to fall 60 dB.
+    v->kitDecay = k.decay ? expf(-6.9f * BLOCK / (0.01f * powf(400.0f, (k.decay - 1) * (1.0f / 126.0f)) * sr)) : 1.0f;
+    const float lv = k.level * 0.01f;
+    v->vel *= lv * lv;
+    return;
+  }
   const float from = lastPitch[ch];
   lastPitch[ch] = pitch;
   const int glide = from >= 0 ? c.glideBlocks : 0;
@@ -306,6 +348,7 @@ void Engine::noteStart(int ch, uint8_t key, uint8_t velocity, float pitch) {
 // A key comes up. Mono and Legato: if it was the key sounding and another is still held, the
 // voice goes back to that one without starting again.
 void Engine::noteEnd(int ch, int key) {
+  if (cc[ch].mode == MODE_KIT) return;        // a drum plays to its end
   if (cc[ch].play != PLAY_POLY) {
     MonoKey *keys = monoKeys[ch];
     int &n = monoN[ch];
@@ -388,6 +431,7 @@ void Engine::updateChannel(int ch, bool steps) {
         c.lfoInc[l] = (uint32_t)(paramReal(first + 1, p[first + 1]) * BLOCK / sr * 4294967296.0f);
       }
       c.lfoKey[l] = p[first + 2] >= 0.5f;
+      c.lfoSync[l] = (uint8_t)p[LFO_SYNC[l]] % SYNC_CHOICES;
     }
     for (int o = 0; o < OSCS; o++) {
       const int first = OSC_PARAM[o];
@@ -407,6 +451,7 @@ void Engine::updateChannel(int ch, bool steps) {
     c.wtTable = (uint8_t)p[P_wtTable] % WT_TABLES;
     c.smpSlot = (uint8_t)p[P_smpSlot] % SAMPLE_SLOTS;
     c.smpLoop = p[P_smpLoop] >= 0.5f;
+    c.kitKey = (uint8_t)roundf(paramReal(P_kitKey, p[P_kitKey]));
     c.smpToEnd = p[P_smpPlay] >= 0.5f;
     c.smpStart = p[P_smpStart]; c.smpEnd = p[P_smpEnd]; c.smpLoopAt = p[P_smpLoopAt];
     c.smpRoot = incA4 * powf(2.0f, (roundf(paramReal(P_smpRoot, p[P_smpRoot])) - 69.0f) / 12.0f);
@@ -470,7 +515,7 @@ void Engine::updateChannel(int ch, bool steps) {
   }
   if (c.mode == MODE_FM) cost = 2 + 2 * ops;
   else if (c.mode == MODE_PLUCK) cost = 4;
-  else if (c.mode == MODE_SAMPLER) cost = 3;
+  else if (c.mode == MODE_SAMPLER || c.mode == MODE_KIT) cost = 3;
   c.smpScale = c.ratio[0] / (c.smpRoot * sr);
   c.cost = (uint8_t)cost;
 
@@ -549,8 +594,6 @@ void Engine::updateMixer() {
 
 void Engine::updateGlobal() {
   const float *p = cur[0];
-  g.echoLen = (int)(paramReal(P_echoTime, p[P_echoTime]) * sr);
-  if (g.echoLen >= DELAY_MAX) g.echoLen = DELAY_MAX - 1;
   g.echoFb = p[P_echoFeedback] * 0.85f;
   int type = (int)p[P_reverbType];
   if (type < 0 || type >= REV_TYPES) type = REV_HALL;
@@ -570,14 +613,50 @@ void Engine::updateGlobal() {
   g.revShimmer = t.shimmer;
   g.vol = p[P_volume] * p[P_volume] * 1.4f;
   g.cpuLimit = paramReal(P_cpuLimit, p[P_cpuLimit]) * 0.01f;
-  // Tempo in hundredths of a beat per minute exactly, so that 120 is 120 and not 119.99992.
-  const int centiBpm = (int)lroundf(paramReal(P_tempo, p[P_tempo]) * 100.0f);
-  if (centiBpm != seqCentiBpm) {
-    seqCentiBpm = centiBpm;
+  // Swing: the share of a pair of sixteenths that the first one takes, 50 % (straight) to 75 %.
+  const float sw = paramReal(P_swing, p[P_swing]) * 0.01f;
+  if (sw < 0.505f) swingA = 0;
+  else {
+    const double H = 24.0 * 4294967296.0, A = 2.0 * H * sw, B = 2.0 * H - A, K = 1073741824.0;
+    swingK[0] = (uint32_t)(H / A * K); swingK[1] = (uint32_t)(H / B * K);
+    swingK[2] = (uint32_t)(A / H * K); swingK[3] = (uint32_t)(B / H * K);
+    swingA = (uint64_t)A;
+  }
+  updateTempo();
+}
+
+// The tempo, and what follows it: the sequencer's step, the LFOs' Sync rates and a synced echo.
+void Engine::updateTempo() {
+  const float *p = cur[0];
+  const int ext = clockMilli.load(std::memory_order_relaxed);
+  clockSeen = ext;
+  // The Tempo parameter in hundredths of a beat per minute exactly, so that 120 is 120 and not 119.99992.
+  const int centi = (int)lroundf(paramReal(P_tempo, p[P_tempo]) * 100.0f);
+  const int milli = ext > 0 ? ext : centi * 10;
+  if (milli != seqMilliBpm) {
+    seqMilliBpm = milli;
+    tempoMilli.store(milli, std::memory_order_relaxed);
     // Ticks per block in 32.32 fixed point. Rounding loses under 2^-32 of a tick a block: less than
     // a sample in a year.
-    seqInc = (uint64_t)(centiBpm / 100.0 * Song::TPQ * BLOCK / (60.0 * sr) * 4294967296.0 + 0.5);
+    const double bpm = ext > 0 ? milli / 1000.0 : centi / 100.0;
+    seqInc = (uint64_t)(bpm * Song::TPQ * BLOCK / (60.0 * sr) * 4294967296.0 + 0.5);
+    // An LFO in sync goes round once in its note value: a share of a cycle each block.
+    for (int i = 1; i < SYNC_CHOICES; i++) syncInc[i] = (uint32_t)(seqInc / SYNC_TICKS[i]);
   }
+  const int sync = (int)p[P_echoSync];
+  float len;
+  if (sync > 0 && sync < SYNC_CHOICES) {
+    // A clock's small corrections must not move the echo (that is heard as a wobble in pitch): it
+    // follows a clock only once the tempo is half a percent away from the one it was set for.
+    const int away = milli > echoMilli ? milli - echoMilli : echoMilli - milli;
+    if (ext <= 0 || away > echoMilli / 200) echoMilli = milli;
+    len = SYNC_TICKS[sync] * (60000.0f / Song::TPQ) * sr / echoMilli;
+    while (len >= DELAY_MAX - 1) len *= 0.5f;    // longer than the line: half the note value, and so on
+  } else {
+    echoMilli = 0;
+    len = paramReal(P_echoTime, p[P_echoTime]) * sr;
+  }
+  g.echoLen = len >= DELAY_MAX - 1 ? DELAY_MAX - 1 : len < 1 ? 1 : (int)(len + 0.5f);
 }
 
 // A new reverb type: set its delay line lengths and clear the lines, a few a block (clearing

@@ -45,13 +45,14 @@ ENGINE_HOT void Engine::samplerSource(Voice &v, const ChanCoefs &c, float base, 
   const Sample *s = smp[v.smpSlot].load(std::memory_order_acquire);
   if (!s || s != v.smp) { v.stage = CHOKE; return; }       // the slot was emptied or given a new sound
   const uint32_t last = s->len - 1;
-  uint32_t a = (uint32_t)(c.smpStart * last), b = (uint32_t)(c.smpEnd * last + 0.5f);
+  const bool kit = v.mode == MODE_KIT;         // a drum: the whole sound, once, at its pad's tuning
+  uint32_t a = kit ? 0 : (uint32_t)(c.smpStart * last), b = kit ? last : (uint32_t)(c.smpEnd * last + 0.5f);
   if (a >= last) a = last - 1;
   if (b <= a) b = a + 1;
   uint32_t l = a + (uint32_t)(c.smpLoopAt * (b - a));
   if (l >= b) l = b - 1;
   const uint64_t end = (uint64_t)b << 32, loopLen = (uint64_t)(b - l) << 32;
-  float f = base * c.smpScale * s->rate;
+  float f = base * (kit ? kitScale : c.smpScale) * s->rate;
   if (f > 64.0f) f = 64.0f;
   // At the root key the step is exactly one sample, so the sound comes out as it went in.
   const uint64_t step = fabsf(f - 1.0f) < 1e-6f ? (1ull << 32) : (uint64_t)(f * 4294967296.0f);
@@ -59,7 +60,7 @@ ENGINE_HOT void Engine::samplerSource(Voice &v, const ChanCoefs &c, float base, 
   uint64_t pos = v.smpPos;
   for (int i = 0; i < BLOCK; i++) {
     if (pos >= end) {
-      if (!c.smpLoop) {                          // the end: the voice fades out (fast) on silence
+      if (kit || !c.smpLoop) {                   // the end: the voice fades out (fast) on silence
         v.stage = CHOKE;
         break;
       }

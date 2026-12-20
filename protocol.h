@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 
-const uint8_t PROTOCOL_VERSION = 14;
+const uint8_t PROTOCOL_VERSION = 15;
 
 enum : uint8_t {
   // page -> board
@@ -37,7 +37,9 @@ enum : uint8_t {
   MSG_SEQ_EDIT     = 0x20,  // pattern, then any number of { uint8 1 = add / 0 = delete, note }. A delete
                             //   names a note by channel, key and start; an add replaces a note with the same
                             //   three. Applied together, and passed on to the other pages as it came.
-  MSG_SEQ_LENGTH   = 0x21,  // pattern, bars (1..64). Also board -> page, to the other pages
+  MSG_SEQ_LENGTH   = 0x21,  // pattern, bars (1..64, of the time signature: the parameters sigBeats and
+                            //   sigUnit). Also board -> page: to the other pages, and to every page for every
+                            //   pattern after the time signature changed (patterns keep their bars)
   MSG_TRANSPORT    = 0x22,  // command (0 stop, 1 play the pattern, 2 pick the pattern, 3 play the song,
                             //   4 loop region: pattern, uint16 from, uint16 to; to <= from clears it),
                             //   pattern, then the start tick (play only; leave it out to start at 0): uint16
@@ -70,6 +72,12 @@ enum : uint8_t {
                             //   notes off), value.
                             //   board -> page: plugged in (0/1), firmware major, minor, the sixteen settings, then
                             //   the eight profiles' names, separated by '\n'   (on connect and when anything changes)
+
+  // Drum kit mode (Engine::KitPad): a channel's 16 pads, 5 bytes each: sample slot (0..15, 255 none),
+  // int8 tune (semitones, -24..24), level (0..100 %), decay (0 the whole sound, 1..127 shorter to
+  // longer), choke group (0 none, 1..4).
+  MSG_KIT          = 0x2B,  // channel, then the 16 pads: replaces the channel's kit. Both ways: on connect
+                            //   (every channel), after a patch or song load, and passed on to the other pages
 
   // board -> page
   MSG_HELLO        = 0x80,  // protocol version, parameter count, channel count   (sent on connect)

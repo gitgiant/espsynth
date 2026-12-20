@@ -15,7 +15,7 @@
 // clip for half a second deletes it; two fingers scroll and pinch to zoom; a double tap opens a clip.
 // Keys (on the Playlist tab): as in the piano roll: Ctrl + Z / Y, Ctrl + C / X / V / B, Ctrl + A,
 // Delete, Escape, arrows (see the end of this file).
-const TRACKS = 16, MAX_CLIPS = 512, MAX_SONG = 999 * BAR;
+const TRACKS = 16, MAX_CLIPS = 512, MAX_SONG = 999 * 4 * TPQ;
 const clips = new Map();                       // "track,start" -> clip {start, len, offset, track, kind, index, flags}
 const cspot = c => c.track + "," + c.start;
 let trackMute = 0;                             // a bit per muted track

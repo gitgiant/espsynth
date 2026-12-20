@@ -678,8 +678,20 @@ def record():
         check("rec_check builds and runs", False, (r.stderr or r.stdout)[-400:])
 
 
+def sync():
+    print("\nTempo sync and the drum kit (tools/sync_check.cpp)")
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "build.py"), "synccheck"], capture_output=True, text=True)
+    lines = [l for l in r.stdout.splitlines() if l.startswith("  ")]
+    print("\n".join(lines))
+    for l in lines:
+        if l.startswith("  FAIL"):
+            failures.append(l[8:])
+    if r.returncode and not any(l.startswith("  FAIL") for l in lines):
+        check("sync_check builds and runs", False, (r.stderr or r.stdout)[-400:])
+
+
 # A section's name on the command line runs only that section (e.g. engine_check.py sequencer).
-for section in (analog, pluck, fm, wavetable, imported, sampler, inserts, two_threads, sequencer, notes, song, automation, record):
+for section in (analog, pluck, fm, wavetable, imported, sampler, inserts, two_threads, sequencer, notes, song, automation, record, sync):
     if len(sys.argv) < 2 or section.__name__ in sys.argv[1:]:
         section()
 print("\nAll engine checks passed." if not failures else f"\n{len(failures)} FAILED: " + "; ".join(failures))

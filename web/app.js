@@ -1,10 +1,10 @@
 // The synth's page. PARAMS (the parameter table) is put in front of this file by
 // tools/build.py, straight from src/engine/param_list.h. Messages mirror protocol.h.
 // The page's script is this file, then the piano roll (roll.js, roll_tools.js, roll_view.js, roll_pointer.js), the playlist (playlist.js, playlist_view.js, auto.js), the Song tab (midifile.js, files.js), the Sampler box (sampler.js), the MIDI mappings (midimap.js), the browser output (listen.js), the Pins tab (pins.js), the number pad row (k0.js), then start.js (the order is in tools/build.py).
-const PROTOCOL = 14;
+const PROTOCOL = 15;
 const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, LISTEN:8, AUDIO:0x97, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12, SONG_SAVE:0x13, SONG_LOAD:0x14, SONG_DELETE:0x15, SONG_NEW:0x16, AUTO:0x25,
              SEQ_EDIT:0x20, SEQ_LENGTH:0x21, TRANSPORT:0x22, PL_EDIT:0x23, PL_MUTE:0x24, RECORD:0x26, PING:0x27, PONG:0x93, REC_NOTES:0x94, MIDI_MAP:0x28, MIDI_LEARN:0x29, MIDI_HEARD:0x95, MIDI_ACTION:0x96, K0:0x2A,
-             HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, PATTERN:0x84, PLAYLIST:0x85, SONG_LIST:0x86, SAMPLE_LIST:0x87, TABLE_LIST:0x88, METER:0x90, SCOPE_DATA:0x91, PLAYHEAD:0x92};
+             HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, PATTERN:0x84, PLAYLIST:0x85, SONG_LIST:0x86, SAMPLE_LIST:0x87, KIT:0x2B, TABLE_LIST:0x88, METER:0x90, SCOPE_DATA:0x91, PLAYHEAD:0x92};
 const CHANNELS = 8;
 let CH = 0;                                    // the channel being played and edited
 const ID = {};                                 // parameter name -> number
@@ -303,6 +303,7 @@ function connect() {
       case MSG.PATCH_LIST: showPatchList(d.byteLength > 1 ? textFrom(d, 1).split("\n") : []); break;
       case MSG.SONG_LIST: filesOnSongList(d); break;
       case MSG.SAMPLE_LIST: samplerOnList(d); break;
+      case MSG.KIT: kitOnMessage(d); break;
       case MSG.TABLE_LIST: tablesOnList(d); break;
       case MSG.NOTICE: notice(textFrom(d, 2), d.getUint8(1) === 1); if (d.getUint8(1) === 1) loadFailed(); break;
       case MSG.METER: onMeter(d); break;
@@ -489,7 +490,7 @@ function addControl(parent, boxes, id, ch) {
 // pages of boxes. A group that is not listed lands on the first of those.
 const PAGES = {
   "Oscillators": ["Voice", "Wavetable", "Oscillator 1", "Oscillator 2", "Oscillator 3", "Mix", "Unison", "FM", "Operator 1", "Operator 2",
-                  "Operator 3", "Operator 4", "Pluck", "Sampler"],
+                  "Operator 3", "Operator 4", "Pluck", "Sampler", "Drum kit"],
   "Filter and amp": ["Filter", "Filter envelope", "Amp envelope"],
   "Modulation": ["LFO 1", "LFO 2", "Mod envelope 1", "Mod envelope 2", "Mod matrix"],
 };
@@ -523,7 +524,7 @@ PARAMS.forEach((p, id) => {
   if (p.scope === "P" && p.group !== "Mod matrix") addControl(pageOf(p.group), patchBoxes, id, null);
   if (p.scope === "M" && p.group !== "Mixer") addControl($("inserts"), insertBoxes, id, null);
   if (p.scope === "G" && p.name.startsWith("dsp")) addControl($("displays"), displayBoxes, id, 0);   // a box per display (param_list.h)
-  else if (p.scope === "G" && p.group !== "Transport") addControl($("globals"), globalBoxes, id, 0);   // the tempo is in the header
+  else if (p.scope === "G" && p.name !== "tempo") addControl($("globals"), globalBoxes, id, 0);   // the tempo is in the header
 });
 addMatrix(pageOf("Mod matrix"));
 
@@ -532,9 +533,9 @@ addMatrix(pageOf("Mod matrix"));
 // Semitone and Fine tune it, so those three stay. Wavetable oscillators have no wave of their own.
 const OSC_BOXES = ["Oscillator 1", "Oscillator 2", "Oscillator 3"];
 const MODE_BOXES = [[...OSC_BOXES, "Mix", "Unison"], ["FM", "Operator 1", "Operator 2", "Operator 3", "Operator 4"],
-                    ["Pluck", "Oscillator 1"], ["Wavetable", ...OSC_BOXES, "Mix", "Unison"], ["Sampler", "Oscillator 1"]];
+                    ["Pluck", "Oscillator 1"], ["Wavetable", ...OSC_BOXES, "Mix", "Unison"], ["Sampler", "Oscillator 1"], ["Drum kit"]];
 const UNUSED = [[], [], ["o1Wave", "o1Width", "o1Level"], ["o1Wave", "o1Width", "o2Wave", "o2Width", "o2Sync", "o3Wave", "o3Width"],
-                ["o1Wave", "o1Width", "o1Level"]];
+                ["o1Wave", "o1Width", "o1Level"], []];
 function showMode(mode) {
   mode = Math.round(mode);
   for (const group of new Set(MODE_BOXES.flat())) patchBoxes[group].hidden = !MODE_BOXES[mode].includes(group);
@@ -542,6 +543,7 @@ function showMode(mode) {
   for (const group of OSC_BOXES)
     for (const row of patchBoxes[group].children) if (row.dataset.param) row.hidden = UNUSED[mode].includes(row.dataset.param);
 }
+patchBoxes["Voice"].after(patchBoxes["Drum kit"]);
 patchBoxes["Voice"].after(patchBoxes["Sampler"]);
 patchBoxes["Voice"].after(patchBoxes["Wavetable"]);     // the table comes before the oscillators that play it
 widgets[ID.mode].push({ch: null, show: showMode});

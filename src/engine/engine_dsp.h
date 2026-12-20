@@ -38,7 +38,11 @@ enum { LFO_SINE, LFO_TRIANGLE, LFO_SAW, LFO_SQUARE, LFO_RANDOM };
 enum { MS_NONE, MS_LFO1, MS_LFO2, MS_ENV1, MS_ENV2, MS_VELOCITY, MS_WHEEL, MS_LFO1_WHEEL, MS_COUNT };
 enum { MD_NONE, MD_PITCH, MD_PITCH2, MD_PITCH3, MD_WIDTH, MD_CUTOFF, MD_RES, MD_VOLUME,
        MD_LEVEL1, MD_LEVEL2, MD_LEVEL3, MD_NOISE, MD_FM, MD_TABLE, MD_COUNT };
-enum { MODE_ANALOG, MODE_FM, MODE_PLUCK, MODE_WAVETABLE, MODE_SAMPLER };
+enum { MODE_ANALOG, MODE_FM, MODE_PLUCK, MODE_WAVETABLE, MODE_SAMPLER, MODE_KIT };
+// The Sync choices of the LFOs and the Echo (param_list.h), as ticks (96 to a quarter note); 0: Off.
+static const int SYNC_CHOICES = 16;
+static const uint16_t SYNC_TICKS[SYNC_CHOICES] = {0, 1536, 768, 384, 192, 128, 144, 96, 64, 72, 48, 32, 36, 24, 16, 12};
+static const uint8_t LFO_SYNC[2] = {P_l1Sync, P_l2Sync};
 enum { PLAY_POLY, PLAY_MONO, PLAY_LEGATO };
 
 // Parameters that the engine reads by position inside a block of param_list.h.

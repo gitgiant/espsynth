@@ -327,6 +327,9 @@ void sendTree() {
   nPlays = valueNode(transport, "Plays", 1);
   nPattern = valueNode(transport, "Pattern", Song::PATTERNS - 1);
   paramNode(transport, P_tempo, 0);
+  paramNode(transport, P_swing, 0);
+  paramNode(transport, P_sigBeats, 0);
+  paramNode(transport, P_sigUnit, 0);
   const int presets = menuNode(menu, "Presets");
   for (int g = 0; g < PRESET_GROUP_COUNT; g++) nPresets[g] = otherNode(presets, 'l', PRESET_GROUPS[g]);
   nPatches = otherNode(menu, 'l', "Load patch");

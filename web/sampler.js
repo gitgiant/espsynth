@@ -25,6 +25,7 @@ function samplerOnList(d) {
   }
   [...smpSelect.options].forEach((opt, i) => opt.textContent = `${i + 1}: ${samples[i] ? samples[i].name : "(empty)"}`);
   samplerDraw();
+  kitShow();
 }
 
 const slotNow = () => Math.round(state[CH][ID.smpSlot]);
@@ -67,8 +68,9 @@ function samplerDraw() {
 for (const id of [ID.smpSlot, ID.smpStart, ID.smpEnd, ID.smpLoop, ID.smpLoopAt]) widgets[id].push({ch: null, show: () => samplerDraw()});
 new ResizeObserver(() => samplerDraw()).observe(smpView);
 
-smpUp.onclick = () => pickFile(".wav,audio/wav,audio/x-wav", async f => {
-  const slot = slotNow(), n = nameFrom(f.name);
+// Upload a WAV file into a slot (the Sampler box's button, and each pad of the Drum kit box).
+const uploadSample = (slot, smpUp) => pickFile(".wav,audio/wav,audio/x-wav", async f => {
+  const n = nameFrom(f.name);
   if (samples[slot] && !confirm(`Slot ${slot + 1} holds "${samples[slot].name}". Put "${n}" there instead?`)) return;
   smpUp.disabled = true;
   notice(`Sending "${n}" to the synth… (the sound pauses while it is saved)`);
@@ -81,6 +83,7 @@ smpUp.onclick = () => pickFile(".wav,audio/wav,audio/x-wav", async f => {
   } catch (e) { notice(e.message || "The upload failed", true); }
   smpUp.disabled = false;
 });
+smpUp.onclick = () => uploadSample(slotNow(), smpUp);
 smpDown.onclick = () => { const s = samples[slotNow()]; if (s) download(`/sample.wav?slot=${slotNow() + 1}`, s.name + ".wav"); };
 smpClear.onclick = async () => {
   const slot = slotNow(), s = samples[slot];

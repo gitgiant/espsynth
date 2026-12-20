@@ -34,9 +34,10 @@ bool storeNameOk(const String &name) {
 // Adds a channel's "name=value" lines. With changedOnly, values still at their default are
 // left out (the settings file: 8 channels of 80 parameters would be 11 KB otherwise).
 // forSong leaves out what belongs to this board rather than to a song (the Output box).
-// The board's own settings, which a song does not carry: the outputs, and the displays ("dsp").
+// The board's own settings, which a song does not carry: the outputs, the MIDI clock switches, and the displays ("dsp").
 static bool boardsOwn(int id) {
-  return id == P_outSpeaker || id == P_outPhones || id == P_outBrowser || strncmp(PARAM_INFO[id].name, "dsp", 3) == 0;
+  return id == P_outSpeaker || id == P_outPhones || id == P_outBrowser || id == P_clockIn || id == P_clockOut ||
+         strncmp(PARAM_INFO[id].name, "dsp", 3) == 0;
 }
 static void appendParams(String &text, int ch, ParamScope scope, bool changedOnly, bool forSong = false) {
   for (int i = 0; i < PARAM_COUNT; i++) {
@@ -49,6 +50,33 @@ static void appendParams(String &text, int ch, ParamScope scope, bool changedOnl
     text += String(engine.getParam(ch, i), 5);
     text += '\n';
   }
+}
+
+// A channel's drum kit (Engine::KitPad), a line a pad: "kitN=slot,tune,level,decay,choke" with N
+// and the slot counted from 1 (slot 0: no sound). With changedOnly, pads as they come are left out.
+static void appendKit(String &text, int ch, bool changedOnly) {
+  for (int pad = 0; pad < Engine::KIT_PADS; pad++) {
+    const Engine::KitPad k = engine.kitPad(ch, pad), d = Engine::kitDefault(pad);
+    if (changedOnly && k.slot == d.slot && k.tune == d.tune && k.level == d.level && k.decay == d.decay && k.choke == d.choke) continue;
+    text += "kit" + String(pad + 1) + "=" + String(k.slot < Engine::SAMPLE_SLOTS ? k.slot + 1 : 0) + "," + String(k.tune) + "," +
+            String(k.level) + "," + String(k.decay) + "," + String(k.choke) + "\n";
+  }
+}
+static void kitDefaults(int ch) {
+  for (int pad = 0; pad < Engine::KIT_PADS; pad++) engine.setKitPad(ch, pad, Engine::kitDefault(pad));
+}
+// The time signature the parameters ask for, made the song's (Song::BAR). Patterns keep their
+// lengths in ticks: this is for settings that were just loaded, not for a change the user makes
+// (web.cpp does that, and keeps each pattern's number of bars).
+void storeSignature(int &beats, bool &eighths) {
+  beats = (int)lroundf(paramReal(P_sigBeats, engine.getParam(0, P_sigBeats)));
+  eighths = engine.getParam(0, P_sigUnit) >= 0.5f;
+}
+static void applySignature() {
+  int beats;
+  bool eighths;
+  storeSignature(beats, eighths);
+  if (Song::setBar(beats, eighths)) engine.song.editList(nullptr, 0);   // the song's end, in the new bars
 }
 
 // Writes a whole file with the sound faded out, because a flash write stops the audio.
@@ -86,6 +114,15 @@ static void applyText(const String &text, int ch, uint8_t scopes, bool sections,
     const int eq = line.indexOf('=');
     if (eq < 1) continue;
     const String name = line.substring(0, eq);
+    if (name.startsWith("kit") && isdigit((unsigned char)name[3])) {   // a drum kit pad (appendKit)
+      int v[5] = {0, 0, 100, 0, 0};
+      const int pad = name.substring(3).toInt() - 1;
+      if ((scopes & (1 << PS_PATCH)) && ch >= 0 && ch < Engine::NUM_CHANNELS &&
+          sscanf(line.c_str() + eq + 1, "%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3], &v[4]) >= 1)
+        engine.setKitPad(ch, pad, {(uint8_t)(v[0] >= 1 && v[0] <= Engine::SAMPLE_SLOTS ? v[0] - 1 : 255), (int8_t)constrain(v[1], -24, 24),
+                                   (uint8_t)constrain(v[2], 0, 100), (uint8_t)constrain(v[3], 0, 127), (uint8_t)constrain(v[4], 0, 4)});
+      continue;
+    }
     const float value = line.substring(eq + 1).toFloat();
     // Files from before the three-oscillator voice: one wave for both oscillators, and
     // "detune" (0 to 30 cents) for the second one.
@@ -118,6 +155,7 @@ static String settingsText(bool forSong = false) {
   for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) {
     text += "[" + String(ch + 1) + "]\n";
     appendParams(text, ch, PS_PATCH, true);
+    appendKit(text, ch, true);
     appendParams(text, ch, PS_MIXER, true);
   }
   return text;
@@ -223,7 +261,7 @@ static bool songParse(const uint8_t *data, size_t len, bool apply, SongInfo &inf
     ops.resize(head[1]);
     for (auto &op : ops) { op.add = 1; r.get(&op.n, sizeof(SeqNote)); }
     if (!r.ok) return false;
-    if (apply) { engine.song.setLength(p, head[0] / Song::BAR); engine.song.edit(p, ops.data(), ops.size()); }
+    if (apply) { engine.song.setTicks(p, head[0]); engine.song.edit(p, ops.data(), ops.size()); }
     info.notes += head[1];
   }
   if (ver >= '2') {
@@ -257,15 +295,17 @@ static bool songParse(const uint8_t *data, size_t len, bool apply, SongInfo &inf
     info.settings = true;
     if (apply) {
       // A song does not choose where it is heard, nor what the displays show: the board's own stay.
-      int keptId[16], kept = 0;
-      float keptValue[16];
-      for (int i = 0; i < PARAM_COUNT && kept < 16; i++)
+      int keptId[32], kept = 0;
+      float keptValue[32];
+      for (int i = 0; i < PARAM_COUNT && kept < 32; i++)
         if (boardsOwn(i)) { keptId[kept] = i; keptValue[kept++] = engine.getParam(0, i); }
       for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++)
         for (int i = 0; i < PARAM_COUNT; i++)
           if ((PARAM_INFO[i].scope != PS_GLOBAL || ch == 0) && !boardsOwn(i)) engine.setParam(ch, i, PARAM_INFO[i].def);
+      for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) kitDefaults(ch);
       applyText(String((const char *)data + r.at, n), 0, 0xFF, true);
       for (int k = 0; k < kept; k++) engine.setParam(0, keptId[k], keptValue[k]);
+      applySignature();
     }
   }
   return true;
@@ -351,6 +391,7 @@ void storeStart() {
     applyText(text, 0, 0xFF, true);
     Serial.println("Settings loaded from flash");
   }
+  applySignature();
   loadSong();
   midimapLoad();
   savedChanges = engine.changes();
@@ -376,6 +417,7 @@ bool storeSavePatch(int ch, const String &name) {
   if (!storeNameOk(name)) return false;
   String text = "synth patch 2\n";   // 2: with the insert effects and sends (1 had the patch only)
   appendParams(text, ch, PS_PATCH, false);
+  appendKit(text, ch, false);
   for (int i = 0; i < PARAM_COUNT; i++) {
     if (PARAM_INFO[i].scope != PS_MIXER || !inPatchFile(i)) continue;
     text += PARAM_INFO[i].name;
@@ -393,6 +435,7 @@ bool storeLoadPatch(int ch, const String &name) {
   // before patches had them) go to their defaults.
   for (int i = 0; i < PARAM_COUNT; i++)
     if (inPatchFile(i)) engine.setParam(ch, i, PARAM_INFO[i].def);
+  kitDefaults(ch);
   applyText(text, ch, (1 << PS_PATCH) | (1 << PS_MIXER), false, true);
   return true;
 }

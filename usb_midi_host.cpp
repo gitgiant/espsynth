@@ -47,6 +47,7 @@ static void transferDone(usb_transfer_t *t) {
     const uint8_t *p = t->data_buffer + i;
     const uint8_t code = p[0] & 0x0F;
     if (code >= 0x8 && code <= 0xE) deliver(p[1], p[2], p[3]);
+    else if (code == 0xF && p[1] >= 0xF8) deliver(p[1], 0, 0);   // a single byte: clock, start, continue, stop
     else if (code >= 0x4 && code <= 0x7) sysexBytes(p + 1, code == 0x5 ? 1 : code == 0x6 ? 2 : 3);
   }
   usb_host_transfer_submit(t);
@@ -58,7 +59,8 @@ static void sendNext() {
   if (!ready || !outTransfer || outBusy || xQueueReceive(toSend, &m, 0) != pdTRUE) return;
   uint8_t *o = outTransfer->data_buffer;
   int n = 0;
-  for (int i = 0; i < m.len; i += 3) {
+  if (m.len == 1) { o[n++] = 0xF; o[n++] = m.b[0]; o[n++] = 0; o[n++] = 0; }   // a real-time byte (code 0xF)
+  else for (int i = 0; i < m.len; i += 3) {
     const int left = m.len - i;
     o[n++] = left > 3 ? 0x4 : 0x4 + left;
     for (int j = 0; j < 3; j++) o[n++] = j < left ? m.b[i + j] : 0;
@@ -204,6 +206,16 @@ bool usbMidiHostSend(const uint8_t *message, size_t len) {
   return true;
 }
 
+bool usbMidiHostRealtime(uint8_t byte) {
+  SysexOut m;
+  if (!ready || !client || byte < 0xF8) return false;
+  m.len = 1;
+  m.b[0] = byte;
+  if (xQueueSend(toSend, &m, 0) != pdTRUE) return false;
+  usb_host_client_unblock(client);
+  return true;
+}
+
 size_t usbMidiHostReceive(uint8_t *message, size_t room) {
   SysexIn m;
   if (!arrived || xQueueReceive(arrived, &m, 0) != pdTRUE || m.len > room) return 0;
@@ -214,7 +226,7 @@ size_t usbMidiHostReceive(uint8_t *message, size_t room) {
 void usbMidiHostStart(void (*onMessage)(uint8_t, uint8_t, uint8_t)) {
   deliver = onMessage;
   arrived = xQueueCreate(8, sizeof(SysexIn));
-  toSend = xQueueCreate(8, sizeof(SysexOut));
+  toSend = xQueueCreate(16, sizeof(SysexOut));
   usb_host_config_t config = {};
   config.intr_flags = ESP_INTR_FLAG_LEVEL1;
   config.enum_filter_cb = chooseConfiguration;

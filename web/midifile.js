@@ -49,7 +49,7 @@ function midiWrite(notes, bpm, name) {
   chunk("MThd", [0, 1, 0, 1 + used.length, 0, TPQ]);
   const us = Math.round(60e6 / bpm), title = str(name).slice(0, 100);
   chunk("MTrk", track([[0, [0xff, 0x03, title.length, ...title], 0], [0, [0xff, 0x51, 3, us >> 16 & 255, us >> 8 & 255, us & 255], 0],
-                       [0, [0xff, 0x58, 4, 4, 2, 24, 8], 0]]));
+                       [0, [0xff, 0x58, 4, BAR / BEAT, BEAT === TPQ ? 2 : 3, 24, 8], 0]]));
   for (const ch of used) {
     const tn = str("Channel " + (ch + 1)), ev = [[0, [0xff, 0x03, tn.length, ...tn], 0]];
     for (const n of notes) {

@@ -26,6 +26,7 @@ from pc_midimap import midi_learn
 from pc_listen import browser_output
 from pc_displays import displays
 from pc_k0 import numpad
+from pc_sync import tempo_kit
 sys.stdout.reconfigure(encoding="utf-8")   # the page's texts have arrows
 import websockets
 
@@ -653,6 +654,11 @@ async def main():
                 await numpad(tab, check)
                 await look(tab, "phone")
                 await numpad(tab, check, "phone")
+            elif ONLY == "sync":                # page_check.py HOST --only sync: just the tempo settings and the drum kit
+                await look(tab, "wide")
+                await tempo_kit(tab, check)
+                await look(tab, "phone")
+                await tempo_kit(tab, check, "phone")
             elif ONLY == "drive":               # page_check.py HOST --only drive: just the presets, picker and matrix
                 await look(tab, "wide")
                 await drive(tab)
@@ -672,6 +678,7 @@ async def main():
                 await browser_output(tab, check)
                 await displays(tab, check, HOST)
                 await numpad(tab, check)
+                await tempo_kit(tab, check)
                 await look(tab, "phone")
             check("no script errors", not tab.errors, "; ".join(tab.errors[:5]))
             pump.cancel()

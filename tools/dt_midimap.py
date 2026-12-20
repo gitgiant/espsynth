@@ -5,10 +5,8 @@ MIDI goes in as raw bytes on the board's COM port (as midi_bridge.py sends it), 
 have the port open. Only controls the test has mapped are sent: a mapped note is taken by its
 mapping and plays nothing. It uses channel 3 and puts back its settings and the board's mappings.
 """
-import serial
 from dt_common import *
 
-PORT = "COM10"
 CH = 2                                         # synth channel 3
 
 
@@ -59,9 +57,11 @@ async def midimap_checks(a, b, before):
           f"{(len(original) - 2) // 16 if original else '-'} mappings")
     if original is None:
         return
-    port = serial.Serial()
-    port.port, port.baudrate, port.dtr, port.rts, port.timeout = PORT, 115200, False, False, 0.2
-    port.open()
+    try:
+        port = midi_port("COM10")
+    except OSError as e:
+        print(f"        the rest skipped, no COM port: {e}")
+        return
 
     async def midi(*data):
         port.write(bytes(data))

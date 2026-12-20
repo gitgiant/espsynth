@@ -404,6 +404,23 @@ Decided with the user (a grilling session; the user's "ESP synth front panel" ca
   - Also in: Latch, All notes off, every profile's name in the Profile list.
 - Its own round later: lights driven by the synth (levels, the sequencer's beat).
 
+## Drum kit and tempo sync (2026-12-20)
+Asked for by the user ("lets do 2 and 3" of the missing features); the choices were theirs: a pad is a sample slot, and all four tempo parts.
+
+**Drum kit.** A sixth channel Mode, "Drum kit" (`MODE_KIT`). 16 keys from the patch's **First key** (default C3) play the 16 sample slots as pads. A pad has a slot (or none), Tune (-24..24 semitones), Level (0..100, squared), Decay (0 = the whole sound, 1..127 = 10 ms to 4 s) and a Choke group (none, 1..4). A drum plays to its end whatever the key does; the same key again and any pad of its choke group cut it short. The channel's filter, matrix and inserts still apply. A voice is mono, as every voice is, so there is no pan for a pad.
+- The pads are not parameters (16 x 5 for a channel would need 80 ids, and ids are a byte): they are `KitPad kit[8][16]` in the engine, their own message `MSG_KIT` (0x2B, both ways, a whole channel's pads) and text lines `kitN=slot,tune,level,decay,choke` in patch files, `state.txt` and a song's settings. A patch with no kit lines loads the plain kit (pad n = slot n).
+- A song holds the pads but not the samples: the slots are the board's, as for the Sampler.
+- On the page: the Drum kit box (web/kit.js) on the Oscillators page, a row a pad, its button plays it and `WAV…` uploads into its slot. Not on the e-ink panel (only First key is, under Sound).
+
+**Tempo sync.**
+- **Sync** on each LFO and on the echo: Off or a note value from 4/1 to 1/32, dotted and triplet (`SYNC_TICKS`). A synced LFO starts its cycle when the song starts. A synced echo longer than the buffer (96000 samples, 2.18 s, was 36000) is halved until it fits.
+- **Swing** (global, 50..75 %): every second 16th is late. The sequencer's position moves unevenly (`Engine::seqStep`), so patterns, clips, loops, the playhead and recording all stay in pattern ticks and nothing is rewritten: Swing can be turned while playing and is the song's. Notes recorded with Swing on land where they were played.
+- **Time signature** (global Beats 1..16 and Beat 1/4 or 1/8): `Song::BAR` and `Song::BEAT` are set from it, for the whole song. A pattern keeps its number of bars when it changes (`Song::rebar`); a pattern is at most 64 bars or 65535 ticks. The metronome clicks on beats and accents bars, the count-in is one bar, the page's grids, snaps, bar numbers and MIDI files follow.
+- **MIDI clock** (globals Follow and Send, the board's own, not in songs). In: from the USB port or the COM port; the tempo is measured over two beats (`src/engine/clockin.h`), Start plays from the top and the sequencer is held in step with the ticks, Stop stops, half a second with no clock lets go and keeps the tempo. Out: 24 ticks a quarter note, Start and Stop, to the USB port only (the COM port carries the debug log). Continue is taken as Start.
+- Protocol 15. 179 parameters.
+
+Limits, known: swing only on 16ths; one signature a song, no changes inside it; no pad pan; the kit is not on the panel; clock out only on USB.
+
 ## Risks to watch
 - **CPU:** FM or wavetable with unison 4, plus 8 insert chains, can exceed both cores. Handled in 1d: voices are counted against a budget and, past the CPU limit, stolen by the clock. Insert effects are skipped while their channel is silent. If the phase 0 figure is poor, drop to 32 kHz before cutting features (about 38% more headroom; the small speaker will not show the difference).
 - **Core 0 also runs Wi-Fi.** Handled by the shared voice list above.

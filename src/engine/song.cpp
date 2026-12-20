@@ -3,6 +3,17 @@
 #include <algorithm>
 #include "platform.h"
 
+int Song::BAR = 4 * Song::TPQ, Song::BEAT = Song::TPQ;
+
+bool Song::setBar(int beats, bool eighths) {
+  if (beats < 1) beats = 1; else if (beats > 16) beats = 16;
+  const int beat = eighths ? TPQ / 2 : TPQ, bar = beats * beat;
+  if (bar == BAR && beat == BEAT) return false;
+  BEAT = beat;
+  BAR = bar;
+  return true;
+}
+
 void Song::init(void (*wait)()) {
   waitFn = wait;
   for (int p = 0; p < PATTERNS; p++) {
@@ -102,12 +113,25 @@ bool Song::edit(int pattern, const Op *ops, int count) {
 }
 
 bool Song::setLength(int pattern, int bars) {
-  if (pattern < 0 || pattern >= PATTERNS || bars < 1 || bars > MAX_BARS) return false;
-  if (get(pattern).len == bars * BAR) return true;
+  return bars >= 1 && bars <= maxBars() && setTicks(pattern, bars * BAR);
+}
+
+bool Song::setTicks(int pattern, int ticks) {
+  if (pattern < 0 || pattern >= PATTERNS || ticks < 1 || ticks > MAX_TICKS) return false;
+  if (get(pattern).len == ticks) return true;
   Buf *b = takeSpare(pattern);
-  b->len = bars * BAR;
+  b->len = ticks;
   publish(pattern, b);
   return true;
+}
+
+void Song::rebar(int oldBar) {
+  for (int p = 0; p < PATTERNS; p++) {
+    int bars = (get(p).len + oldBar / 2) / oldBar;
+    if (bars < 1) bars = 1; else if (bars > maxBars()) bars = maxBars();
+    setLength(p, bars);
+  }
+  editList(nullptr, 0);                        // the song's end, in the new bars
 }
 
 bool Song::clear(int pattern) {
@@ -180,7 +204,7 @@ void Song::setTrackMute(uint16_t mask) {
 // ---- automations ----
 
 bool Song::setAuto(int index, const Auto &a) {
-  if (index < 0 || index >= AUTOS || a.ch >= 8 || a.len < 1 || a.len > MAX_BARS * BAR || a.count > MAX_POINTS) return false;
+  if (index < 0 || index >= AUTOS || a.ch >= 8 || a.len < 1 || a.len > maxBars() * BAR || a.count > MAX_POINTS) return false;
   waitFor(spareAutoFreeAt);
   Auto *s = spareAuto;
   s->ch = a.ch; s->param = a.param; s->len = a.len;

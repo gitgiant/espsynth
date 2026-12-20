@@ -2,8 +2,9 @@
 // arranges them into a song, played by the sequencer inside the engine (Engine::seqBlock). Plain
 // C++, like the rest of the engine.
 //
-// Time is counted in ticks, 96 to a quarter note (a beat). A pattern is 1 to 64 bars of 4 beats
-// and holds notes for every channel, like a pattern in FL Studio.
+// Time is counted in ticks, 96 to a quarter note. A pattern is 1 to 64 bars and holds notes for
+// every channel, like a pattern in FL Studio. A bar is 4 quarter notes unless the time signature
+// says otherwise (Song::setBar): one signature for the whole song.
 //
 // Threads: the control thread is the only one that changes patterns; the audio thread only reads
 // the pattern that is playing. An edit is never made in place: the pattern is copied into a spare
@@ -51,19 +52,26 @@ static_assert(sizeof(Clip) == 12, "Clip must be 12 bytes: it is the wire format"
 class Song {
  public:
   static const int TPQ = 96;                   // ticks per quarter note (beat)
-  static const int BAR = 4 * TPQ;
+  // The time signature: BAR ticks to a bar, BEAT ticks to one of its beats (a quarter note or an
+  // eighth). Set by the control thread (setBar) and only read elsewhere; a pattern keeps its length
+  // in ticks, so changing the signature moves the bar lines, not the notes.
+  static int BAR, BEAT;
   static const int MAX_BARS = 64;
+  static const int MAX_TICKS = 65535;          // a pattern's length is a uint16
+  static int maxBars() { return MAX_TICKS / BAR < MAX_BARS ? MAX_TICKS / BAR : MAX_BARS; }
+  // `beats` 1..16 of a quarter note (eighths false) or an eighth. Returns false if nothing changed.
+  static bool setBar(int beats, bool eighths);
   static const int PATTERNS = 16;
   static const int MAX_NOTES = 2048;           // per pattern
 
   static const int TRACKS = 16;
   static const int MAX_CLIPS = 512;
-  static const uint32_t MAX_SONG = 999 * BAR; // no clip ends later than this (999 bars)
+  static const uint32_t MAX_SONG = 999 * 4 * TPQ; // no clip ends later than this (999 bars of 4/4)
   static const int AUTOS = 32;
   static const int MAX_POINTS = 128;           // per automation
 
   struct Buf {
-    uint16_t len;                              // pattern length in ticks, a whole number of bars
+    uint16_t len;                              // pattern length in ticks (a whole number of bars when it was set)
     uint16_t count;                            // notes in use, sorted by start, then channel, then key
     SeqNote notes[MAX_NOTES];
   };
@@ -81,7 +89,7 @@ class Song {
   // after the last the last.
   struct Auto {
     uint8_t ch, param;                         // channel 0..7, parameter id (an empty automation: count 0)
-    uint16_t len;                              // ticks, 1..MAX_BARS bars
+    uint16_t len;                              // ticks, 1..maxBars() bars
     uint16_t count;                            // points in use, sorted by tick
     AutoPoint pts[MAX_POINTS];
   };
@@ -97,7 +105,11 @@ class Song {
   // nothing) if the pattern would hold more than MAX_NOTES or the pattern number is out of range.
   struct Op { uint8_t add; SeqNote n; };
   bool edit(int pattern, const Op *ops, int count);
-  bool setLength(int pattern, int bars);       // 1..MAX_BARS; notes past the end are kept, not played
+  bool setLength(int pattern, int bars);       // 1..maxBars(); notes past the end are kept, not played
+  bool setTicks(int pattern, int ticks);       // the same in ticks (a saved song's own length)
+  // After setBar: every pattern keeps its number of bars (`oldBar` ticks each before), and the
+  // song's end is worked out again.
+  void rebar(int oldBar);
   bool clear(int pattern);
   const Buf &get(int pattern) const { return *pat[pattern].load(std::memory_order_relaxed); }
   // The playlist, the same way: an add replaces a clip on the same track and start. Returns false

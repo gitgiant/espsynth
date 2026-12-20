@@ -71,12 +71,12 @@ class Engine {
   void seqPattern(int pattern);                // the pattern to play; while playing it switches at once, same position
   bool playing() const { return isPlaying.load(std::memory_order_relaxed); }
 
-  // Recording (see rec.h). seqCountIn: the next seqPlay or seqPlaySong first counts `beats` beats
+  // Recording (see rec.h). seqCountIn: the next seqPlay or seqPlaySong first counts `bars` bars
   // with the metronome, playing nothing, then starts. The metronome clicks on every beat while
   // playing (higher on each bar), straight into the master output; a count-in always clicks.
   // setSongRecording: in Song mode the song does not loop at its end (a recording makes it longer).
   // setAutoSkip: automations (a bit each) that play nothing (they are being recorded).
-  void seqCountIn(int beats) { if (beats > 0 && beats < 256) push({EV_COUNT, (uint8_t)beats, 0, 0}); }
+  void seqCountIn(int bars) { if (bars > 0 && bars < 256) push({EV_COUNT, (uint8_t)bars, 0, 0}); }
   void setMetronome(bool on) { metroOn.store(on, std::memory_order_relaxed); }
   void setSongRecording(bool on) { recSong.store(on, std::memory_order_relaxed); }
   void setAutoSkip(uint32_t mask) { autoSkip.store(mask, std::memory_order_relaxed); }
@@ -103,10 +103,41 @@ class Engine {
     uint64_t total;       // ticks since play started, the count-in included
     uint64_t countEnd;    // `total` where the count-in ends (0: no count-in)
     uint32_t loops;       // times the loop came round since play started
+    uint64_t swing;       // Swing: ticks (32.32) the first sixteenth of each pair lasts; 0: straight (see swingMove)
     bool on, song;
     uint8_t pat;
   };
   void seqClock(SeqClock &c) const;
+  // Swing: where the position `pos` (32.32 ticks) is after `real` more ticks of even time (which
+  // may be negative). With swing the position runs slow through the first sixteenth of each pair
+  // and fast through the second, so the notes of a pattern stay where they are written.
+  static int64_t swingMove(int64_t pos, int64_t real, uint64_t swing) {
+    if (!swing || !real) return pos + real;
+    const double H = 24.0 * 4294967296.0, P = 2 * H, A = (double)swing, B = P - A;
+    double k = floor(pos / P), ph = pos - k * P;
+    const double r = k * P + (ph < H ? ph * A / H : A + (ph - H) * B / H) + real;
+    k = floor(r / P); ph = r - k * P;
+    return (int64_t)(k * P + (ph < A ? ph * H / A : H + (ph - A) * H / B));
+  }
+  // A tempo from outside (MIDI clock, see clockin.h) in 0.001 bpm, used in place of the Tempo
+  // parameter while it is not 0. Any thread.
+  void setClockTempo(int milliBpm) { clockMilli.store(milliBpm, std::memory_order_relaxed); }
+  float tempoNow() const { return tempoMilli.load(std::memory_order_relaxed) * 0.001f; }   // the tempo in use, bpm
+
+  // Drum kit mode: KIT_PADS keys from the patch's First key each play a sample slot, with the
+  // pad's own tuning, level, decay and choke group (a pad silences the pads of its group that are
+  // still sounding: an open and a closed hat). Any thread may read; the control thread writes.
+  static const int KIT_PADS = 16;
+  struct KitPad {
+    uint8_t slot;         // the sample slot, 0..SAMPLE_SLOTS-1; 255: nothing
+    int8_t tune;          // semitones, -24..24
+    uint8_t level;        // 0..100 %
+    uint8_t decay;        // 0: the whole sound; 1..127: fades out in 10 ms .. 4 s
+    uint8_t choke;        // 0: none; 1..4: its group
+  };
+  static KitPad kitDefault(int pad) { return {(uint8_t)pad, 0, 100, 0, 0}; }
+  void setKitPad(int channel, int pad, KitPad k);
+  KitPad kitPad(int channel, int pad) const;
   uint64_t samplesRendered() const { return rendered; }   // audio thread (or once it is idle)
 
   // Samples for the Sampler mode (sampler.cpp): 16 slots, each a sound in 16-bit mono at its own
@@ -232,6 +263,8 @@ class Engine {
     const Sample *smp = nullptr;
     uint8_t smpSlot = 0;
     uint64_t smpPos = 0;
+    float kitDecay = 1;                         // Drum kit: what is left of the level after a block
+    uint8_t kitChoke = 0;                       // and the pad's choke group
     uint32_t started = 0;
   };
   struct Event { uint8_t type, ch, a, b; };
@@ -254,6 +287,8 @@ class Engine {
     float wtPos;                               // the Position knob in frames, 0..7
     float plDecay, plDamp, plTone, plGain;     // seconds to fade; loop damping 0..0.5; pick filter and its make-up gain
     uint8_t smpSlot, smpLoop, smpToEnd;
+    uint8_t kitKey;                            // Drum kit: the first pad's key
+    uint8_t lfoSync[2];                        // each LFO's Sync choice (0: its own rate)
     float smpStart, smpEnd, smpLoopAt;         // knob positions 0..1
     float smpRoot;                             // the root key's cycles per sample (as Voice::inc)
     float smpScale;                            // the sample's step at the root key, per Hz of its rate
@@ -315,6 +350,9 @@ class Engine {
   void seqAuto(uint64_t pos);
   void seqAutoPattern(uint64_t pos);
   void metroSpan(uint64_t from, uint64_t to);
+  uint64_t seqStep(uint64_t pos, uint64_t real) const;   // `pos` after `real` ticks of even time (Swing)
+  void updateTempo();
+  uint32_t lfoRate(const ChanCoefs &c, int l) const { return c.lfoSync[l] ? syncInc[c.lfoSync[l]] : c.lfoInc[l]; }
   void followParams();
   void updateChannel(int ch, bool steps);
   void renderVoice(Voice &v, float *out);
@@ -344,6 +382,17 @@ class Engine {
   int monoN[NUM_CHANNELS];
   float lastPitch[NUM_CHANNELS];               // each channel's last note, where a glide starts; -1: none yet
   float incA4 = 0;                             // A4 (440 Hz) in cycles per sample
+  float kitScale = 0;                          // Drum kit: a sample's step per Hz of its rate, for a voice at middle C
+  KitPad kit[NUM_CHANNELS][KIT_PADS];
+  // Tempo: the Tempo parameter, or the clock's (setClockTempo). syncInc is an LFO's phase step a
+  // block for each Sync choice; the echo's length follows its own Sync choice.
+  std::atomic<int> clockMilli{0}, tempoMilli{120000};
+  int clockSeen = 0, echoMilli = 0;
+  uint32_t syncInc[16] = {};
+  // Swing (seqStep): the first sixteenth of a pair lasts swingA ticks (32.32) of even time, 0 when
+  // straight; the k's are the two halves' speeds and their inverses, in 2.30 fixed point.
+  uint64_t swingA = 0;
+  uint32_t swingK[4] = {};
 
   // Parameters: `target` is written by the control thread, `cur` follows it on the audio thread.
   // Global parameters live in channel 0's row.
@@ -433,7 +482,7 @@ class Engine {
   bool revFed = false;                         // something was sent to the reverb in the block just mixed
   bool reverbJob(bool helper);
 
-  static const int DELAY_MAX = 36000;          // 0.75 s at 48 kHz
+  static const int DELAY_MAX = 96000;          // 2 s at 48 kHz (a synced echo of a whole note at 120 bpm)
   int16_t *echoBuf = nullptr;                  // allocated in init (see engineBigAlloc)
   float *ksBuf = nullptr;                      // every voice's string, allocated in init
   int16_t *wtBuf = nullptr;                    // the wavetables (see wavetables.h), allocated and worked out in init
@@ -474,13 +523,13 @@ class Engine {
   uint64_t seqPos = 0, seqInc = 0;             // position in the pattern or song; step per block (from the tempo)
   uint64_t seqTotal = 0;                       // position since play started, not wrapped
   uint32_t seqSamples = 0, seqStarted = 0;
-  int seqCentiBpm = 0;                         // the tempo seqInc was worked out for, in 0.01 bpm
+  int seqMilliBpm = 0;                         // the tempo seqInc was worked out for, in 0.001 bpm
   static const int SEQ_HELD = 64;
   struct { uint8_t ch, key; uint64_t end; } seqHeld[SEQ_HELD];   // notes it started, and when they end (seqPos ticks)
   int seqHeldN = 0;
   uint32_t seqLoops = 0;                       // times the loop came round since play started
   uint32_t seqCount = 0;                       // blocks of count-in left
-  uint8_t countNext = 0;                       // beats of count-in for the next play (EV_COUNT)
+  uint8_t countNext = 0;                       // bars of count-in for the next play (EV_COUNT)
   uint64_t countEnd = 0;
   std::atomic<bool> metroOn{false}, recSong{false};
   std::atomic<uint64_t> loopReg{0};            // setLoop

@@ -21,6 +21,10 @@ void webSendSampleList();                       // the sample slots and imported
 void webTerminalOpen(bool open);                // open: it gets what every page gets (terminalFromSynth)
 void webTerminalMessage(uint8_t *p, size_t len);   // a message from it, as a page would send (protocol.h)
 
+// Play (from the start: the pattern or the song, whichever played last) or stop, as a page would;
+// for the MIDI clock (midi.cpp). No count-in.
+void webTransport(bool play);
+
 // MIDI mappings (midimap.h).
 bool webLearning();                             // a page is waiting to hear a control (MSG_MIDI_LEARN)
 // A control was heard: to the page learning (`learning`), or to every page so that the mapped

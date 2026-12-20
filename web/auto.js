@@ -93,7 +93,7 @@ function autoPaint() {
   if (autoSel < 0 || !AW) return;
   const g = actx, a = autos[autoSel];
   g.fillStyle = "#101216"; g.fillRect(0, 0, AW, AH);
-  for (let t = 0; t <= a.len; t += TPQ) {      // beats, and brighter bars
+  for (let t = 0; t <= a.len; t += BEAT) {     // beats, and brighter bars
     g.fillStyle = t % BAR ? "#1b1f26" : "#2c323c";
     g.fillRect(Math.round(aX(t)), 0, 1, AH);
   }

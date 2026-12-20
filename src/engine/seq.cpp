@@ -107,7 +107,7 @@ ENGINE_HOT void Engine::seqBlock() {
   }
   else seqBounds(start, len);
   if (seqPos >= len) { seqReleaseAll(); seqPos = start + (seqPos - len) % (len - start); seqLoops++; }   // made shorter while playing
-  uint64_t end = seqPos + seqInc;
+  uint64_t end = swingA ? seqStep(seqPos, seqInc) : seqPos + seqInc;
   if (end < len) {
     seqRun(seqPos, end);
     if (metro) metroSpan(seqPos, end);
@@ -136,9 +136,28 @@ void Engine::seqBounds(uint64_t &start, uint64_t &end) const {
   if (r && (r >> 32) == seqPat && from < to) { start = (uint64_t)from << 32; end = (uint64_t)to << 32; }
 }
 
+// Swing: where `pos` is after `real` ticks of even time (real < 2^32: one block). The position
+// runs slow through the first sixteenth of each pair and fast through the second, so that the
+// second sixteenth is heard late and the pair still takes its 48 ticks; everything else (loops,
+// clips, the playhead, recording) goes on counting in the pattern's own ticks.
+ENGINE_HOT uint64_t Engine::seqStep(uint64_t pos, uint64_t real) const {
+  const uint64_t H = 24ull << 32;
+  for (int i = 0; i < 4 && real; i++) {
+    const uint64_t ph = (uint64_t)((uint32_t)(pos >> 32) % 48) << 32 | (uint32_t)pos;   // place in the pair
+    const int second = ph >= H;
+    const uint64_t left = (second ? 2 * H : H) - ph;         // of this sixteenth
+    const uint64_t d = real * swingK[second] >> 30;
+    if (d <= left) return pos + d;
+    pos += left;
+    const uint64_t used = left * swingK[2 + second] >> 30;   // the even time that took
+    real = used < real ? real - used : 0;
+  }
+  return pos;
+}
+
 // The metronome: a click if a beat falls in [from, to) (32.32 ticks), higher on a bar's first beat.
 void Engine::metroSpan(uint64_t from, uint64_t to) {
-  const uint64_t Q = (uint64_t)Song::TPQ << 32;
+  const uint64_t Q = (uint64_t)Song::BEAT << 32;
   const uint64_t b = (from + Q - 1) / Q * Q;
   if (b >= to) return;
   const float f = b % ((uint64_t)Song::BAR << 32) == 0 ? 1568.0f : 1046.5f;   // G6 on the bar, C6 on the other beats

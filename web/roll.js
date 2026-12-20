@@ -36,7 +36,10 @@
 // Notes wide enough show their name; a note's brightness follows its velocity.
 // Slide (button): new notes are slide notes, drawn hollow with a mark at the start; they bend the
 // notes sounding on the channel (see NOTE_SLIDE in src/engine/song.h).
-const TPQ = 96, BAR = 4 * TPQ, PATTERNS = 16, MAX_BARS = 64;
+const TPQ = 96, PATTERNS = 16;
+// The time signature (the global parameters Beats and Beat): BAR ticks to a bar, BEAT to one of its
+// beats (a quarter note or an eighth). A pattern can be 64 bars, or as many as fit in 65535 ticks.
+let BAR = 4 * TPQ, BEAT = TPQ, MAX_BARS = 64;
 const SNAPS = [["Bar", BAR], ["1/2", 192], ["Beat", 96], ["1/8", 48], ["1/8 triplet", 32], ["1/16", 24], ["1/16 triplet", 16], ["1/32", 12], ["Off", 1]];
 // patterns[p] = {len: ticks, notes: Map("ch,key,start" -> note)}; a note is {start, len, ch, key, vel, flags, pan, fine}.
 const patterns = Array.from({length: PATTERNS}, () => ({len: BAR, notes: new Map()}));
@@ -257,7 +260,11 @@ learnable($("tempo"), 0, [ID.tempo], 0, $("tempoBox"));
 for (const [name, t] of SNAPS) $("snap").add(new Option(name, t));
 $("snap").value = snap;
 $("snap").onchange = () => { snap = +$("snap").value; if (snap > 1) newLen = snap; rollDraw(); };
-for (const b of [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64]) $("bars").add(new Option(b + (b === 1 ? " bar" : " bars"), b));
+function barChoices() {
+  $("bars").length = 0;
+  for (const b of [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64]) if (b <= MAX_BARS) $("bars").add(new Option(b + (b === 1 ? " bar" : " bars"), b));
+}
+barChoices();
 function showBars() {
   const bars = patterns[PAT].len / BAR;
   if (![...$("bars").options].some(o => +o.value === bars)) $("bars").add(new Option(bars + " bars", bars));
@@ -337,3 +344,27 @@ function setMuted(notes, on) {
   if (ch.length) edit(ch.map(n => ({add: 1, n: {...n, flags: on ? n.flags | 2 : n.flags & ~2}})));
   rollDraw();
 }
+
+// The time signature changed (here, on another page, or with a song): bars are that long from now
+// on. Patterns keep their number of bars, as on the board, which then says each one's length.
+function applySignature() {
+  const beats = Math.round(realValue(PARAMS[ID.sigBeats], state[0][ID.sigBeats])), beat = state[0][ID.sigUnit] >= .5 ? TPQ / 2 : TPQ;
+  if (beats * beat === BAR && beat === BEAT) return;
+  const old = BAR, oldBeat = BEAT;
+  BAR = beats * beat; BEAT = beat; MAX_BARS = Math.min(64, Math.floor(65535 / BAR));
+  for (const p of patterns) p.len = Math.max(1, Math.min(MAX_BARS, Math.round(p.len / old))) * BAR;
+  // The Snap lists' Bar and Beat follow.
+  for (const [id, get, set] of [["snap", () => snap, v => snap = v], ["plSnap", () => plSnap, v => plSnap = v]]) {
+    const now = get();
+    for (const o of $(id).options) if (o.text === "Bar") o.value = BAR; else if (o.text === "Beat") o.value = BEAT;
+    if (now === old) set(BAR); else if (now === oldBeat) set(BEAT);
+    $(id).value = get();
+  }
+  barChoices();
+  showBars();
+  rollDraw();
+  plDraw();
+  if (autoSel >= 0) autoShow();
+}
+widgets[ID.sigBeats].push({ch: 0, show: applySignature});
+widgets[ID.sigUnit].push({ch: 0, show: applySignature});

@@ -10,7 +10,6 @@ from dt_common import *
 from dt_files import OUT, http_get, put_back, song_msg
 
 REC_SOAK = int(sys.argv[sys.argv.index("--rec-soak") + 1]) if "--rec-soak" in sys.argv else 20
-PORT = sys.argv[sys.argv.index("--port") + 1] if "--port" in sys.argv else "COM11"
 CH = 7                                  # channel 8
 BPM = 120
 TPS = BPM / 60 * 96                     # ticks a second
@@ -159,13 +158,10 @@ async def pattern_mode(a, box):
 
     # MIDI over the COM port: sent at known moments, compared with where they landed.
     try:
-        import serial
-        port = serial.Serial()
-        port.port, port.baudrate, port.dtr, port.rts = PORT, 115200, False, False
-        port.open()
+        port = midi_port("COM11")
     except Exception as e:
         port = None
-        print(f"        MIDI over {PORT} skipped: {e}")
+        print(f"        MIDI over the COM port skipped: {e}")
     if port:
         box.take(0x94)
         targets = [(48 + i, 20 + 45 * i + random.random() * 30) for i in range(8)]
@@ -272,7 +268,7 @@ async def knob_checks(a, box):
     lo = min(range(len(pts)), key=lambda k: pts[k][1]) if pts else 0
     pts = pts[lo:] + pts[:lo]
     rising = len(pts) > 8 and all(q[1] >= p[1] for p, q in zip(pts, pts[1:]))
-    check("the automation is channel 8's cutoff, rising", last and last[2] == CH and last[3] == cut and rising, f"{len(pts)} points")
+    check("the automation is channel 8's cutoff, rising", last and last[2] == CH and last[3] == cut and rising, f"{len(pts)} points: {pts if not rising else ''} {list(last[:6])}")
     # Played back: the knob follows it in Pattern mode, and in Song mode.
     for song in (False, True):
         await a.send(setp(CH, cutoff=0.5))

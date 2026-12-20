@@ -7,6 +7,7 @@
     python tools/build.py ota        compile + flash over Wi-Fi (default synth.local, --host to change)
     python tools/build.py render     build the PC version of the engine and render tools/out/out.wav
     python tools/build.py reccheck   build and run the PC checks of recording (tools/rec_check.cpp)
+    python tools/build.py synccheck  the same for tempo sync and the drum kit (tools/sync_check.cpp)
                                      (needs g++, clang++ or zig on the PC; extra args go to render)
 
 Board settings come from sketch.yaml. Run it with the PC's own Python (not WSL's) so that
@@ -105,7 +106,7 @@ def build_presets():
 def build_page():
     web = ROOT / "web"
     script = "const PARAMS = " + json.dumps(read_params(), separators=(",", ":")) + ";\n" + \
-        "\n".join((web / name).read_text(encoding="utf-8") for name in ("app.js", "roll.js", "roll_tools.js", "roll_view.js", "roll_pointer.js", "playlist.js", "playlist_view.js", "auto.js", "midifile.js", "files.js", "sampler.js", "midimap.js", "listen.js", "pins.js", "k0.js", "start.js"))
+        "\n".join((web / name).read_text(encoding="utf-8") for name in ("app.js", "roll.js", "roll_tools.js", "roll_view.js", "roll_pointer.js", "playlist.js", "playlist_view.js", "auto.js", "midifile.js", "files.js", "sampler.js", "kit.js", "midimap.js", "listen.js", "pins.js", "k0.js", "start.js"))
     html = (web / "index.html").read_text(encoding="utf-8")
     html = html.replace("/*STYLE*/", (web / "style.css").read_text(encoding="utf-8"))
     html = html.replace("/*SCRIPT*/", script)
@@ -236,7 +237,7 @@ def render(extra):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["page", "compile", "usb", "ota", "render", "reccheck"])
+    ap.add_argument("command", choices=["page", "compile", "usb", "ota", "render", "reccheck", "synccheck"])
     ap.add_argument("--port", default=None, help="COM port for usb (default: sketch.yaml's default_port)")
     ap.add_argument("--host", default="synth.local", help="name or IP address for ota")
     args, extra = ap.parse_known_args()
@@ -256,6 +257,8 @@ def main():
         render(extra)
     elif args.command == "reccheck":
         sys.exit(subprocess.run([str(build_tool("rec_check"))]).returncode)
+    elif args.command == "synccheck":
+        sys.exit(subprocess.run([str(build_tool("sync_check"))]).returncode)
 
 
 if __name__ == "__main__":

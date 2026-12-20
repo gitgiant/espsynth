@@ -26,7 +26,7 @@ bool Recorder::where(int64_t sample, Where &w) {
   if (w.counting) t = c.countEnd;
   // The position only moves once the count-in is over.
   const int64_t ref = std::max((int64_t)c.total, (int64_t)c.countEnd);
-  int64_t p = (int64_t)c.pos + (t - ref);
+  int64_t p = Engine::swingMove((int64_t)c.pos, t - ref, c.swing);   // swing: the position does not move evenly
   int32_t pass = c.loops;
   const int64_t L = (int64_t)c.len, S = (int64_t)c.start;
   loopS = c.song ? 0 : (uint32_t)(c.start >> 32); loopE = c.song ? 0 : (uint32_t)(c.len >> 32);
@@ -53,7 +53,7 @@ void Recorder::poll(int64_t now) {
   if (!take) return;
   if (songTake && !dead && on && !w.counting) {
     const uint32_t at = (uint32_t)(w.pos >> 32);
-    if (at + Song::BAR / 4 >= clipStart + clipLen && clipLen + Song::BAR <= Song::MAX_BARS * Song::BAR) growClip(clipLen + Song::BAR);
+    if (at + Song::BAR / 4 >= clipStart + clipLen && clipLen + Song::BAR <= Song::maxBars() * Song::BAR) growClip(clipLen + Song::BAR);
   }
   if (now - sentAt >= 4410 || now < sentAt) { sentAt = now; sendAutos(); }
 }
@@ -202,7 +202,7 @@ void Recorder::finish(int h, uint64_t endPos, int32_t endPass) {
   } else {
     s -= clipStart;
     exact8 = (int32_t)(n.pos >> 24) - (int32_t)(clipStart << 8);
-    const int64_t room = (int64_t)Song::MAX_BARS * Song::BAR - s;
+    const int64_t room = (int64_t)Song::maxBars() * Song::BAR - s;
     if (s < 0 || room <= 0) return;
     int64_t dur = ((int64_t)endPos - (int64_t)n.pos + HALF) >> 32;
     dur = std::max<int64_t>(1, std::min(dur, std::min<int64_t>(room, 65535)));

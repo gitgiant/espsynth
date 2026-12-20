@@ -32,7 +32,7 @@ class Recorder {
     virtual void automation(int index) = 0;                       // an automation changed
     virtual void notice(const char *text) = 0;                    // something it could not do
   };
-  static const int COUNT_IN_BEATS = 4;        // one bar
+  static const int COUNT_IN_BARS = 1;
   static const int EARLY = Song::TPQ / 4;     // a note this close before the count-in ends goes at the start
 
   void init(Engine *e, Out *o) { eng = e; out = o; }

@@ -449,7 +449,7 @@ ENGINE_HOT void Engine::renderVoice(Voice &v, float *out) {
   float src[MS_COUNT], mod[MD_COUNT];
   src[MS_NONE] = 0;
   for (int l = 0; l < 2; l++)
-    src[MS_LFO1 + l] = c.lfoKey[l] ? lfoStep(c.lfoWave[l], v.lfoPhase[l], c.lfoInc[l], v.lfoHeld[l], v.noise) : chanLfo[v.ch][l];
+    src[MS_LFO1 + l] = c.lfoKey[l] ? lfoStep(c.lfoWave[l], v.lfoPhase[l], lfoRate(c, l), v.lfoHeld[l], v.noise) : chanLfo[v.ch][l];
   for (int e = 0; e < 2; e++) src[MS_ENV1 + e] = v.mLevel[e] = envStep(v.mStage[e], v.mLevel[e], c.mod[e]);
   src[MS_VELOCITY] = v.velRaw;
   src[MS_WHEEL] = p[P_modWheel];
@@ -467,7 +467,7 @@ ENGINE_HOT void Engine::renderVoice(Voice &v, float *out) {
   if (v.mode != c.mode) v.stage = CHOKE;
   if (v.mode == MODE_FM) fmSource(v, c, base, mod, tmp);
   else if (v.mode == MODE_PLUCK) pluckSource(v, c, base, tmp);
-  else if (v.mode == MODE_SAMPLER) samplerSource(v, c, base, tmp);
+  else if (v.mode == MODE_SAMPLER || v.mode == MODE_KIT) samplerSource(v, c, base, tmp);
   else analogSource(v, c, base, mod, tmp);
 
   // Filter: cutoff knob + envelope + key tracking + matrix, looked up as g = tan(pi f / sr).
@@ -493,8 +493,13 @@ ENGINE_HOT void Engine::renderVoice(Voice &v, float *out) {
   v.a1 = a[0]; v.a2 = a[1]; v.a3 = a[2];
 
   // Amp envelope (and the matrix's Volume), ramped across the block inside the filter loop.
-  float level = v.stage == CHOKE ? v.level * 0.25f : envStep(v.stage, v.level, c.amp);
-  if (v.stage >= RELEASE && level < 0.0005f) { level = 0; v.active = false; }
+  float level;
+  if (v.stage == CHOKE) level = v.level * 0.25f;
+  else if (v.mode != MODE_KIT) level = envStep(v.stage, v.level, c.amp);
+  // A drum has no envelope of the patch's: full at once, then its pad's decay.
+  else if (v.stage == ATTACK) { level = 1.0f; v.stage = DECAY; }
+  else level = v.level * (v.stage == DECAY ? v.kitDecay : 0.5f);
+  if ((v.stage >= RELEASE || v.mode == MODE_KIT) && level < 0.0005f) { level = 0; v.active = false; }
   v.level = level;
   const float gain = v.gain, gainNext = level * v.vel * VOICE_GAIN * clamp(1.0f + mod[MD_VOLUME], 0.0f, 2.0f);
   const float dg = (gainNext - gain) * PER_SAMPLE;

@@ -18,6 +18,8 @@
 // midiCC is the MIDI controller number that moves it by default, or -1 (the MIDI mappings start
 // from these: midimap.h; the user can change them).
 // "st" as the unit of a LIN parameter means whole steps (semitones).
+// The Sync choices of the LFOs and the Echo are note values (T a triplet, a dot one and a half
+// times as long): the engine reads them by position (SYNC_TICKS in engine_dsp.h).
 // "key" as the unit of a LIN parameter means a MIDI key (whole steps), shown as a note name.
 // Glide is the one knob whose position 0 means Off (the page says so) rather than its lowest time.
 // The order here is the wire order. Saved patches use the id names, not the numbers, so new
@@ -26,7 +28,7 @@
 // lines, a matrix slot's three lines and an FM operator's seven lines must stay together
 // and in this order. Choices are stored by position, so add new ones at the end of a list.
 
-P(mode, "Mode", "Voice", 0, ENUM, 0, 4, "Analog|FM|Pluck|Wavetable|Sampler", STEP, -1)
+P(mode, "Mode", "Voice", 0, ENUM, 0, 5, "Analog|FM|Pluck|Wavetable|Sampler|Drum kit", STEP, -1)
 P(play, "Play", "Voice", 0, ENUM, 0, 2, "Poly|Mono|Legato", STEP, -1)
 P(glide, "Glide", "Voice", 0, EXP, 0.01f, 2, "s", STEP, 5)
 
@@ -97,6 +99,7 @@ P(smpEnd, "End", "Sampler", 1, LIN, 0, 100, "%", STEP, -1)
 P(smpLoop, "Loop", "Sampler", 0, ENUM, 0, 1, "Off|On", STEP, -1)
 P(smpLoopAt, "Loop from", "Sampler", 0, LIN, 0, 100, "%", STEP, -1)
 P(smpPlay, "Plays", "Sampler", 0, ENUM, 0, 1, "While held|To the end", STEP, -1)
+P(kitKey, "First key", "Drum kit", 0.428571f, LIN, 0, 112, "key", STEP, -1)
 P(attack, "Attack", "Amp envelope", 0.15f, EXP, 0.002f, 2, "s", STEP, 73)
 P(decay, "Decay", "Amp envelope", 0.4f, EXP, 0.01f, 2, "s", STEP, -1)
 P(sustain, "Sustain", "Amp envelope", 0.7f, LIN, 0, 100, "%", STEP, -1)
@@ -116,6 +119,8 @@ P(l1Key, "Restart", "LFO 1", 0, ENUM, 0, 1, "Never|Each note", STEP, -1)
 P(l2Wave, "Wave", "LFO 2", 0, ENUM, 0, 4, "Sine|Triangle|Saw|Square|Random", STEP, -1)
 P(l2Rate, "Rate", "LFO 2", 0.4f, EXP, 0.05f, 30, "Hz", STEP, -1)
 P(l2Key, "Restart", "LFO 2", 0, ENUM, 0, 1, "Never|Each note", STEP, -1)
+P(l1Sync, "Sync", "LFO 1", 0, ENUM, 0, 15, "Off|4/1|2/1|1/1|1/2|1/2T|1/4.|1/4|1/4T|1/8.|1/8|1/8T|1/16.|1/16|1/16T|1/32", STEP, -1)
+P(l2Sync, "Sync", "LFO 2", 0, ENUM, 0, 15, "Off|4/1|2/1|1/1|1/2|1/2T|1/4.|1/4|1/4T|1/8.|1/8|1/8T|1/16.|1/16|1/16T|1/32", STEP, -1)
 P(e1Attack, "Attack", "Mod envelope 1", 0, EXP, 0.002f, 2, "s", STEP, -1)
 P(e1Decay, "Decay", "Mod envelope 1", 0.4f, EXP, 0.01f, 2, "s", STEP, -1)
 P(e1Sustain, "Sustain", "Mod envelope 1", 0, LIN, 0, 100, "%", STEP, -1)
@@ -175,6 +180,7 @@ M(choDepth,     "Depth",     "Chorus",   0.5f,  LIN,  0,     100,   "%",        
 M(choMix,       "Mix",       "Chorus",   0.5f,  LIN,  0,     100,   "%",                        SMOOTH, -1)
 G(echoTime,     "Time",      "Echo",     0.45f, EXP,  0.06f, 0.74f, "s",                        STEP,   -1)
 G(echoFeedback, "Feedback",  "Echo",     0.35f, LIN,  0,     100,   "%",                        SMOOTH, -1)
+G(echoSync,     "Sync",      "Echo",     0,     ENUM, 0,     15,    "Off|4/1|2/1|1/1|1/2|1/2T|1/4.|1/4|1/4T|1/8.|1/8|1/8T|1/16.|1/16|1/16T|1/32", STEP, -1)
 G(reverbSize,   "Size",      "Reverb",   0.6f,  LIN,  0,     100,   "%",                        SMOOTH, -1)
 G(reverbDamp,   "Damping",   "Reverb",   0.5f,  LIN,  0,     100,   "%",                        SMOOTH, -1)
 G(reverbType,   "Type",      "Reverb",   2,     ENUM, 0,     6,     "Small room|Room|Hall|Plate|Cathedral|Space|Shimmer", STEP, -1)
@@ -196,4 +202,9 @@ G(dspMatrixShuffle, "Shuffle", "LED matrix 32x8", 0, ENUM, 0,  2,     "Off|In or
 G(dspMatrixEvery, "Change every", "LED matrix 32x8", 3, ENUM, 0, 6,  "5 s|10 s|15 s|30 s|1 min|2 min|5 min", STEP, -1)
 G(dspSeg,       "Show",      "Number displays", 1, ENUM, 0,   3,     "Off|0-127|%|Value",        STEP,   -1)
 G(dspSegLight,  "Brightness", "Number displays", 0.2857f, LIN, 0, 7, "n",                     STEP,   -1)
+G(clockIn,      "Follow",    "MIDI clock", 0,   ENUM, 0,     1,     "Off|On",                   STEP,   -1)
+G(clockOut,     "Send",      "MIDI clock", 0,   ENUM, 0,     1,     "Off|On",                   STEP,   -1)
+G(swing,        "Swing",     "Transport", 0,    LIN,  50,    75,    "%",                        STEP,   -1)
+G(sigBeats,     "Beats",     "Transport", 0.2f, LIN,  1,     16,    "n",                        STEP,   -1)
+G(sigUnit,      "Beat",      "Transport", 0,    ENUM, 0,     1,     "1/4|1/8",                  STEP,   -1)
 G(tempo,        "Tempo",     "Transport", 0.357143f, LIN, 20, 300,  "bpm",                      STEP,   -1)

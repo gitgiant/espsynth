@@ -103,7 +103,7 @@ static void patternMode() {
   printf("Recording in Pattern mode\n");
   reset();
   rec.arm(true);
-  eng.seqCountIn(Recorder::COUNT_IN_BEATS);
+  eng.seqCountIn(Recorder::COUNT_IN_BARS);
   eng.seqPlay(0);
   run(now() + Engine::BLOCK);
   const int64_t t0 = playStart();
@@ -163,7 +163,7 @@ static void metronome() {
   for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) eng.setParam(ch, P_echoSend, 0);
   run(now() + 4410);
   rec.arm(true);
-  eng.seqCountIn(4);
+  eng.seqCountIn(1);
   eng.seqPlay(0);
   run(now() + Engine::BLOCK);
   const int64_t t0 = playStart();
@@ -236,10 +236,10 @@ static void songMode() {
   reset();
   Song::Op op{1, {0, 96, 0, 40, 100, 0, 0, 0}};
   eng.song.edit(0, &op, 1);
-  Song::ClipOp c{1, {0, 2 * Song::BAR, 0, 0, CLIP_PATTERN, 0, 0}};
+  Song::ClipOp c{1, {0, (uint16_t)(2 * Song::BAR), 0, 0, CLIP_PATTERN, 0, 0}};
   eng.song.editList(&c, 1);
   rec.arm(true);
-  eng.seqCountIn(4);
+  eng.seqCountIn(1);
   eng.seqPlaySong(Song::BAR);
   run(now() + Engine::BLOCK);
   const int64_t t0 = playStart();
