@@ -11,6 +11,7 @@
 #include "store.h"
 #include "samples.h"
 #include "midimap.h"
+#include "terminal.h"
 
 // A buffer of type T (an array) in PSRAM, made on first use and kept: internal RAM is for Wi-Fi
 // (with too little free the board takes in WebSocket messages slowly). Use it as
@@ -30,7 +31,23 @@ static void sendNotice(int client, const String &text, bool problem = false);
 // ---------- WebSocket ----------
 
 static const int CHANNELS = Engine::NUM_CHANNELS;
-static const int CLIENTS = WEBSOCKETS_SERVER_CLIENT_MAX;
+// A page is a WebSocket connection, or the e-ink terminal (terminal.cpp), which is reached inside
+// the firmware: it takes the last number. Everything below treats them alike.
+static const int WS_CLIENTS = WEBSOCKETS_SERVER_CLIENT_MAX;
+static const int TERMINAL = WS_CLIENTS;
+static const int CLIENTS = WS_CLIENTS + 1;
+static bool terminalOpen = false;
+static bool pageOpen(int client) {
+  return client == TERMINAL ? terminalOpen : client >= 0 && client < WS_CLIENTS && ws.clientIsConnected(client);
+}
+static void toPage(int client, const uint8_t *msg, size_t len) {
+  if (client == TERMINAL) { if (terminalOpen) terminalFromSynth(msg, len); }
+  else ws.sendBIN(client, msg, len);
+}
+static void toAll(const uint8_t *msg, size_t len) {
+  ws.broadcastBIN(msg, len);
+  if (terminalOpen) terminalFromSynth(msg, len);
+}
 
 // Which notes each page is holding, so that a page that goes away releases its own notes
 // and nobody else's (one bit per note).
@@ -66,7 +83,7 @@ static void releaseClient(int client) {
 
 static void sendToOthers(const uint8_t *msg, size_t len, int exceptClient) {
   for (int i = 0; i < CLIENTS; i++)
-    if (i != exceptClient && ws.clientIsConnected(i)) ws.sendBIN(i, msg, len);
+    if (i != exceptClient && pageOpen(i)) toPage(i, msg, len);
 }
 
 void webSendParam(int channel, int id, float value, int exceptClient) {
@@ -87,7 +104,7 @@ static struct : Recorder::Out {
     memcpy(msg + 4, &exact8, 4);
     count = min(count, 2);
     memcpy(msg + 8, n, count * sizeof(SeqNote));
-    ws.broadcastBIN(msg, 8 + count * sizeof(SeqNote));
+    toAll(msg, 8 + count * sizeof(SeqNote));
   }
   void clips(const Song::ClipOp *ops, int count) override {
     uint8_t msg[2 + 9 * 13] = {MSG_PL_EDIT, 0};
@@ -96,11 +113,11 @@ static struct : Recorder::Out {
       msg[len] = ops[i].add;
       memcpy(msg + len + 1, &ops[i].c, sizeof(Clip));
     }
-    ws.broadcastBIN(msg, len);
+    toAll(msg, len);
   }
   void length(int pattern) override {
     const uint8_t msg[3] = {MSG_SEQ_LENGTH, (uint8_t)pattern, (uint8_t)(engine.song.get(pattern).len / Song::BAR)};
-    ws.broadcastBIN(msg, 3);
+    toAll(msg, 3);
   }
   void automation(int index) override { sendAuto(-1 - 255, index); }
   void notice(const char *text) override { sendNotice(-1, text, true); }
@@ -127,29 +144,29 @@ static void sendChannel(int client, int ch) {
     const float v = engine.getParam(ch, i);
     memcpy(state + 2 + 4 * i, &v, 4);
   }
-  if (client < 0) ws.broadcastBIN(state, sizeof(state)); else ws.sendBIN(client, state, sizeof(state));
+  if (client < 0) toAll(state, sizeof(state)); else toPage(client, state, sizeof(state));
 }
 
 static void sendPatchList(int client) {
   String msg;
   msg += (char)MSG_PATCH_LIST;
   msg += storeListPatches();
-  if (client < 0) ws.broadcastBIN((const uint8_t *)msg.c_str(), msg.length());
-  else ws.sendBIN(client, (const uint8_t *)msg.c_str(), msg.length());
+  if (client < 0) toAll((const uint8_t *)msg.c_str(), msg.length());
+  else toPage(client, (const uint8_t *)msg.c_str(), msg.length());
 }
 static void sendNotice(int client, const String &text, bool problem) {
   uint8_t msg[2 + 120] = {MSG_NOTICE, (uint8_t)(problem ? 1 : 0)};
   const size_t n = min((size_t)text.length(), (size_t)120);
   memcpy(msg + 2, text.c_str(), n);
-  if (client < 0) ws.broadcastBIN(msg, 2 + n); else ws.sendBIN(client, msg, 2 + n);
+  if (client < 0) toAll(msg, 2 + n); else toPage(client, msg, 2 + n);
 }
 
 static void sendSongList(int client) {
   String msg;
   msg += (char)MSG_SONG_LIST;
   msg += storeSongName() + "\n" + storeListSongs();
-  if (client < 0) ws.broadcastBIN((const uint8_t *)msg.c_str(), msg.length());
-  else ws.sendBIN(client, (const uint8_t *)msg.c_str(), msg.length());
+  if (client < 0) toAll((const uint8_t *)msg.c_str(), msg.length());
+  else toPage(client, (const uint8_t *)msg.c_str(), msg.length());
 }
 
 void webSendLists() { sendPatchList(-1); sendSongList(-1); }
@@ -157,9 +174,9 @@ void webSendLists() { sendPatchList(-1); sendSongList(-1); }
 static void sendSampleList(int client) {
   static auto &msg = psram<uint8_t[5 + Engine::SAMPLE_SLOTS * 34]>();
   size_t n = samplesList(msg, sizeof(msg));
-  if (client < 0) ws.broadcastBIN(msg, n); else ws.sendBIN(client, msg, n);
+  if (client < 0) toAll(msg, n); else toPage(client, msg, n);
   n = tablesList(msg, sizeof(msg));
-  if (client < 0) ws.broadcastBIN(msg, n); else ws.sendBIN(client, msg, n);
+  if (client < 0) toAll(msg, n); else toPage(client, msg, n);
 }
 void webSendSampleList() { sendSampleList(-1); }
 
@@ -175,7 +192,7 @@ static void sendPattern(int client, int pattern) {
     memcpy(msg + 2, &b.len, 2);
     msg[4] = (at == 0 ? 1 : 0) | (at + n >= b.count ? 2 : 0);
     memcpy(msg + 5, b.notes + at, n * sizeof(SeqNote));
-    if (client < 0) ws.broadcastBIN(msg, 5 + n * sizeof(SeqNote)); else ws.sendBIN(client, msg, 5 + n * sizeof(SeqNote));
+    if (client < 0) toAll(msg, 5 + n * sizeof(SeqNote)); else toPage(client, msg, 5 + n * sizeof(SeqNote));
     at += n;
   } while (at < b.count);
 }
@@ -191,7 +208,7 @@ static void sendPlaylist(int client) {
     msg[1] = (at == 0 ? 1 : 0) | (at + n >= l.count ? 2 : 0);
     memcpy(msg + 2, &l.mute, 2);
     memcpy(msg + 4, l.clips + at, n * sizeof(Clip));
-    if (client < 0) ws.broadcastBIN(msg, 4 + n * sizeof(Clip)); else ws.sendBIN(client, msg, 4 + n * sizeof(Clip));
+    if (client < 0) toAll(msg, 4 + n * sizeof(Clip)); else toPage(client, msg, 4 + n * sizeof(Clip));
     at += n;
   } while (at < l.count);
 }
@@ -204,7 +221,7 @@ static void sendAuto(int client, int index) {
   memcpy(msg + 4, &a.len, 2);
   memcpy(msg + 6, a.pts, a.count * sizeof(AutoPoint));
   const size_t len = 6 + a.count * sizeof(AutoPoint);
-  if (client >= 0) ws.sendBIN(client, msg, len); else sendToOthers(msg, len, -1 - client);
+  if (client >= 0) toPage(client, msg, len); else sendToOthers(msg, len, -1 - client);
 }
 
 // An automation from a page: the whole of it. Passed on as it came; if refused, the sender gets the board's.
@@ -235,7 +252,7 @@ static void sendAutoMoves() {
         len += 5;
       }
     }
-    if (len > 2) ws.broadcastBIN(msg, len);
+    if (len > 2) toAll(msg, len);
   }
 }
 
@@ -247,8 +264,8 @@ static void sendMidiMap(int client) {
   if (!msg) return;
   msg[0] = MSG_MIDI_MAP; msg[1] = 0;
   const size_t n = 2 + midimapToWire(msg + 2, room - 2);
-  if (client >= 0) ws.sendBIN(client, msg, n);
-  else ws.broadcastBIN(msg, n);
+  if (client >= 0) toPage(client, msg, n);
+  else toAll(msg, n);
   free(msg);
 }
 
@@ -256,17 +273,17 @@ bool webLearning() { return learnClient >= 0; }
 
 void webMidiHeard(uint8_t src, uint8_t num, int midiCh, uint8_t value, bool learning) {
   const uint8_t msg[6] = {MSG_MIDI_HEARD, src, num, (uint8_t)midiCh, value, learning};
-  if (learning) { ws.sendBIN(learnClient, msg, sizeof(msg)); return; }
+  if (learning) { toPage(learnClient, msg, sizeof(msg)); return; }
   static uint16_t last[2][128];        // millis(), low bits
   const uint16_t now = millis();
   if ((uint16_t)(now - last[src & 1][num]) < 80) return;
   last[src & 1][num] = now;
-  ws.broadcastBIN(msg, sizeof(msg));
+  toAll(msg, sizeof(msg));
 }
 
 void webMidiAction(uint8_t action, uint8_t ch, uint8_t value) {
   int to = activeClient >= 0 && ws.clientIsConnected(activeClient) ? activeClient : -1;
-  for (int i = 0; i < CLIENTS && to < 0; i++) if (ws.clientIsConnected(i)) to = i;
+  for (int i = 0; i < WS_CLIENTS && to < 0; i++) if (ws.clientIsConnected(i)) to = i;
   if (to >= 0) {
     const uint8_t msg[4] = {MSG_MIDI_ACTION, action, ch, value};
     ws.sendBIN(to, msg, sizeof(msg));
@@ -286,7 +303,7 @@ void webMidiAction(uint8_t action, uint8_t ch, uint8_t value) {
 // and the patterns and playlist. (Where the sequencer is comes with the next meter, in MSG_PLAYHEAD.)
 static void sendState(uint8_t client) {
   const uint8_t hello[] = {MSG_HELLO, PROTOCOL_VERSION, PARAM_COUNT, CHANNELS};
-  ws.sendBIN(client, hello, sizeof(hello));
+  toPage(client, hello, sizeof(hello));
   for (int ch = 0; ch < CHANNELS; ch++) sendChannel(client, ch);
   sendPatchList(client);
   sendSongList(client);
@@ -354,7 +371,7 @@ static void onPatchMessage(uint8_t client, uint8_t *p, size_t len) {
 
 // Every page gets the whole state again, as on connect (after a song is loaded or New).
 static void sendStateAll() {
-  for (int c = 0; c < CLIENTS; c++) if (ws.clientIsConnected(c)) sendState(c);
+  for (int c = 0; c < CLIENTS; c++) if (pageOpen(c)) sendState(c);
 }
 
 static void onSongMessage(uint8_t client, uint8_t *p, size_t len) {
@@ -388,7 +405,7 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
   if (type == WStype_CONNECTED) { releaseClient(client); sendState(client); return; }
   if (type == WStype_DISCONNECTED) { releaseClient(client); return; }   // no stuck notes
   if (type != WStype_BIN || len < 1) return;
-  if (p[0] != MSG_PING) activeClient = client;
+  if (p[0] != MSG_PING && client != TERMINAL) activeClient = client;   // the terminal does no MIDI actions
   const int ch = len >= 2 ? p[1] : 0;
   // Byte 1 is a channel, except in these.
   if (p[0] != MSG_PANIC && p[0] != MSG_SILENT && p[0] != MSG_LISTEN && (p[0] & 0xF0) != 0x20 && ch >= CHANNELS) return;
@@ -469,7 +486,7 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
         Recorder::Where w;
         const int32_t pos8 = recorder.where(audioHeardSample(now), w) && !w.counting ? (int32_t)(w.pos >> 24) : -1;
         memcpy(msg + 9, &pos8, 4);
-        ws.sendBIN(client, msg, sizeof(msg));
+        toPage(client, msg, sizeof(msg));
       }
       break;
     case MSG_MIDI_MAP:
@@ -520,10 +537,16 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
   }
 }
 
+void webTerminalOpen(bool open) {
+  if (terminalOpen && !open) releaseClient(TERMINAL);
+  terminalOpen = open;
+}
+void webTerminalMessage(uint8_t *p, size_t len) { if (terminalOpen) onWs(TERMINAL, WStype_BIN, p, len); }
+
 static uint8_t recFlags();
 static void sendMeter() {
   Meter m;
-  if (!audioMeter(m) || !ws.connectedClients()) return;
+  if (!audioMeter(m) || !(ws.connectedClients() || terminalOpen)) return;
   auto pct = [](float x) { return (uint16_t)constrain(x * 10000.0f, 0.0f, 65535.0f); };
   const uint16_t v[4] = {pct(m.stats.cpu), pct(m.stats.peak), pct(m.stats.perVoice), pct(m.stats.effects)};
   uint8_t msg[19 + CHANNELS] = {MSG_METER};
@@ -534,7 +557,7 @@ static void sendMeter() {
   memcpy(msg + 15, m.stats.level, CHANNELS);
   const uint16_t more[2] = {pct(m.stats.inserts), pct(m.stats.second)};
   memcpy(msg + 15 + CHANNELS, more, 4);
-  ws.broadcastBIN(msg, sizeof(msg));
+  toAll(msg, sizeof(msg));
   sendAutoMoves();
 
   // The playhead: with every meter while playing; when stopped, once a second, or at once when the
@@ -567,7 +590,7 @@ static void sendPlayhead() {
   int lp, lf, lt;
   if (!engine.loopRegion(lp, lf, lt)) lp = 255, lf = lt = 0;
   head[21] = lp; head[22] = lf & 255; head[23] = lf >> 8; head[24] = lt & 255; head[25] = lt >> 8;
-  ws.broadcastBIN(head, sizeof(head));
+  toAll(head, sizeof(head));
 }
 
 static void sendScope() {
@@ -579,7 +602,7 @@ static void sendScope() {
   const uint16_t rate = AUDIO_SAMPLE_RATE / 10;
   memcpy(msg + 1, &rate, 2);
   memcpy(msg + 3, samples, 2 * Engine::SCOPE_LEN);
-  if (ws.clientIsConnected(scopeClient)) ws.sendBIN(scopeClient, msg, sizeof(msg));
+  if (pageOpen(scopeClient)) toPage(scopeClient, msg, sizeof(msg));
   scopeClient = -1;
 }
 
@@ -611,7 +634,7 @@ static void sendAudio() {
     memcpy(m + 2, &rate, 2);
     memcpy(m + 4, &first, 4);
     for (int c = 0; c < CLIENTS; c++)
-      if ((listenBy & (1 << c)) && ws.clientIsConnected(c)) ws.sendBIN(c, msg, 8 + FRAMES * 4, true);
+      if ((listenBy & (1 << c)) && c < WS_CLIENTS && ws.clientIsConnected(c)) ws.sendBIN(c, msg, 8 + FRAMES * 4, true);
   }
 }
 
@@ -674,6 +697,7 @@ void webStart() {
   // Drop pages that vanished without saying goodbye (phone asleep, Wi-Fi lost), so they
   // do not use up the few connection slots: ping every 5 s, give up after 2 missed replies.
   ws.enableHeartbeat(5000, 3000, 2);
+  terminalStart();
 }
 
 void webLoop() {
@@ -683,5 +707,6 @@ void webLoop() {
   sendMeter();
   sendScope();
   sendAudio();
+  terminalLoop();
   storeLoop();
 }

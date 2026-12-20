@@ -1,0 +1,493 @@
+#include "terminal.h"
+#include <WiFi.h>
+#include <driver/gpio.h>
+#include "audio.h"
+#include "pins.h"
+#include "protocol.h"
+#include "store.h"
+#include "web.h"
+
+namespace {
+
+// ---------- frames (eink/src/link/link.h) ----------
+// A5 5A, channel, length (uint16, low byte first), payload, CRC-16 (CCITT, over channel, length
+// and payload; low byte first).
+
+const int SEND_MAX = 4096;     // the terminal takes no more in a frame
+const int RECEIVE_MAX = 1024;  // what the terminal says is short; longer frames are skipped
+const uint8_t CH_UI = 0;
+const uint32_t WIRE_BAUD = 921600;
+const uint16_t DEV_PORT = 82;
+
+uint16_t crc16(const uint8_t *p, int n, uint16_t crc = 0xFFFF) {
+  while (n--) {
+    crc ^= (uint16_t)*p++ << 8;
+    for (int i = 0; i < 8; i++) crc = crc & 0x8000 ? (crc << 1) ^ 0x1021 : crc << 1;
+  }
+  return crc;
+}
+
+struct Line {
+  Stream *s = nullptr;
+  uint8_t buf[RECEIVE_MAX + 5];   // channel, length, payload, CRC
+  int state = 0, got = 0, need = 0;
+  uint32_t bad = 0, frames = 0;
+
+  // True when a frame has arrived: its channel is buf[0], its payload buf + 3, `len` long.
+  bool poll(int &len) {
+    while (s && s->available()) {
+      const uint8_t c = s->read();
+      switch (state) {
+        case 0: if (c == 0xA5) state = 1; break;
+        case 1: state = c == 0x5A ? 2 : c == 0xA5 ? 1 : 0; got = 0; break;
+        case 2:
+          buf[got++] = c;
+          if (got == 3) {
+            need = buf[1] | buf[2] << 8;
+            if (need > RECEIVE_MAX) { bad++; state = 0; } else { need += 5; state = 3; }
+          }
+          break;
+        case 3:
+          buf[got++] = c;
+          if (got == need) {
+            state = 0;
+            if (crc16(buf, need - 2) == (uint16_t)(buf[need - 2] | buf[need - 1] << 8)) { frames++; len = need - 5; return true; }
+            bad++;
+          }
+          break;
+      }
+    }
+    return false;
+  }
+
+  void send(uint8_t channel, const uint8_t *data, int len) {
+    static uint8_t out[SEND_MAX + 7];   // whole, so that a frame is one write
+    if (!s || len > SEND_MAX) return;
+    out[0] = 0xA5; out[1] = 0x5A; out[2] = channel; out[3] = len; out[4] = len >> 8;
+    memcpy(out + 5, data, len);
+    const uint16_t crc = crc16(out + 2, len + 3);
+    out[5 + len] = crc; out[6 + len] = crc >> 8;
+    s->write(out, len + 7);
+  }
+};
+
+Line cable, dev;         // the cable; the development link over Wi-Fi
+WiFiServer devServer(DEV_PORT);
+WiFiClient devClient;
+Line *out = nullptr;     // where the terminal is: the link its hello came over
+
+void say(const String &json) { if (out) out->send(CH_UI, (const uint8_t *)json.c_str(), json.length()); }
+
+String quoted(const char *s) {
+  String q = "\"";
+  for (; *s; s++) {
+    if (*s == '"' || *s == '\\') q += '\\';
+    if ((uint8_t)*s >= 32) q += *s;
+  }
+  return q + '"';
+}
+String quoted(const String &s) { return quoted(s.c_str()); }
+
+// What the terminal says is one flat JSON object of words and whole numbers.
+int jsonInt(const char *json, const char *key, int otherwise) {
+  const String k = String('"') + key + "\":";
+  const char *at = strstr(json, k.c_str());
+  return at ? atoi(at + k.length()) : otherwise;
+}
+bool jsonIs(const char *json, const char *key, const char *word) {
+  return strstr(json, (String('"') + key + "\":\"" + word + '"').c_str()) != nullptr;
+}
+
+// ---------- a parameter as the terminal sees it: a whole number 0..max and a text ----------
+
+const int CHANNELS = Engine::NUM_CHANNELS;
+const int8_t CUR = -1;          // "the channel the terminal is on"
+const uint8_t NO_PARAM = 255;
+
+bool unitIs(const ParamInfo &p, const char *u) { return !strcmp(p.unit, u); }
+
+int steps(const ParamInfo &p) {
+  if (p.curve == PC_ENUM) return (int)p.hi;
+  if (unitIs(p, "st") || unitIs(p, "key") || unitIs(p, "n") || unitIs(p, "bpm")) return (int)lroundf(p.hi - p.lo);
+  return 200;
+}
+int toPos(const ParamInfo &p, float v) { return (int)lroundf(p.curve == PC_ENUM ? v : v * steps(p)); }
+float fromPos(const ParamInfo &p, int pos) { return p.curve == PC_ENUM ? (float)pos : (float)pos / steps(p); }
+
+String choice(const char *choices, int index) {
+  const char *from = choices;
+  for (;;) {
+    const char *end = strchr(from, '|');
+    if (index-- <= 0 || !end) {
+      String s;
+      s.concat(from, end ? end - from : strlen(from));
+      return s;
+    }
+    from = end + 1;
+  }
+}
+
+// The value as the web page writes it (valueText in web/app.js).
+String text(int id, float v) {
+  const ParamInfo &p = PARAM_INFO[id];
+  if (p.curve == PC_ENUM) return choice(p.unit, max(0, (int)lroundf(v)));
+  const float x = paramReal(id, v);
+  const long whole = lroundf(x);
+  static const char *const KEYS[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+  char b[32];
+  if (id == P_glide && v == 0) return "Off";
+  if (unitIs(p, "s")) { if (x < 1) snprintf(b, sizeof b, "%ld ms", lroundf(x * 1000)); else snprintf(b, sizeof b, "%.2f s", x); }
+  else if (unitIs(p, "Hz")) {
+    if (x < 10) snprintf(b, sizeof b, "%.2f Hz", x);
+    else if (x < 1000) snprintf(b, sizeof b, "%ld Hz", whole);
+    else snprintf(b, sizeof b, "%.1f kHz", x / 1000);
+  }
+  else if (unitIs(p, "st")) snprintf(b, sizeof b, "%s%ld st", whole > 0 ? "+" : "", whole);
+  else if (unitIs(p, "n")) snprintf(b, sizeof b, "%ld", whole);
+  else if (unitIs(p, "key")) snprintf(b, sizeof b, "%s%ld", KEYS[((whole % 12) + 12) % 12], whole / 12 - 1);
+  else if (unitIs(p, "%")) snprintf(b, sizeof b, "%ld%%", whole);
+  else if (unitIs(p, "x")) snprintf(b, sizeof b, "x %.3f", x);
+  else if (unitIs(p, "dB")) snprintf(b, sizeof b, "%s%.1f dB", x > 0.05f ? "+" : "", x);
+  else if (unitIs(p, ":1")) snprintf(b, sizeof b, x < 10 ? "%.1f:1" : "%.0f:1", x);
+  else if (unitIs(p, "pan")) { if (fabsf(x) < 1) return "C"; snprintf(b, sizeof b, "%c%ld", x < 0 ? 'L' : 'R', lroundf(fabsf(x))); }
+  else if (unitIs(p, "bpm")) snprintf(b, sizeof b, "%ld bpm", whole);
+  else snprintf(b, sizeof b, *p.unit ? "%.1f %s" : "%.1f", x, p.unit);
+  return b;
+}
+
+// ---------- the menus ----------
+
+const int MAX_NODES = 512;
+struct Ref { uint8_t param; int8_t ch; };   // the parameter a node shows, and of which channel
+Ref refs[MAX_NODES];
+uint16_t parents[MAX_NODES];
+int nextId = 1;
+// The menu the terminal has open. Only its values are kept up to date, and sent afresh when it
+// is opened: a loaded song changes hundreds, and sending them all holds up the board's main loop.
+int openId = 0;
+int home, hSong, hChannel, hPlay, hTempo, homeChannel, menu, nChannel, nPlay, nRecord, nPlays, nPattern, nPatches, nSongs;
+
+int cur = 0;                                // the channel the terminal is on
+bool playing = false, songMode = false;
+uint8_t rec = 0, pattern = 0;               // rec: as in MSG_PLAYHEAD
+String patches, songs;                      // names, a line each
+
+// The channel a node's value is read from.
+int rowOf(const Ref &r) { return PARAM_INFO[r.param].scope == PS_GLOBAL ? 0 : r.ch == CUR ? cur : r.ch; }
+
+int node(int parent, const String &fields) {
+  const int id = nextId++;
+  if (id < MAX_NODES) { refs[id] = {NO_PARAM, 0}; parents[id] = parent; }
+  say("{\"t\":\"n\",\"id\":" + String(id) + (parent ? ",\"p\":" + String(parent) : String()) + fields + "}");
+  return id;
+}
+bool shown(int id) { return parents[id] == openId; }
+int menuNode(int parent, const char *name) { return node(parent, ",\"k\":\"m\",\"n\":" + quoted(name)); }
+int textNode(int x, int y, int font, const char *t = "") {
+  return node(home, ",\"k\":\"t\",\"px\":" + String(x) + ",\"py\":" + String(y) + ",\"f\":" + String(font) + ",\"x\":" + quoted(t));
+}
+int valueNode(int parent, const char *name, int max) {
+  return node(parent, ",\"k\":\"v\",\"n\":" + quoted(name) + ",\"max\":" + String(max));
+}
+int otherNode(int parent, char kind, const char *name) {
+  return node(parent, ",\"k\":\"" + String(kind) + "\",\"n\":" + quoted(name));
+}
+
+void paramNode(int parent, int id, int8_t ch) {
+  if (nextId >= MAX_NODES) return;
+  const ParamInfo &p = PARAM_INFO[id];
+  const Ref r = {(uint8_t)id, ch};
+  const float v = engine.getParam(rowOf(r), id);
+  const int n = node(parent, ",\"k\":\"v\",\"n\":" + quoted(p.label) + ",\"max\":" + String(steps(p)) +
+                     ",\"v\":" + String(toPos(p, v)) + ",\"x\":" + quoted(text(id, v)));
+  refs[n] = r;
+}
+
+// A menu for each group of the parameters `wanted` picks, in the table's order.
+template <typename F> void groupMenus(int parent, int8_t ch, F wanted) {
+  for (int i = 0; i < PARAM_COUNT; i++) {
+    if (!wanted(PARAM_INFO[i])) continue;
+    bool seen = false;
+    for (int j = 0; j < i && !seen; j++) seen = wanted(PARAM_INFO[j]) && !strcmp(PARAM_INFO[j].group, PARAM_INFO[i].group);
+    if (seen) continue;
+    const int g = menuNode(parent, PARAM_INFO[i].group);
+    for (int j = i; j < PARAM_COUNT; j++)
+      if (wanted(PARAM_INFO[j]) && !strcmp(PARAM_INFO[j].group, PARAM_INFO[i].group)) paramNode(g, j, ch);
+  }
+}
+
+// Values and texts for many nodes, a few to a frame.
+struct Batch {
+  String s;
+  int n = 0;
+  void add(int id, int value, const String &x, bool noValue = false) {
+    s += n ? "," : "{\"t\":\"vs\",\"s\":[";
+    s += "[" + String(id) + "," + (noValue ? String("null") : String(value)) + "," + quoted(x) + "]";
+    if (++n == 30) flush();
+  }
+  void line(int id, const String &x) { add(id, 0, x, true); }
+  void param(int id) {
+    const Ref &r = refs[id];
+    const float v = engine.getParam(rowOf(r), r.param);
+    add(id, toPos(PARAM_INFO[r.param], v), text(r.param, v));
+  }
+  void flush() {
+    if (n) say(s + "]}");
+    s = "";
+    n = 0;
+  }
+  ~Batch() { flush(); }
+};
+
+String nth(const String &lines, int index) {
+  int from = 0;
+  while (index-- > 0) {
+    from = lines.indexOf('\n', from) + 1;
+    if (!from) return "";
+  }
+  const int end = lines.indexOf('\n', from);
+  return end < 0 ? lines.substring(from) : lines.substring(from, end);
+}
+
+void sendList(int id, const String &lines, const String &selected) {
+  String s = "{\"t\":\"l\",\"id\":" + String(id) + ",\"i\":[";
+  int sel = -1, count = 0;
+  for (int from = 0; from < (int)lines.length() && s.length() < SEND_MAX - 100;) {
+    int end = lines.indexOf('\n', from);
+    if (end < 0) end = lines.length();
+    if (end > from) {
+      const String name = lines.substring(from, end);
+      if (selected.length() && name == selected) sel = count;
+      s += (count++ ? "," : "") + quoted(name);
+    }
+    from = end + 1;
+  }
+  say(s + "],\"sel\":" + String(sel) + "}");
+}
+
+void sendLists() {
+  patches = storeListPatches();
+  songs = storeListSongs();
+  sendList(nPatches, patches, "");
+  sendList(nSongs, songs, storeSongName());
+}
+
+// The home page and the other things that are not parameters.
+void sendStatus() {
+  const String tempo = text(P_tempo, engine.getParam(0, P_tempo));
+  String state = !playing ? "Stopped" : rec & 4 ? "Recording" : rec & 2 ? "Counting in" : "Playing";
+  if ((rec & 1) && !playing) state += ", Record is on";
+  const String where = songMode ? String("the song") : "pattern " + String(pattern + 1);
+  {
+    Batch b;
+    b.line(hSong, storeSongName().length() ? storeSongName() : String("Unsaved song"));
+    b.line(hChannel, "Channel " + String(cur + 1) + ": " + text(P_mode, engine.getParam(cur, P_mode)));
+    b.line(hPlay, state + "  (" + where + ")");
+    b.line(hTempo, tempo);
+    b.add(nChannel, cur, String(cur + 1));
+    b.add(homeChannel, cur, "");
+    b.add(nPlays, songMode, songMode ? "The song" : "The pattern");
+    b.add(nPattern, pattern, String(pattern + 1));
+  }
+  say("{\"t\":\"bar\",\"x\":" + quoted("Ch " + String(cur + 1) + "   " + tempo) + "}");
+}
+
+void sendTree() {
+  nextId = 1;
+  say("{\"t\":\"reset\"}");
+  home = node(0, ",\"k\":\"p\",\"n\":\"Home\"");
+  hSong = textNode(16, 50, 3);
+  hChannel = textNode(16, 104, 2);
+  hPlay = textNode(16, 150, 1);
+  hTempo = textNode(560, 104, 2);
+  textNode(16, 256, 0, "Dial: channel      Press: play / stop      Menu: all settings");
+  menu = node(0, ",\"k\":\"m\",\"n\":\"Menu\"");
+  nChannel = valueNode(menu, "Channel", CHANNELS - 1);
+  const int transport = menuNode(menu, "Transport");
+  nPlay = otherNode(transport, 'a', "Play / Stop");
+  nRecord = otherNode(transport, 'a', "Record");
+  nPlays = valueNode(transport, "Plays", 1);
+  nPattern = valueNode(transport, "Pattern", Song::PATTERNS - 1);
+  paramNode(transport, P_tempo, 0);
+  nPatches = otherNode(menu, 'l', "Load patch");
+  nSongs = otherNode(menu, 'l', "Load song");
+  groupMenus(menuNode(menu, "Sound"), CUR, [](const ParamInfo &p) { return p.scope == PS_PATCH; });
+  groupMenus(menuNode(menu, "Channel effects"), CUR, [](const ParamInfo &p) { return p.scope == PS_MIXER && strcmp(p.group, "Mixer"); });
+  const int mixer = menuNode(menu, "Mixer");
+  for (int ch = 0; ch < CHANNELS; ch++) {
+    const int strip = menuNode(mixer, ("Channel " + String(ch + 1)).c_str());
+    for (int i = 0; i < PARAM_COUNT; i++)
+      if (PARAM_INFO[i].scope == PS_MIXER && !strcmp(PARAM_INFO[i].group, "Mixer")) paramNode(strip, i, ch);
+  }
+  groupMenus(menuNode(menu, "Global"), 0, [](const ParamInfo &p) { return p.scope == PS_GLOBAL && strcmp(p.group, "Transport"); });
+  // On the home page the dial turns the channel, its press plays and stops.
+  homeChannel = node(home, ",\"k\":\"v\",\"max\":" + String(CHANNELS - 1));
+  say("{\"t\":\"page\",\"id\":" + String(home) + ",\"dial\":" + String(homeChannel) + ",\"ok\":" + String(nPlay) + "}");
+  openId = home;
+  sendLists();
+  sendStatus();
+  say("{\"t\":\"ready\",\"home\":" + String(home) + ",\"menu\":" + String(menu) + "}");
+}
+
+int nodes() { return min(nextId, MAX_NODES); }
+
+// ---------- from the terminal ----------
+
+void toSynth(std::initializer_list<uint8_t> bytes, const String &name = "") {
+  uint8_t msg[48];
+  size_t n = 0;
+  for (uint8_t b : bytes) msg[n++] = b;
+  for (size_t i = 0; i < name.length() && n < sizeof msg; i++) msg[n++] = name[i];
+  webTerminalMessage(msg, n);
+}
+
+void fromTerminal(Line &from, const char *json) {
+  if (jsonIs(json, "t", "hello")) {
+    out = &from;
+    webTerminalOpen(true);
+    sendTree();
+    return;
+  }
+  // A terminal that is showing menus from before (this board restarted, or the link moved):
+  // make it ask again.
+  if (out != &from) { from.send(CH_UI, (const uint8_t *)"{\"t\":\"reset\"}", 13); return; }
+  const int id = jsonInt(json, "id", -1);
+  if (jsonIs(json, "t", "open")) {
+    openId = id;
+    Batch b;
+    for (int i = 1; i < nodes(); i++) if (refs[i].param != NO_PARAM && shown(i)) b.param(i);
+  } else if (jsonIs(json, "t", "v")) {
+    const int v = jsonInt(json, "v", 0);
+    if (id > 0 && id < nodes() && refs[id].param != NO_PARAM) {
+      const Ref r = refs[id];
+      const ParamInfo &p = PARAM_INFO[r.param];
+      const float value = fromPos(p, constrain(v, 0, steps(p)));
+      uint8_t msg[7] = {MSG_PARAMS, (uint8_t)rowOf(r), r.param};
+      memcpy(msg + 3, &value, 4);
+      webTerminalMessage(msg, sizeof msg);
+      Batch b;
+      b.line(id, text(r.param, engine.getParam(rowOf(r), r.param)));
+      b.flush();
+      if (r.param == P_tempo || r.param == P_mode) sendStatus();
+    } else if (id == nChannel || id == homeChannel) {
+      cur = constrain(v, 0, CHANNELS - 1);
+      sendStatus();
+      Batch b;
+      for (int i = 1; i < nodes(); i++) if (refs[i].param != NO_PARAM && refs[i].ch == CUR && shown(i)) b.param(i);
+    } else if (id == nPlays) {
+      songMode = v != 0;
+      sendStatus();
+    } else if (id == nPattern) {
+      pattern = constrain(v, 0, Song::PATTERNS - 1);
+      toSynth({MSG_TRANSPORT, 2, pattern, 0, 0});
+      sendStatus();
+    }
+  } else if (jsonIs(json, "t", "a")) {
+    if (id == nPlay) {
+      if (playing) toSynth({MSG_TRANSPORT, 0, pattern, 0, 0});
+      else if (songMode) toSynth({MSG_TRANSPORT, 3, pattern, 0, 0, 0, 0});
+      else toSynth({MSG_TRANSPORT, 1, pattern, 0, 0});
+    } else if (id == nRecord) toSynth({MSG_RECORD, 0, (uint8_t)(rec & 1 ? 0 : 1)});
+  } else if (jsonIs(json, "t", "p")) {
+    const int i = jsonInt(json, "i", -1);
+    const String name = i < 0 ? String() : nth(id == nPatches ? patches : songs, i);
+    if (!name.length()) return;
+    if (id == nPatches) toSynth({MSG_PATCH_LOAD, (uint8_t)cur}, name);
+    else if (id == nSongs) toSynth({MSG_SONG_LOAD, 0}, name);
+  }
+}
+
+void pollLine(Line &w) {
+  int len;
+  for (int i = 0; i < 8 && w.poll(len); i++) {
+    if (w.buf[0] != CH_UI) continue;
+    w.buf[3 + len] = 0;   // over the CRC: the payload as a string
+    fromTerminal(w, (const char *)w.buf + 3);
+  }
+}
+
+}  // namespace
+
+// ---------- from the synth ----------
+
+void terminalFromSynth(const uint8_t *m, size_t len) {
+  if (!out || len < 1) return;
+  switch (m[0]) {
+    case MSG_STATE: {   // a channel's settings (a patch or a song was loaded)
+      if (len < 2) break;
+      Batch b;
+      for (int i = 1; i < nodes(); i++)
+        if (refs[i].param != NO_PARAM && shown(i) && rowOf(refs[i]) == m[1] && (PARAM_INFO[refs[i].param].scope != PS_GLOBAL || m[1] == 0)) b.param(i);
+      b.flush();
+      if (m[1] == cur) sendStatus();
+      break;
+    }
+    case MSG_PARAMS: {  // changed on a page or by a MIDI controller
+      bool status = false;
+      Batch b;
+      for (size_t o = 2; o + 5 <= len; o += 5) {
+        if (m[o] >= PARAM_COUNT) continue;
+        const bool global = PARAM_INFO[m[o]].scope == PS_GLOBAL;
+        for (int i = 1; i < nodes(); i++)
+          if (refs[i].param == m[o] && shown(i) && (global || rowOf(refs[i]) == m[1])) b.param(i);
+        status |= m[o] == P_tempo || (m[o] == P_mode && m[1] == cur);
+      }
+      b.flush();
+      if (status) sendStatus();
+      break;
+    }
+    case MSG_PATCH_LIST:
+      sendLists();
+      break;
+    case MSG_SONG_LIST:
+      sendLists();
+      sendStatus();
+      break;
+    case MSG_PLAYHEAD: {
+      if (len < 21) break;
+      const bool wasPlaying = playing, wasSong = songMode;
+      const uint8_t wasRec = rec, wasPattern = pattern;
+      playing = m[1];
+      rec = m[20];
+      if (playing) songMode = m[19];   // stopped, the choice made on the terminal stands
+      if (!m[19]) pattern = m[2];
+      if (wasPlaying != playing || wasSong != songMode || wasRec != rec || wasPattern != pattern) sendStatus();
+      break;
+    }
+  }
+}
+
+void terminalStart() {
+  Serial1.setRxBufferSize(2048);
+  Serial1.begin(WIRE_BAUD, SERIAL_8N1, PIN_TERM_RX, PIN_TERM_TX);
+  gpio_pullup_en((gpio_num_t)PIN_TERM_RX);   // quiet with no cable in
+  cable.s = &Serial1;
+  cable.send(CH_UI, (const uint8_t *)"{\"t\":\"reset\"}", 13);   // a terminal already there asks for the menus again
+  devServer.begin();
+  devServer.setNoDelay(true);
+}
+
+void terminalLoop() {
+  if (!devClient.connected()) {
+    if (dev.s) {   // the development link went away
+      devClient.stop();
+      dev = Line();
+      if (out == &dev) { out = nullptr; webTerminalOpen(false); }
+    }
+    WiFiClient c = devServer.accept();
+    if (c) {
+      devClient = c;
+      devClient.setNoDelay(true);
+      dev.s = &devClient;
+    }
+  }
+  pollLine(cable);
+  pollLine(dev);
+}
+
+String terminalStateText() {
+  const String counts = " (" + String(cable.frames + dev.frames) + " messages, " + String(cable.bad + dev.bad) + " damaged)";
+  if (out == &cable) return "Linked over the cable" + counts;
+  if (out == &dev) return "Linked over Wi-Fi, for development" + counts;
+  return "Not heard from" + counts;
+}

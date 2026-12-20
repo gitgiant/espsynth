@@ -17,6 +17,10 @@ void webFilesStart(WebServer &http);
 void webSendLists();                            // the patch and song lists, to every page
 void webSendSampleList();                       // the sample slots and imported tables, to every page
 
+// The e-ink terminal (terminal.cpp) is one more page, reached without a WebSocket.
+void webTerminalOpen(bool open);                // open: it gets what every page gets (terminalFromSynth)
+void webTerminalMessage(uint8_t *p, size_t len);   // a message from it, as a page would send (protocol.h)
+
 // MIDI mappings (midimap.h).
 bool webLearning();                             // a page is waiting to hear a control (MSG_MIDI_LEARN)
 // A control was heard: to the page learning (`learning`), or to every page so that the mapped

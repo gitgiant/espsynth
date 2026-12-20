@@ -465,4 +465,8 @@ Panel dashboard first, then the e-ink board hosts the web dashboard. Decided wit
 
 ### Done so far (2026-12-19)
 - Step 0, and the terminal side of steps 1 to 3 over the laptop link: `eink/` firmware (panel, keys, framed link, menus described by the host, screenshots) and `tools/eink_relay.py` standing in for the synth's side.
-- Next: confirm the keys with the user, presets on the board, then the synth's own link code (step 2) so the relay can go.
+- Step 2, the synth's side: `terminal.cpp` describes the menus itself and is one more page to `web.cpp` (the split into "a page" and "how it is reached", for the terminal; browsers over the wire are step 4). The relay only carries frames now (TCP port 82 to the terminal's USB serial). `tools/terminal_check.py` checks it with no terminal.
+- Found on the way: sending every value after each change held up the synth's main loop, so the synth sends only the open menu's values, and the terminal redraws only when a value it is told is new.
+- Not as planned: the terminal's own messages stay JSON (the terminal is generic); the synth's binary messages will ride other channels of the same frames in step 4. The parameter table is not sent: the synth turns it into menus itself.
+- Next: confirm the keys with the user; the cable (the terminal's header pins, its firmware listening there, the user wiring TX, RX and ground; then the relay goes); presets on the board.
+- Still open for the cable: the whole menu tree is about 20 KB, sent in one go when the terminal says hello; at 921600 baud that holds the synth's main loop for about a quarter of a second. If that is heard or felt, send it in pieces from the loop.
