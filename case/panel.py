@@ -30,7 +30,8 @@ DEBOSS = 0.6       # depth of the letters in the front face
 
 # NOMINAL sizes: from listings and datasheets, not from the parts on the desk. The test fits
 # are there to prove or correct them. Windows are the part plus the clearance given here.
-POT_HOLE = 7.4     # M7 bushing; the gauge strip decides
+POT_HOLE = 7.4     # the pots are WH148 (B10K, 6 mm knurled shaft, M7 bushing); the gauge strip decides
+                   # They have a locating tab beside the bushing: no slot for it yet (position not measured)
 POT_BODY = 17.0    # the can behind the panel
 POT_CAP = 20.0     # knob cap, for spacing only
 PARTS = {
