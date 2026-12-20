@@ -3,4 +3,5 @@
 // channel 16 (CC 20 for the first knob, 21 for the next...), so MIDI learn maps it like any other.
 void knobsStart();
 bool knobPresent(int i);   // knob i (from 0) was found plugged in
+int knobValue(int i);    // where knob i stands, 0..127 (what it last sent), or -1 if it is not there
 void knobsLoop();   // call from loop(); reads each knob about 100 times a second

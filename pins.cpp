@@ -37,7 +37,10 @@ static const Power POWER[] = {
   {"DAC", "FLT, DEMP, FMT", "-", "Pads H1L, H2L, H4L soldered to L"},
   {"Amp", "VIN", "3V3", ""}, {"Amp", "GND", "GND", ""},
   {"LED matrix", "VCC", "3V3", "Not 5V: at 5 V only the first block reads the clock"}, {"LED matrix", "GND", "GND", ""},
-  {"Knob 5", "red, yellow", "3V3, GND", "Jumper wires"},
+  {"Knob 1", "red, yellow", "3V3, GND", "Shared wires"}, {"Knob 2", "red, yellow", "3V3, GND", "Shared wires"},
+  {"Knob 3", "red, yellow", "3V3, GND", "Shared wires"}, {"Knob 4", "red, yellow", "3V3, GND", "Shared wires"},
+  {"Knob 5", "red, yellow", "3V3, GND", "Shared wires"},
+  {"Number displays", "VCC", "3V3", "Not 5V"}, {"Number displays", "GND", "GND", ""},
 };
 
 static void add(String &s, const char *key, const char *v) {
@@ -49,6 +52,7 @@ static void add(String &s, const char *key, const char *v) {
 static String partState(const String &part) {
   if (part == "Amp") return "Not wired";
   if (part == "LED matrix") return displayStateText();
+  if (part == "Number displays") return displaySegStateText();
   if (part.startsWith("Knob ")) return knobPresent(part.substring(5).toInt() - 1) ? "Found" : "Not found";
   return "";
 }
@@ -80,6 +84,9 @@ String pinsJson() {
     use(KNOB_PINS[k].wiper, part, "blue (wiper)", "");
     use(KNOB_PINS[k].low, part, "yellow (0 V)", "");
   }
+  use(PIN_SEG_CLK, "Number displays", "CLK (all five)", "");
+  static const char *const DIO[] = {"DIO 1", "DIO 2", "DIO 3", "DIO 4", "DIO 5"};
+  for (int k = 0; k < SEG_COUNT && k < 5; k++) use(PIN_SEG_DIO[k], "Number displays", DIO[k], "");
   use(19, "USB host", "D-", ""); use(20, "USB host", "D+", "");
   s += "],\"power\":[";
   for (size_t i = 0; i < sizeof POWER / sizeof *POWER; i++) {

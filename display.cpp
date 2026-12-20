@@ -1,7 +1,9 @@
 #include "display.h"
 #include "audio.h"
 #include "pins.h"
+#include "knobs.h"
 #include "src/display/max7219.h"
+#include "src/display/tm1637.h"
 #include "src/display/effects.h"
 #include <WiFi.h>
 #include <new>
@@ -157,10 +159,68 @@ private:
   bool lit = true;
 };
 
+// The five TM1637 number displays, one above each knob, showing where that knob stands.
+// Settings: the "Number displays" parameters. They share a clock wire, so one is written at a
+// time, a byte a tick (0.2 ms), and only when its digits change.
+class SegOutput : public Output {
+public:
+  void begin() override {
+    for (int i = 0; i < SEG_COUNT; i++) chip[i].begin(PIN_SEG_CLK, PIN_SEG_DIO[i]);
+  }
+
+  void tick(int64_t nowUs) override {
+    const uint32_t now = (uint32_t)(nowUs / 1000);
+    if (now - busyFrom >= 1000) { busyPct = busyUs * 100.0f / ((now - busyFrom) * 1000.0f); busyUs = 0; busyFrom = now; }
+    if (busy >= 0) {
+      if (!chip[busy].step(now)) busy = -1;
+      busyUs += esp_timer_get_time() - nowUs;
+      return;
+    }
+    if (now - lastLook >= 20) {   // what each should show, 50 times a second
+      lastLook = now;
+      const int mode = (int)param(P_dspSeg) % 3, level = (int)(param(P_dspSegLight) * 7 + 0.5f);
+      for (int i = 0; i < SEG_COUNT; i++) {
+        uint8_t seg[4] = {0, 0, 0, 0};
+        const int v = knobValue(i);
+        if (v < 0) seg[0] = seg[1] = seg[2] = seg[3] = Tm1637::DASH;   // no knob there
+        else {
+          int n = mode == 2 ? (v * 100 + 63) / 127 : v;
+          for (int p = 3; p >= 0; p--, n /= 10) { seg[p] = Tm1637::digit(n); if (n < 10) break; }
+        }
+        chip[i].set(seg, level, mode != 0);
+      }
+    }
+    for (int n = 0; n < SEG_COUNT; n++) {   // the next one with something to send, in turn
+      const int i = (next + n) % SEG_COUNT;
+      if (!chip[i].pending(now)) continue;
+      busy = i;
+      next = i + 1;
+      break;
+    }
+  }
+
+  String state() override {
+    int found = 0;
+    for (int i = 0; i < SEG_COUNT; i++) found += chip[i].found();
+    static const char *const SHOWS[] = {"off", "showing each knob, 0 to 127", "showing each knob in %"};
+    return String(found) + " of " + SEG_COUNT + " found, " + SHOWS[(int)param(P_dspSeg) % 3] + ", " + String(busyPct, 1) + "% of a core";
+  }
+  void scroll(const char *) override {}
+
+private:
+  Tm1637 chip[SEG_COUNT];
+  int busy = -1, next = 0;
+  uint32_t lastLook = 0, busyFrom = 0;
+  int64_t busyUs = 0;
+  float busyPct = 0;
+};
+
 static MatrixOutput matrix;
-static Output *const OUTPUTS[] = {&matrix};
+static SegOutput segs;
+static Output *const OUTPUTS[] = {&matrix, &segs};
 
 String displayStateText() { return matrix.state(); }
+String displaySegStateText() { return segs.state(); }
 
 static void displayTask(void *) {
   bool told = false;   // the address has been scrolled

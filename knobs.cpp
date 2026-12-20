@@ -1,7 +1,7 @@
-// Knobs: a potentiometer's 3-pin plug sits on three header pins in a row. The firmware holds one
-// outer leg at 3.3 V and the other at 0 V from GPIOs (a 10 k knob draws 0.33 mA) and reads the
-// wiper, so a knob needs no wire to 3V3 or GND. The wiper pin must be GPIO 1-10 (the analog
-// inputs that work with Wi-Fi on). Swap high and low here to reverse a knob's direction.
+// Knobs: potentiometers, outer legs to 3V3 and GND, the wiper to an analog input. The wiper pin
+// must be GPIO 1-10 (the analog inputs that work with Wi-Fi on). A knob's outer legs can instead
+// sit on two GPIOs (pins.h), which the firmware then holds at 3.3 V and 0 V (a 10 k knob draws
+// 0.33 mA): its plug can sit straight on the header. Swap the legs to reverse a knob's direction.
 #include <Arduino.h>
 #include <esp_timer.h>
 #include <driver/gpio.h>
@@ -74,3 +74,4 @@ void knobsLoop() {
 }
 
 bool knobPresent(int i) { return i >= 0 && i < COUNT && present[i]; }
+int knobValue(int i) { return knobPresent(i) ? rest[i] : -1; }

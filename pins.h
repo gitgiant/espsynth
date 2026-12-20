@@ -13,17 +13,24 @@ const int PIN_AMP_BCLK = 41, PIN_AMP_LRC = 40, PIN_AMP_DIN = 39;
 // ESP's 3.3 V clock cleanly (only the chip nearest DIN showed the right picture). GND to GND.
 const int PIN_MATRIX_DIN = 13, PIN_MATRIX_CS = 14, PIN_MATRIX_CLK = 21;
 
-// Knobs: red, blue (wiper), yellow, as the plug sits on the header. -1: a jumper wire to 3V3 / GND.
-// The wiper must be on GPIO 1-10 (the analog inputs that work with Wi-Fi on).
+// Knobs: red, blue (wiper), yellow. Red goes to 3V3 and yellow to GND on shared wires (-1 here);
+// a GPIO number there instead makes the firmware power that leg, for a plug sat straight on the
+// header. The wiper must be on GPIO 1-10 (the analog inputs that work with Wi-Fi on).
 struct KnobPins { int high, wiper, low; };
 const KnobPins KNOB_PINS[] = {
-  {1, 2, 42},     // knob 1
-  {8, 3, 46},     // knob 2 (GPIO 18 is left empty: the plug's tabs need room beside the DAC on 15-17)
-  {4, 5, 6},      // knob 3
-  {9, 10, 11},    // knob 4 (not fitted)
-  {-1, 7, -1},    // knob 5 (not fitted): on jumper wires, red -> 3V3, blue -> GPIO 7, yellow -> GND
+  {-1, 2, -1},    // knob 1
+  {-1, 3, -1},    // knob 2
+  {-1, 5, -1},    // knob 3
+  {-1, 10, -1},   // knob 4
+  {-1, 7, -1},    // knob 5
 };
 const int KNOB_COUNT = sizeof(KNOB_PINS) / sizeof(KNOB_PINS[0]);
+
+// Number displays: five TM1637 4-digit modules, one above each knob. VCC to 3V3 (not 5V), GND to
+// GND. They share one clock wire; each has its own data wire (display 1 first).
+const int PIN_SEG_CLK = 42;
+const int PIN_SEG_DIO[] = {11, 18, 47, 1, 4};
+const int SEG_COUNT = sizeof(PIN_SEG_DIO) / sizeof(PIN_SEG_DIO[0]);
 
 // The pin table as JSON for the Pins tab: every header pin, what is on it and its state now.
 String pinsJson();

@@ -11,3 +11,4 @@
 
 void displayStart();
 String displayStateText();   // for the Pins tab: what the LED matrix is doing
+String displaySegStateText();   // and the number displays
