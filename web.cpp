@@ -305,11 +305,15 @@ void webMidiAction(uint8_t action, uint8_t ch, uint8_t value) {
 // The number pad's settings (k0.h), to one page or to all.
 static void sendK0(int client) {
   const K0State &k = k0State();
-  uint8_t msg[4 + K0_SETTINGS + sizeof k.name] = {MSG_K0, k.present, k.firmware[0], k.firmware[1]};
+  uint8_t msg[4 + K0_SETTINGS + sizeof k.names] = {MSG_K0, k.present, k.firmware[0], k.firmware[1]};
   memcpy(msg + 4, k.v, K0_SETTINGS);
-  const size_t n = strlen(k.name);
-  memcpy(msg + 4 + K0_SETTINGS, k.name, n);
-  if (client < 0) toAll(msg, 4 + K0_SETTINGS + n); else toPage(client, msg, 4 + K0_SETTINGS + n);
+  size_t n = 4 + K0_SETTINGS;
+  for (int i = 0; i < K0_PROFILES; i++) {
+    if (i) msg[n++] = '\n';
+    memcpy(msg + n, k.names[i], strlen(k.names[i]));
+    n += strlen(k.names[i]);
+  }
+  if (client < 0) toAll(msg, n); else toPage(client, msg, n);
 }
 
 static void sendState(uint8_t client) {
@@ -514,6 +518,7 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
     case MSG_K0:
       if (len < 3 || !k0State().present) break;
       if (p[1] == K0_SAVE) { k0Save(); sendNotice(-1, "Number pad: profile " + String(k0State().v[K0_PROFILE] + 1) + " saved"); }
+      else if (p[1] == K0_PANIC) k0Panic();
       else k0Set(p[1], p[2]);
       break;
     case MSG_PL_MUTE:

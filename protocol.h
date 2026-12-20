@@ -65,9 +65,11 @@ enum : uint8_t {
                             //   the synth. It lasts until it says 0 or disconnects.
   // The number pad on the USB port (k0.h).
   MSG_K0           = 0x2A,  // page -> board: what (k0.h: 0 profile, 1 layout, 2 scale, 3 root, 4 octave + 1,
-                            //   5 MIDI channel, 6 keys, 7 chord; 8 save the profile), value.
-                            //   board -> page: plugged in (0/1), firmware major, minor, the eight settings, then
-                            //   the profile's name   (on connect and when anything changes)
+                            //   5 MIDI channel, 6 keys, 7 chord, 8 chord quality, 9 to 14 the chord modifiers
+                            //   7th, 9th, 11th, 13th, sub bass, bass note, 15 latch; 16 save the profile, 17 all
+                            //   notes off), value.
+                            //   board -> page: plugged in (0/1), firmware major, minor, the sixteen settings, then
+                            //   the eight profiles' names, separated by '\n'   (on connect and when anything changes)
 
   // board -> page
   MSG_HELLO        = 0x80,  // protocol version, parameter count, channel count   (sent on connect)

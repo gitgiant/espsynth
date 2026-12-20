@@ -169,13 +169,20 @@ def main():
     # is changed here: with a numpad plugged in they are what it says, with none they say so.
     pad = next((i for i, m in nodes.items() if m.get("n") == "Number pad" and m.get("p") == ready.get("menu")), None)
     kids = [m for m in nodes.values() if m.get("p") == pad]
-    check([m["n"] for m in kids] == ["Profile", "Layout", "Scale", "Root", "Octave", "MIDI channel", "Keys", "Chord", "Save profile"],
+    check([m["n"] for m in kids] == ["Profile", "Layout", "Scale", "Root", "Octave", "MIDI channel", "Keys", "Latch", "Chords", "All notes off", "Save profile"],
           f"Number pad: {', '.join(m['n'] for m in kids)}")
-    t.say(t="open", id=pad)
-    rows = {row[0]: row for m in t.read(1) if m["t"] == "vs" for row in m["s"]}
-    shown = [rows.get(m["id"]) for m in kids[:-1]]
-    check(all(r and r[2] and 0 <= r[1] <= m["max"] for r, m in zip(shown, kids)), "opening it brings the eight settings: " + ", ".join(str(r[2]) for r in shown if r))
-    absent = all(r and r[2] == "Not plugged in" for r in shown)
+    chords = next((m["id"] for m in kids if m["n"] == "Chords"), None)
+    in_chords = [m for m in nodes.values() if m.get("p") == chords]
+    check([m["n"] for m in in_chords] == ["Layout", "Chord", "Quality", "7th", "9th", "11th", "13th", "Sub bass", "Bass note"],
+          f"Chords: {', '.join(m['n'] for m in in_chords)}")
+    absent = True
+    for menu_id, its, name in ((pad, [m for m in kids if m["k"] == "v"], "Number pad"), (chords, in_chords, "Chords")):
+        t.say(t="open", id=menu_id)
+        rows = {row[0]: row for m in t.read(1) if m["t"] == "vs" for row in m["s"]}
+        shown = [rows.get(m["id"]) for m in its]
+        check(len(rows) == len(its) and all(r and r[2] and 0 <= r[1] <= m["max"] for r, m in zip(shown, its)),
+              f"opening {name} brings its {len(its)} settings, and no others: " + ", ".join(str(r[2]) for r in shown if r))
+        absent = absent and all(r and r[2] == "Not plugged in" for r in shown)
     print("      (" + ("no numpad is plugged in" if absent else "a numpad is plugged in") + ")")
 
     # The channel: the home page and "this channel's" values follow.

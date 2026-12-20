@@ -169,7 +169,10 @@ int nextId = 1;
 int openId = 0;
 int home, hSong, hChannel, hPlay, hTempo, homeChannel, menu, nChannel, nPlay, nRecord, nPlays, nPattern, nPatches, nSongs;
 int nPresets[PRESET_GROUP_COUNT];           // a list for each group of presets
-int nK0Menu, nK0[K0_SETTINGS], nK0Save;     // the number pad on the USB port (k0.h)
+// The number pad on the USB port (k0.h): its menu, and Chords inside it. A node for each setting
+// shown (the layout is in both menus).
+int nK0Menu, nK0Chords, nK0Save, nK0Panic, k0Nodes;
+struct { int id; uint8_t what; } nK0[K0_SETTINGS + 1];
 
 int cur = 0;                                // the channel the terminal is on
 bool playing = false, songMode = false;
@@ -300,7 +303,11 @@ void sendStatus() {
 void sendK0() {
   const K0State &k = k0State();
   Batch b;
-  for (int i = 0; i < K0_SETTINGS; i++) b.add(nK0[i], k.present ? k.v[i] - k0Min(i) : 0, k0Text(i, k.v[i]));
+  for (int i = 0; i < k0Nodes; i++)
+    if (shown(nK0[i].id)) b.add(nK0[i].id, k.present ? k.v[nK0[i].what] - k0Min(nK0[i].what) : 0, k0Text(nK0[i].what, k.v[nK0[i].what]));
+}
+void k0Node(int parent, uint8_t what) {
+  nK0[k0Nodes++] = {valueNode(parent, k0Label(what), k0Max(what) - k0Min(what)), what};
 }
 
 void sendTree() {
@@ -335,7 +342,12 @@ void sendTree() {
   // The displays' settings (ids starting "dsp") get their own menu, as on the page's Display tab.
   groupMenus(menuNode(menu, "Display"), 0, [](const ParamInfo &p) { return p.scope == PS_GLOBAL && !strncmp(p.name, "dsp", 3); });
   nK0Menu = menuNode(menu, "Number pad");
-  for (int i = 0; i < K0_SETTINGS; i++) nK0[i] = valueNode(nK0Menu, k0Label(i), k0Max(i) - k0Min(i));
+  k0Nodes = 0;
+  for (uint8_t what : {K0_PROFILE, K0_LAYOUT, K0_SCALE, K0_ROOT, K0_OCTAVE, K0_CHANNEL, K0_MODE, K0_LATCH}) k0Node(nK0Menu, what);
+  // The chord settings wait for the Chord layout, so the layout is the first thing in their menu.
+  nK0Chords = menuNode(nK0Menu, "Chords");
+  for (uint8_t what : {K0_LAYOUT, K0_CHORD, K0_QUALITY, K0_SEVENTH, K0_NINTH, K0_ELEVENTH, K0_THIRTEENTH, K0_SUB, K0_BASS}) k0Node(nK0Chords, what);
+  nK0Panic = otherNode(nK0Menu, 'a', "All notes off");
   nK0Save = otherNode(nK0Menu, 'a', "Save profile");
   groupMenus(menuNode(menu, "Global"), 0, [](const ParamInfo &p) { return p.scope == PS_GLOBAL && strcmp(p.group, "Transport") && strncmp(p.name, "dsp", 3); });
   // On the home page the dial turns the channel, its press plays and stops.
@@ -402,7 +414,7 @@ void fromTerminal(Line &from, const char *json) {
     Batch b;
     for (int i = 1; i < nodes(); i++) if (refs[i].param != NO_PARAM && shown(i)) b.param(i);
     b.flush();
-    if (id == nK0Menu) sendK0();
+    if (id == nK0Menu || id == nK0Chords) sendK0();
   } else if (jsonIs(json, "t", "v")) {
     const int v = jsonInt(json, "v", 0);
     if (id > 0 && id < nodes() && refs[id].param != NO_PARAM) {
@@ -421,12 +433,6 @@ void fromTerminal(Line &from, const char *json) {
       sendStatus();
       Batch b;
       for (int i = 1; i < nodes(); i++) if (refs[i].param != NO_PARAM && refs[i].ch == CUR && shown(i)) b.param(i);
-    } else if (id >= nK0[0] && id <= nK0[K0_SETTINGS - 1]) {
-      // The text now, from what was asked; the numpad's own word follows (MSG_K0).
-      const uint8_t what = id - nK0[0], value = constrain(v, 0, k0Max(what) - k0Min(what)) + k0Min(what);
-      toSynth({MSG_K0, what, value});
-      Batch b;
-      b.line(id, k0Text(what, value));
     } else if (id == nPlays) {
       songMode = v != 0;
       sendStatus();
@@ -434,6 +440,13 @@ void fromTerminal(Line &from, const char *json) {
       pattern = constrain(v, 0, Song::PATTERNS - 1);
       toSynth({MSG_TRANSPORT, 2, pattern, 0, 0});
       sendStatus();
+    } else for (int i = 0; i < k0Nodes; i++) {
+      if (nK0[i].id != id) continue;
+      // The text now, from what was asked; the numpad's own word follows (MSG_K0).
+      const uint8_t what = nK0[i].what, value = constrain(v, 0, k0Max(what) - k0Min(what)) + k0Min(what);
+      toSynth({MSG_K0, what, value});
+      Batch b;
+      b.line(id, k0Text(what, value));
     }
   } else if (jsonIs(json, "t", "a")) {
     if (id == nPlay) {
@@ -442,6 +455,7 @@ void fromTerminal(Line &from, const char *json) {
       else toSynth({MSG_TRANSPORT, 1, pattern, 0, 0});
     } else if (id == nRecord) toSynth({MSG_RECORD, 0, (uint8_t)(rec & 1 ? 0 : 1)});
     else if (id == nK0Save) toSynth({MSG_K0, K0_SAVE, 0});
+    else if (id == nK0Panic) toSynth({MSG_K0, K0_PANIC, 0});
   } else if (jsonIs(json, "t", "p")) {
     const int i = jsonInt(json, "i", -1);
     for (int g = 0; g < PRESET_GROUP_COUNT; g++) {
@@ -497,7 +511,7 @@ void terminalFromSynth(const uint8_t *m, size_t len) {
       break;
     }
     case MSG_K0:
-      if (shown(nK0[0])) sendK0();
+      sendK0();
       break;
     case MSG_PATCH_LIST:
       sendLists();
