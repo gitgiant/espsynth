@@ -61,25 +61,7 @@ def layout_a():
     spare = [(120.0, 10.0, 106.0, 30.0, "spare: pads / speaker")]
     return dict(key="A", title="Tall slab", size=(w, h), parts=p, spare=spare)
 
-def layout_b():
-    """Wide deck: number pad left, controls right, in two rows."""
-    w, h = 250.0, 188.0
-    p = [("matrix", 80.4, 158.0), ("oled", 206.5, 158.0), ("k0", 8.0 + 49.8, 8.0 + 58.3)]
-    for x in cols(3, 43.0, 179.0):
-        p += [("seg", x, 114.0), ("pot", x, 86.0)]
-    for x in cols(2, 43.0, 179.0):
-        p += [("seg", x, 56.0), ("pot", x, 28.0)]
-    return dict(key="B", title="Wide deck", size=(w, h), parts=p, spare=[])
-
-def layout_c():
-    """Deck only: the number pad stays loose in front, on its cable."""
-    w, h = 236.0, 124.0
-    p = [("matrix", 80.0, 94.0), ("oled", 192.0, 94.0)]
-    for x in cols(5, 44.0, w / 2):
-        p += [("seg", x, 54.0), ("pot", x, 22.0)]
-    return dict(key="C", title="Deck only", size=(w, h), parts=p, spare=[])
-
-LAYOUTS = [layout_a, layout_b, layout_c]
+LAYOUTS = [layout_a]   # chosen by the user on 2026-12-19 (a wide deck and a deck without the pad were dropped)
 
 # ---------------------------------------------------------------- 2D shapes
 def rect(w, h, cx=0.0, cy=0.0, r=0.0):
@@ -282,8 +264,6 @@ def draw_layout(lay, bad):
         n = count.get(k, 0)
         count[k] = n + 1
         o += draw_part(k, x, y, h, n)
-    if lay["key"] == "B":
-        o.append(t_(w - 12, h - 4, "ESP&#183;SYN", 4.2, INK, "end", 'font-weight="700"'))
     # the size, under the panel
     y = h + 6
     o.append(f'<line x1="0" y1="{y}" x2="{w}" y2="{y}" stroke="#aaa" stroke-width="0.3"/>')
