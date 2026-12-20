@@ -134,7 +134,10 @@ def main():
     ready = tree[-1] if tree else {}
     check(nodes.get(ready.get("home"), {}).get("k") == "p" and nodes.get(ready.get("menu"), {}).get("k") == "m", "home is a page and the menu a menu")
     top = [m["n"] for m in nodes.values() if m.get("p") == ready.get("menu")]
-    check(top == ["Channel", "Transport", "Presets", "Load patch", "Load song", "Sound", "Channel effects", "Mixer", "Global"], f"the menu: {', '.join(top)}")
+    check(top == ["Channel", "Transport", "Presets", "Load patch", "Load song", "Sound", "Channel effects", "Mixer", "Display", "Global"], f"the menu: {', '.join(top)}")
+    under = lambda name: [m["n"] for m in nodes.values() if nodes.get(m.get("p"), {}).get("n") == name and nodes[m["p"]].get("p") == ready.get("menu")]
+    check(under("Display") == ["LED matrix 32x8", "Number displays"] and not set(under("Display")) & set(under("Global")),
+          f"Display holds the displays' groups, Global does not ({', '.join(under('Display'))} / {', '.join(under('Global'))})")
     values = [m for m in nodes.values() if m["k"] == "v" and "x" in m]
     check(all(0 <= m["v"] <= m["max"] and m["x"] for m in values), f"{len(values)} values in range, each with its text")
     check(sum(m["t"] == "l" for m in tree) == 2 + len(read_presets()[0]), "the preset, patch and song lists came")

@@ -49,6 +49,10 @@ async def run(synth, port):
             try:
                 data = await asyncio.wait_for(reader.read(65536), 1)
             except asyncio.TimeoutError:
+                # A dead connection's keepalive also ends in a TimeoutError (the socket's own):
+                # without this the loop spun on it for ever and never joined the synth again.
+                if reader.exception() or reader.at_eof():
+                    break
                 continue
             except OSError:
                 break

@@ -323,7 +323,9 @@ void sendTree() {
     for (int i = 0; i < PARAM_COUNT; i++)
       if (PARAM_INFO[i].scope == PS_MIXER && !strcmp(PARAM_INFO[i].group, "Mixer")) paramNode(strip, i, ch);
   }
-  groupMenus(menuNode(menu, "Global"), 0, [](const ParamInfo &p) { return p.scope == PS_GLOBAL && strcmp(p.group, "Transport"); });
+  // The displays' settings (ids starting "dsp") get their own menu, as on the page's Display tab.
+  groupMenus(menuNode(menu, "Display"), 0, [](const ParamInfo &p) { return p.scope == PS_GLOBAL && !strncmp(p.name, "dsp", 3); });
+  groupMenus(menuNode(menu, "Global"), 0, [](const ParamInfo &p) { return p.scope == PS_GLOBAL && strcmp(p.group, "Transport") && strncmp(p.name, "dsp", 3); });
   // On the home page the dial turns the channel, its press plays and stops.
   homeChannel = node(home, ",\"k\":\"v\",\"max\":" + String(CHANNELS - 1));
   say("{\"t\":\"page\",\"id\":" + String(home) + ",\"dial\":" + String(homeChannel) + ",\"ok\":" + String(nPlay) + "}");
