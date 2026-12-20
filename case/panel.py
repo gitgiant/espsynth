@@ -4,8 +4,8 @@ same numbers.
 
     tools/out/cadvenv/bin/python case/panel.py          # writes case/out/
 
-Needs manifold3d, trimesh, numpy and matplotlib (for the letters):
-    python3 -m venv tools/out/cadvenv && tools/out/cadvenv/bin/pip install manifold3d trimesh numpy matplotlib
+Needs manifold3d, trimesh (with networkx and lxml for 3MF), numpy and matplotlib (for the letters):
+    python3 -m venv tools/out/cadvenv && tools/out/cadvenv/bin/pip install manifold3d trimesh networkx lxml numpy matplotlib
 
 Everything is in mm, seen from the FRONT (x right, y up). A part is printed front face down, so
 the solids are mirrored left-right on the way out: load the STL as it is, do not flip it.
@@ -121,9 +121,22 @@ def solid(outline, parts, labels=()):
         body -= lab.extrude(DEBOSS + 0.1).translate([0, 0, -0.1])
     return body.mirror([1, 0, 0])
 
-def save(body, name):
+def mesh_of(body):
     m = body.to_mesh()
-    mesh = trimesh.Trimesh(np.asarray(m.vert_properties)[:, :3], np.asarray(m.tri_verts), process=False)
+    return trimesh.Trimesh(np.asarray(m.vert_properties)[:, :3], np.asarray(m.tri_verts), process=False)
+
+def save_3mf(placed, name):
+    """One 3MF holding several parts: placed is a list of (name, body, x, y) on the bed."""
+    scene = trimesh.Scene()
+    for n, body, x, y in placed:
+        mesh = mesh_of(body)
+        mesh.apply_translation([x, y, 0])
+        scene.add_geometry(mesh, geom_name=n, node_name=n)
+    scene.export(OUT / f"{name}.3mf")
+    print(f"  {name}.3mf  {len(placed)} part(s)")
+
+def save(body, name):
+    mesh = mesh_of(body)
     assert mesh.is_watertight and body.genus() >= 0, name
     OUT.mkdir(exist_ok=True)
     mesh.export(OUT / f"{name}.stl")
@@ -298,24 +311,29 @@ def draw_tests(items):
 def main():
     OUT.mkdir(exist_ok=True)
     print("Test fits:")
-    items = []
+    items, plate = [], []
     body, shape, labels = gauge()
     save(body, "test_pot_gauge")
+    plate.append(("test_pot_gauge", body, 256 - 128, 236))
     items.append(("test_pot_gauge: pot holes, diameters in mm", shape, labels, 128, 236))
     spots = {"matrix": (128, 186), "k0": (64, 82), "oled": (188, 128), "strip": (188, 78), "seg": (160, 30)}
     for kind in ("matrix", "seg", "oled", "strip", "k0"):
         body, outline, parts, labels = coupon(kind, border=7.0 if kind == "k0" else 6.0)
         save(body, f"test_{kind}")
+        plate.append((f"test_{kind}", body, 256 - spots[kind][0], spots[kind][1]))
         shape = outline - union([cut_of(k, x, y) for k, x, y in parts])
         items.append((f"test_{kind}: {PARTS[kind]['name']}", shape, labels, *spots[kind]))
     (OUT / "testfit.svg").write_text(draw_tests(items))
+    save_3mf(plate, "testfit_plate")      # all six, placed on the 256 mm bed
     print("Panels (not for printing until the test fits are in):")
     for make in LAYOUTS:
         lay = make()
         bad = check(lay)
         for b in bad:
             print(f"  ! layout {lay['key']}: {b}")
-        save(panel(lay), f"panel_{lay['key']}")
+        body = panel(lay)
+        save(body, f"panel_{lay['key']}")
+        save_3mf([(f"panel_{lay['key']}", body, 246.0, 3.0)], f"panel_{lay['key']}")
         (OUT / f"layout_{lay['key']}.svg").write_text(draw_layout(lay, bad))
 
 if __name__ == "__main__":
