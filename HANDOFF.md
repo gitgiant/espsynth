@@ -1,6 +1,6 @@
 # ESP32 web synth (esp32synth): Handoff
 
-_Last updated 2026-12-19 (fake grey and Sweep on the matrix; number displays: Show Value, wiring on the user's breadboard)_
+_Last updated 2026-12-19 (e-ink terminal: the synth describes its own menus, cable pins on both boards; fake grey and Sweep on the matrix; number displays: Show Value, wiring on the user's breadboard)_
 
 A web-controlled synth on an ESP32-S3, on its way to an 8-channel groovebox (`PLAN.md`). This folder (`C:\Users\giant\Desktop\esp32\esp32synth`) is its own git repository on `main`, remote `origin` = GitHub `gitgiant/espsynth`; **always commit and push straight to main** (asked for on 2026-12-17). It was split out of `Desktop\esp32` on 2026-12-09 (that folder is now only the voice assistant; the synth's earlier history came along). `secrets.h` is ignored and must stay out.
 
