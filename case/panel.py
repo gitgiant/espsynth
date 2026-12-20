@@ -134,6 +134,9 @@ def layout_s():
     pot = math.ceil(k0_top + USB_ROOM + POT_BODY / 2)
     mat = pot + POT_BODY / 2 + 6.0 + PARTS["matrix"]["pcb"][1] / 2
     h = math.ceil(mat + PARTS["matrix"]["pcb"][1] / 2 + edge)
+    # The knobs then go halfway between the K0's window and the matrix's (the user, 2026-12-20: their
+    # wires run upwards). The panel keeps its size; the straight plug now has less room behind.
+    pot = (k0_top + mat - PARTS["matrix"]["win"][1] / 2) / 2
     p = [("matrix", w / 2, mat)] + [("pot", x, pot) for x in cols(5, 32.0, w / 2)]
     p += [("k0", w / 2, k0_top - PARTS["k0"]["win"][1] / 2)]
     return dict(key="S", title="Slim", size=(w, h), parts=p, spare=[])
