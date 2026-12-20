@@ -47,7 +47,7 @@ PARTS = {
     # TM1637 4-digit 0.36": the display body passes through; the board (42 x 24) stays behind.
     # Test fit: window good. The 90-degree header on the right lies flat on the panel's back; the user
     # bends the pins to point back, and HEADER is a shallow relief under the header's plastic strip.
-    "seg":    dict(win=(30.4, 14.4), lip=3.0, pcb=(42.0, 24.0), name="TM1637"),
+    "seg":    dict(win=(30.4, 14.4), lip=3.0, side_notch=14.0, pcb=(42.0, 24.0), name="TM1637"),
     # OLED and strip: test fit failed (OLED window too short, a black bar along its bottom not counted;
     # strip window a little short). Left off the prototype; to be measured and fitted later.
     # SSD1309 2.42" OLED: the glass stays behind the panel; the window shows the lit area.
@@ -328,8 +328,8 @@ def draw_layout(lay, bad):
             o.append(r_(x - kw / 2 - t, h - y - kh / 2 - t, kw + 2 * t, kh + 2 * t, "none", d["r"] + t, 'stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"'))
             o.append(r_(x - n / 2, h - y - kh / 2 - t - 0.6, n, t + 1.2, PLATE))
             o.append(t_(x, h - y - kh / 2 - t - 2.5, f"{n:g} mm notch: USB-C and switch", 3.0, "#555"))
-        if k == "matrix":                                # the gap in the lip for the header
-            d = PARTS["matrix"]
+        if PARTS.get(k, {}).get("side_notch"):          # the gap in the lip for the header
+            d = PARTS[k]
             o.append(r_(x + d["win"][0] / 2, h - y - d["side_notch"] / 2, WALL + 0.6, d["side_notch"], "#c9c9c3", 0.3, 'stroke="#77776f" stroke-width="0.3"'))
         if k == "seg":                                   # the header relief, sunk 1 mm in the back
             x0, x1, hh, _ = HEADER
