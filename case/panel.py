@@ -61,9 +61,11 @@ PARTS = {
     # The bed: the case top sits flush with the panel's front face, so its sloped underside (3 deg
     # typing angle, 13.27 mm at the front edge without keycaps: Keychron's figures) rests on BED_BARS
     # cross bars bridging the pocket, each at the depth the slope gives it. The wall grows to reach.
-    "k0":     dict(win=(99.6, 116.6), lip=10.0, wall=1.6, notch=70.0, pcb=(99.6, 116.6), r=3.0, name="K0 Max"),
+    "k0":     dict(win=(100.2, 117.2), lip=10.0, wall=1.6, notch=70.0, pcb=(100.2, 117.2), r=3.0, name="K0 Max"),
 }
-K0_FRONT, K0_ANGLE = 13.27, 3.0   # case height at its front (bottom) edge, typing angle
+K0_FRONT, K0_ANGLE = 11.27, 3.0   # bed depth at the K0's front (bottom) edge, typing angle. Keychron says
+# 13.27; the test print (2026-12-20) sat 2+ mm recessed at that, so the bars come up 2.0.
+# Window 99.6 x 116.6 was tight at the top (had to flex the wall): now +0.6 each way.
 BED_BARS, BAR_W, BAR_T, BAR_IN = 3, 5.0, 2.0, 7.0   # cross bars: count, width, thickness, inset from the ends
 
 def k0_depth(dy):
