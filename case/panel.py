@@ -576,7 +576,10 @@ def layout_ep():
     _, (_, _, _, ey1), _ = eink_place()
     mat = ey1 + EP["rail"] + WALL + PARTS["matrix"]["win"][1] / 2
     p = [("matrix", w / 2, mat)]
-    p += [("potv", col, y) for y in (88.0, 64.0, 40.0, 16.0)]  # on the grid, 24 apart; lugs sideways
+    _, (_, ey0, _, _), _ = eink_place()
+    top, n = ey0 - EP["rail"], 4                     # evenly over the column, bottom wall to the e-ink's rail
+    pitch = (top - t) / n
+    p += [("potv", col, t + pitch * (i + 0.5)) for i in reversed(range(n))]   # K1 on top; lugs sideways
     p += [("k0", *k0)]
     return dict(key="EP", title="EP-133 size", size=(w, h), parts=p, spare=[])
 
@@ -595,13 +598,15 @@ def eink_place():
 # (Desktop/3d_print/esp_synth_box/dac_version/dac_tub.scad, its numbers kept): the board lies upside
 # down on four supports, jack towards the floor, its end against a stop, held from behind by a key
 # that drops in (here from the open back) with lips over the board's edge. Here the floor is a shelf
-# parallel to the face, DAC_Z behind it, over the matrix board (which must end in front of it:
-# its depth is not measured), against the top wall; the jack's nose goes out through the top wall.
+# parallel to the face at the bottom right, behind the K0: it rests on the rim of the K0 pocket's
+# wall (z 20) and joins the bottom wall and that pocket wall, so it does not hang in the air (asked
+# for on 2026-12-20). The jack's nose goes out through the bottom wall.
 # Below, everything is in the tub's own coordinates: x along the board, y towards the jack's wall
-# (its inside face at y = iy), z up from the shelf's front face.
+# (its inside face at y = iy), z up from the shelf's front face; turned half round (about z) onto
+# the case, so the supports still meet the board's bare spots (a mirror would not).
 DAC = dict(board=(32.0, 17.0, 1.6), jack_h=5.0, jack_d=5.0, jack_from_end=5.2,
            fit=0.4, hole=5.4, plug_d=11.0, plug_deep=1.6, lift=2.0, fl=2.0, iy=14.1, ix=31.7,
-           z=17.0, right=166.0)            # shelf's front face from the face; the end stop's right edge, x
+           right=None)                     # the end stop's right edge, x: the K0 pocket wall's outside
 
 def dac_frame():
     d = DAC
@@ -616,8 +621,11 @@ def dac_frame():
     jx, jz = bx - d["jack_from_end"], fl + d["lift"] + d["jack_d"] / 2
     ky1 = by0 - 0.15
     ky0 = ky1 - 3.5
-    w, h = EP["size"]
-    off = (d["right"] - (bx1 + 2.0), h - BOX_WALL - iy, d["z"])     # tub coordinates to the case's
+    lay = [q for q in layout_ep()["parts"] if q[0] == "k0"][0]
+    k0_out = lay[1] + PARTS["k0"]["win"][0] / 2 + PARTS["k0"]["wall"]
+    rim = T + PARTS["k0"]["lip"]                    # the K0 pocket wall's back edge
+    right = d["right"] if d["right"] is not None else k0_out
+    off = (right - ix - 2.0, BOX_WALL + iy, rim)    # tub coordinates to the case's: case = off - (x, y), z + off
     return dict(bx1=bx1, bx=bx, by0=by0, by1=by1, pz=pz, pt=pt, jx=jx, jz=jz, ky0=ky0, ky1=ky1, off=off)
 
 def box3(x0, x1, y0, y1, z0, z1):
@@ -636,17 +644,16 @@ def dac_holder():
     body += box3(f["jx"] - 3, f["jx"] + 3, by0 + 5, f["by1"], fl - 0.1, fl + d["lift"] - 0.3)   # under the jack
     body += box3(f["bx1"], f["bx1"] + 2, y0, iy + 0.5, fl - 0.1, pt + 1.5)                     # end stop
     body += box3(-ix - 0.1, f["bx1"] + 2, y0, f["ky0"] - 0.15, fl - 0.1, pt + 1.5)             # backs the key
-    return body.translate(list(f["off"]))
+    return body.rotate([0, 0, 180]).translate(list(f["off"]))
 
 def dac_cuts():
-    """The jack's hole through the top wall and the recess round it for the plug's grip."""
+    """The jack's hole through the bottom wall and the recess round it for the plug's grip."""
     d, f = DAC, dac_frame()
-    h = EP["size"][1]
     ox, _, oz = f["off"]
-    x, z = f["jx"] + ox, f["jz"] + oz
-    hole = Manifold.cylinder(BOX_WALL + 2, d["hole"] / 2, d["hole"] / 2, 48).rotate([-90, 0, 0])
-    grip = Manifold.cylinder(d["plug_deep"] + 1, d["plug_d"] / 2, d["plug_d"] / 2, 64).rotate([-90, 0, 0])
-    return [hole.translate([x, h - BOX_WALL - 1, z]), grip.translate([x, h - d["plug_deep"], z])]
+    x, z = ox - f["jx"], f["jz"] + oz
+    hole = Manifold.cylinder(BOX_WALL + 2, d["hole"] / 2, d["hole"] / 2, 48).rotate([90, 0, 0])
+    grip = Manifold.cylinder(d["plug_deep"] + 1, d["plug_d"] / 2, d["plug_d"] / 2, 64).rotate([90, 0, 0])
+    return [hole.translate([x, BOX_WALL + 1, z]), grip.translate([x, d["plug_deep"], z])]
 
 def dac_key():
     """The key, as printed: lying on its back face. Its pillars reach the open back's edge, where a
@@ -740,16 +747,16 @@ def draw_ep(lay, bad):
     pw = EP["ports"][0]
     o.append(r_(w / 2 - pw / 2, -1.6, pw, 1.6, "#4466cc"))
     o.append(t_(w / 2, -3, "USB-C (top edge)", 3.0, "#4466cc"))
-    f = dac_frame()                                  # the DAC on its shelf behind the matrix
+    f = dac_frame()                                  # the DAC on its shelf behind the K0
     ox, oy, _ = f["off"]
-    x0, x1 = -DAC["ix"] - 2.0 + ox, f["bx1"] + 2.0 + ox
-    y0 = f["ky0"] - 2.15 + oy
-    o.append(r_(x0, BOX_WALL, x1 - x0, h - BOX_WALL - y0, "none", 0.5,
-                'stroke="#7a4fb8" stroke-width="0.4" stroke-dasharray="1.5 1"'))
-    o.append(t_((x0 + x1) / 2, h - y0 - 2, "PCM5102 behind", 2.8, "#7a4fb8"))
-    jx = f["jx"] + ox
-    o.append(f'<circle cx="{jx:.2f}" cy="-1.5" r="{DAC["plug_d"] / 2}" fill="none" stroke="#7a4fb8" stroke-width="0.5"/>')
-    o.append(t_(jx, -8.5, "headphones", 3.0, "#7a4fb8"))
+    x0, x1 = ox - (f["bx1"] + 2.0), ox + DAC["ix"] + 2.0
+    y1 = oy - (f["ky0"] - 2.15)                      # the shelf's top edge (turned)
+    o.append(r_(x0, h - y1, x1 - x0, y1 - BOX_WALL, "#f3eefb", 0.5,
+                'fill-opacity="0.85" stroke="#7a4fb8" stroke-width="0.4" stroke-dasharray="1.5 1"'))
+    o.append(t_((x0 + x1) / 2, h - y1 + 5, "PCM5102 behind", 2.8, "#7a4fb8"))
+    jx = ox - f["jx"]
+    o.append(f'<circle cx="{jx:.2f}" cy="{h + 1.5}" r="{DAC["plug_d"] / 2}" fill="none" stroke="#7a4fb8" stroke-width="0.5"/>')
+    o.append(t_(jx + 8, h + 3, "headphones", 3.0, "#7a4fb8", "start"))
     for gx in range(1, int(w // EP["grid"])):          # the 8 mm grid, faint
         o.append(f'<line x1="{gx * 8}" y1="0" x2="{gx * 8}" y2="{h}" stroke="#4466cc" stroke-opacity="0.12" stroke-width="0.25"/>')
     for gy in range(1, int(h // EP["grid"])):
