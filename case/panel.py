@@ -90,10 +90,14 @@ def k0_bars(cx, cy, turned=False):
 PARTS["k0"]["lip"] = math.ceil(k0_depth(PARTS["k0"]["win"][1] - BAR_IN) + BAR_T - T)
 # The K0 turned half round, its USB-C edge down (case_EP, 2026-12-21). From Keychron's own model
 # (K0-Max-US-Full-Model-20251031.stp, Keychron-Keyboards-Hardware-Design on GitHub): on its top edge
-# the USB-C is 8.5 left of the centre (seen from the front, the K0 upright), its middle 4.9 behind
-# the top face, its mouth 1.7 in from the edge; the mode switch 29.5 right of the centre.
+# the USB-C is 8.5 left of the centre (seen from the front, the K0 upright), its middle 5.2 behind
+# the top face (the bezel's top, flush with ours), its mouth 1.7 in from the edge; the mode switch
+# 29.5 right of the centre, its slider 1.2-8.3 behind the top face, 0.8 out past the edge.
 PARTS["k0t"] = dict(PARTS["k0"], notch=0.0, name="K0 Max, turned")
 K0_USB, K0_SWITCH = -8.5, 29.5     # x from the K0's centre, upright
+K0_SKIN = 1.2                      # the bottom wall in front of the turned K0, thinned to this
+K0_SLOTS = [(K0_USB, 13.0, 7.5, 2.0, 5.2),     # x, w, h, r, z centre: a USB-C plug's grip goes in
+            (K0_SWITCH, 16.0, 7.8, 1.5, 4.9)]  # the switch's slider, reached with a finger
 USB_ROOM = 30.0    # K0 top edge (USB-C in) to the pot bodies: room for the plug and cable
 HEADER = (16.6, 21.5, 13.0, 1.0)   # seg header relief: x from, x to (from the window centre), height, depth
 GAUGE = [6.2, 6.6, 7.0, 7.4, 7.8, 9.4, 9.8, 10.2, 12.2, 12.6]   # pot hole gauge, diameters
@@ -582,9 +586,9 @@ def layout_ep():
     k0w, k0h = PARTS["k0"]["win"]
     kt = PARTS["k0"]["wall"]
     k0_right = w - t - (EP["technic"][3] - t) - kt   # clear of the right wall's hole bosses
-    # turned half round, its USB-C edge flush with the box's bottom face, the port out of the bottom
-    # (2026-12-21): the bottom wall is open in front of it (ep_case)
-    k0 = (k0_right - k0w / 2, k0h / 2 - 0.3)          # the K0 sits 0.3 in from its window: flush
+    # turned half round, its USB-C edge down (2026-12-21), into the bottom wall: a skin is left in
+    # front of it, with slots for its USB-C and switch (ep_case)
+    k0 = (k0_right - k0w / 2, K0_SKIN + k0h / 2)
     # the matrix at the top of the strip, its lip against the top wall (moved up on 2026-12-21 from the
     # e-ink's top rail, for room to run wires from the e-ink's header)
     mat = h - t - WALL - PARTS["matrix"]["win"][1] / 2
@@ -854,12 +858,14 @@ def ep_case():
     body += esp_bay()
     for c in esp_cuts():
         body -= c
-    # the bottom wall open in front of the turned K0: its edge (and USB-C) is the box's bottom face
-    # there. The wall is left over the last 2 mm of its end (it is thickest there), so pulling the
-    # cable does not pull the K0 out; it still drops in from the front.
+    # the bottom wall in front of the turned K0 thinned to a skin (the plug must reach a port 1.7 in
+    # from the K0's edge), with a slot for its USB-C plug's grip and one for its switch
     kx, ky = [(x, y) for k, x, y in lay["parts"] if k == "k0t"][0]
     kw, kh = PARTS["k0t"]["win"]
-    body -= box3(kx - kw / 2, kx + kw / 2, -1.0, ky - kh / 2 + BOX_WALL + 1.0, -1.0, k0_depth(kh) - 2.0)
+    body -= box3(kx - kw / 2, kx + kw / 2, K0_SKIN, BOX_WALL + 0.01, -1.0, k0_depth(kh) + 0.5)
+    for dx, sw, sh, sr, sz in K0_SLOTS:
+        slot = rect(sw, sh, kx - dx, sz, sr).extrude(K0_SKIN + 2).rotate([90, 0, 0]).translate([0, K0_SKIN + 1, 0])
+        body -= slot
     return body.mirror([1, 0, 0]), lay
 
 def draw_ep(lay, bad):
@@ -888,10 +894,9 @@ def draw_ep(lay, bad):
         o.append(r_((x0 + x1) / 2 + u - 4.5, h - y0 - 1.5, 9.0, 1.5, "#4466cc"))
     o.append(t_((x0 + x1) / 2, h - y0 + 5, "USB-C x2 (K0, power)", 2.4, "#4466cc"))
     kx = [x for k, x, y in lay["parts"] if k == "k0t"][0]
-    o.append(r_(kx - K0_USB - 4.5, h, 9.0, 1.6, "#4466cc"))            # turned: the port is right of centre
-    o.append(t_(kx - K0_USB, h + 5.5, "numpad USB-C", 3.0, "#4466cc"))
-    o.append(r_(kx - K0_SWITCH - 6.0, h, 12.0, 1.0, "#9a9a94"))
-    o.append(t_(kx - K0_SWITCH, h + 5.5, "switch", 3.0, "#777"))
+    for (dx, sw, _, _, _), name in zip(K0_SLOTS, ("numpad USB-C", "switch")):   # turned: x flips
+        o.append(r_(kx - dx - sw / 2, h, sw, 1.6, "#4466cc"))
+        o.append(t_(kx - dx, h + 5.5, name, 3.0, "#4466cc"))
     px, pw = EP["power"][:2]
     o.append(r_(px - pw / 2, h, pw, 1.6, "#4466cc"))
     o.append(t_(px, h + 5.5, "USB power in", 3.0, "#4466cc"))
