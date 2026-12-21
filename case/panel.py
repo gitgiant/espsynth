@@ -571,9 +571,9 @@ def layout_ep():
     k0_right = w - t - (EP["technic"][3] - t) - kt   # clear of the right wall's hole bosses
     k0 = (k0_right - k0w / 2, t + kt + k0h / 2)
     col = 36.0                                       # the column's centre: a grid cell's centre
-    # the matrix on the strip's lower edge, its lip on the e-ink's top rail: the DAC goes above it
-    _, (_, _, _, ey1), _ = eink_place()
-    mat = ey1 + EP["rail"] + WALL + PARTS["matrix"]["win"][1] / 2
+    # the matrix at the top of the strip, its lip against the top wall (moved up on 2026-12-21 from the
+    # e-ink's top rail, for room to run wires from the e-ink's header)
+    mat = h - t - WALL - PARTS["matrix"]["win"][1] / 2
     p = [("matrix", w / 2, mat)]
     _, (_, ey0, _, _), _ = eink_place()
     # evenly over the column, from the ESP32 bay's far end (it took the bottom two) to the e-ink's rail
