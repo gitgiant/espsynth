@@ -5,7 +5,8 @@
 #include <Arduino.h>
 
 // A setting's value is as the numpad counts it: profile 0..7, layout, scale, root 0..11, octave
-// + 1 (0 is octave -1), channel 1..16, keys 0 controller / 1 number pad, the chord layout's chord.
+// + 1 (0 is octave -1), channel 1..16, keys 0 controller / 1 number pad / 2 host mode (Control mode,
+// control.h; firmware 0.9 on), the chord layout's chord.
 // Then the chord modifiers, which shape what the chord layout's pads play and are not part of a
 // profile (a profile change or a power loss takes them off): quality (0 the scale's own, major,
 // minor, sus4, sus2, diminished) and six that are off or on. Then latch, off or on.
@@ -35,3 +36,13 @@ const char *k0Label(uint8_t what);
 int k0Min(uint8_t what);
 int k0Max(uint8_t what);
 String k0Text(uint8_t what, int value);
+
+// Host mode (Control mode, control.h): the numpad sends its keys and knob to controlKey and
+// controlKnob, and shows the colours given here. Keys are the numpad's slots: 0 the knob press,
+// 1 Esc, 2 Del, 3 Tab, 4 Backspace, 5 M1, 6 Num, 7 /, 8 *, 9 -, 10 M2, 11-13 the pads 7-9, 14 +, 15 M3,
+// 16-18 the pads 4-6, 19 M4, 20-22 the pads 1-3, 23 Fn, 24 0, 25 ., 26 Enter.
+const int K0_KEYS = 27;
+bool k0Hosting();
+// A key's colour (0..127 each), solid, blinking (effect 1) or pulsing (2), one blink or pulse every
+// rate * 20 ms. False when it cannot go out now: send it again later.
+bool k0Light(uint8_t key, uint8_t r, uint8_t g, uint8_t b, uint8_t effect = 0, uint8_t rate = 0);

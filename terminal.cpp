@@ -3,6 +3,8 @@
 #include <driver/gpio.h>
 #include "audio.h"
 #include "card.h"
+#include "control.h"
+#include "favs.h"
 #include "k0.h"
 #include "pins.h"
 #include "presets_gen.h"
@@ -184,10 +186,29 @@ uint32_t cardNoteAt = 0;
 int nK0Menu, nK0Chords, nK0Save, nK0Panic, k0Nodes;
 struct { int id; uint8_t what; } nK0[K0_SETTINGS + 1];
 
+// Favourites (favs.h): a grid of nine cells laid out as the number pad's pads, the top row first.
+// Each cell is the parameter in that place on the terminal's channel (refs), so values come and go
+// as any parameter's do.
+int nFavs, nFav[FAVS];
+uint32_t favsShown = 0;                     // what the cells were last set for (favsKey)
+int atId = -1;                              // the node under the menu's cursor ("at")
+bool editing = false;                       // a menu's value is being turned ("edit")
+int placeOf(int cell) { return (2 - cell / 3) * 3 + cell % 3; }   // cell 0 is pad 7
+int cellOf(int place) { return (2 - place / 3) * 3 + place % 3; }
+
 int cur = 0;                                // the channel the terminal is on
 bool playing = false, songMode = false;
 uint8_t rec = 0, pattern = 0;               // rec: as in MSG_PLAYHEAD
 String patches, songs;                      // names, a line each
+// Preset - / + in Control mode: the sound from before the browsing, for Esc to put back.
+struct Browse {
+  bool on = false;
+  int at = -1, ch = 0;
+  float *values = nullptr;   // PARAM_COUNT, the patch's own (storeInPatch)
+  uint8_t kit[2 + Engine::KIT_PADS * 5];
+  String favs;
+} browse;
+String browseName;                          // what the browsing loaded, for the grid's title
 
 // The channel a node's value is read from.
 int rowOf(const Ref &r) { return PARAM_INFO[r.param].scope == PS_GLOBAL ? 0 : r.ch == CUR ? cur : r.ch; }
@@ -402,6 +423,9 @@ void sendStatus() {
     b.add(nPlays, songMode, songMode ? "The song" : "The pattern");
     b.add(nPattern, pattern, String(pattern + 1));
   }
+  // The grid's title: the channel's sound and whether it plays (the tempo is in the bar).
+  say("{\"t\":\"v\",\"id\":" + String(nFavs) + ",\"n\":" +
+      quoted(text(P_mode, engine.getParam(cur, P_mode)) + (browseName.length() ? ": " + browseName : String()) + "   " + state) + "}");
   sendBar();
 }
 
@@ -416,6 +440,31 @@ void k0Node(int parent, uint8_t what) {
   nK0[k0Nodes++] = {valueNode(parent, k0Label(what), k0Max(what) - k0Min(what)), what};
 }
 
+// ---------- favourites ----------
+
+String favName(int param) {
+  const ParamInfo &p = PARAM_INFO[param];
+  for (int i = 0; i < PARAM_COUNT; i++)   // a label others share ("Attack") says its group
+    if (i != param && !strcmp(PARAM_INFO[i].label, p.label)) return String(p.group) + ": " + p.label;
+  return p.label;
+}
+
+uint32_t favsKey() { return favChanges() * 131 + cur * 17 + (uint32_t)engine.getParam(cur, P_mode) + 1; }
+
+// The cells for the terminal's channel: each one's parameter, name, range, value and text.
+void sendFavCells() {
+  favsShown = favsKey();
+  for (int cell = 0; cell < FAVS && nFav[cell] < MAX_NODES; cell++) {
+    const int param = favParam(cur, placeOf(cell)), id = nFav[cell];
+    if (param < 0) continue;
+    refs[id] = {(uint8_t)param, CUR};
+    const ParamInfo &p = PARAM_INFO[param];
+    const float v = engine.getParam(rowOf(refs[id]), param);
+    say("{\"t\":\"v\",\"id\":" + String(id) + ",\"n\":" + quoted(String(cell < 3 ? 7 + cell : cell < 6 ? cell + 1 : cell - 5) + "  " + favName(param)) +
+        ",\"max\":" + String(steps(p)) + ",\"v\":" + String(toPos(p, v)) + ",\"x\":" + quoted(text(param, v)) + "}");
+  }
+}
+
 void sendTree() {
   nextId = 1;
   say("{\"t\":\"reset\"}");
@@ -427,6 +476,9 @@ void sendTree() {
   textNode(16, 256, 0, "Dial: channel      Press: play / stop      Menu: all settings");
   menu = node(0, ",\"k\":\"m\",\"n\":\"Menu\"");
   nChannel = valueNode(menu, "Channel", CHANNELS - 1);
+  nFavs = node(menu, ",\"k\":\"g\",\"n\":\"Favourites\",\"cols\":3");
+  for (int cell = 0; cell < FAVS; cell++) nFav[cell] = valueNode(nFavs, "", 1);
+  favsShown = 0;
   const int transport = menuNode(menu, "Transport");
   nPlay = otherNode(transport, 'a', "Play / Stop");
   nRecord = otherNode(transport, 'a', "Record");
@@ -477,7 +529,9 @@ void sendTree() {
   cardShown = "";
   sendCardList("Reading the card...");
   sendStatus();
+  sendFavCells();
   say("{\"t\":\"ready\",\"home\":" + String(home) + ",\"menu\":" + String(menu) + "}");
+  if (controlActive()) { say("{\"t\":\"go\",\"id\":" + String(nFavs) + "}"); openId = nFavs; }
 }
 
 int nodes() { return min(nextId, MAX_NODES); }
@@ -511,7 +565,22 @@ void loadPreset(const PresetInfo &preset) {
   }
   webTerminalMessage(msg, n);
   free(msg);
+  favClear(cur);   // a preset brings no favourites: the engine's
   sendStatus();
+}
+
+void setChannel(int ch) {
+  cur = constrain(ch, 0, CHANNELS - 1);
+  sendStatus();
+  sendFavCells();
+  Batch b;
+  for (int i = 1; i < nodes(); i++) if (refs[i].param != NO_PARAM && refs[i].ch == CUR && shown(i)) b.param(i);
+}
+
+void playStop() {
+  if (engine.playing()) toSynth({MSG_TRANSPORT, 0, pattern, 0, 0});
+  else if (songMode) toSynth({MSG_TRANSPORT, 3, pattern, 0, 0, 0, 0});
+  else toSynth({MSG_TRANSPORT, 1, pattern, 0, 0});
 }
 
 void fromTerminal(Line &from, const char *json) {
@@ -526,8 +595,18 @@ void fromTerminal(Line &from, const char *json) {
   // make it ask again.
   if (out != &from) { from.send(CH_UI, (const uint8_t *)"{\"t\":\"reset\"}", 13); return; }
   const int id = jsonInt(json, "id", -1);
-  if (jsonIs(json, "t", "open")) {
+  if (jsonIs(json, "t", "at")) {
+    atId = id;
+  } else if (jsonIs(json, "t", "edit")) {
+    editing = jsonInt(json, "on", 0) != 0;
+  } else if (jsonIs(json, "t", "open")) {
+    if (id == home && controlActive()) {   // in Control mode the grid stands in for the home page
+      say("{\"t\":\"go\",\"id\":" + String(nFavs) + "}");
+      return;
+    }
     openId = id;
+    atId = -1;
+    editing = false;
     Batch b;
     for (int i = 1; i < nodes(); i++) if (refs[i].param != NO_PARAM && shown(i)) b.param(i);
     b.flush();
@@ -547,10 +626,10 @@ void fromTerminal(Line &from, const char *json) {
       b.flush();
       if (r.param == P_tempo || r.param == P_mode) sendStatus();
     } else if (id == nChannel || id == homeChannel) {
-      cur = constrain(v, 0, CHANNELS - 1);
-      sendStatus();
-      Batch b;
-      for (int i = 1; i < nodes(); i++) if (refs[i].param != NO_PARAM && refs[i].ch == CUR && shown(i)) b.param(i);
+      setChannel(v);
+      controlChannelPicked(cur);
+    } else if (id == nFavs) {
+      controlFavPicked(placeOf(constrain(v, 0, FAVS - 1)));
     } else if (id == nPlays) {
       songMode = v != 0;
       sendStatus();
@@ -567,11 +646,8 @@ void fromTerminal(Line &from, const char *json) {
       b.line(id, k0Text(what, value));
     }
   } else if (jsonIs(json, "t", "a")) {
-    if (id == nPlay) {
-      if (playing) toSynth({MSG_TRANSPORT, 0, pattern, 0, 0});
-      else if (songMode) toSynth({MSG_TRANSPORT, 3, pattern, 0, 0, 0, 0});
-      else toSynth({MSG_TRANSPORT, 1, pattern, 0, 0});
-    } else if (id == nRecord) toSynth({MSG_RECORD, 0, (uint8_t)(rec & 1 ? 0 : 1)});
+    if (id == nPlay) playStop();
+    else if (id == nRecord) toSynth({MSG_RECORD, 0, (uint8_t)(rec & 1 ? 0 : 1)});
     else if (id == nK0Save) toSynth({MSG_K0, K0_SAVE, 0});
     else if (id == nK0Panic) toSynth({MSG_K0, K0_PANIC, 0});
   } else if (jsonIs(json, "t", "p")) {
@@ -683,6 +759,7 @@ void terminalLoop() {
   }
   pollLine(cable);
   pollLine(dev);
+  if (out && favsShown != favsKey()) sendFavCells();
   cardLoop();
   if (cardNote.length() && !cardBusy() && millis() - cardNoteAt > 6000) {
     cardNote = "";
@@ -710,4 +787,138 @@ String terminalStateText() {
   if (out == &cable) return "Linked over the cable" + counts;
   if (out == &dev) return "Linked over Wi-Fi, for development" + counts;
   return "Not heard from" + counts;
+}
+
+// ---------- Control mode (control.h) ----------
+
+int terminalChannel() { return cur; }
+void terminalSetChannel(int ch) { if (ch != cur) setChannel(ch); }
+
+void terminalShowFavs(bool on) {
+  const int to = on ? nFavs : home;
+  openId = to;
+  say("{\"t\":\"go\",\"id\":" + String(to) + "}");
+}
+
+void terminalSelectFav(int place) {
+  if (place >= 0 && place < FAVS) say("{\"t\":\"v\",\"id\":" + String(nFavs) + ",\"v\":" + String(cellOf(place)) + "}");
+}
+
+void terminalMenu() { openId = menu; say("{\"t\":\"go\",\"id\":" + String(menu) + "}"); }
+bool terminalInMenu() { return out && openId != home && openId != nFavs; }
+bool terminalLinked() { return out != nullptr; }
+void terminalKey(const char *key) { say(String("{\"t\":\"key\",\"k\":\"") + key + "\"}"); }
+
+int terminalCursorParam() {
+  if (!terminalInMenu() || atId <= 0 || atId >= nodes() || parents[atId] != openId) return -1;
+  return refs[atId].param == NO_PARAM ? -1 : refs[atId].param;
+}
+
+void terminalNote(const String &text) { note(text); }
+
+float terminalFraction(int param) {
+  if (param < 0 || param >= PARAM_COUNT) return 0;
+  const ParamInfo &p = PARAM_INFO[param];
+  const int row = p.scope == PS_GLOBAL ? 0 : cur;
+  return steps(p) ? (float)toPos(p, engine.getParam(row, param)) / steps(p) : 0;
+}
+
+bool terminalEditing() { return terminalInMenu() && editing; }
+int terminalSteps(int param) { return param >= 0 && param < PARAM_COUNT ? steps(PARAM_INFO[param]) : 0; }
+
+void terminalReset(int param) {
+  if (param < 0 || param >= PARAM_COUNT) return;
+  const ParamInfo &p = PARAM_INFO[param];
+  terminalNudge(param, toPos(p, p.def) - toPos(p, engine.getParam(p.scope == PS_GLOBAL ? 0 : cur, param)));
+}
+
+void terminalNudge(int param, int clicks) {
+  if (param < 0 || param >= PARAM_COUNT || !clicks) return;
+  const ParamInfo &p = PARAM_INFO[param];
+  const int row = p.scope == PS_GLOBAL ? 0 : cur;
+  const int was = toPos(p, engine.getParam(row, param)), pos = constrain(was + clicks, 0, steps(p));
+  if (pos == was) return;
+  const float value = fromPos(p, pos);
+  uint8_t msg[7] = {MSG_PARAMS, (uint8_t)row, (uint8_t)param};
+  memcpy(msg + 3, &value, 4);
+  webTerminalMessage(msg, sizeof msg);   // the pages follow; the terminal is the sender, so:
+  Batch b;
+  for (int i = 1; i < nodes(); i++) if (refs[i].param == param && shown(i) && rowOf(refs[i]) == row) b.param(i);
+  b.flush();
+  if (param == P_tempo || param == P_mode) sendStatus();
+}
+
+void terminalPlayStop() { playStop(); }
+void terminalRecord() { toSynth({MSG_RECORD, 0, (uint8_t)(webRecFlags() & 1 ? 0 : 1)}); }
+void terminalSongMode() { songMode = !songMode; sendStatus(); note(songMode ? "Play: the song" : "Play: the pattern"); }
+bool terminalSongModeOn() { return songMode; }
+bool terminalRecordOn() { return webRecFlags() & 1; }
+
+void terminalPreset(int by) {
+  if (!browse.on) {
+    if (!browse.values) browse.values = (float *)ps_malloc(PARAM_COUNT * sizeof(float));
+    if (!browse.values) return;
+    browse.ch = cur;
+    for (int id = 0; id < PARAM_COUNT; id++) browse.values[id] = engine.getParam(cur, id);
+    browse.kit[0] = MSG_KIT;
+    browse.kit[1] = cur;
+    for (int pad = 0; pad < Engine::KIT_PADS; pad++) {
+      const Engine::KitPad k = engine.kitPad(cur, pad);
+      const uint8_t b[5] = {k.slot, (uint8_t)k.tune, k.level, k.decay, k.choke};
+      memcpy(browse.kit + 2 + pad * 5, b, 5);
+    }
+    browse.favs = favLine(cur);
+    patches = storeListPatches();
+    browse.on = true;
+  }
+  int saved = 0;
+  for (int i = 0; nth(patches, i).length(); i++) saved++;
+  const int total = PRESET_COUNT + saved;
+  browse.at = browse.at < 0 ? (by > 0 ? 0 : total - 1) : (browse.at + by + total) % total;
+  if (browse.at < PRESET_COUNT) {
+    loadPreset(PRESETS[browse.at]);
+    browseName = PRESETS[browse.at].name;
+  } else {
+    browseName = nth(patches, browse.at - PRESET_COUNT);
+    toSynth({MSG_PATCH_LOAD, (uint8_t)cur}, browseName);
+  }
+  note(String(browse.at + 1) + "/" + String(total) + "  " + browseName + "   (Esc: back)");
+  sendStatus();
+}
+
+bool terminalPresetUndo() {
+  if (!browse.on) return false;
+  browse.on = false;
+  browse.at = -1;
+  browseName = "";
+  uint8_t *msg = (uint8_t *)ps_malloc(2 + 5 * PARAM_COUNT);
+  if (msg) {
+    size_t n = 0;
+    msg[n++] = MSG_PARAMS;
+    msg[n++] = browse.ch;
+    for (int id = 0; id < PARAM_COUNT; id++) {
+      if (!storeInPatch(id)) continue;
+      msg[n++] = id;
+      memcpy(msg + n, &browse.values[id], 4);
+      n += 4;
+    }
+    webTerminalMessage(msg, n);
+    free(msg);
+  }
+  webTerminalMessage(browse.kit, sizeof browse.kit);
+  favClear(browse.ch);
+  favFromLine(browse.ch, browse.favs);
+  note("The sound from before is back");
+  sendStatus();
+  return true;
+}
+
+bool terminalBrowsing() { return browse.on; }
+
+void terminalBrowseEnd() {
+  if (!browse.on) return;
+  browse.on = false;
+  browse.at = -1;
+  browseName = "";
+  sendStatus();
 }

@@ -206,6 +206,8 @@ bool usbMidiHostSend(const uint8_t *message, size_t len) {
   return true;
 }
 
+size_t usbMidiHostSendRoom() { return toSend ? uxQueueSpacesAvailable(toSend) : 0; }
+
 bool usbMidiHostRealtime(uint8_t byte) {
   SysexOut m;
   if (!ready || !client || byte < 0xF8) return false;

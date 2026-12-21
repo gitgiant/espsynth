@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 
-const uint8_t PROTOCOL_VERSION = 15;
+const uint8_t PROTOCOL_VERSION = 16;
 
 enum : uint8_t {
   // page -> board
@@ -78,6 +78,10 @@ enum : uint8_t {
   // longer), choke group (0 none, 1..4).
   MSG_KIT          = 0x2B,  // channel, then the 16 pads: replaces the channel's kit. Both ways: on connect
                             //   (every channel), after a patch or song load, and passed on to the other pages
+  MSG_FAVS         = 0x2C,  // Favourites (favs.h). page -> board: channel, place (0..8, 255 every place),
+                            //   parameter id (255: back to the default). board -> page: channel, the nine
+                            //   parameters shown, nine flags (1 set by the user). On connect (every channel)
+                            //   and to every page whenever a channel's change (its engine's Mode too)
 
   // board -> page
   MSG_HELLO        = 0x80,  // protocol version, parameter count, channel count   (sent on connect)

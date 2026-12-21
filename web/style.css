@@ -206,3 +206,17 @@ fieldset.kit { grid-column:1 / -1; }
 #pinPart td, #pinTable td, #pinTable th { padding:3px 8px; text-align:left; }
 #pinTable { border-collapse:collapse; font-size:13px; } #pinTable tr { border-top:1px solid var(--line); }
 #pinTable tr.reserved, #pinTable tr.free { color:var(--dim); }
+#favRow { align-items:flex-start; }
+#favRow > .label { width:auto; margin-right:10px; padding-top:4px; }
+#favBox { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:0 16px; flex:1; max-width:900px; }
+#favBox label { grid-template-columns:110px 1fr 60px; }
+#favBox label span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--dim); }
+#favBox label span.set { color:inherit; }
+.favPick { display:flex; gap:8px; align-items:center; margin:6px 0; }
+@media (max-width: 700px) {
+  #favRow { flex-wrap:wrap; }
+  #favRow > .label { width:100%; }
+  #favBox { gap:0 10px; }
+  #favBox label { grid-template-columns:minmax(0, 1fr) auto; gap:0 4px; }
+  #favBox label input { grid-column:1 / 3; grid-row:2; }
+}

@@ -5,6 +5,8 @@
 #include <WebSocketsServer.h>
 #include <Update.h>
 #include "audio.h"
+#include "control.h"
+#include "favs.h"
 #include "k0.h"
 #include "protocol.h"
 #include "page_gz.h"   // made by tools/build.py from web/
@@ -333,6 +335,26 @@ static void sendKit(int client, int ch, int except = -1) {
   if (client >= 0) toPage(client, msg, sizeof(msg)); else sendToOthers(msg, sizeof(msg), except);
 }
 
+// A channel's favourites (favs.h), to one page or (client < 0) to all.
+static void sendFavs(int client, int ch) {
+  uint8_t msg[FAV_MESSAGE];
+  favMessage(ch, msg);
+  if (client < 0) toAll(msg, sizeof msg); else toPage(client, msg, sizeof msg);
+}
+
+// Every page hears of a change of favourites, wherever it came from: a page, the number pad, a
+// patch or song load, or a channel's engine changed (its defaults are the engine's).
+static void followFavs() {
+  static uint32_t seen = 0;
+  static int8_t modes[CHANNELS];
+  const bool all = favChanges() != seen;
+  seen = favChanges();
+  for (int ch = 0; ch < CHANNELS; ch++) {
+    const int8_t mode = (int8_t)engine.getParam(ch, P_mode);
+    if (all || mode != modes[ch]) { modes[ch] = mode; sendFavs(-1, ch); }
+  }
+}
+
 // The time signature changed (the Beats or Beat parameter): the bar is that long from now on,
 // every pattern keeps its number of bars, and every page is told the lengths.
 static void followSignature() {
@@ -358,6 +380,7 @@ static void sendState(uint8_t client) {
   sendMidiMap(client);
   sendK0(client);
   for (int ch = 0; ch < CHANNELS; ch++) sendKit(client, ch);
+  for (int ch = 0; ch < CHANNELS; ch++) sendFavs(client, ch);
 }
 
 // A playlist edit: applied whole, then passed on. If the board refuses it (too many clips), every
@@ -508,6 +531,12 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
         sendKit(-1, ch, client);              // as the engine took it
       }
       break;
+    case MSG_FAVS:   // every page hears of it in followFavs
+      if (len >= 4 && ch < CHANNELS) {
+        if (p[2] == 255) favClear(ch);
+        else favSet(ch, p[2], p[3] == 255 ? -1 : p[3]);
+      }
+      break;
     case MSG_SEQ_LENGTH:
       if (len >= 3 && p[1] < Song::PATTERNS && engine.song.setLength(p[1], p[2])) sendToOthers(p, 3, client);
       break;
@@ -602,7 +631,8 @@ void webTerminalOpen(bool open) {
   if (terminalOpen && !open) releaseClient(TERMINAL);
   terminalOpen = open;
 }
-void webTerminalMessage(uint8_t *p, size_t len) { if (terminalOpen) onWs(TERMINAL, WStype_BIN, p, len); }
+// Also with no terminal linked: Control mode (control.h) works the synth through it.
+void webTerminalMessage(uint8_t *p, size_t len) { onWs(TERMINAL, WStype_BIN, p, len); }
 
 static uint8_t recFlags();
 static void sendMeter() {
@@ -636,6 +666,10 @@ static void sendMeter() {
   quietCount = 0;
   sendPlayhead();
 }
+
+bool webPlaying() { return lastStats.playing; }
+uint8_t webRecFlags() { return recFlags(); }
+int32_t webBeat() { return lastStats.playing && Song::BEAT > 0 ? (int32_t)(lastStats.pos8 / 256 / Song::BEAT) : -1; }
 
 static uint8_t recFlags() {
   return (recorder.armed() ? 1 : 0) | (lastStats.countIn ? 2 : 0) | (recorder.recording() ? 4 : 0);
@@ -769,7 +803,9 @@ void webLoop() {
   sendScope();
   sendAudio();
   followSignature();
+  followFavs();
   k0Loop();
+  controlLoop();
   static uint32_t k0Seen;
   if (k0Seen != k0Version()) { k0Seen = k0Version(); sendK0(-1); }
   terminalLoop();

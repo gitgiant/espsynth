@@ -426,6 +426,13 @@ Goal: play and tweak the synth with only the numpad and the e-ink panel, no lapt
 
 Order: (1) numpad Host mode + `tools/k0.py` check; (2) synth: favourites in the patch, defaults, page row; (3) synth: Control mode keys and lights (`k0.cpp`); (4) eink grid screen and the synth describing it; (5) preset browse with undo, assign-by-hold.
 
+Built (2026-12-21), all five steps, in one go:
+- Numpad firmware 0.9 (`keychron/`): host mode (Select mode 2, or Fn + knob press; Fn + `0` still toggles the lighting), Key `34` and Knob `35` messages, every key dark on entering it (docs/PROTOCOL.md). `./test.sh` passes (540 + 318 + 55 + 87 checks). **Not flashed:** the numpad must be on the Mac's USB (`./build.sh flash`).
+- Synth: `favs.*` (nine places a channel, 255 = the engine's default; `fav=` line in patch files, songs and state.txt; MSG_FAVS 0x2C, protocol 16), `control.*` (the key map, the knob with speed-up and fine, hold-to-assign, the lights a few keys a pass, kept to the room left in the USB send queue), `k0.cpp` (host mode's messages, `k0Light`, Keys: Control), `terminal.cpp` (the Favourites grid, in the menu too; in Control mode it stands in for the home page; preset browse and undo; the Control mode calls in terminal.h). Flashed over Wi-Fi. `tools/favs_check.py` passes (11, silent); `page_check.py --only numpad` passes.
+- E-ink terminal (`eink/`): grid node "g", "at" (the cursor's node), "edit" (a value is being turned), "max" in "v". Compiled; **not flashed** (the relay holds its port).
+- Page: Favourites row on the Patch page (3 x 3 as the pads; right click a favourite: back to the default), a "Favourite" choice in every control's right-click popup, a preset pick clears the channel's favourites.
+- Not tried on the hardware: anything of Control mode itself (needs both firmwares). Lights are single-key messages because a 26-key frame (83 bytes) is over the USB host's 48-byte SysEx limit.
+
 ## Drum kit and tempo sync (2026-12-20)
 Asked for by the user ("lets do 2 and 3" of the missing features); the choices were theirs: a pad is a sample slot, and all four tempo parts.
 

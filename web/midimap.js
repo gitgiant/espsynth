@@ -216,6 +216,7 @@ function mmRender() {
       "Map the next knob, fader or pad moved on the controller");
     btn("+ Add by hand", () => mmAdd(r.kind, r.targets[0], pop.pin));
   }
+  if (!pop.list) { const f = favPopupRow(r, pop.pin); if (f) e.insertBefore(f, b); }
   b.append(el("div", "spacer"));
   btn("Close", mmClose).classList.add("sel");
   e.append(b);

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <vector>
 #include "audio.h"
+#include "favs.h"
 #include "midimap.h"
 
 static const char *STATE_FILE = "/state.txt", *STATE_TMP = "/state.tmp", *PATCH_DIR = "/patches";
@@ -61,6 +62,11 @@ static void appendKit(String &text, int ch, bool changedOnly) {
     text += "kit" + String(pad + 1) + "=" + String(k.slot < Engine::SAMPLE_SLOTS ? k.slot + 1 : 0) + "," + String(k.tune) + "," +
             String(k.level) + "," + String(k.decay) + "," + String(k.choke) + "\n";
   }
+}
+// The channel's favourites (favs.h), a line, when any is set.
+static void appendFavs(String &text, int ch) {
+  const String line = favLine(ch);
+  if (line.length()) text += "fav=" + line + "\n";
 }
 static void kitDefaults(int ch) {
   for (int pad = 0; pad < Engine::KIT_PADS; pad++) engine.setKitPad(ch, pad, Engine::kitDefault(pad));
@@ -123,6 +129,10 @@ static void applyText(const String &text, int ch, uint8_t scopes, bool sections,
                                    (uint8_t)constrain(v[2], 0, 100), (uint8_t)constrain(v[3], 0, 127), (uint8_t)constrain(v[4], 0, 4)});
       continue;
     }
+    if (name == "fav") {   // the favourites (appendFavs)
+      if ((scopes & (1 << PS_PATCH)) && ch >= 0 && ch < Engine::NUM_CHANNELS) favFromLine(ch, line.substring(eq + 1));
+      continue;
+    }
     const float value = line.substring(eq + 1).toFloat();
     // Files from before the three-oscillator voice: one wave for both oscillators, and
     // "detune" (0 to 30 cents) for the second one.
@@ -156,13 +166,14 @@ static String settingsText(bool forSong = false) {
     text += "[" + String(ch + 1) + "]\n";
     appendParams(text, ch, PS_PATCH, true);
     appendKit(text, ch, true);
+    appendFavs(text, ch);
     appendParams(text, ch, PS_MIXER, true);
   }
   return text;
 }
 
 static bool saveState() {
-  const uint32_t count = engine.changes();
+  const uint32_t count = engine.changes() + favChanges();
   const bool ok = writeFile(STATE_FILE, STATE_TMP, settingsText());
   savedChanges = count;   // also when it failed: try again at the next change, not in a loop
   return ok;
@@ -302,7 +313,7 @@ static bool songParse(const uint8_t *data, size_t len, bool apply, SongInfo &inf
       for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++)
         for (int i = 0; i < PARAM_COUNT; i++)
           if ((PARAM_INFO[i].scope != PS_GLOBAL || ch == 0) && !boardsOwn(i)) engine.setParam(ch, i, PARAM_INFO[i].def);
-      for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) kitDefaults(ch);
+      for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) { kitDefaults(ch); favClear(ch); }
       applyText(String((const char *)data + r.at, n), 0, 0xFF, true);
       for (int k = 0; k < kept; k++) engine.setParam(0, keptId[k], keptValue[k]);
       applySignature();
@@ -394,7 +405,7 @@ void storeStart() {
   applySignature();
   loadSong();
   midimapLoad();
-  savedChanges = engine.changes();
+  savedChanges = engine.changes() + favChanges();
   savedMap = midimapChanges();
   savedSong = engine.song.changes();
   Serial.printf("LittleFS: %u KB used of %u KB\n", (unsigned)(LittleFS.usedBytes() / 1024), (unsigned)(LittleFS.totalBytes() / 1024));
@@ -404,7 +415,7 @@ void storeStart() {
 // been silent (and stopped) for 3 s, so the write never interrupts playing.
 void storeLoop() {
   static uint32_t seenChanges = 0, seenSong = 0, seenMap = 0, lastChange = 0, lastSound = 0;
-  const uint32_t now = millis(), count = engine.changes(), song = engine.song.changes(), map = midimapChanges();
+  const uint32_t now = millis(), count = engine.changes() + favChanges(), song = engine.song.changes(), map = midimapChanges();
   if (count != seenChanges || song != seenSong || map != seenMap) { seenChanges = count; seenSong = song; seenMap = map; lastChange = now; }
   if (!engine.quiet() || engine.playing()) lastSound = now;
   if (!mounted || now - lastChange <= 3000 || now - lastSound <= 3000) return;
@@ -418,6 +429,7 @@ bool storeSavePatch(int ch, const String &name) {
   String text = "synth patch 2\n";   // 2: with the insert effects and sends (1 had the patch only)
   appendParams(text, ch, PS_PATCH, false);
   appendKit(text, ch, false);
+  appendFavs(text, ch);
   for (int i = 0; i < PARAM_COUNT; i++) {
     if (PARAM_INFO[i].scope != PS_MIXER || !inPatchFile(i)) continue;
     text += PARAM_INFO[i].name;
@@ -436,6 +448,7 @@ bool storeLoadPatch(int ch, const String &name) {
   for (int i = 0; i < PARAM_COUNT; i++)
     if (inPatchFile(i)) engine.setParam(ch, i, PARAM_INFO[i].def);
   kitDefaults(ch);
+  favClear(ch);
   applyText(text, ch, (1 << PS_PATCH) | (1 << PS_MIXER), false, true);
   return true;
 }

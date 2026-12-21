@@ -19,7 +19,7 @@ const K0_CHOICES = {
   scale: ["k0Box", "Scale", k0Customs(K0_SCALES, 8), 0],
   octave: ["k0Box", "Octave of the first pad", Array.from({length: 11}, (_, i) => "Oct " + (i - 1)), 0],
   channel: ["k0Box", "MIDI channel it sends on: 1 to 8 play the synth's channels", Array.from({length: 16}, (_, i) => "Ch " + (i + 1)), 1],
-  keys: ["k0Box", "Keys: a MIDI controller, or a plain number pad", ["Controller", "Number pad"], 0],
+  keys: ["k0Box", "Keys: a MIDI controller, a plain number pad, or Control mode (Fn + knob press: the numpad works the synth and the e-ink panel; firmware 0.9 on)", ["Controller", "Number pad", "Control"], 0],
   chord: ["k0Chords", "Chord: what a pad of the Chord layout plays", k0Customs(K0_CHORDS, 8), 0],
   quality: ["k0Chords", "Quality: every chord major, minor, suspended or diminished, in place of the one the scale gives",
     ["Scale's own", "Major", "Minor", "Sus4", "Sus2", "Diminished"], 0],
