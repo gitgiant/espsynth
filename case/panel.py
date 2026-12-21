@@ -566,6 +566,7 @@ EP = dict(
     holes=[16.0, 24.0, 48.0, 216.0, 224.0],    # y_down of the side holes
     hole_rows=(8.0, 8.0),                  # from the face, from the back edge
     technic=(4.8, 6.2, 0.8, 8.0, 8.0),     # bore, counterbore, its depth, hole depth, boss size
+    power=(16.0, 16.0, 10.0, 3.0, 9.5),    # the power cable's opening, bottom wall: x centre, w, h, r, z centre
 )
 
 def layout_ep():
@@ -575,17 +576,11 @@ def layout_ep():
     kt = PARTS["k0"]["wall"]
     k0_right = w - t - (EP["technic"][3] - t) - kt   # clear of the right wall's hole bosses
     k0 = (k0_right - k0w / 2, t + kt + k0h / 2)
-    col = 36.0                                       # the column's centre: a grid cell's centre
     # the matrix at the top of the strip, its lip against the top wall (moved up on 2026-12-21 from the
     # e-ink's top rail, for room to run wires from the e-ink's header)
     mat = h - t - WALL - PARTS["matrix"]["win"][1] / 2
     p = [("matrix", w / 2, mat)]
-    _, (_, ey0, _, _), _ = eink_place()
-    # evenly over the column, from the ESP32 bay's far end (it took the bottom two) to the e-ink's rail
-    low = esp_room()[3] + ESP["wall"]
-    top, n = ey0 - EP["rail"], 2
-    pitch = (top - low) / n
-    p += [("potv", col, low + pitch * (i + 0.5)) for i in reversed(range(n))]   # K1 on top; lugs sideways
+    # no knobs (the last two were taken out on 2026-12-21: the ESP32 is where they were)
     p += [("k0", *k0)]
     return dict(key="EP", title="EP-133 size", size=(w, h), parts=p, spare=[])
 
@@ -603,16 +598,15 @@ def eink_place():
 # The headphone jack: the GY-PCM5102 board in the holder of the DAC tub printed on 2026-12-12
 # (Desktop/3d_print/esp_synth_box/dac_version/dac_tub.scad, its numbers kept): the board lies upside
 # down on four supports, jack towards the floor, its end against a stop, held from behind by a key
-# that drops in (here from the open back) with lips over the board's edge. Here the floor is a shelf
-# parallel to the face at the bottom right, behind the K0: it rests on the rim of the K0 pocket's
-# wall (z 20) and joins the bottom wall and that pocket wall, so it does not hang in the air (asked
-# for on 2026-12-20). The jack's nose goes out through the bottom wall.
+# that drops in (here from the open back) with lips over the board's edge. Here the floor is the
+# face itself, at the bottom left next to the power opening (moved there on 2026-12-21; before, a
+# shelf on the K0 pocket's rim at the bottom right). The jack's nose goes out through the bottom wall.
 # Below, everything is in the tub's own coordinates: x along the board, y towards the jack's wall
 # (its inside face at y = iy), z up from the shelf's front face; turned half round (about z) onto
 # the case, so the supports still meet the board's bare spots (a mirror would not).
 DAC = dict(board=(32.0, 17.0, 1.6), jack_h=5.0, jack_d=5.0, jack_from_end=5.2,
            fit=0.4, hole=5.4, plug_d=11.0, plug_deep=1.6, lift=2.0, fl=2.0, iy=14.1, ix=31.7,
-           right=None)                     # the end stop's right edge, x: the K0 pocket wall's outside
+           gap=3.0)                        # from the power opening to the holder's left edge
 
 def dac_frame():
     d = DAC
@@ -627,11 +621,10 @@ def dac_frame():
     jx, jz = bx - d["jack_from_end"], fl + d["lift"] + d["jack_d"] / 2
     ky1 = by0 - 0.15
     ky0 = ky1 - 3.5
-    lay = [q for q in layout_ep()["parts"] if q[0] == "k0"][0]
-    k0_out = lay[1] + PARTS["k0"]["win"][0] / 2 + PARTS["k0"]["wall"]
-    rim = T + PARTS["k0"]["lip"]                    # the K0 pocket wall's back edge
-    right = d["right"] if d["right"] is not None else k0_out
-    off = (right - ix - 2.0, BOX_WALL + iy, rim)    # tub coordinates to the case's: case = off - (x, y), z + off
+    px, pw = EP["power"][:2]
+    left = px + pw / 2 + d["gap"]                   # the holder's left edge: just right of the power opening
+    right = left + ix + bx1 + 4.0
+    off = (right - ix - 2.0, BOX_WALL + iy, T)      # tub coordinates to the case's: case = off - (x, y), z + off
     return dict(bx1=bx1, bx=bx, by0=by0, by1=by1, pz=pz, pt=pt, jx=jx, jz=jz, ky0=ky0, ky1=ky1, off=off)
 
 def box3(x0, x1, y0, y1, z0, z1):
@@ -676,31 +669,37 @@ def dac_key():
         body += box3(a, b, ky0, ky1, pt - 1, top)                          # pillars
     return body.translate([0, -ky0, 0]).rotate([90, 0, 0])
 
-# The ESP32-S3 board's bay, at the bottom left (moved there on 2026-12-21; it took the bottom two
-# knobs). Only its two USB-C ports show: two holes through the bottom wall, in a shallow recess for
-# the plugs' grips. The board goes in from the open back, components to the front, USB end first
-# (tilted, so the ports drop into their holes), into a room with walls up from the face; it rests on
-# two standoffs at the far end's corners (free of parts) and on its ports. A separate keeper (the
-# idea of the 3-piece ESP32-S3-WROOM-1 enclosure the user printed in February, where a plate holds
-# the board by its header strips) presses on the strips from behind: slits let the pins through for
-# dupont plugs from the back, and two hook arms click into grooves on the bay's long walls. Board
-# size and port places from that enclosure (Desktop/3d_print/esp_synth_box): pocket 63.9 x 28.2, the
-# ports 11.9 apart about the middle, the pin rows 1.27 in from the long edges, from the USB end to
-# 6.9 short of the far end.
-ESP = dict(pocket=(28.2, 63.9), pcb=1.6, parts=4.0, strip=2.5, front=9.0, x0=12.0, wall=2.0,
-           tilt=1.0, rim_gap=0.3, row_in=1.27, slit=1.4, rows_short=6.9, foot=(2.0, 5.0),
-           usb=(-5.95, 5.95), usb_hole=(9.6, 3.8, 1.3), usb_z=1.65, grip=(24.4, 7.0, 1.5), grip_skin=1.2,
-           keep_t=1.6, arm=(12.0, 8.0, 1.2, 0.2), hook=(0.8, 1.0, 1.6), groove=1.0)
-# front: z of the board's front (component) face; x0: the room's left edge (the arm clears the left
-# wall's Technic bosses); tilt: extra room length to tilt the ports in; usb_z: port centre in front of
-# the board's face; grip: the plugs' recess, w x h x r, leaving grip_skin of wall; arm: width, length,
+# The ESP32-S3 board, inside the case (2026-12-21): against the left wall where the knobs were, its
+# far end under the e-ink's stop, its USB-C ports facing DOWN into the case, so the K0's cable and
+# the power cable plug in inside (the K0's no longer goes out and back in). Power comes in through
+# one opening in the bottom wall at the bottom left (EP["power"]), big enough to feed a USB-C plug
+# through. Components to the front; the board rests on standoffs at its far corners and on saddles
+# under its two ports, with posts at its USB end's corners so pulling a plug does not pull it out.
+# The left wall is the bay's left wall. A separate keeper (the idea of the 3-piece ESP32-S3-WROOM-1
+# enclosure the user printed in February: a plate holds the board by its header strips) presses on
+# the right row's strip from behind (a slit lets its pins through for dupont plugs from the back)
+# and, with two ribs, the board's bare back between the rows; it stops just right of the left row,
+# whose pins are free. Its far edge is a tongue that goes into a groove in the bay's far wall, then
+# its right side clicks onto the bay's right wall with a hook arm near the USB end. Board size and port places from that enclosure
+# (Desktop/3d_print/esp_synth_box): pocket 63.9 x 28.2, the ports 11.9 apart about the middle, the
+# pin rows 1.27 in from the long edges, from the USB end to 6.9 short of the far end.
+ESP = dict(pocket=(28.2, 63.9), pcb=1.6, parts=4.0, strip=2.5, front=9.0, wall=2.0,
+           rim_gap=0.3, row_in=1.27, slit=1.4, rows_short=6.9, foot=(2.0, 5.0),
+           usb=(-5.95, 5.95), usb_h=3.26, saddle=(6.0, 4.0), post=1.5,
+           keep_t=1.6, tongue=1.0, groove_play=0.4, rib=(1.2, 5.0, 6.0),
+           arm=(12.0, 8.0, 1.2, 0.2), hook=(0.8, 1.0, 1.6), groove=1.0)
+# front: z of the board's front (component) face; usb_h: the ports' height off the board; saddle:
+# under each port, wide, long; post: the USB end's corner posts; tongue: the keeper's edge into the
+# far wall; rib: width, inset from the ends, offset from the board's middle; arm: width, length,
 # thickness, gap to the wall; hook: depth, lead-in, length
 
 def esp_room():
-    """The board's room: x0, x1, y0 (the bottom wall's inside), y1."""
+    """The board's room: x0 (the left wall's inside), x1, y0 (the USB end), y1 (the far end)."""
     e = ESP
     bw, bl = e["pocket"]
-    return e["x0"], e["x0"] + bw, BOX_WALL, BOX_WALL + bl + e["tilt"]
+    _, (_, ey0, _, _), _ = eink_place()
+    y1 = ey0 - EP["rail"] - e["wall"]                # the far wall ends at the e-ink's bottom rail
+    return BOX_WALL, BOX_WALL + bw, y1 - bl, y1
 
 def esp_z():
     """The header strips' back (where the keeper sits), and the bay's walls' rim."""
@@ -708,79 +707,79 @@ def esp_z():
     zp = e["front"] + e["pcb"] + e["strip"]
     return zp, zp - e["rim_gap"]
 
-def esp_arm_xz(side):
-    """One arm with its hook, in (x, z), side -1 left, +1 right; and the groove's box."""
+def esp_arm_xz():
+    """The right arm with its hook, in (x, z); and the groove's box (x0, x1, z0, z1)."""
     e = ESP
-    x0, x1, _, _ = esp_room()
+    _, x1, _, _ = esp_room()
     zp, _ = esp_z()
     aw, al, at, gap = e["arm"]
     hd, hin, hl = e["hook"]
-    wall_out = x0 - e["wall"] if side < 0 else x1 + e["wall"]
-    inner = wall_out + side * gap                    # the arm's inner face
-    outer = inner + side * at
+    inner = x1 + e["wall"] + gap                     # the arm's inner face
     tip = zp - al
-    pts = [(outer, zp + 0.01), (outer, tip), (inner, tip), (inner - side * hd, tip + hin),
-           (inner - side * hd, tip + hl), (inner, tip + hl), (inner, zp + 0.01)]
-    if side > 0:
-        pts.reverse()
-    g = (min(wall_out, wall_out - side * e["groove"]), max(wall_out, wall_out - side * e["groove"]),
-         tip - 0.4, tip + hl + 0.1)
-    return pts, g
+    pts = [(inner, zp + 0.01), (inner, tip + hl), (inner - hd, tip + hl), (inner - hd, tip + hin),
+           (inner, tip), (inner + at, tip), (inner + at, zp + 0.01)]
+    return pts, (x1 + e["wall"] - e["groove"], x1 + e["wall"], tip - 0.4, tip + hl + 0.1)
 
 def esp_arms_y():
-    _, _, y0, y1 = esp_room()
-    aw = ESP["arm"][0]
-    m = (y0 + y1) / 2
-    return m - aw / 2, m + aw / 2
+    _, _, y0, _ = esp_room()
+    return y0 + 3.0, y0 + 3.0 + ESP["arm"][0]      # near the USB end: the tongue holds the far end
 
 def esp_bay():
-    """The room's walls up from the face, the standoffs, the grooves for the keeper's hooks."""
+    """The right and far walls up from the face, standoffs, saddles, corner posts, the hook's groove."""
     e = ESP
     x0, x1, y0, y1 = esp_room()
     bw = e["wall"]
     _, rim = esp_z()
-    block = box3(x0 - bw, x1 + bw, y0 - 0.01, y1 + bw, T - 0.01, rim)
-    block -= box3(x0, x1, y0, y1, T - 1, rim + 1)
+    block = box3(x0 - 0.01, x1 + bw, y0, y1 + bw, T - 0.01, rim)
+    block -= box3(x0, x1, y0 - 1, y1, T - 1, rim + 1)
     fw, fl = e["foot"]
     for a, b in ((x0, x0 + fw), (x1 - fw, x1)):      # standoffs at the far end's corners
         block += box3(a, b, y1 - fl, y1, T - 0.01, e["front"])
+    cx = (x0 + x1) / 2
+    sw, sl = e["saddle"]
+    for u in e["usb"]:                               # under the ports, just in from the board's end
+        block += box3(cx + u - sw / 2, cx + u + sw / 2, y0 + 0.5, y0 + 0.5 + sl, T - 0.01, e["front"] - e["usb_h"])
+    pw = e["post"]
+    top = e["front"] + e["pcb"]
+    for a, b in ((x0, x0 + pw), (x1 - pw, x1 + bw)):  # posts at the USB end's corners
+        block += box3(a, b, y0 - pw, y0, T - 0.01, top)
+    _, (gx0, gx1, gz0, gz1) = esp_arm_xz()
     ga, gb = esp_arms_y()
-    for side in (-1, 1):
-        _, (gx0, gx1, gz0, gz1) = esp_arm_xz(side)
-        block -= box3(gx0, gx1, ga - 0.5, gb + 0.5, gz0, gz1)
+    block -= box3(gx0, gx1, ga - 0.5, gb + 0.5, gz0, gz1)
+    zp, _ = esp_z()
+    kt, gp = e["keep_t"], e["groove_play"]
+    block += box3(x0 - 0.01, x1 + bw, y1, y1 + bw, rim - 0.01, zp + kt + gp / 2 + 1.0)   # the far wall, taller
+    block -= box3(x0, x1, y1 - 0.01, y1 + e["tongue"] + gp / 2, zp - gp / 2, zp + kt + gp / 2)   # its groove
     return block
 
 def esp_cuts():
-    """The ports' holes through the bottom wall, and the recess for the plugs' grips."""
-    e = ESP
-    x0, x1, _, _ = esp_room()
-    cx, z = (x0 + x1) / 2, e["front"] - e["usb_z"]
-    t = BOX_WALL
-    def through(w, h, r, x, depth):                  # a rounded hole in the x-z plane, from y = -1 inwards
-        return rect(w, h, x, z, r).extrude(depth + 1).rotate([90, 0, 0]).translate([0, depth, 0])
-    out = [through(*e["usb_hole"], cx + u, t + 1) for u in e["usb"]]
-    out.append(through(*e["grip"], cx, t - e["grip_skin"]))
+    """The power opening in the bottom wall."""
+    px, pw, ph, pr, pz = EP["power"]
+    out = []
+    out.append(rect(pw, ph, px, pz, pr).extrude(BOX_WALL + 2).rotate([90, 0, 0]).translate([0, BOX_WALL + 1, 0]))
     return out
 
 def esp_keeper():
-    """The keeper, as printed: its back face on the bed, the arms up."""
+    """The keeper, as printed: its back face on the bed, the arm up (turned over, not mirrored)."""
     e = ESP
     x0, x1, y0, y1 = esp_room()
     bw = e["wall"]
     zp, _ = esp_z()
     kt = e["keep_t"]
     aw, al, at, gap = e["arm"]
-    over = bw + gap + at                             # out to the arms' outer faces
-    body = box3(x0 - over, x1 + over, y0 + 0.2, y1 + bw, zp, zp + kt)
-    far = y0 + e["pocket"][1] - e["rows_short"] + 0.5   # the rows' end (board against the wall), +0.5
-    for xr in (x0 + e["row_in"], x1 - e["row_in"]):
-        body -= box3(xr - e["slit"] / 2, xr + e["slit"] / 2, y0 - 1, far, zp - 1, zp + kt + 1)
+    left = x0 + e["row_in"] + 1.27 + 0.4             # clear of the dupont plugs on the left row
+    body = box3(left, x1 + bw + gap + at, y0 + 0.2, y1 + e["tongue"], zp, zp + kt)
+    far = y0 + e["pocket"][1] - e["rows_short"] + 0.5   # the rows' end, +0.5
+    xr = x1 - e["row_in"]
+    body -= box3(xr - e["slit"] / 2, xr + e["slit"] / 2, y0 - 1, far, zp - 1, zp + kt + 1)
+    rw, rin, roff = e["rib"]
+    cx = (x0 + x1) / 2
+    for rx in (cx - roff, cx + roff):                # ribs onto the board's bare back
+        body += box3(rx - rw / 2, rx + rw / 2, y0 + rin, y1 - rin, e["front"] + e["pcb"], zp + 0.01)
     ga, gb = esp_arms_y()
-    for side in (-1, 1):
-        pts, _ = esp_arm_xz(side)
-        arm = CrossSection([pts]).extrude(gb - ga).rotate([90, 0, 0]).translate([0, gb, 0])
-        body += arm
-    return body.mirror([0, 0, 1]).translate([0, 0, zp + kt])
+    pts, _ = esp_arm_xz()
+    body += CrossSection([pts]).extrude(gb - ga).rotate([90, 0, 0]).translate([0, gb, 0])
+    return body.rotate([0, 180, 0]).translate([0, 0, zp + kt])
 
 def ep_case():
     lay = layout_ep()
@@ -864,16 +863,19 @@ def draw_ep(lay, bad):
     for yd in EP["holes"]:
         for x in (0, w):
             o.append(f'<circle cx="{x}" cy="{yd}" r="{EP["technic"][1] / 2}" fill="none" stroke="#4466cc" stroke-width="0.5"/>')
-    e = ESP                                          # the ESP32's bay, its USB-C ports in the bottom edge
+    e = ESP                                          # the ESP32 inside, its USB-C ports facing down
     x0, x1, y0, y1 = esp_room()
     o.append(r_(x0, h - y1, x1 - x0, y1 - y0, "#eef3fb", 0.5,
                 'fill-opacity="0.85" stroke="#4466cc" stroke-width="0.4" stroke-dasharray="1.5 1"'))
-    o.append(t_((x0 + x1) / 2, h - y1 + 6, "ESP32 behind", 2.8, "#4466cc"))
-    o.append(t_((x0 + x1) / 2, h - y1 + 10, "keeper clicks on", 2.4, "#4466cc"))
+    o.append(t_((x0 + x1) / 2, h - y1 + 8, "ESP32 inside", 2.8, "#4466cc"))
+    o.append(t_((x0 + x1) / 2, h - y1 + 12, "keeper clicks on", 2.4, "#4466cc"))
     for u in e["usb"]:
-        o.append(r_((x0 + x1) / 2 + u - e["usb_hole"][0] / 2, h, e["usb_hole"][0], 1.6, "#4466cc"))
-    o.append(t_(x1 + 4, h + 3, "USB-C x2", 3.0, "#4466cc", "start"))
-    f = dac_frame()                                  # the DAC on its shelf behind the K0
+        o.append(r_((x0 + x1) / 2 + u - 4.5, h - y0 - 1.5, 9.0, 1.5, "#4466cc"))
+    o.append(t_((x0 + x1) / 2, h - y0 + 5, "USB-C x2 (K0, power)", 2.4, "#4466cc"))
+    px, pw = EP["power"][:2]
+    o.append(r_(px - pw / 2, h, pw, 1.6, "#4466cc"))
+    o.append(t_(px, h + 5.5, "USB power in", 3.0, "#4466cc"))
+    f = dac_frame()                                  # the DAC on the face, next to the power opening
     ox, oy, _ = f["off"]
     x0, x1 = ox - (f["bx1"] + 2.0), ox + DAC["ix"] + 2.0
     y1 = oy - (f["ky0"] - 2.15)                      # the shelf's top edge (turned)
@@ -882,7 +884,7 @@ def draw_ep(lay, bad):
     o.append(t_((x0 + x1) / 2, h - y1 + 5, "PCM5102 behind", 2.8, "#7a4fb8"))
     jx = ox - f["jx"]
     o.append(f'<circle cx="{jx:.2f}" cy="{h + 1.5}" r="{DAC["plug_d"] / 2}" fill="none" stroke="#7a4fb8" stroke-width="0.5"/>')
-    o.append(t_(jx + 8, h + 3, "headphones", 3.0, "#7a4fb8", "start"))
+    o.append(t_(jx + 8, h + 5.5, "headphones", 3.0, "#7a4fb8", "start"))
     for gx in range(1, int(w // EP["grid"])):          # the 8 mm grid, faint
         o.append(f'<line x1="{gx * 8}" y1="0" x2="{gx * 8}" y2="{h}" stroke="#4466cc" stroke-opacity="0.12" stroke-width="0.25"/>')
     for gy in range(1, int(h // EP["grid"])):
