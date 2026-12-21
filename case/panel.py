@@ -844,6 +844,22 @@ def ep_case():
         body -= slot
     return body.mirror([1, 0, 0]), lay
 
+# A test print for the ports (asked for on 2026-12-21, while still prototyping): the whole face with
+# everything on it, the bottom wall at full height (the K0's USB-C and switch slots, the power
+# opening, the headphone jack), the other walls cut down to 12 (enough for the ESP32 bay's left side
+# and the front row of Technic holes). Inside, nothing but the K0 pocket goes above 16, and it stops
+# under 22; the back row of Technic bosses (from 33) goes with the walls.
+PORTS_TEST = dict(walls=12.0, inside=25.0)
+
+def ports_test(body):
+    """case_EP's print body cut down for the ports test (body as printed: mirrored)."""
+    w, h = EP["size"]
+    t, H = BOX_WALL, EP["depth"]
+    keep = (box3(-1, w + 1, -1, h + 1, -1, PORTS_TEST["walls"])
+            + box3(t + 0.01, w - t - 0.01, t + 0.01, h - t - 0.01, -1, PORTS_TEST["inside"])
+            + box3(-1, w + 1, -1, t + 0.01, -1, H + 1))
+    return body ^ keep.mirror([1, 0, 0])
+
 def draw_ep(lay, bad):
     """The layout drawing, with the e-ink band, window and side holes added."""
     w, h = lay["size"]
@@ -1091,12 +1107,16 @@ def main():
     for b in bad:
         print(f"  ! layout EP: {b}")
     save(body, "case_EP")
+    test = ports_test(body)
+    save(test, "case_EP_ports")
     key = dac_key()
     save(key, "case_EP_dac_key")
     kx0, ky0_, _, kx1, ky1_, _ = key.bounding_box()
     # the case against the bed's right edge, the DAC key in the 78 mm left of it
     save_3mf([("case_EP", body, 254.0, 8.0),
               ("case_EP_dac_key", key, 38.0 - (kx0 + kx1) / 2, 128.0 - (ky0_ + ky1_) / 2)], "case_EP")
+    save_3mf([("case_EP_ports", test, 254.0, 8.0),
+              ("case_EP_dac_key", key, 38.0 - (kx0 + kx1) / 2, 128.0 - (ky0_ + ky1_) / 2)], "case_EP_ports")
     (OUT / "layout_EP.svg").write_text(draw_ep(lay, bad))
     print("Box (fits any front panel of this size):")
     for size in (layout_p()["size"], layout_s()["size"]):
