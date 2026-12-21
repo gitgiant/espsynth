@@ -1183,24 +1183,57 @@ RISER = dict(h=32.0, deck=2.4, ledge=14.0, rows=(8.0, 24.0))   # rows: from the 
 # at the EP-133's places (to check: it clicks onto the EP-133 with LEGO).
 SIDEKICK_W = 88.0
 
-def ep_riser(w=None):
-    """One riser w wide (the EP-133's 176 by default), as printed: deck on the bed (z = 0 is its top,
-    where the EP-133 or the Sidekick sits)."""
+# The EP-133's riser has a cheek (asked for on 2026-12-21): its left wall carried up the EP-133's left
+# side to its face, 8 thick on the outside of the wall (the riser is then 184 wide), with Technic holes
+# at the EP-133's side holes, 8 behind its face. LEGO pins pushed in from outside hold the EP-133's
+# left end; its right end is pinned to the Sidekick, the Sidekick's right to case_EP's front row, and
+# the risers and case_EP are screwed together, so each instrument is caught at both ends. With the
+# cheek the riser prints open side down, so the deck's underside slopes at 45 degrees to the wall.
+CHEEK = dict(t=8.0, up=16.0)
+
+def ep_riser(w=None, cheek=False):
+    """One riser w wide (the EP-133's 176 by default), in its own frame: z = 0 its top, where the
+    EP-133 or the Sidekick sits, z going down to the desk at RISER["h"]; the cheek above z = 0."""
     h = EP["size"][1]
     w = w or EP["size"][0]
     t, H, r = BOX_WALL, RISER["h"], RISER
     outline = rect(w, h, w / 2, h / 2, CORNER)
     body = (outline - rect(w - 2 * t, h - 2 * t, w / 2, h / 2, 1.0)).extrude(H)
     body += (outline - rect(w - 2 * r["ledge"], h - 2 * r["ledge"], w / 2, h / 2, 4.0)).extrude(r["deck"])
+    if cheek:                                        # the deck's 45-degree underside, in 0.4 steps
+        step, z = 0.4, r["deck"]
+        while z < r["deck"] + r["ledge"] - t:
+            i = r["ledge"] - (z - r["deck"]) - step
+            ring = outline - rect(w - 2 * i, h - 2 * i, w / 2, h / 2, 4.0)
+            body += ring.extrude(step + 0.01).translate([0, 0, z])
+            z += step
     bosses, cuts = technic(w, h, r["rows"])
     body += bosses
     # the side joints, 16 above the desk as on case_EP: inserts in the right wall, clear holes in the left
     jz = H - (EP["depth"] - EP["join"]["z"])
     body += Manifold.batch_boolean(join_holes(w, h, "boss", jz), OpType.Add)
     cuts += join_holes(w, h, "insert", jz) + join_holes(w, h, "clear", jz)
+    if cheek:
+        ct, up = CHEEK["t"], CHEEK["up"]
+        cs = rect(ct + 1.0, h, -ct / 2 + 0.5, h / 2, 0.0) ^ rect(ct + 1.0 + 2 * CORNER, h, -ct / 2 + 0.5 + CORNER, h / 2, CORNER)
+        body += cs.extrude(H + up).translate([0, 0, -up])
+        bore, cb, cbd, _, _ = EP["technic"]
+        for yd in EP["holes"]:
+            for z in (-up / 2,) + tuple(r["rows"]):   # the EP-133's row, and the wall's rows through the cheek
+                cuts += [Manifold.cylinder(ct + 0.2, bore / 2, bore / 2, 48).rotate([0, 90, 0]).translate([-ct - 0.1, h - yd, z]),
+                         Manifold.cylinder(cbd + 0.1, cb / 2, cb / 2, 48).rotate([0, 90, 0]).translate([-ct - 0.1, h - yd, z])]
     for c in cuts:
         body -= c
     return body
+
+def riser_print(body):
+    """A riser as it prints. In its own frame z runs down from its top, so the frame is a mirror
+    image: without a cheek it prints deck down (mirrored in x to undo that), with one open side down
+    (z turned to height above the bed)."""
+    zmin = body.bounding_box()[2]
+    if zmin < -0.5:
+        return body.mirror([0, 0, 1]).translate([0, 0, RISER["h"]])
+    return body.mirror([1, 0, 0])
 
 def draw_rig(case_body, back, risers, path):
     """A picture of the rig: from the front and above, and from the right side."""
@@ -1291,9 +1324,10 @@ def draw_rig(case_body, back, risers, path):
         ax.add_patch(Rectangle((x0, rh), bw, ep_t, fc=col, ec="k", lw=0.6))
         ax.text(x0 + bw / 2, rh + ep_t / 2, lab, ha="center", va="center", fontsize=10)
         ax.text(x0 + bw / 2, rh / 2, f"riser {bw:g} x {rh:g}", ha="center", va="center", fontsize=10, color="white")
+    ax.add_patch(Rectangle((-CHEEK["t"], 0), CHEEK["t"], H, fc=riser_c, ec="k", lw=0.6))   # the cheek
     ax.add_patch(Rectangle((X[2], 0), w, H, fc="#4d4f53", ec="k", lw=0.6))
     ax.text(X[2] + w / 2, H / 2, f"espsynth, case_EP {H:g}", ha="center", va="center", fontsize=10, color="white")
-    for x in (0, X[1], X[2], total):
+    for x in (-CHEEK["t"], X[1], X[2], total):
         for z in (H - 8, H - 24, 8):
             if x >= X[2] and z == H - 24:
                 continue                             # case_EP has no row there
@@ -1306,12 +1340,12 @@ def draw_rig(case_body, back, risers, path):
     ax.text(total + 8, 1.5, "back panel", va="center", fontsize=8)
     for z in (8, 16, 24, 32, 40, 48):
         ax.axhline(z, color="#4466cc", lw=0.3, alpha=0.4, zorder=0)
-    ax.set_xlim(-8, total + 40); ax.set_ylim(-4, H + 6); ax.set_aspect("equal"); ax.set_axis_off()
+    ax.set_xlim(-12, total + 40); ax.set_ylim(-4, H + 6); ax.set_aspect("equal"); ax.set_axis_off()
     ax.text(total + 8, H - 8, "face row", va="center", fontsize=9)
     ax.text(total + 8, 8, "back row", va="center", fontsize=9)
     fig.text(0.03, 0.07, "EP-133   |   Sidekick   |   espsynth (case_EP)", fontsize=16, weight="bold")
     fig.text(0.03, 0.015, f"EP-133 and Sidekick: {ep_t:g} thick on {rh:g} risers (blue), faces level with case_EP's {H:g}. "
-             f"Rig {total:g} x {h:g} x {H:g}. Holes on the 8 mm grid: face row 8 back, risers' rows 24 and 40.\n"
+             f"Rig {total + CHEEK['t']:g} x {h:g} x {H:g} (with the EP-133 riser's cheek). Holes on the 8 mm grid: face row 8 back, risers' rows 24 and 40.\n"
              f"Boxes screwed side to side (M3 into heat-set inserts, 16 above the desk); case_EP's back panel screws on.", fontsize=11)
     fig.savefig(path)
     plt.close(fig)
@@ -1370,15 +1404,19 @@ def main():
               ("case_EP_dac_key", key, 38.0 - (kx0 + kx1) / 2, 128.0 - (ky0_ + ky1_) / 2)], "case_EP")
     (OUT / "layout_EP.svg").write_text(draw_ep(lay, bad))
     print("Risers for the EP-133 and the Sidekick, and the rig:")
-    riser = ep_riser()
-    save(riser, "riser_EP")
-    save_3mf([("riser_EP", riser, 128.0 - EP["size"][0] / 2, 128.0 - EP["size"][1] / 2)], "riser_EP")
+    riser = ep_riser(cheek=True)
+    rp = riser_print(riser)
+    save(rp, "riser_EP")
+    x0, y0, _, x1, y1, _ = rp.bounding_box()
+    save_3mf([("riser_EP", rp, 128.0 - (x0 + x1) / 2, 128.0 - (y0 + y1) / 2)], "riser_EP")
     bk = back_panel()
     save(bk, "case_EP_back")
     save_3mf([("case_EP_back", bk, 128.0 + EP["size"][0] / 2, 128.0 - EP["size"][1] / 2)], "case_EP_back")
     rsk = ep_riser(SIDEKICK_W)
-    save(rsk, "riser_SK")
-    save_3mf([("riser_SK", rsk, 128.0 - SIDEKICK_W / 2, 128.0 - EP["size"][1] / 2)], "riser_SK")
+    rp = riser_print(rsk)
+    save(rp, "riser_SK")
+    x0, y0, _, x1, y1, _ = rp.bounding_box()
+    save_3mf([("riser_SK", rp, 128.0 - (x0 + x1) / 2, 128.0 - (y0 + y1) / 2)], "riser_SK")
     draw_rig(body, bk, (riser, rsk), OUT / "rig_mockup.png")
     print("Box (fits any front panel of this size):")
     for size in (layout_p()["size"], layout_s()["size"]):
