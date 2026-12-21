@@ -412,6 +412,64 @@ def eink_fit():
     body -= label.extrude(DEBOSS + 0.1).translate([0, 0, -0.1])
     return body.mirror([1, 0, 0])
 
+# The clip version (the user printed it on 2026-12-20): it drops into a pocket from the back, onto a
+# front lip that frames the screen; four snap hooks catch its back edge (back panel left on, 9.1 deep).
+# The window is the active area + 1.5 a side, placed from the glass's own drawing (GDEY0579T93,
+# 150.92 x 56.94, the same glass as the STEP's, x +-75.46): the active area is 2.80 from the right
+# end and 9.12 from the left, where the flex cable leaves the glass; 4.60 top and bottom. So its
+# centre is x +3.16, not the film's +0.6: the first print's window was 2.56 too far left (the user
+# saw about 2). Right edge open for the dial and buttons, as above.
+EINK_CLIP = dict(
+    case=EINK["case"], depth=9.1, clear=EINK["clear"],
+    win=(142.0, 50.7), win_x=3.16,         # active area 139.00 x 47.74 + 1.5 a side
+    lip=1.2, wall=EINK["wall"], border=EINK["border"], foot=EINK["foot"],
+    side_open=EINK["side_open"], top_notch=EINK["top_notch"], bottom_open=EINK["bottom_open"],
+    usb_relief=(-36.0, 16.0, 2.0),         # back of the plate thinned under the USB-C plug: x, width, depth
+    hooks=[("top", -62.0), ("top", 45.0), ("bottom", -8.0), ("bottom", 66.0)],
+    hook=(10.0, 1.2, 1.0, 2.0),            # arm width, arm thickness, catch (0.5 over the case
+                                           # edge after the clearance), ramp height
+)
+
+def eink_clip():
+    e = EINK_CLIP
+    pw, ph = (s + 2 * e["clear"] for s in e["case"])
+    t, lip = e["wall"], e["lip"]
+    back_z = lip + e["depth"]                       # the case's back face, from the panel's front
+    th = e["side_open"]
+    x0 = -pw / 2 - t - e["border"]
+    x1 = pw / 2 + t                                 # no border on the right
+    y0 = -ph / 2 - t - e["border"] - e["foot"]
+    y1 = ph / 2 + t + e["border"]
+    outline = rect(x1 - x0, y1 - y0, (x0 + x1) / 2, (y0 + y1) / 2, 2.0)
+    side = rect(t + 2, th, pw / 2 + t / 2 + 1, 0)
+    win = rect(*e["win"], e["win_x"], 0)
+    label = text(f"e-ink clip  window {e['win'][0]:g}x{e['win'][1]:g} at x{e['win_x']:+g}", 4.2,
+                 30.0, y0 + e["foot"] / 2 + 0.5)
+
+    body = (outline - side - win).extrude(T)
+    body -= rect(pw, ph).extrude(20).translate([0, 0, lip])           # the pocket
+    ring = rect(pw + 2 * t, ph + 2 * t) - rect(pw, ph)
+    ring -= rect(2 * t + 2, th, pw / 2 + t / 2, 0)                    # right: the dial and buttons
+    ring -= rect(e["top_notch"], 2 * t + 2, 0, ph / 2 + t / 2)
+    for a, b in e["bottom_open"]:
+        ring -= rect(b - a, 2 * t + 2, (a + b) / 2, -ph / 2 - t / 2)
+    aw, at, catch, ramp = e["hook"]
+    for side, x in e["hooks"]:                                        # slits free the arms
+        ring -= rect(aw + 2.0, 2 * t + 2, x, (ph / 2 + t / 2) * (1 if side == "top" else -1))
+    body += ring.extrude(back_z)
+    ux, uw, ud = e["usb_relief"]
+    body -= rect(uw, -ph / 2 - y0 + 0.1, ux, (y0 - ph / 2) / 2).extrude(ud + 0.1).translate([0, 0, T - ud])
+    z0 = back_z + 0.15                                                # catch's underside
+    for side, x in e["hooks"]:
+        s = 1 if side == "top" else -1
+        edge = s * ph / 2
+        arm = rect(aw, at, x, edge + s * at / 2).extrude(z0 + ramp)
+        pts = [(xx, yy, zz) for xx in (x - aw / 2, x + aw / 2)
+               for yy, zz in ((edge, z0), (edge - s * catch, z0), (edge, z0 + ramp))]
+        body += arm + Manifold.hull_points(pts)
+    body -= label.extrude(DEBOSS + 0.1).translate([0, 0, -0.1])
+    return body.mirror([1, 0, 0])
+
 # ---------------------------------------------------------------- the box behind a front panel
 # A separate frame, so front panels can be swapped: the panel screws on through its four corner
 # holes into heat-set inserts in the frame's corner posts. The back slides in grooves in the left,
@@ -639,6 +697,9 @@ def main():
     body = eink_fit()
     save(body, "test_eink")
     save_3mf([("test_eink", body, 128.0, 128.0)], "test_eink")
+    body = eink_clip()
+    save(body, "test_eink_clip")
+    save_3mf([("test_eink_clip", body, 128.0, 128.0)], "test_eink_clip")
     print("Panels (not for printing until the test fits are in):")
     for make in LAYOUTS:
         lay = make()
