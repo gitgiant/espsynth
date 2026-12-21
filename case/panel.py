@@ -1107,9 +1107,11 @@ def main():
     keeper = esp_keeper()
     save(keeper, "case_EP_esp_keeper")
     ex0, ey0_, _, ex1, ey1_, _ = keeper.bounding_box()
-    save_3mf([("case_EP", body, 128.0 + 88.0, 8.0),
-              ("case_EP_dac_key", key, 236.0 - (kx0 + kx1) / 2, 128.0 - (ky0_ + ky1_) / 2),
-              ("case_EP_esp_keeper", keeper, 20.0 - (ex0 + ex1) / 2, 128.0 - (ey0_ + ey1_) / 2)], "case_EP")
+    # the case against the bed's right edge, the small parts one above the other in the 78 mm left of it
+    # (the keeper 2 mm from the case gave Bambu Studio "conflicts of gcode paths", 2026-12-21)
+    save_3mf([("case_EP", body, 254.0, 8.0),
+              ("case_EP_dac_key", key, 38.0 - (kx0 + kx1) / 2, 190.0 - (ky0_ + ky1_) / 2),
+              ("case_EP_esp_keeper", keeper, 38.0 - (ex0 + ex1) / 2, 70.0 - (ey0_ + ey1_) / 2)], "case_EP")
     (OUT / "layout_EP.svg").write_text(draw_ep(lay, bad))
     print("Box (fits any front panel of this size):")
     for size in (layout_p()["size"], layout_s()["size"]):
