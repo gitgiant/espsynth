@@ -559,6 +559,7 @@ def back(size):
 # slot. No stud holes in the face (the user said no).
 EP = dict(
     size=(176.0, 240.0), depth=48.0, grid=8.0,
+    back=3.0,                              # the back panel (2026-12-21): the walls are depth - back
     band=(56.0, 104.0),                    # y_down of the EP-133's display band
     win=(142.0, 48.0),                     # e-ink window: the active area's width, the band's height
     skin=1.2,                              # face in front of the e-ink
@@ -577,6 +578,14 @@ EP = dict(
     # stands on end (only 24 mm between the left wall and the DAC), its flange inside against the
     # bottom wall, the screws in from outside. From outside the wall is thinned to a skin round the
     # socket so a plug's grip lets it go fully in. Screw holes slotted until the spacing is measured.
+    # The back panel screws on (asked for on 2026-12-21): M3 heat-set inserts (INSERT) in posts in the
+    # corners and halfway up each side wall, the posts only the back 12 deep (a 45-degree cone under
+    # each, to print) so they miss everything on the face; countersunk M3 from outside.
+    back_posts=dict(d=9.0, h=12.0, y=(None, 120.0), screw=3.4, head=6.2),
+    # Side joints to the next box or riser (2026-12-21, LEGO pins too weak for the rig): M3 through a
+    # clearance hole in the left wall into a heat-set insert in the right wall of the box on the left.
+    # 16 above the desk (32 behind the face), between the Technic rows; y_down clear of their bosses.
+    join=dict(y_down=(36.0, 136.0, 200.0), z=32.0, boss=8.0, deep=10.0),
     usb_in=dict(x=16.0, z=17.0, flange=(8.0, 25.0), hole=(4.4, 10.2, 1.8), grip=(8.6, 13.6, 2.5),
                 skin=1.0, screw=3.4, spacing=(15.0, 20.0)),
 )
@@ -675,7 +684,7 @@ def dac_key():
     d, f = DAC, dac_frame()
     ix, fl = d["ix"], d["fl"]
     bx, pt, ky0, ky1 = f["bx"], f["pt"], f["ky0"], f["ky1"]
-    top = EP["depth"] - 0.2 - f["off"][2]
+    top = EP["depth"] - EP["back"] - 0.2 - f["off"][2]
     x0, x1 = -ix + 0.25, f["bx1"] - 0.25
     body = box3(x0, x1, ky0, ky1, fl + 0.1, pt)
     for a, b in ((bx - 28.1, bx - 25.3), (bx - 1.8, bx - 0.1)):
@@ -684,9 +693,12 @@ def dac_key():
         body += box3(a, b, ky0, ky1, pt - 1, top)                          # pillars
     return body.translate([0, -ky0, 0]).rotate([90, 0, 0])
 
-# The ESP32-S3 board, inside the case (2026-12-21): against the left wall where the knobs were, its
-# far end under the e-ink, its USB-C ports facing DOWN into the case, so the K0's cable and the power
-# cable plug in inside. Power comes in through a panel-mount USB-C socket in the bottom wall at the
+# The ESP32-S3 board, on the back panel (moved there on 2026-12-21, late, so the side walls are free
+# for the joint screws; before that in the face against the left wall). Seen from the front it is
+# where it was, its far end under the e-ink, x 16 to 52.6 (12.8 in from the left wall's inside for
+# the joint screws' heads and the back panel's side post), so straight in front of its pins there is
+# only the face: about 36 of clear depth for the dupont plugs and their wires. Its USB-C ports face
+# DOWN into the case, so the K0's cable and the power cable plug in inside. Power comes in through a panel-mount USB-C socket in the bottom wall at the
 # bottom left (EP["usb_in"]); its 30 cm cable goes to the ESP32's COM port.
 # It goes in the user's own printed holder: the bottom plate of the 3-piece enclosure printed in
 # February (Desktop/3d_print/esp_synth_box/esp32-s3-wroom-1.3mf). The board clicks into the plate
@@ -707,16 +719,20 @@ ESP = dict(module=(32.2, 67.4), stack=9.0, fit=0.2, wall=2.0, rim_gap=0.3,
 # module: the holder's outline, wide (case x) and long (case y); stack: lid + plate, front to back;
 # usb: the ports from the board's middle; post: the USB end's corner posts; lid_z: the lid's outer
 # face (0: flush with the front); lid_in: the face's hole for it, inside its outline (it overlaps the
-# face there); plugs: the plugs' channel under the ports, wide, long (down from the USB end), skin
+# face there); plugs: the plugs' channel under the ports, wide, long (down from the USB end), skin;
+# x: the holder's left side, inside, from the front, in case x. Everything below is built in the back
+# panel's own frame: x from the left seen from BEHIND (w - case x), z from its outer face inward.
+ESP["x"] = 16.0
 REF = Path(__file__).resolve().parent / "ref"
 
 def esp_room():
-    """The holder's room: x0 (the left wall's inside), x1, y0 (the USB end), y1 (the far end)."""
+    """The holder's room in the back panel's frame: x0, x1, y0 (the USB end), y1 (the far end)."""
     e = ESP
     mw, ml = e["module"]
     _, (_, ey0, _, _), _ = eink_place()
-    y1 = ey0 - EP["rail"] - e["wall"]                # the far wall ends at the e-ink's bottom rail
-    return BOX_WALL, BOX_WALL + mw + 2 * e["fit"], y1 - ml - 2 * e["fit"], y1
+    y1 = ey0 - EP["rail"] - e["wall"]                # level with the e-ink's bottom rail
+    x1 = EP["size"][0] - e["x"]
+    return x1 - mw - 2 * e["fit"], x1, y1 - ml - 2 * e["fit"], y1
 
 def esp_z():
     """The bottom plate's back face, and the bay's walls' rim."""
@@ -745,20 +761,20 @@ def esp_holder(name):
                          tri_verts=np.asarray(m.faces, np.uint32)))
 
 def esp_bay():
-    """The right and far walls, the USB end's corner posts (the lid goes in after esp_cuts())."""
+    """The side and far walls, the USB end's corner posts (the lid goes in after esp_cuts())."""
     e = ESP
     x0, x1, y0, y1 = esp_room()
     bw = e["wall"]
     zp, rim = esp_z()
-    block = box3(x0 - 0.01, x1 + bw, y0, y1 + bw, T - 0.01, rim)
+    block = box3(x0 - bw, x1 + bw, y0, y1 + bw, T - 0.01, rim)
     block -= box3(x0, x1, y0 - 1, y1, T - 1, rim + 1)
     pw = e["post"]
-    for a, b in ((x0, x0 + pw), (x1 - pw, x1 + bw)):  # posts at the USB end's corners
+    for a, b in ((x0 - bw, x0 + pw), (x1 - pw, x1 + bw)):  # posts at the USB end's corners
         block += box3(a, b, y0 - pw, y0, T - 0.01, rim)
     return block
 
 def esp_cuts():
-    """The power socket's holes in the bottom wall, the face's hole for the lid, the plugs' channel."""
+    """The back panel's hole for the lid, the plugs' channel."""
     x0, x1, y0, y1 = esp_room()
     i = ESP["fit"] + ESP["lid_in"]
     cw, cl, skin = ESP["plugs"]
@@ -767,7 +783,7 @@ def esp_cuts():
            box3(cx - cw / 2, cx + cw / 2, y0 - cl, y0 + i + 0.01, skin, T + 0.01),
            # the lid has no rim at the USB end: the plate's taller end wall comes down to its inner face
            box3(x0 + ESP["fit"], x1 - ESP["fit"], y0 + ESP["fit"] - 0.01, y0 + i + 0.01, ESP["lid_z"] + 2.0, T + 0.01)]
-    return out + usb_in_cuts()
+    return out
 
 def wall_cut(w, h, cx, cz, r, y0, y1):
     """A rounded rectangle w (x) by h (z) through the bottom wall, from y0 to y1."""
@@ -812,7 +828,7 @@ def technic(w, h, zs, skip=lambda side, zi, y: False):
 def ep_case():
     lay = layout_ep()
     w, h = lay["size"]
-    t, H = BOX_WALL, EP["depth"]
+    t, H = BOX_WALL, EP["depth"] - EP["back"]       # H: the walls' back edge
     outline = rect(w, h, w / 2, h / 2, CORNER)
     (cx, cy), (ex0, ey0, ex1, ey1), (wx, wy) = eink_place()
     win = rect(*EP["win"], wx, wy)
@@ -844,22 +860,83 @@ def ep_case():
     body += stop.extrude(back + lt)
     pocket = rect(ex1 - ex0, ey1 - ey0, (ex0 + ex1) / 2, (ey0 + ey1) / 2).extrude(back - sk).translate([0, 0, sk])
     # Technic holes: a boss inside the wall at each, so a pin gets its full depth
-    zs = (EP["hole_rows"][0], H - EP["hole_rows"][1])
+    zs = (EP["hole_rows"][0], EP["depth"] - EP["hole_rows"][1])
     boss = EP["technic"][4]
     bosses, cuts = technic(w, h, zs, skip=lambda side, zi, y: side == 1 and zi == 0 and ey0 - boss < y < ey1 + boss)
     body += bosses                                   # skip: the right wall's front hole by the e-ink slot
     body += dac_holder()
-    cuts += dac_cuts()
+    cuts += dac_cuts() + usb_in_cuts()
+    posts, holes = back_posts(H)
+    body += posts
+    cuts += holes
+    cuts += join_holes(w, h, "clear")
     body -= pocket
     for c in cuts:
         body -= c
     # the right wall opened for the e-ink to slide in, its dial and buttons to stand out
     body -= Manifold.cube([t + 2, ey1 - ey0, back - sk]).translate([w - t - 1, ey0, sk])
+    return body.mirror([1, 0, 0]), lay
+
+def back_post_places():
+    """The back panel's screws: (x, y) in case coordinates."""
+    w, h = EP["size"]
+    q = BOX_WALL + EP["back_posts"]["d"] / 2 - 1.0
+    ys = [q, h - q] + [y for y in EP["back_posts"]["y"] if y]
+    return [(x, y) for x in (q, w - q) for y in ys]
+
+def back_posts(H):
+    """The posts the back panel screws into, their back faces on the walls' back edge H, and their
+    insert holes. Each a round post into the walls, a 45-degree cone under it."""
+    bp = EP["back_posts"]
+    r, ph = bp["d"] / 2, bp["h"]
+    d, deep = INSERT
+    posts, holes = [], []
+    for x, y in back_post_places():
+        p = Manifold.cylinder(ph - r, r, r, 48).translate([0, 0, H - ph + r])
+        p += Manifold.cylinder(r, 0.6, r, 48).translate([0, 0, H - ph])
+        posts.append(p.translate([x, y, 0]))
+        holes.append(Manifold.cylinder(deep + 1.0, d / 2, d / 2, 32).translate([x, y, H - deep - 1.0 + 0.01]))
+    return Manifold.batch_boolean(posts, OpType.Add), holes
+
+def join_holes(w, h, kind, z=None):
+    """The side joints: "clear" holes through the left wall, or "insert" holes into the right wall
+    (with "boss" giving the bosses inside it). z: from the box's face (case_EP: EP["join"]["z"])."""
+    j = EP["join"]
+    z = j["z"] if z is None else z
+    t = BOX_WALL
+    d, deep = INSERT
+    out = []
+    for yd in j["y_down"]:
+        y = h - yd
+        if kind == "clear":
+            out.append(Manifold.cylinder(t + 2, EP["back_posts"]["screw"] / 2, EP["back_posts"]["screw"] / 2, 32)
+                       .rotate([0, 90, 0]).translate([-1, y, z]))
+        elif kind == "boss":
+            b = j["boss"]
+            out.append(box3(w - j["deep"], w - t + 0.01, y - b / 2, y + b / 2, z - b / 2, z + b / 2))
+        else:
+            out.append(Manifold.cylinder(deep + 1.5, d / 2, d / 2, 32).rotate([0, -90, 0]).translate([w + 0.01, y, z]))
+    return out
+
+def back_panel():
+    """The back panel, as printed: outer face on the bed, built in its own frame (x from the left
+    seen from behind, z from its outer face) and mirrored, as the face is. It carries the ESP32's
+    holder (the lid in it, flush with the outside, so BOOT, RST and the LED are reachable from the
+    back) and countersunk holes for the screws into the case's posts."""
+    w, h = EP["size"]
+    bt = EP["back"]
+    bp = EP["back_posts"]
+    body = rect(w, h, w / 2, h / 2, CORNER).extrude(bt)
     body += esp_bay()
     for c in esp_cuts():
         body -= c
-    body += esp_holder("lid")                         # in the face's hole, flush with the front
-    return body.mirror([1, 0, 0]), lay
+    for x, y in back_post_places():
+        xb = w - x
+        body -= Manifold.cylinder(bt + 2, bp["screw"] / 2, bp["screw"] / 2, 32).translate([xb, y, -1])
+        hd = bp["head"] / 2
+        body -= Manifold.cylinder(hd + 0.01, hd + 0.01, 0.0, 32).translate([xb, y, -0.01])   # 90-degree countersink
+    body += esp_holder("lid")
+    return body.mirror([1, 0, 0])
 
 # A test print of the power socket's mount (asked for on 2026-12-21, before deciding how to hold it):
 # the bottom-left corner of case_EP, the bottom wall up to just past the flange, a strip of the face
@@ -899,12 +976,13 @@ def draw_ep(lay, bad):
     for yd in EP["holes"]:
         for x in (0, w):
             o.append(f'<circle cx="{x}" cy="{yd}" r="{EP["technic"][1] / 2}" fill="none" stroke="#4466cc" stroke-width="0.5"/>')
-    e = ESP                                          # the ESP32 inside, its USB-C ports facing down
+    e = ESP                                          # the ESP32 on the back panel, its USB-C ports facing down
     x0, x1, y0, y1 = esp_room()
+    x0, x1 = w - x1, w - x0                          # the back panel's frame to the face's
     o.append(r_(x0, h - y1, x1 - x0, y1 - y0, "#eef3fb", 0.5,
                 'fill-opacity="0.85" stroke="#4466cc" stroke-width="0.4" stroke-dasharray="1.5 1"'))
     o.append(t_((x0 + x1) / 2, h - y1 + 8, "ESP32 inside", 2.8, "#4466cc"))
-    o.append(t_((x0 + x1) / 2, h - y1 + 12, "its lid in the face", 2.4, "#4466cc"))
+    o.append(t_((x0 + x1) / 2, h - y1 + 12, "on the back panel", 2.4, "#4466cc"))
     for u in e["usb"]:
         o.append(r_((x0 + x1) / 2 + u - 4.5, h - y0 - 1.5, 9.0, 1.5, "#4466cc"))
     o.append(t_((x0 + x1) / 2, h - y0 + 5, "USB-C x2 (K0, power)", 2.4, "#4466cc"))
@@ -1095,7 +1173,10 @@ def draw_tests(items):
 # risers' bottom row (40 behind the face, 8 above the desk) meets case_EP's back row, and a second
 # row 24 behind the face pins the two risers together. A riser: the EP-133's outline, walls, a deck
 # round the top 14 wide for the EP-133 to rest on (open in the middle), open underneath. It prints
-# deck down. Nothing holds an EP-133 down onto its riser but the pins to its neighbours.
+# deck down. Nothing holds an EP-133 down onto its riser but the pins to its neighbours. The boxes are
+# screwed together side by side (EP["join"]): M3 from inside each box through its left wall into a
+# heat-set insert in the right wall of the box on its left (riser into riser, case_EP into the
+# Sidekick's riser), the heads reached from under the risers and through case_EP's back.
 RISER = dict(h=32.0, deck=2.4, ledge=14.0, rows=(8.0, 24.0))   # rows: from the riser's top
 
 def ep_riser():
@@ -1107,11 +1188,15 @@ def ep_riser():
     body += (outline - rect(w - 2 * r["ledge"], h - 2 * r["ledge"], w / 2, h / 2, 4.0)).extrude(r["deck"])
     bosses, cuts = technic(w, h, r["rows"])
     body += bosses
+    # the side joints, 16 above the desk as on case_EP: inserts in the right wall, clear holes in the left
+    jz = H - (EP["depth"] - EP["join"]["z"])
+    body += Manifold.batch_boolean(join_holes(w, h, "boss", jz), OpType.Add)
+    cuts += join_holes(w, h, "insert", jz) + join_holes(w, h, "clear", jz)
     for c in cuts:
         body -= c
     return body
 
-def draw_rig(case_body, riser, path):
+def draw_rig(case_body, back, riser, path):
     """A picture of the rig: from the front and above, and from the right side."""
     import matplotlib
     matplotlib.use("Agg")
@@ -1145,6 +1230,10 @@ def draw_rig(case_body, riser, path):
             parts.append((block(dx + 14, dx + 50, 20 + gy * 24, 38 + gy * 24, H, H + 1.5), "#9b9b96"))
     cb = case_body.mirror([1, 0, 0])             # back to the front view (ep_case mirrors for printing)
     parts.append((world(cb, 2 * w, H), "#4d4f53"))
+    mb = mesh_of(back)                           # as printed: x - w is case x, z up from the desk
+    vb = mb.vertices.copy()
+    vb[:, 0] += 3 * w
+    parts.append((vb[mb.faces], "#5d6066"))
     (cx, cy), _, (wx, wy) = eink_place()
     parts.append((block(2 * w + wx - EP["win"][0] / 2, 2 * w + wx + EP["win"][0] / 2,
                         wy - EP["win"][1] / 2, wy + EP["win"][1] / 2, H - 1.3, H - 1.2), "#e6e4dc"))   # e-ink
@@ -1194,6 +1283,12 @@ def draw_rig(case_body, riser, path):
             if x == 3 * w and z == H - 24 or x == 2 * w and z == H - 24:
                 continue                             # case_EP has no row there
             ax.add_patch(Circle((x, z), EP["technic"][1] / 2, fc="#ffd23f", ec="k", lw=0.5, zorder=5))
+    jz = EP["depth"] - EP["join"]["z"]
+    for x in (w, 2 * w):                             # the screw joints
+        ax.add_patch(Rectangle((x - 5, jz - 1.7), 10, 3.4, fc="#222", ec="none", zorder=6))
+    ax.add_patch(Rectangle((2 * w, 0), w, EP["back"], fc="#6d7076", ec="k", lw=0.4))
+    ax.text(3 * w + 8, jz, "M3 joints", va="center", fontsize=9)
+    ax.text(3 * w + 8, 1.5, "back panel", va="center", fontsize=8)
     for z in (8, 16, 24, 32, 40, 48):
         ax.axhline(z, color="#4466cc", lw=0.3, alpha=0.4, zorder=0)
     ax.set_xlim(-8, 3 * w + 40); ax.set_ylim(-4, H + 6); ax.set_aspect("equal"); ax.set_axis_off()
@@ -1201,7 +1296,8 @@ def draw_rig(case_body, riser, path):
     ax.text(3 * w + 8, 8, "back row", va="center", fontsize=9)
     fig.text(0.03, 0.07, "EP-133   |   Sidekick   |   espsynth (case_EP)", fontsize=16, weight="bold")
     fig.text(0.03, 0.03, f"EP-133 and Sidekick: {ep_t:g} thick on {rh:g} risers (blue), faces level with case_EP's {H:g}. "
-             f"Rig {3 * w:g} x {h:g} x {H:g}. Holes on the 8 mm grid: face row 8 back, risers' rows 24 and 40.", fontsize=11)
+             f"Rig {3 * w:g} x {h:g} x {H:g}. Holes on the 8 mm grid: face row 8 back, risers' rows 24 and 40. "
+             f"Boxes screwed side to side (M3 into heat-set inserts, 16 above the desk); case_EP's back panel screws on.", fontsize=11)
     fig.savefig(path)
     plt.close(fig)
 
@@ -1262,7 +1358,10 @@ def main():
     riser = ep_riser()
     save(riser, "riser_EP")
     save_3mf([("riser_EP", riser, 128.0 - EP["size"][0] / 2, 128.0 - EP["size"][1] / 2)], "riser_EP")
-    draw_rig(body, riser, OUT / "rig_mockup.png")
+    bk = back_panel()
+    save(bk, "case_EP_back")
+    save_3mf([("case_EP_back", bk, 128.0 + EP["size"][0] / 2, 128.0 - EP["size"][1] / 2)], "case_EP_back")
+    draw_rig(body, bk, riser, OUT / "rig_mockup.png")
     print("Box (fits any front panel of this size):")
     for size in (layout_p()["size"], layout_s()["size"]):
         tag = f"{size[0]:g}x{size[1]:g}"

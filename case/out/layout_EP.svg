@@ -318,12 +318,12 @@
 <circle cx="176.0" cy="216.0" r="3.1" fill="none" stroke="#4466cc" stroke-width="0.5"/>
 <circle cx="0" cy="224.0" r="3.1" fill="none" stroke="#4466cc" stroke-width="0.5"/>
 <circle cx="176.0" cy="224.0" r="3.1" fill="none" stroke="#4466cc" stroke-width="0.5"/>
-<rect x="3.20" y="112.72" width="32.60" height="67.80" rx="0.5" fill="#eef3fb" fill-opacity="0.85" stroke="#4466cc" stroke-width="0.4" stroke-dasharray="1.5 1"/>
-<text x="19.50" y="120.72" font-size="2.8" fill="#4466cc" text-anchor="middle" font-family="'IBM Plex Mono', monospace" >ESP32 inside</text>
-<text x="19.50" y="124.72" font-size="2.4" fill="#4466cc" text-anchor="middle" font-family="'IBM Plex Mono', monospace" >its lid in the face</text>
-<rect x="9.05" y="179.02" width="9.00" height="1.50" rx="0.0" fill="#4466cc" />
-<rect x="20.95" y="179.02" width="9.00" height="1.50" rx="0.0" fill="#4466cc" />
-<text x="19.50" y="185.52" font-size="2.4" fill="#4466cc" text-anchor="middle" font-family="'IBM Plex Mono', monospace" >USB-C x2 (K0, power)</text>
+<rect x="16.00" y="112.72" width="32.60" height="67.80" rx="0.5" fill="#eef3fb" fill-opacity="0.85" stroke="#4466cc" stroke-width="0.4" stroke-dasharray="1.5 1"/>
+<text x="32.30" y="120.72" font-size="2.8" fill="#4466cc" text-anchor="middle" font-family="'IBM Plex Mono', monospace" >ESP32 inside</text>
+<text x="32.30" y="124.72" font-size="2.4" fill="#4466cc" text-anchor="middle" font-family="'IBM Plex Mono', monospace" >on the back panel</text>
+<rect x="21.85" y="179.02" width="9.00" height="1.50" rx="0.0" fill="#4466cc" />
+<rect x="33.75" y="179.02" width="9.00" height="1.50" rx="0.0" fill="#4466cc" />
+<text x="32.30" y="185.52" font-size="2.4" fill="#4466cc" text-anchor="middle" font-family="'IBM Plex Mono', monospace" >USB-C x2 (K0, power)</text>
 <rect x="103.30" y="118.00" width="9.00" height="1.60" rx="0.0" fill="#4466cc" />
 <rect x="11.70" y="240.00" width="8.60" height="1.60" rx="0.0" fill="#4466cc" />
 <text x="16.00" y="245.50" font-size="3.0" fill="#4466cc" text-anchor="middle" font-family="'IBM Plex Mono', monospace" >USB-C in</text>
