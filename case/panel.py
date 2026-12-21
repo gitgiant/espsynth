@@ -278,36 +278,38 @@ def gauge(pitch=19.0, height=27.0):
 
 
 # ---------------------------------------------------------------- the e-ink terminal's test fit
-# Elecrow CrowPanel ESP32 5.79" e-paper, in its white case. Sizes from Elecrow's own STEP model
-# ("3D file" in their GitHub repo, measured 2026-12-20), seen from the front, the case's centre at 0:
-# case 168.22 x 57.24, 9.1 deep (two buttons on the back stick out to 9.6, top left of centre);
-# the glass sits flush with the white end caps. Active area 139.00 x 47.74 (Elecrow's figure),
-# taken as centred on the e-paper film (148.12 x 52.94, centre x +0.6), not measured.
+# Elecrow CrowPanel ESP32 5.79" e-paper (the user's is V1.2; Elecrow's V1.2 and V1.3 boards match in
+# size and parts). Sizes from Elecrow's own STEP model ("3D file" in their GitHub repo, measured
+# 2026-12-20), seen from the front, the case's centre at 0: case 168.22 x 57.24, 9.1 deep with its
+# back panel, 7.1 without it (the user takes it off: under it are a spacer and the board).
+# The back panel's four corner screws (x +-79.8, y +-24.3) go into threaded inserts in posts
+# that come from the front frame; the panel was 2.0 thick, so tabs of 2.0 take the same screws.
 # Right edge: the dial (y +-6.6, 2.35 out, 2.5-5.3 behind the front) and two buttons (y +-8.7..16.3,
 # 0.9 out, 4.1-5.6 behind). Bottom edge: battery plug x -54..-50, USB-C x -40.5..-31.5 (2.1-6.3
-# behind), SD card x +29.5..+45.9. The 2x10 header is on the back, top centre.
-# It drops into a pocket from the back, onto a front lip that frames the screen; four snap hooks
-# catch its back edge. Its right end sits on the panel's right edge, which is open between
-# y +-18 so the dial and buttons stick out past it (the dial 1.85, the buttons 0.4, with the
-# clearance); short walls at the two right corners keep it from sliding.
+# behind), SD card x +29.5..+45.9 (2.5-4.9 behind). The 2x10 header is on the back, top centre.
+# It goes in from the FRONT, its face flush with the panel's, and rests on four corner tabs; its own
+# screws go through the tabs into its inserts. Its right end sits on the panel's right edge, open
+# between y +-18 so the dial and buttons stick out past it; short walls at the right corners.
+# The plate under its bottom edge is cut away where the plugs and the SD card go in.
+# Printed front down, the tabs overhang the pocket: print with supports from the build plate.
 EINK = dict(
-    case=(168.22, 57.24), depth=9.1, clear=0.5,
-    win=(142.0, 50.7), win_x=0.6,          # active area + 1.5 a side
-    lip=1.2, wall=1.6, border=6.0, foot=10.0,
+    case=(168.22, 57.24), depth=7.1, clear=0.5,
+    wall=1.6, border=6.0, foot=10.0,
+    screws=[(sx * 79.8, sy * 24.3) for sx in (-1, 1) for sy in (-1, 1)],
+    screw_hole=2.7,                        # passes M2 or M2.5 (the screws are not measured)
+    tab=(8.5, 2.0),                        # from the screw to the tab's inner edges x2, thickness
     side_open=36.0,                        # the right edge open for the dial and buttons: tall
     top_notch=30.0,                        # top wall open in the middle, for the header's cable
     bottom_open=[(-62.0, -26.0), (25.0, 51.0)],   # bottom wall open: battery + USB-C, SD card
-    usb_relief=(-36.0, 16.0, 2.0),         # back of the plate thinned under the USB-C plug: x, width, depth
-    hooks=[("top", -62.0), ("top", 45.0), ("bottom", -8.0), ("bottom", 66.0)],
-    hook=(10.0, 1.2, 1.0, 2.0),            # arm width, arm thickness, catch (0.5 over the case
-                                           # edge after the clearance), ramp height
+    reliefs=[(-59.0, -45.0, 2.0), (-45.0, -27.0, T), (26.0, 50.0, 1.5)],
+    # the plate under the bottom edge, thinned from the back: battery plug, USB-C plug (cut
+    # through: it reaches to 1 mm behind the front), SD card: x from, x to, depth
 )
 
 def eink_fit():
     e = EINK
     pw, ph = (s + 2 * e["clear"] for s in e["case"])
-    t, lip = e["wall"], e["lip"]
-    back_z = lip + e["depth"]                       # the case's back face, from the panel's front
+    t, back_z = e["wall"], e["depth"]               # back_z: the spacer's back, from the front
     th = e["side_open"]
     x0 = -pw / 2 - t - e["border"]
     x1 = pw / 2 + t                                 # no border on the right
@@ -315,31 +317,25 @@ def eink_fit():
     y1 = ph / 2 + t + e["border"]
     outline = rect(x1 - x0, y1 - y0, (x0 + x1) / 2, (y0 + y1) / 2, 2.0)
     side = rect(t + 2, th, pw / 2 + t / 2 + 1, 0)
-    win = rect(*e["win"], e["win_x"], 0)
-    label = text(f"e-ink {pw:.1f}x{ph:.1f}  window {e['win'][0]:g}x{e['win'][1]:g}", 4.2,
+    label = text(f"e-ink {pw:.1f}x{ph:.1f}x{back_z:g}  screws {e['screw_hole']:g}", 4.2,
                  30.0, y0 + e["foot"] / 2 + 0.5)
 
-    body = (outline - side - win).extrude(T)
-    body -= rect(pw, ph).extrude(20).translate([0, 0, lip])           # the pocket
+    body = (outline - side - rect(pw, ph)).extrude(T)
     ring = rect(pw + 2 * t, ph + 2 * t) - rect(pw, ph)
     ring -= rect(2 * t + 2, th, pw / 2 + t / 2, 0)                    # right: the dial and buttons
     ring -= rect(e["top_notch"], 2 * t + 2, 0, ph / 2 + t / 2)
     for a, b in e["bottom_open"]:
         ring -= rect(b - a, 2 * t + 2, (a + b) / 2, -ph / 2 - t / 2)
-    aw, at, catch, ramp = e["hook"]
-    for side, x in e["hooks"]:                                        # slits free the arms
-        ring -= rect(aw + 2.0, 2 * t + 2, x, (ph / 2 + t / 2) * (1 if side == "top" else -1))
     body += ring.extrude(back_z)
-    ux, uw, ud = e["usb_relief"]
-    body -= rect(uw, -ph / 2 - y0 + 0.1, ux, (y0 - ph / 2) / 2).extrude(ud + 0.1).translate([0, 0, T - ud])
-    z0 = back_z + 0.15                                                # catch's underside
-    for side, x in e["hooks"]:
-        s = 1 if side == "top" else -1
-        edge = s * ph / 2
-        arm = rect(aw, at, x, edge + s * at / 2).extrude(z0 + ramp)
-        pts = [(xx, yy, zz) for xx in (x - aw / 2, x + aw / 2)
-               for yy, zz in ((edge, z0), (edge - s * catch, z0), (edge, z0 + ramp))]
-        body += arm + Manifold.hull_points(pts)
+    for a, b, d in e["reliefs"]:
+        body -= rect(b - a, -ph / 2 - y0 + 0.1, (a + b) / 2, (y0 - ph / 2) / 2).extrude(d + 0.1).translate([0, 0, T - d])
+    reach, tt = e["tab"]
+    for x, y in e["screws"]:
+        sx, sy = (1 if x > 0 else -1), (1 if y > 0 else -1)
+        ex, ey = sx * (pw / 2 + t), sy * (ph / 2 + t)                 # the wall's outer corner
+        ix, iy = x - sx * reach / 2, y - sy * reach / 2               # the tab's inner corner
+        tab = rect(abs(ex - ix), abs(ey - iy), (ex + ix) / 2, (ey + iy) / 2) - circle(e["screw_hole"], x, y)
+        body += tab.extrude(tt).translate([0, 0, back_z])
     body -= label.extrude(DEBOSS + 0.1).translate([0, 0, -0.1])
     return body.mirror([1, 0, 0])
 
