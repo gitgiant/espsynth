@@ -693,13 +693,19 @@ def dac_key():
 # tops: a press fit the user knows holds) is built into the face here, as its own mesh
 # (case/ref/esp_holder_lid.stl, taken from the user's 3MF), so the plate with the board presses onto
 # the face as it does onto that lid (asked for on 2026-12-21; its third part, the vented cap over the
-# pins, is left out). Lid and plate are 9.0 together; the plate's floor faces the open back, the pins
-# out of it for dupont plugs. Round it, the left wall, a right wall and a far wall, and posts at the
-# USB end's corners so pulling a plug does not pull it out.
+# pins, is left out). The lid takes the face's place, its outer face flush with the front, so its
+# vents, LED ring and two flexure buttons (BOOT, RST) are open to the outside. Lid and plate are 9.0
+# together; the plate's floor faces the open back, the pins out of it for dupont plugs. Round it, the
+# left wall, a right wall and a far wall, and posts at the USB end's corners so pulling a plug does
+# not pull it out. The board's ports then sit 3.9 behind the front, so a USB-C plug (6.5 thick) would
+# reach to 0.6: under them the face is thinned from the back to a 1.0 skin, a channel for the plugs.
 ESP = dict(module=(32.2, 67.4), stack=9.0, fit=0.2, wall=2.0, rim_gap=0.3,
-           usb=(-5.95, 5.95), post=1.5)
+           usb=(-5.95, 5.95), post=1.5, lid_z=0.0, lid_in=0.3,
+           plugs=(25.0, 25.0, 1.0))
 # module: the holder's outline, wide (case x) and long (case y); stack: lid + plate, front to back;
-# usb: the ports from the board's middle (the drawing only); post: the USB end's corner posts
+# usb: the ports from the board's middle; post: the USB end's corner posts; lid_z: the lid's outer
+# face (0: flush with the front); lid_in: the face's hole for it, inside its outline (it overlaps the
+# face there); plugs: the plugs' channel under the ports, wide, long (down from the USB end), skin
 REF = Path(__file__).resolve().parent / "ref"
 
 def esp_room():
@@ -712,7 +718,7 @@ def esp_room():
 
 def esp_z():
     """The bottom plate's back face, and the bay's walls' rim."""
-    zp = T + ESP["stack"]
+    zp = ESP["lid_z"] + ESP["stack"]
     return zp, zp - ESP["rim_gap"]
 
 def esp_holder(name):
@@ -725,10 +731,11 @@ def esp_holder(name):
     t = trimesh.load(REF / f"esp_holder_{name}.stl")
     t.merge_vertices()
     v = t.vertices
-    if name == "lid":                                # (x, y, z) -> (cx + y, cy - x, T + 2 + z)
-        nv = np.c_[cx + v[:, 1], cy - v[:, 0], T + 2.0 + v[:, 2]]
-    else:                                            # (x, y, z) -> (cx - y, cy - x, T + 5.5 - z)
-        nv = np.c_[cx - v[:, 1], cy - v[:, 0], T + 5.5 - v[:, 2]]
+    lz = ESP["lid_z"]
+    if name == "lid":                                # (x, y, z) -> (cx + y, cy - x, lz + 2 + z)
+        nv = np.c_[cx + v[:, 1], cy - v[:, 0], lz + 2.0 + v[:, 2]]
+    else:                                            # (x, y, z) -> (cx - y, cy - x, lz + 5.5 - z)
+        nv = np.c_[cx - v[:, 1], cy - v[:, 0], lz + 5.5 - v[:, 2]]
     m = trimesh.Trimesh(nv, t.faces, process=False)
     if m.volume < 0:
         m.invert()
@@ -736,7 +743,7 @@ def esp_holder(name):
                          tri_verts=np.asarray(m.faces, np.uint32)))
 
 def esp_bay():
-    """The lid on the face, the right and far walls, the USB end's corner posts."""
+    """The right and far walls, the USB end's corner posts (the lid goes in after esp_cuts())."""
     e = ESP
     x0, x1, y0, y1 = esp_room()
     bw = e["wall"]
@@ -746,12 +753,19 @@ def esp_bay():
     pw = e["post"]
     for a, b in ((x0, x0 + pw), (x1 - pw, x1 + bw)):  # posts at the USB end's corners
         block += box3(a, b, y0 - pw, y0, T - 0.01, rim)
-    return block + esp_holder("lid")
+    return block
 
 def esp_cuts():
-    """The power opening in the bottom wall."""
+    """The power opening in the bottom wall, the face's hole for the lid, the plugs' channel."""
     px, pw, ph, pr, pz = EP["power"]
-    out = []
+    x0, x1, y0, y1 = esp_room()
+    i = ESP["fit"] + ESP["lid_in"]
+    cw, cl, skin = ESP["plugs"]
+    cx = (x0 + x1) / 2
+    out = [box3(x0 + i, x1 - i, y0 + i, y1 - i, -1, T + 0.01),
+           box3(cx - cw / 2, cx + cw / 2, y0 - cl, y0 + i + 0.01, skin, T + 0.01),
+           # the lid has no rim at the USB end: the plate's taller end wall comes down to its inner face
+           box3(x0 + ESP["fit"], x1 - ESP["fit"], y0 + ESP["fit"] - 0.01, y0 + i + 0.01, ESP["lid_z"] + 2.0, T + 0.01)]
     out.append(rect(pw, ph, px, pz, pr).extrude(BOX_WALL + 2).rotate([90, 0, 0]).translate([0, BOX_WALL + 1, 0]))
     return out
 
@@ -819,6 +833,7 @@ def ep_case():
     body += esp_bay()
     for c in esp_cuts():
         body -= c
+    body += esp_holder("lid")                         # in the face's hole, flush with the front
     # the bottom wall in front of the turned K0 thinned to a skin (the plug must reach a port 1.7 in
     # from the K0's edge), with a slot for its USB-C plug's grip and one for its switch
     kx, ky = [(x, y) for k, x, y in lay["parts"] if k == "k0t"][0]
@@ -850,7 +865,7 @@ def draw_ep(lay, bad):
     o.append(r_(x0, h - y1, x1 - x0, y1 - y0, "#eef3fb", 0.5,
                 'fill-opacity="0.85" stroke="#4466cc" stroke-width="0.4" stroke-dasharray="1.5 1"'))
     o.append(t_((x0 + x1) / 2, h - y1 + 8, "ESP32 inside", 2.8, "#4466cc"))
-    o.append(t_((x0 + x1) / 2, h - y1 + 12, "presses onto the lid", 2.4, "#4466cc"))
+    o.append(t_((x0 + x1) / 2, h - y1 + 12, "its lid in the face", 2.4, "#4466cc"))
     for u in e["usb"]:
         o.append(r_((x0 + x1) / 2 + u - 4.5, h - y0 - 1.5, 9.0, 1.5, "#4466cc"))
     o.append(t_((x0 + x1) / 2, h - y0 + 5, "USB-C x2 (K0, power)", 2.4, "#4466cc"))
