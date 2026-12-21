@@ -74,30 +74,24 @@ def k0_depth(dy):
     """Depth of the K0's underside from the panel's front face, dy mm up from its bottom edge."""
     return K0_FRONT + dy * math.tan(math.radians(K0_ANGLE))
 
-def k0_bars(cx, cy, turned=False):
-    """The bed's cross bars as solids, in panel coordinates (z from the front face). turned: the K0
-    turned half round (part "k0t"), its thick edge (USB-C) at the bottom."""
+def k0_bars(cx, cy):
+    """The bed's cross bars as solids, in panel coordinates (z from the front face)."""
     w, h = PARTS["k0"]["win"]
     t = PARTS["k0"]["wall"]
     out = []
     for i in range(BED_BARS):
         dy = BAR_IN + i * (h - 2 * BAR_IN) / (BED_BARS - 1)
-        z = k0_depth(h - dy if turned else dy)
+        z = k0_depth(dy)
         bar = rect(w + 2 * t, BAR_W, cx, cy - h / 2 + dy).extrude(BAR_T).translate([0, 0, z])
         out.append(bar)
     return out
 
 PARTS["k0"]["lip"] = math.ceil(k0_depth(PARTS["k0"]["win"][1] - BAR_IN) + BAR_T - T)
-# The K0 turned half round, its USB-C edge down (case_EP, 2026-12-21). From Keychron's own model
-# (K0-Max-US-Full-Model-20251031.stp, Keychron-Keyboards-Hardware-Design on GitHub): on its top edge
-# the USB-C is 8.5 left of the centre (seen from the front, the K0 upright), its middle 5.2 behind
-# the top face (the bezel's top, flush with ours), its mouth 1.7 in from the edge; the mode switch
-# 29.5 right of the centre, its slider 1.2-8.3 behind the top face, 0.8 out past the edge.
-PARTS["k0t"] = dict(PARTS["k0"], notch=0.0, name="K0 Max, turned")
-K0_USB, K0_SWITCH = -8.5, 29.5     # x from the K0's centre, upright
-K0_SKIN = 1.2                      # the bottom wall in front of the turned K0, thinned to this
-K0_SLOTS = [(K0_USB, 13.0, 7.5, 2.0, 5.2),     # x, w, h, r, z centre: a USB-C plug's grip goes in
-            (K0_SWITCH, 16.0, 7.8, 1.5, 4.9)]  # the switch's slider, reached with a finger
+# From Keychron's own model (K0-Max-US-Full-Model-20251031.stp, Keychron-Keyboards-Hardware-Design on
+# GitHub): on the K0's top edge the USB-C is 8.5 left of the centre (seen from the front), its middle
+# 5.2 behind the top face (the bezel's top, flush with ours), its mouth 1.7 in from the edge; the mode
+# switch 29.5 right of the centre, its slider 1.2-8.3 behind the top face, 0.8 out past the edge.
+K0_USB, K0_SWITCH = -8.5, 29.5     # x from the K0's centre
 USB_ROOM = 30.0    # K0 top edge (USB-C in) to the pot bodies: room for the plug and cable
 HEADER = (16.6, 21.5, 13.0, 1.0)   # seg header relief: x from, x to (from the window centre), height, depth
 GAUGE = [6.2, 6.6, 7.0, 7.4, 7.8, 9.4, 9.8, 10.2, 12.2, 12.6]   # pot hole gauge, diameters
@@ -229,8 +223,8 @@ def solid(outline, parts, labels=(), mirror=True):
         if lip:
             body += ((lip[0] ^ outline) - cuts).extrude(lip[1]).translate([0, 0, T])
     for k, x, y in parts:
-        if k in ("k0", "k0t"):
-            for bar in k0_bars(x, y, k == "k0t"):
+        if k == "k0":
+            for bar in k0_bars(x, y):
                 body += bar
     pots = [tab_slots(x, y, k == "potv") for k, x, y in parts if k in ("pot", "potv")]
     if pots:
@@ -586,15 +580,16 @@ def layout_ep():
     k0w, k0h = PARTS["k0"]["win"]
     kt = PARTS["k0"]["wall"]
     k0_right = w - t - (EP["technic"][3] - t) - kt   # clear of the right wall's hole bosses
-    # turned half round, its USB-C edge down (2026-12-21), into the bottom wall: a skin is left in
-    # front of it, with slots for its USB-C and switch (ep_case)
-    k0 = (k0_right - k0w / 2, K0_SKIN + k0h / 2)
+    # upright against the bottom wall, its USB-C on the top edge, inside the case (2026-12-21: it was
+    # turned half round with its port out of the bottom wall; turned back so no cable leaves the box).
+    # 8.9 clear from its top edge to the e-ink's bottom rail, for a 90-degree FPC USB-C head.
+    k0 = (k0_right - k0w / 2, t + k0h / 2)
     # the matrix at the top of the strip, its lip against the top wall (moved up on 2026-12-21 from the
     # e-ink's top rail, for room to run wires from the e-ink's header)
     mat = h - t - WALL - PARTS["matrix"]["win"][1] / 2
     p = [("matrix", w / 2, mat)]
     # no knobs (the last two were taken out on 2026-12-21: the ESP32 is where they were)
-    p += [("k0t", *k0)]
+    p += [("k0", *k0)]
     return dict(key="EP", title="EP-133 size", size=(w, h), parts=p, spare=[])
 
 def eink_place():
@@ -834,31 +829,7 @@ def ep_case():
     for c in esp_cuts():
         body -= c
     body += esp_holder("lid")                         # in the face's hole, flush with the front
-    # the bottom wall in front of the turned K0 thinned to a skin (the plug must reach a port 1.7 in
-    # from the K0's edge), with a slot for its USB-C plug's grip and one for its switch
-    kx, ky = [(x, y) for k, x, y in lay["parts"] if k == "k0t"][0]
-    kw, kh = PARTS["k0t"]["win"]
-    body -= box3(kx - kw / 2, kx + kw / 2, K0_SKIN, BOX_WALL + 0.01, -1.0, k0_depth(kh) + 0.5)
-    for dx, sw, sh, sr, sz in K0_SLOTS:
-        slot = rect(sw, sh, kx - dx, sz, sr).extrude(K0_SKIN + 2).rotate([90, 0, 0]).translate([0, K0_SKIN + 1, 0])
-        body -= slot
     return body.mirror([1, 0, 0]), lay
-
-# A test print for the ports (asked for on 2026-12-21, while still prototyping): the whole face with
-# everything on it, the bottom wall at full height (the K0's USB-C and switch slots, the power
-# opening, the headphone jack), the other walls cut down to 12 (enough for the ESP32 bay's left side
-# and the front row of Technic holes). Inside, nothing but the K0 pocket goes above 16, and it stops
-# under 22; the back row of Technic bosses (from 33) goes with the walls.
-PORTS_TEST = dict(walls=12.0, inside=25.0)
-
-def ports_test(body):
-    """case_EP's print body cut down for the ports test (body as printed: mirrored)."""
-    w, h = EP["size"]
-    t, H = BOX_WALL, EP["depth"]
-    keep = (box3(-1, w + 1, -1, h + 1, -1, PORTS_TEST["walls"])
-            + box3(t + 0.01, w - t - 0.01, t + 0.01, h - t - 0.01, -1, PORTS_TEST["inside"])
-            + box3(-1, w + 1, -1, t + 0.01, -1, H + 1))
-    return body ^ keep.mirror([1, 0, 0])
 
 def draw_ep(lay, bad):
     """The layout drawing, with the e-ink band, window and side holes added."""
@@ -885,10 +856,9 @@ def draw_ep(lay, bad):
     for u in e["usb"]:
         o.append(r_((x0 + x1) / 2 + u - 4.5, h - y0 - 1.5, 9.0, 1.5, "#4466cc"))
     o.append(t_((x0 + x1) / 2, h - y0 + 5, "USB-C x2 (K0, power)", 2.4, "#4466cc"))
-    kx = [x for k, x, y in lay["parts"] if k == "k0t"][0]
-    for (dx, sw, _, _, _), name in zip(K0_SLOTS, ("numpad USB-C", "switch")):   # turned: x flips
-        o.append(r_(kx - dx - sw / 2, h, sw, 1.6, "#4466cc"))
-        o.append(t_(kx - dx, h + 5.5, name, 3.0, "#4466cc"))
+    kx, ky = [(x, y) for k, x, y in lay["parts"] if k == "k0"][0]
+    ktop = h - ky - PARTS["k0"]["win"][1] / 2          # the K0's USB-C, inside: an FPC cable to the ESP32
+    o.append(r_(kx + K0_USB - 4.5, ktop - 1.6, 9.0, 1.6, "#4466cc"))
     px, pw = EP["power"][:2]
     o.append(r_(px - pw / 2, h, pw, 1.6, "#4466cc"))
     o.append(t_(px, h + 5.5, "USB power in", 3.0, "#4466cc"))
@@ -919,7 +889,7 @@ def check(lay):
     boxes = [(k, behind(k, x, y)) for k, x, y in lay["parts"]]
     bad = []
     for n, (k, b) in enumerate(boxes):
-        if k != "k0t" and (b[0] < 2 or b[1] < 2 or b[2] > w - 2 or b[3] > h - 2):
+        if (b[0] < 2 or b[1] < 2 or b[2] > w - 2 or b[3] > h - 2):
             bad.append(f"{k} within 2 mm of the edge")
         for k2, c in boxes[n + 1:]:
             if b[0] < c[2] and c[0] < b[2] and b[1] < c[3] and c[1] < b[3]:
@@ -952,8 +922,6 @@ def t_(x, y, s, size=3.0, fill="#555", anchor="middle", extra=""):
 def draw_part(kind, cx, cy, H, n):
     """A part as it looks from the front. H turns y over; n counts parts of this kind."""
     o, y = [], H - cy
-    if kind == "k0t":                                # the K0 turned half round
-        return [f'<g transform="rotate(180 {cx:.2f} {y:.2f})">'] + draw_part("k0", cx, cy, H, n) + ["</g>"]
     if kind in ("pot", "potv"):
         a = math.radians(-130 + 65 * n)
         o.append(f'<circle cx="{cx}" cy="{y}" r="{POT_CAP / 2}" fill="{INK}"/>')
@@ -1014,16 +982,15 @@ def draw_layout(lay, bad):
         b = behind(k, x, y)
         if k in ("pot", "potv"):
             o.append(f'<circle cx="{x}" cy="{h - y}" r="{POT_BODY / 2}" fill="none" stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"/>')
-        elif k not in ("k0", "k0t"):
+        elif k != "k0":
             o.append(r_(b[0], h - b[3], b[2] - b[0], b[3] - b[1], "none", 0.5, 'stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"'))
         else:                                            # the wall round the K0, and its top notch
             d = PARTS["k0"]
             t, n, (kw, kh) = d["wall"], d["notch"], d["win"]
             o.append(r_(x - kw / 2 - t, h - y - kh / 2 - t, kw + 2 * t, kh + 2 * t, "none", d["r"] + t, 'stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"'))
-            if k == "k0":
-                o.append(r_(x - n / 2, h - y - kh / 2 - t - 0.6, n, t + 1.2, PLATE))
-                o.append(t_(x, h - y - kh / 2 - t - 2.5, f"{n:g} mm notch: USB-C and switch", 3.0, "#555"))
-            for bar in k0_bars(x, y, k == "k0t"):                     # the bed's cross bars, behind the K0
+            o.append(r_(x - n / 2, h - y - kh / 2 - t - 0.6, n, t + 1.2, PLATE))
+            o.append(t_(x, h - y - kh / 2 - t - 2.5, f"{n:g} mm notch: USB-C and switch", 3.0, "#555"))
+            for bar in k0_bars(x, y):                     # the bed's cross bars, behind the K0
                 bx0, by0, _, bx1, by1, _ = bar.bounding_box()
                 o.append(r_(bx0, h - by1, bx1 - bx0, by1 - by0, "none", 0, 'stroke="#ff6a13" stroke-width="0.4" stroke-dasharray="2 1.2"'))
         if PARTS.get(k, {}).get("side_notch"):          # the gap in the lip for the header
@@ -1107,16 +1074,12 @@ def main():
     for b in bad:
         print(f"  ! layout EP: {b}")
     save(body, "case_EP")
-    test = ports_test(body)
-    save(test, "case_EP_ports")
     key = dac_key()
     save(key, "case_EP_dac_key")
     kx0, ky0_, _, kx1, ky1_, _ = key.bounding_box()
     # the case against the bed's right edge, the DAC key in the 78 mm left of it
     save_3mf([("case_EP", body, 254.0, 8.0),
               ("case_EP_dac_key", key, 38.0 - (kx0 + kx1) / 2, 128.0 - (ky0_ + ky1_) / 2)], "case_EP")
-    save_3mf([("case_EP_ports", test, 254.0, 8.0),
-              ("case_EP_dac_key", key, 38.0 - (kx0 + kx1) / 2, 128.0 - (ky0_ + ky1_) / 2)], "case_EP_ports")
     (OUT / "layout_EP.svg").write_text(draw_ep(lay, bad))
     print("Box (fits any front panel of this size):")
     for size in (layout_p()["size"], layout_s()["size"]):
