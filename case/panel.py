@@ -12,6 +12,7 @@ the solids are mirrored left-right on the way out: load the STL as it is, do not
 """
 from pathlib import Path
 import math
+import re
 import zipfile
 import numpy as np
 import trimesh
@@ -202,9 +203,9 @@ def behind(kind, cx, cy):
     return cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2
 
 # ---------------------------------------------------------------- solids
-def solid(outline, parts, labels=()):
+def solid(outline, parts, labels=(), mirror=True):
     """A plate: front face on z = 0, cut through for each part, lips on the back, labels sunk in
-    the front. Mirrored so that it reads right when turned over."""
+    the front. Mirrored so that it reads right when turned over (mirror=False to add more first)."""
     cuts = union([cut_of(k, x, y) for k, x, y in parts])
     body = (outline - cuts).extrude(T)
     for k, x, y in parts:
@@ -224,7 +225,7 @@ def solid(outline, parts, labels=()):
         body -= union(heads).extrude(depth + 0.1).translate([0, 0, T - depth])
     for lab in labels:
         body -= lab.extrude(DEBOSS + 0.1).translate([0, 0, -0.1])
-    return body.mirror([1, 0, 0])
+    return body.mirror([1, 0, 0]) if mirror else body
 
 def mesh_of(body):
     m = body.to_mesh()
@@ -525,6 +526,149 @@ def back(size):
     body += ridge ^ plate.extrude(BACK_T + DETENT + 1)
     return body
 
+# ---------------------------------------------------------------- the EP-133-sized case
+# Asked for on 2026-12-20: the same outline as the user's teenage engineering EP-133 K.O. II (and its
+# EP-136 Sidekick), 176 x 240 upright, which is 22 x 30 units of the 8 mm LEGO grid it is drawn on
+# (from a grid drawing on r/teenageengineering, "EP133 lego grid"). Face, top down, as on the EP-133:
+# the LED matrix in its label/speaker strip (y_down 0-56); the e-ink in its display band (y_down
+# 56-104, 48 tall) behind a 142 x 48 window, its dial and buttons out of the right wall; below, the
+# K0 upright where its pads are and a column on the left (its volume and fader) of the TM1637 over
+# four knobs. One piece: face and walls, back open (the user is still arranging the inside).
+# Coordinates as everywhere here: from the front, x right, y UP from the bottom edge.
+# The e-ink slides in from the right: its front rests on a 1.2 mm skin behind the window, two rails
+# hold its top and bottom edges, ledges reach in over its back edge, and a block at the left end
+# stops it. Nothing stops it sliding back out to the right yet: a keeper is for after the test print.
+# Its USB-C and the K0's (the K0's top edge ends 6 mm under the band) take flat FPC USB-C cables
+# with 90-degree ends that turn straight back (the user's choice, over a straight plug).
+# LEGO Technic holes (6.2 counterbore, 4.8 bore) through both side walls where the EP-133 has its
+# side holes (y_down 16, 24, 48, 216, 224), in two rows: 8 mm behind the face (faces level with the
+# EP-133's, its holes taken as mid-thickness of its 16 mm) and 8 mm above the open back's edge (both
+# standing on the desk). The right wall loses its front y_down 48 hole: it would cut into the e-ink's
+# slot. No stud holes in the face (the user said no).
+EP = dict(
+    size=(176.0, 240.0), depth=45.0, grid=8.0,
+    band=(56.0, 104.0),                    # y_down of the EP-133's display band
+    win=(142.0, 48.0),                     # e-ink window: the active area's width, the band's height
+    skin=1.2,                              # face in front of the e-ink
+    eink_depth=9.1, eink_play=0.3,         # the e-ink with its back panel on, front to back
+    button_room=0.6,                       # its back buttons stand 0.5 past the back panel
+    rail=1.6, ledge=2.0, ledge_t=2.0, header_gap=30.0,
+    holes=[16.0, 24.0, 48.0, 216.0, 224.0],    # y_down of the side holes
+    hole_rows=(8.0, 8.0),                  # from the face, from the back edge
+    technic=(4.8, 6.2, 0.8, 8.0, 8.0),     # bore, counterbore, its depth, hole depth, boss size
+    ports=(60.0, 12.0, 25.0),              # slot in the top wall: width, height, from the face
+)
+
+def layout_ep():
+    w, h = EP["size"]
+    t = BOX_WALL
+    k0w, k0h = PARTS["k0"]["win"]
+    kt = PARTS["k0"]["wall"]
+    k0_right = w - t - (EP["technic"][3] - t) - kt   # clear of the right wall's hole bosses
+    k0 = (k0_right - k0w / 2, t + kt + k0h / 2)
+    col = 36.0                                       # the column's centre: a grid cell's centre
+    p = [("matrix", w / 2, h - 28.0), ("seg", col, 110.0)]
+    p += [("pot", col, y) for y in (88.0, 64.0, 40.0, 16.0)]   # on the grid, 24 apart
+    p += [("k0", *k0)]
+    return dict(key="EP", title="EP-133 size", size=(w, h), parts=p, spare=[])
+
+def eink_place():
+    """The e-ink's case centre (x, y), its envelope with clearance (x0, y0, x1, y1), the window's centre."""
+    w, h = EP["size"]
+    cw, ch = EINK["case"]
+    c = EINK["clear"]
+    b0, b1 = EP["band"]
+    cy = h - (b0 + b1) / 2
+    cx = w - cw / 2                                  # its right end on the wall's outer face
+    env = (cx - cw / 2 - c, cy - ch / 2 - c, w + 1.0, cy + ch / 2 + c)
+    return (cx, cy), env, (cx + EINK_CLIP["win_x"], cy)
+
+def ep_case():
+    lay = layout_ep()
+    w, h = lay["size"]
+    t, H = BOX_WALL, EP["depth"]
+    outline = rect(w, h, w / 2, h / 2, CORNER)
+    (cx, cy), (ex0, ey0, ex1, ey1), (wx, wy) = eink_place()
+    win = rect(*EP["win"], wx, wy)
+    body = solid(outline - win, lay["parts"], mirror=False)
+    # walls, open at the back
+    body += (outline - rect(w - 2 * t, h - 2 * t, w / 2, h / 2, 1.0)).extrude(H)
+    # the e-ink: pocket behind the skin, rails, ledges, the stop
+    sk, rl = EP["skin"], EP["rail"]
+    back = sk + EP["eink_depth"] + EP["eink_play"] + EP["button_room"]    # the ledges' front
+    lt = EP["ledge_t"]
+    rails = rect(ex1 - ex0 + 1, rl, (ex0 + ex1 + 1) / 2, ey1 + rl / 2) + rect(ex1 - ex0 + 1, rl, (ex0 + ex1 + 1) / 2, ey0 - rl / 2)
+    for a, b in EINK["bottom_open"]:                 # its plugs and SD card on the bottom edge
+        rails -= rect(b - a, rl + 1, cx + (a + b) / 2, ey0 - rl / 2)
+    body += (rails ^ outline).extrude(back + lt - sk).translate([0, 0, sk])
+    led = EP["ledge"]
+    ledges = (rect(ex1 - ex0, led + rl, (ex0 + ex1) / 2, ey1 + rl / 2 - led / 2)
+              + rect(ex1 - ex0, led + rl, (ex0 + ex1) / 2, ey0 - rl / 2 + led / 2))
+    ledges -= rect(EP["header_gap"], led + 1, cx, ey1 - led / 2)      # the 2x10 header, top centre
+    body += (ledges ^ outline).extrude(lt).translate([0, 0, back])
+    stop = rect(ex0 - t + 0.01, ey1 - ey0 + 2 * rl, (t + ex0) / 2, (ey0 + ey1) / 2)
+    body += stop.extrude(back + lt)
+    pocket = rect(ex1 - ex0, ey1 - ey0, (ex0 + ex1) / 2, (ey0 + ey1) / 2).extrude(back - sk).translate([0, 0, sk])
+    # Technic holes: a boss inside the wall at each, so a pin gets its full depth
+    bore, cb, cbd, deep, boss = EP["technic"]
+    zs = (EP["hole_rows"][0], H - EP["hole_rows"][1])
+    cuts = []
+    for yd in EP["holes"]:
+        y = h - yd
+        for zi, z in enumerate(zs):
+            for side in (0, 1):
+                if side == 1 and zi == 0 and y > ey0 - boss and y < ey1 + boss:
+                    continue                         # the right wall's front hole by the e-ink slot
+                bx0, bx1 = (t - 0.01, deep) if side == 0 else (w - deep, w - t + 0.01)
+                body += Manifold.cube([bx1 - bx0, boss, boss]).translate([bx0, y - boss / 2, z - boss / 2])
+                hole = Manifold.cylinder(deep + 0.1, bore / 2, bore / 2, 48)
+                cbore = Manifold.cylinder(cbd + 0.1, cb / 2, cb / 2, 48)
+                if side == 0:
+                    cuts += [hole.rotate([0, 90, 0]).translate([-0.1, y, z]),
+                             cbore.rotate([0, 90, 0]).translate([-0.1, y, z])]
+                else:
+                    cuts += [hole.rotate([0, -90, 0]).translate([w + 0.1, y, z]),
+                             cbore.rotate([0, -90, 0]).translate([w + 0.1, y, z])]
+    body -= pocket
+    for c in cuts:
+        body -= c
+    # the right wall opened for the e-ink to slide in, its dial and buttons to stand out
+    body -= Manifold.cube([t + 2, ey1 - ey0, back - sk]).translate([w - t - 1, ey0, sk])
+    # the ports' slot in the top wall: ESP32 USB-C and the DAC's audio out
+    pw, ph, pz = EP["ports"]
+    body -= Manifold.cube([pw, t + 2, ph]).translate([w / 2 - pw / 2, h - t - 1, pz])
+    return body.mirror([1, 0, 0]), lay
+
+def draw_ep(lay, bad):
+    """The layout drawing, with the e-ink band, window and side holes added."""
+    w, h = lay["size"]
+    svg = draw_layout(lay, bad)
+    (cx, cy), (ex0, ey0, ex1, ey1), (wx, wy) = eink_place()
+    b0, b1 = EP["band"]
+    ww, wh = EP["win"]
+    o = [r_(0, b0, w, b1 - b0, "#26262a"),
+         r_(wx - ww / 2, h - wy - wh / 2, ww, wh, "#eceae2", 0.6),
+         t_(wx, h - wy - 6, "e-ink 5.79&#8243;", 5.0, "#222"),
+         t_(wx, h - wy + 2, f"window {ww:g} x {wh:g} &#183; slides in from the right", 3.2, "#555"),
+         t_(wx, h - wy + 8, "PRESET 12 &#183; CH 3 &#183; 120 BPM", 4.0, "#222"),
+         r_(w - 0.2, h - cy - 6.6, 2.35, 13.2, ORANGE, 1.0)]
+    for yd in EP["holes"]:
+        for x in (0, w):
+            o.append(f'<circle cx="{x}" cy="{yd}" r="{EP["technic"][1] / 2}" fill="none" stroke="#4466cc" stroke-width="0.5"/>')
+    pw = EP["ports"][0]
+    o.append(r_(w / 2 - pw / 2, -1.6, pw, 1.6, "#4466cc"))
+    o.append(t_(w / 2, -3, "USB-C + audio out (top edge)", 3.0, "#4466cc"))
+    for gx in range(1, int(w // EP["grid"])):          # the 8 mm grid, faint
+        o.append(f'<line x1="{gx * 8}" y1="0" x2="{gx * 8}" y2="{h}" stroke="#4466cc" stroke-opacity="0.12" stroke-width="0.25"/>')
+    for gy in range(1, int(h // EP["grid"])):
+        o.append(f'<line x1="0" y1="{gy * 8}" x2="{w}" y2="{gy * 8}" stroke="#4466cc" stroke-opacity="0.12" stroke-width="0.25"/>')
+    svg = re.sub(r'<circle [^>]*r="2.6" fill="#b9b9b3"[^>]*/>', "", svg)   # no corner screws: one piece
+    head, tail = svg.rsplit("</svg>", 1)
+    # the band goes under the parts: put it right after the plate
+    plate = r_(0, 0, w, h, PLATE, CORNER)
+    head = head.replace(plate, plate + "\n" + o[0], 1)
+    return head + "\n".join(o[1:]) + "\n</svg>" + tail
+
 # ---------------------------------------------------------------- checks
 def check(lay):
     w, h = lay["size"]
@@ -710,6 +854,14 @@ def main():
         save(body, f"panel_{lay['key']}")
         save_3mf([(f"panel_{lay['key']}", body, 246.0, 3.0)], f"panel_{lay['key']}")
         (OUT / f"layout_{lay['key']}.svg").write_text(draw_layout(lay, bad))
+    print("EP-133-sized case (face and walls, one piece):")
+    body, lay = ep_case()
+    bad = check(lay)
+    for b in bad:
+        print(f"  ! layout EP: {b}")
+    save(body, "case_EP")
+    save_3mf([("case_EP", body, 128.0 + 88.0, 8.0)], "case_EP")
+    (OUT / "layout_EP.svg").write_text(draw_ep(lay, bad))
     print("Box (fits any front panel of this size):")
     for size in (layout_p()["size"], layout_s()["size"]):
         tag = f"{size[0]:g}x{size[1]:g}"
