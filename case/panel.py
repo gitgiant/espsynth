@@ -231,13 +231,18 @@ def mesh_of(body):
     return trimesh.Trimesh(np.asarray(m.vert_properties)[:, :3], np.asarray(m.tri_verts), process=False)
 
 SUPPORT = dict(enable_support="1", support_type="tree(auto)")   # every 3MF opens with supports on
+# The user's Bambu Studio project settings (Bambu Lab A1 0.4 nozzle, 0.20mm Standard @BBL A1,
+# Generic PLA @BBL A1), as its command line exported them (version 02.08.02.61), with SUPPORT set.
+# Without a project file Bambu Studio keeps its own process settings, where support is off.
+BAMBU_PROJECT = Path(__file__).parent / "bambu_a1.json"
+BAMBU_APP = "BambuStudio-02.08.02.61"
 
 def save_3mf(placed, name):
     """One 3MF holding several parts: placed is a list of (name, body, x, y) on the bed. Laid out as
     Bambu Studio lays out its own (each part an object whose mesh is in 3D/Objects), so that the
-    per-object settings in Metadata/model_settings.config (SUPPORT) are read when it is opened.
-    No "Application" BambuStudio metadata: with it, Bambu Studio wants its whole project settings
-    file and will not load the 3MF (checked with its command line, 2026-12-20)."""
+    per-object settings in Metadata/model_settings.config are read when it is opened, and with a
+    whole project settings file, so that the print settings themselves have support on. (Marked
+    as Bambu Studio's without that file, it will not load the 3MF.)"""
     ns = ('xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
           'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" '
           'xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p"')
@@ -245,14 +250,21 @@ def save_3mf(placed, name):
     meshes, objs, items, settings = [], [], [], []
     for i, (n, body, x, y) in enumerate(placed):
         mesh = mesh_of(body)
-        v = "".join(f'<vertex x="{a:.4f}" y="{b:.4f}" z="{c:.4f}"/>' for a, b, c in mesh.vertices)
+        c = mesh.bounds.mean(axis=0)                  # Bambu keeps each mesh centred on its object
+        mesh.apply_translation(-c)
+        v = "".join(f'<vertex x="{a:.9g}" y="{b:.9g}" z="{c:.9g}"/>' for a, b, c in mesh.vertices)
         t = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in mesh.faces)
         mid, oid = 2 * i + 1, 2 * i + 2
-        meshes.append(f'<object id="{mid}" type="model"><mesh><vertices>{v}</vertices>'
-                      f'<triangles>{t}</triangles></mesh></object>')
-        objs.append(f'<object id="{oid}" type="model"><components><component p:path="/3D/Objects/parts.model" '
-                    f'objectid="{mid}" transform="1 0 0 0 1 0 0 0 1 0 0 0"/></components></object>')
-        items.append(f'<item objectid="{oid}" transform="1 0 0 0 1 0 0 0 1 {x:g} {y:g} 0" printable="1"/>')
+        n1 = i + 1                                    # Bambu numbers its UUIDs from the object's place
+        meshes.append((f"3D/Objects/object_{n1}.model",
+                       f'<object id="{mid}" p:UUID="{n1:04x}0000-81cb-4c03-9d28-80fed5dfa1dc" type="model"><mesh>'
+                       f'<vertices>{v}</vertices><triangles>{t}</triangles></mesh></object>'))
+        objs.append(f'<object id="{oid}" p:UUID="{n1:08x}-61cb-4c03-9d28-80fed5dfa1dc" type="model"><components>'
+                    f'<component p:path="/3D/Objects/object_{n1}.model" objectid="{mid}" '
+                    f'p:UUID="{n1:04x}0000-b206-40ff-9872-83e8017abed1" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>'
+                    '</components></object>')
+        items.append(f'<item objectid="{oid}" p:UUID="{oid:08x}-b1ec-4553-aec9-835e5b724bb4" '
+                     f'transform="1 0 0 0 1 0 0 0 1 {x + c[0]:.4f} {y + c[1]:.4f} {c[2]:.4f}" printable="1"/>')
         keys = "".join(f'<metadata key="{k}" value="{val}"/>' for k, val in SUPPORT.items())
         settings.append(f'<object id="{oid}"><metadata key="name" value="{n}"/><metadata key="extruder" value="1"/>'
                         f'{keys}<part id="{mid}" subtype="normal_part"><metadata key="name" value="{n}"/></part></object>')
@@ -264,16 +276,25 @@ def save_3mf(placed, name):
             '<Relationship Target="/3D/3dmodel.model" Id="rel-1" '
             'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>',
         "3D/_rels/3dmodel.model.rels": head + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            '<Relationship Target="/3D/Objects/parts.model" Id="rel-1" '
-            'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>',
-        "3D/Objects/parts.model": head + f'<model unit="millimeter" xml:lang="en-US" {ns}>'
-            '<metadata name="BambuStudio:3mfVersion">1</metadata>'
-            f'<resources>{"".join(meshes)}</resources><build/></model>',
+            + "".join(f'<Relationship Target="/{path}" Id="rel-{k + 1}" '
+                      'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>'
+                      for k, (path, _) in enumerate(meshes)) + '</Relationships>',
         "3D/3dmodel.model": head + f'<model unit="millimeter" xml:lang="en-US" {ns}>'
+            f'<metadata name="Application">{BAMBU_APP}</metadata>'
             '<metadata name="BambuStudio:3mfVersion">1</metadata>'
-            f'<resources>{"".join(objs)}</resources><build>{"".join(items)}</build></model>',
-        "Metadata/model_settings.config": head + f'<config>{"".join(settings)}</config>',
+            f'<resources>{"".join(objs)}</resources>'
+            f'<build p:UUID="2c7c17d8-22b5-4d84-8835-1976022ea369">{"".join(items)}</build></model>',
+        "Metadata/model_settings.config": head + f'<config>{"".join(settings)}<plate>'
+            '<metadata key="plater_id" value="1"/><metadata key="locked" value="false"/>'
+            + "".join(f'<model_instance><metadata key="object_id" value="{2 * i + 2}"/>'
+                      f'<metadata key="instance_id" value="0"/><metadata key="identify_id" value="{100 + i}"/>'
+                      '</model_instance>' for i in range(len(placed)))
+            + '</plate></config>',
+        "Metadata/project_settings.config": BAMBU_PROJECT.read_text(),
     }
+    for path, obj in meshes:
+        files[path] = (head + f'<model unit="millimeter" xml:lang="en-US" {ns}>'
+                       f'<metadata name="BambuStudio:3mfVersion">1</metadata><resources>{obj}</resources><build/></model>')
     with zipfile.ZipFile(OUT / f"{name}.3mf", "w", zipfile.ZIP_DEFLATED) as z:
         for path, text_ in files.items():
             z.writestr(path, text_)
