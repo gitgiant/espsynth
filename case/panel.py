@@ -558,7 +558,7 @@ def back(size):
 # standing on the desk). The right wall loses its front y_down 48 hole: it would cut into the e-ink's
 # slot. No stud holes in the face (the user said no).
 EP = dict(
-    size=(176.0, 240.0), depth=45.0, grid=8.0,
+    size=(176.0, 240.0), depth=48.0, grid=8.0,
     band=(56.0, 104.0),                    # y_down of the EP-133's display band
     win=(142.0, 48.0),                     # e-ink window: the active area's width, the band's height
     skin=1.2,                              # face in front of the e-ink
