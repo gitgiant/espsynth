@@ -575,7 +575,7 @@ def layout_ep():
     k0w, k0h = PARTS["k0"]["win"]
     kt = PARTS["k0"]["wall"]
     k0_right = w - t - (EP["technic"][3] - t) - kt   # clear of the right wall's hole bosses
-    k0 = (k0_right - k0w / 2, t + kt + k0h / 2)
+    k0 = (k0_right - k0w / 2, t + k0h / 2)          # against the bottom wall (2026-12-21): more room over its USB-C
     # the matrix at the top of the strip, its lip against the top wall (moved up on 2026-12-21 from the
     # e-ink's top rail, for room to run wires from the e-ink's header)
     mat = h - t - WALL - PARTS["matrix"]["win"][1] / 2
