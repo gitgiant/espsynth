@@ -277,6 +277,71 @@ def gauge(pitch=19.0, height=27.0):
     return body.mirror([1, 0, 0]), outline - cuts, labels
 
 
+# ---------------------------------------------------------------- the e-ink terminal's test fit
+# Elecrow CrowPanel ESP32 5.79" e-paper, in its white case. Sizes from Elecrow's own STEP model
+# ("3D file" in their GitHub repo, measured 2026-12-20), seen from the front, the case's centre at 0:
+# case 168.22 x 57.24, 9.1 deep (two buttons on the back stick out to 9.6, top left of centre);
+# the glass sits flush with the white end caps. Active area 139.00 x 47.74 (Elecrow's figure),
+# taken as centred on the e-paper film (148.12 x 52.94, centre x +0.6), not measured.
+# Right edge: the dial (y +-6.6, 2.35 out, 2.5-5.3 behind the front) and two buttons (y +-8.7..16.3,
+# 0.9 out, 4.1-5.6 behind). Bottom edge: battery plug x -54..-50, USB-C x -40.5..-31.5 (2.1-6.3
+# behind), SD card x +29.5..+45.9. The 2x10 header is on the back, top centre.
+# It drops into a pocket from the back, onto a front lip that frames the screen; four snap hooks
+# catch its back edge. The right side is open through the panel so a thumb can reach the dial
+# and buttons.
+EINK = dict(
+    case=(168.22, 57.24), depth=9.1, clear=0.5,
+    win=(142.0, 50.7), win_x=0.6,          # active area + 1.5 a side
+    lip=1.2, wall=1.6, border=6.0, foot=10.0,
+    thumb=(15.0, 40.0),                    # the opening right of the case: across, tall
+    top_notch=30.0,                        # top wall open in the middle, for the header's cable
+    bottom_open=[(-62.0, -26.0), (25.0, 51.0)],   # bottom wall open: battery + USB-C, SD card
+    usb_relief=(-36.0, 16.0, 2.0),         # back of the plate thinned under the USB-C plug: x, width, depth
+    hooks=[("top", -62.0), ("top", 45.0), ("bottom", -8.0), ("bottom", 66.0)],
+    hook=(10.0, 1.2, 1.0, 2.0),            # arm width, arm thickness, catch (0.5 over the case
+                                           # edge after the clearance), ramp height
+)
+
+def eink_fit():
+    e = EINK
+    pw, ph = (s + 2 * e["clear"] for s in e["case"])
+    t, lip = e["wall"], e["lip"]
+    back_z = lip + e["depth"]                       # the case's back face, from the panel's front
+    tw, th = e["thumb"]
+    x0 = -pw / 2 - t - e["border"]
+    x1 = pw / 2 + t + tw + e["border"]
+    y0 = -ph / 2 - t - e["border"] - e["foot"]
+    y1 = ph / 2 + t + e["border"]
+    outline = rect(x1 - x0, y1 - y0, (x0 + x1) / 2, (y0 + y1) / 2, 2.0)
+    thumb = rect(t + tw, th, pw / 2 + (t + tw) / 2, 0, 3.0) + rect(t + 2, th, pw / 2 + t / 2, 0)
+    win = rect(*e["win"], e["win_x"], 0)
+    label = text(f"e-ink {pw:.1f}x{ph:.1f}  window {e['win'][0]:g}x{e['win'][1]:g}", 4.2,
+                 30.0, y0 + e["foot"] / 2 + 0.5)
+
+    body = (outline - thumb - win).extrude(T)
+    body -= rect(pw, ph).extrude(20).translate([0, 0, lip])           # the pocket
+    ring = rect(pw + 2 * t, ph + 2 * t) - rect(pw, ph)
+    ring -= rect(2 * t + 2, th, pw / 2 + t / 2, 0)                    # right: the thumb opening
+    ring -= rect(e["top_notch"], 2 * t + 2, 0, ph / 2 + t / 2)
+    for a, b in e["bottom_open"]:
+        ring -= rect(b - a, 2 * t + 2, (a + b) / 2, -ph / 2 - t / 2)
+    aw, at, catch, ramp = e["hook"]
+    for side, x in e["hooks"]:                                        # slits free the arms
+        ring -= rect(aw + 2.0, 2 * t + 2, x, (ph / 2 + t / 2) * (1 if side == "top" else -1))
+    body += ring.extrude(back_z)
+    ux, uw, ud = e["usb_relief"]
+    body -= rect(uw, -ph / 2 - y0 + 0.1, ux, (y0 - ph / 2) / 2).extrude(ud + 0.1).translate([0, 0, T - ud])
+    z0 = back_z + 0.15                                                # catch's underside
+    for side, x in e["hooks"]:
+        s = 1 if side == "top" else -1
+        edge = s * ph / 2
+        arm = rect(aw, at, x, edge + s * at / 2).extrude(z0 + ramp)
+        pts = [(xx, yy, zz) for xx in (x - aw / 2, x + aw / 2)
+               for yy, zz in ((edge, z0), (edge - s * catch, z0), (edge, z0 + ramp))]
+        body += arm + Manifold.hull_points(pts)
+    body -= label.extrude(DEBOSS + 0.1).translate([0, 0, -0.1])
+    return body.mirror([1, 0, 0])
+
 # ---------------------------------------------------------------- the box behind a front panel
 # A separate frame, so front panels can be swapped: the panel screws on through its four corner
 # holes into heat-set inserts in the frame's corner posts. The back slides in grooves in the left,
@@ -501,6 +566,9 @@ def main():
         items.append((f"test_{kind}: {PARTS[kind]['name']}", shape, labels, *spots[kind]))
     (OUT / "testfit.svg").write_text(draw_tests(items))
     save_3mf(plate, "testfit_plate")      # all six, placed on the 256 mm bed
+    body = eink_fit()
+    save(body, "test_eink")
+    save_3mf([("test_eink", body, 128.0, 128.0)], "test_eink")
     print("Panels (not for printing until the test fits are in):")
     for make in LAYOUTS:
         lay = make()
