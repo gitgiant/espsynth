@@ -12,6 +12,7 @@ the solids are mirrored left-right on the way out: load the STL as it is, do not
 """
 from pathlib import Path
 import math
+import zipfile
 import numpy as np
 import trimesh
 from manifold3d import Manifold, CrossSection, JoinType
@@ -229,15 +230,54 @@ def mesh_of(body):
     m = body.to_mesh()
     return trimesh.Trimesh(np.asarray(m.vert_properties)[:, :3], np.asarray(m.tri_verts), process=False)
 
+SUPPORT = dict(enable_support="1", support_type="tree(auto)")   # every 3MF opens with supports on
+
 def save_3mf(placed, name):
-    """One 3MF holding several parts: placed is a list of (name, body, x, y) on the bed."""
-    scene = trimesh.Scene()
-    for n, body, x, y in placed:
+    """One 3MF holding several parts: placed is a list of (name, body, x, y) on the bed. Laid out as
+    Bambu Studio lays out its own (each part an object whose mesh is in 3D/Objects), so that the
+    per-object settings in Metadata/model_settings.config (SUPPORT) are read when it is opened.
+    No "Application" BambuStudio metadata: with it, Bambu Studio wants its whole project settings
+    file and will not load the 3MF (checked with its command line, 2026-12-20)."""
+    ns = ('xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
+          'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" '
+          'xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p"')
+    head = '<?xml version="1.0" encoding="UTF-8"?>\n'
+    meshes, objs, items, settings = [], [], [], []
+    for i, (n, body, x, y) in enumerate(placed):
         mesh = mesh_of(body)
-        mesh.apply_translation([x, y, 0])
-        scene.add_geometry(mesh, geom_name=n, node_name=n)
-    scene.export(OUT / f"{name}.3mf")
-    print(f"  {name}.3mf  {len(placed)} part(s)")
+        v = "".join(f'<vertex x="{a:.4f}" y="{b:.4f}" z="{c:.4f}"/>' for a, b, c in mesh.vertices)
+        t = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in mesh.faces)
+        mid, oid = 2 * i + 1, 2 * i + 2
+        meshes.append(f'<object id="{mid}" type="model"><mesh><vertices>{v}</vertices>'
+                      f'<triangles>{t}</triangles></mesh></object>')
+        objs.append(f'<object id="{oid}" type="model"><components><component p:path="/3D/Objects/parts.model" '
+                    f'objectid="{mid}" transform="1 0 0 0 1 0 0 0 1 0 0 0"/></components></object>')
+        items.append(f'<item objectid="{oid}" transform="1 0 0 0 1 0 0 0 1 {x:g} {y:g} 0" printable="1"/>')
+        keys = "".join(f'<metadata key="{k}" value="{val}"/>' for k, val in SUPPORT.items())
+        settings.append(f'<object id="{oid}"><metadata key="name" value="{n}"/><metadata key="extruder" value="1"/>'
+                        f'{keys}<part id="{mid}" subtype="normal_part"><metadata key="name" value="{n}"/></part></object>')
+    files = {
+        "[Content_Types].xml": head + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>',
+        "_rels/.rels": head + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Target="/3D/3dmodel.model" Id="rel-1" '
+            'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>',
+        "3D/_rels/3dmodel.model.rels": head + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Target="/3D/Objects/parts.model" Id="rel-1" '
+            'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>',
+        "3D/Objects/parts.model": head + f'<model unit="millimeter" xml:lang="en-US" {ns}>'
+            '<metadata name="BambuStudio:3mfVersion">1</metadata>'
+            f'<resources>{"".join(meshes)}</resources><build/></model>',
+        "3D/3dmodel.model": head + f'<model unit="millimeter" xml:lang="en-US" {ns}>'
+            '<metadata name="BambuStudio:3mfVersion">1</metadata>'
+            f'<resources>{"".join(objs)}</resources><build>{"".join(items)}</build></model>',
+        "Metadata/model_settings.config": head + f'<config>{"".join(settings)}</config>',
+    }
+    with zipfile.ZipFile(OUT / f"{name}.3mf", "w", zipfile.ZIP_DEFLATED) as z:
+        for path, text_ in files.items():
+            z.writestr(path, text_)
+    print(f"  {name}.3mf  {len(placed)} part(s), supports on")
 
 def save(body, name):
     mesh = mesh_of(body)
@@ -287,17 +327,23 @@ def gauge(pitch=19.0, height=27.0):
 # Right edge: the dial (y +-6.6, 2.35 out, 2.5-5.3 behind the front) and two buttons (y +-8.7..16.3,
 # 0.9 out, 4.1-5.6 behind). Bottom edge: battery plug x -54..-50, USB-C x -40.5..-31.5 (2.1-6.3
 # behind), SD card x +29.5..+45.9 (2.5-4.9 behind). The 2x10 header is on the back, top centre.
-# It goes in from the FRONT, its face flush with the panel's, and rests on four corner tabs; its own
-# screws go through the tabs into its inserts. Its right end sits on the panel's right edge, open
+# It goes in from the FRONT, its face flush with the panel's, and rests on a frame round its back:
+# one continuous ring on the walls (bridging their gaps) with a ledge over its back edge, widening
+# into a tab at each corner; its own screws go through the tabs into its inserts. The ledge is left
+# out where the 2x10 header (to 27.5 up, 8.1 behind) would hit it, and the ring outside the wall
+# where the USB-C plug passes (it reaches 7.4 behind the front). Its right end sits on the panel's right edge, open
 # between y +-18 so the dial and buttons stick out past it; short walls at the right corners.
 # The plate under its bottom edge is cut away where the plugs and the SD card go in.
-# Printed front down, the tabs overhang the pocket: print with supports from the build plate.
+# Printed front down, the ledge and tabs overhang the pocket (2 mm, and the tabs 8.5 from the corner).
 EINK = dict(
     case=(168.22, 57.24), depth=7.1, clear=0.5,
     wall=1.6, border=6.0, foot=10.0,
     screws=[(sx * 79.8, sy * 24.3) for sx in (-1, 1) for sy in (-1, 1)],
     screw_hole=2.7,                        # passes M2 or M2.5 (the screws are not measured)
     tab=(8.5, 2.0),                        # from the screw to the tab's inner edges x2, thickness
+    ledge=2.0,                             # the ring's reach in over the display's back edge
+    header=30.0,                           # ledge left out over the header: wide
+    usb=(-45.0, -27.0),                    # ring left out outside the wall for the USB-C plug: x
     side_open=36.0,                        # the right edge open for the dial and buttons: tall
     top_notch=30.0,                        # top wall open in the middle, for the header's cable
     bottom_open=[(-62.0, -26.0), (25.0, 51.0)],   # bottom wall open: battery + USB-C, SD card
@@ -330,12 +376,18 @@ def eink_fit():
     for a, b, d in e["reliefs"]:
         body -= rect(b - a, -ph / 2 - y0 + 0.1, (a + b) / 2, (y0 - ph / 2) / 2).extrude(d + 0.1).translate([0, 0, T - d])
     reach, tt = e["tab"]
+    led = e["ledge"]
+    frame = rect(pw + 2 * t, ph + 2 * t) - rect(pw - 2 * led, ph - 2 * led)
     for x, y in e["screws"]:
         sx, sy = (1 if x > 0 else -1), (1 if y > 0 else -1)
         ex, ey = sx * (pw / 2 + t), sy * (ph / 2 + t)                 # the wall's outer corner
         ix, iy = x - sx * reach / 2, y - sy * reach / 2               # the tab's inner corner
-        tab = rect(abs(ex - ix), abs(ey - iy), (ex + ix) / 2, (ey + iy) / 2) - circle(e["screw_hole"], x, y)
-        body += tab.extrude(tt).translate([0, 0, back_z])
+        frame += rect(abs(ex - ix), abs(ey - iy), (ex + ix) / 2, (ey + iy) / 2)
+    frame -= rect(e["header"], led + 0.2, 0, ph / 2 - led / 2 - 0.1)
+    ua, ub = e["usb"]
+    frame -= rect(ub - ua, t + 0.2, (ua + ub) / 2, -ph / 2 - t / 2 - 0.1)
+    frame -= union([circle(e["screw_hole"], x, y) for x, y in e["screws"]])
+    body += frame.extrude(tt).translate([0, 0, back_z])
     body -= label.extrude(DEBOSS + 0.1).translate([0, 0, -0.1])
     return body.mirror([1, 0, 0])
 
