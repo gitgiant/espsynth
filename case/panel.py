@@ -12,9 +12,11 @@ the solids are mirrored left-right on the way out: load the STL as it is, do not
 """
 from pathlib import Path
 import math
+import re
+import zipfile
 import numpy as np
 import trimesh
-from manifold3d import Manifold, CrossSection, JoinType
+from manifold3d import Manifold, Mesh, CrossSection, JoinType
 from matplotlib.textpath import TextPath
 from matplotlib.font_manager import FontProperties
 
@@ -85,6 +87,11 @@ def k0_bars(cx, cy):
     return out
 
 PARTS["k0"]["lip"] = math.ceil(k0_depth(PARTS["k0"]["win"][1] - BAR_IN) + BAR_T - T)
+# From Keychron's own model (K0-Max-US-Full-Model-20251031.stp, Keychron-Keyboards-Hardware-Design on
+# GitHub): on the K0's top edge the USB-C is 8.5 left of the centre (seen from the front), its middle
+# 5.2 behind the top face (the bezel's top, flush with ours), its mouth 1.7 in from the edge; the mode
+# switch 29.5 right of the centre, its slider 1.2-8.3 behind the top face, 0.8 out past the edge.
+K0_USB, K0_SWITCH = -8.5, 29.5     # x from the K0's centre
 USB_ROOM = 30.0    # K0 top edge (USB-C in) to the pot bodies: room for the plug and cable
 HEADER = (16.6, 21.5, 13.0, 1.0)   # seg header relief: x from, x to (from the window centre), height, depth
 GAUGE = [6.2, 6.6, 7.0, 7.4, 7.8, 9.4, 9.8, 10.2, 12.2, 12.6]   # pot hole gauge, diameters
@@ -169,12 +176,17 @@ def text(s, size, cx, cy):
     return c.translate([cx - (x0 + x1) / 2, cy - (y0 + y1) / 2])
 
 def cut_of(kind, cx, cy):
-    if kind == "pot":
+    if kind in ("pot", "potv"):
         return circle(POT_HOLE, cx, cy)
     d = PARTS[kind]
     return rect(*d["win"], cx, cy, d.get("r", 0.0))
 
-def tab_slots(cx, cy):
+def tab_slots(cx, cy, vertical=False):
+    """Left and right of the hole; vertical: above and below it (part "potv"), so the pot's lugs and
+    wires point left or right."""
+    if vertical:
+        a, b = TAB_SLOT
+        return rect(b, a, cx, cy - TAB_R) + rect(b, a, cx, cy + TAB_R)
     return rect(*TAB_SLOT, cx - TAB_R, cy) + rect(*TAB_SLOT, cx + TAB_R, cy)
 
 def sink(body, shape):
@@ -197,13 +209,13 @@ def lip_of(kind, cx, cy):
 
 def behind(kind, cx, cy):
     """The room a part takes behind the panel: x0, y0, x1, y1."""
-    w, h = (POT_BODY, POT_BODY) if kind == "pot" else PARTS[kind]["pcb"]
+    w, h = (POT_BODY, POT_BODY) if kind in ("pot", "potv") else PARTS[kind]["pcb"]
     return cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2
 
 # ---------------------------------------------------------------- solids
-def solid(outline, parts, labels=()):
+def solid(outline, parts, labels=(), mirror=True):
     """A plate: front face on z = 0, cut through for each part, lips on the back, labels sunk in
-    the front. Mirrored so that it reads right when turned over."""
+    the front. Mirrored so that it reads right when turned over (mirror=False to add more first)."""
     cuts = union([cut_of(k, x, y) for k, x, y in parts])
     body = (outline - cuts).extrude(T)
     for k, x, y in parts:
@@ -214,7 +226,7 @@ def solid(outline, parts, labels=()):
         if k == "k0":
             for bar in k0_bars(x, y):
                 body += bar
-    pots = [tab_slots(x, y) for k, x, y in parts if k == "pot"]
+    pots = [tab_slots(x, y, k == "potv") for k, x, y in parts if k in ("pot", "potv")]
     if pots:
         body = sink(body, union(pots))
     x0, x1, hh, depth = HEADER
@@ -223,21 +235,81 @@ def solid(outline, parts, labels=()):
         body -= union(heads).extrude(depth + 0.1).translate([0, 0, T - depth])
     for lab in labels:
         body -= lab.extrude(DEBOSS + 0.1).translate([0, 0, -0.1])
-    return body.mirror([1, 0, 0])
+    return body.mirror([1, 0, 0]) if mirror else body
 
 def mesh_of(body):
     m = body.to_mesh()
     return trimesh.Trimesh(np.asarray(m.vert_properties)[:, :3], np.asarray(m.tri_verts), process=False)
 
+SUPPORT = dict(enable_support="1", support_type="tree(auto)")   # every 3MF opens with supports on
+# The user's Bambu Studio project settings (Bambu Lab A1 0.4 nozzle, 0.20mm Standard @BBL A1,
+# Generic PLA @BBL A1), as its command line exported them (version 02.08.02.61), with SUPPORT set.
+# Without a project file Bambu Studio keeps its own process settings, where support is off.
+BAMBU_PROJECT = Path(__file__).parent / "bambu_a1.json"
+BAMBU_APP = "BambuStudio-02.08.02.61"
+
 def save_3mf(placed, name):
-    """One 3MF holding several parts: placed is a list of (name, body, x, y) on the bed."""
-    scene = trimesh.Scene()
-    for n, body, x, y in placed:
+    """One 3MF holding several parts: placed is a list of (name, body, x, y) on the bed. Laid out as
+    Bambu Studio lays out its own (each part an object whose mesh is in 3D/Objects), so that the
+    per-object settings in Metadata/model_settings.config are read when it is opened, and with a
+    whole project settings file, so that the print settings themselves have support on. (Marked
+    as Bambu Studio's without that file, it will not load the 3MF.)"""
+    ns = ('xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
+          'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" '
+          'xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p"')
+    head = '<?xml version="1.0" encoding="UTF-8"?>\n'
+    meshes, objs, items, settings = [], [], [], []
+    for i, (n, body, x, y) in enumerate(placed):
         mesh = mesh_of(body)
-        mesh.apply_translation([x, y, 0])
-        scene.add_geometry(mesh, geom_name=n, node_name=n)
-    scene.export(OUT / f"{name}.3mf")
-    print(f"  {name}.3mf  {len(placed)} part(s)")
+        c = mesh.bounds.mean(axis=0)                  # Bambu keeps each mesh centred on its object
+        mesh.apply_translation(-c)
+        v = "".join(f'<vertex x="{a:.9g}" y="{b:.9g}" z="{c:.9g}"/>' for a, b, c in mesh.vertices)
+        t = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in mesh.faces)
+        mid, oid = 2 * i + 1, 2 * i + 2
+        n1 = i + 1                                    # Bambu numbers its UUIDs from the object's place
+        meshes.append((f"3D/Objects/object_{n1}.model",
+                       f'<object id="{mid}" p:UUID="{n1:04x}0000-81cb-4c03-9d28-80fed5dfa1dc" type="model"><mesh>'
+                       f'<vertices>{v}</vertices><triangles>{t}</triangles></mesh></object>'))
+        objs.append(f'<object id="{oid}" p:UUID="{n1:08x}-61cb-4c03-9d28-80fed5dfa1dc" type="model"><components>'
+                    f'<component p:path="/3D/Objects/object_{n1}.model" objectid="{mid}" '
+                    f'p:UUID="{n1:04x}0000-b206-40ff-9872-83e8017abed1" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>'
+                    '</components></object>')
+        items.append(f'<item objectid="{oid}" p:UUID="{oid:08x}-b1ec-4553-aec9-835e5b724bb4" '
+                     f'transform="1 0 0 0 1 0 0 0 1 {x + c[0]:.4f} {y + c[1]:.4f} {c[2]:.4f}" printable="1"/>')
+        keys = "".join(f'<metadata key="{k}" value="{val}"/>' for k, val in SUPPORT.items())
+        settings.append(f'<object id="{oid}"><metadata key="name" value="{n}"/><metadata key="extruder" value="1"/>'
+                        f'{keys}<part id="{mid}" subtype="normal_part"><metadata key="name" value="{n}"/></part></object>')
+    files = {
+        "[Content_Types].xml": head + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>',
+        "_rels/.rels": head + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Target="/3D/3dmodel.model" Id="rel-1" '
+            'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>',
+        "3D/_rels/3dmodel.model.rels": head + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            + "".join(f'<Relationship Target="/{path}" Id="rel-{k + 1}" '
+                      'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>'
+                      for k, (path, _) in enumerate(meshes)) + '</Relationships>',
+        "3D/3dmodel.model": head + f'<model unit="millimeter" xml:lang="en-US" {ns}>'
+            f'<metadata name="Application">{BAMBU_APP}</metadata>'
+            '<metadata name="BambuStudio:3mfVersion">1</metadata>'
+            f'<resources>{"".join(objs)}</resources>'
+            f'<build p:UUID="2c7c17d8-22b5-4d84-8835-1976022ea369">{"".join(items)}</build></model>',
+        "Metadata/model_settings.config": head + f'<config>{"".join(settings)}<plate>'
+            '<metadata key="plater_id" value="1"/><metadata key="locked" value="false"/>'
+            + "".join(f'<model_instance><metadata key="object_id" value="{2 * i + 2}"/>'
+                      f'<metadata key="instance_id" value="0"/><metadata key="identify_id" value="{100 + i}"/>'
+                      '</model_instance>' for i in range(len(placed)))
+            + '</plate></config>',
+        "Metadata/project_settings.config": BAMBU_PROJECT.read_text(),
+    }
+    for path, obj in meshes:
+        files[path] = (head + f'<model unit="millimeter" xml:lang="en-US" {ns}>'
+                       f'<metadata name="BambuStudio:3mfVersion">1</metadata><resources>{obj}</resources><build/></model>')
+    with zipfile.ZipFile(OUT / f"{name}.3mf", "w", zipfile.ZIP_DEFLATED) as z:
+        for path, text_ in files.items():
+            z.writestr(path, text_)
+    print(f"  {name}.3mf  {len(placed)} part(s), supports on")
 
 def save(body, name):
     mesh = mesh_of(body)
@@ -276,6 +348,140 @@ def gauge(pitch=19.0, height=27.0):
         body -= lab.extrude(DEBOSS + 0.1).translate([0, 0, -0.1])
     return body.mirror([1, 0, 0]), outline - cuts, labels
 
+
+# ---------------------------------------------------------------- the e-ink terminal's test fit
+# Elecrow CrowPanel ESP32 5.79" e-paper (the user's is V1.2; Elecrow's V1.2 and V1.3 boards match in
+# size and parts). Sizes from Elecrow's own STEP model ("3D file" in their GitHub repo, measured
+# 2026-12-20), seen from the front, the case's centre at 0: case 168.22 x 57.24, 9.1 deep with its
+# back panel, 7.1 without it (the user takes it off: under it are a spacer and the board).
+# The back panel's four corner screws (x +-79.8, y +-24.3) go into threaded inserts in posts
+# that come from the front frame; the panel was 2.0 thick, so tabs of 2.0 take the same screws.
+# Right edge: the dial (y +-6.6, 2.35 out, 2.5-5.3 behind the front) and two buttons (y +-8.7..16.3,
+# 0.9 out, 4.1-5.6 behind). Bottom edge: battery plug x -54..-50, USB-C x -40.5..-31.5 (2.1-6.3
+# behind), SD card x +29.5..+45.9 (2.5-4.9 behind). The 2x10 header is on the back, top centre: a
+# right-angle one (x -12.8..+12.8, 4.2-9.3 behind), its pins pointing up, ending 1.15 inside the top
+# edge, where the e-ink's own top wall has a slot (x -14.0..+13.85) open to its back: plugs go in from above.
+# It goes in from the FRONT, its face flush with the panel's, and rests on a frame round its back:
+# one continuous ring on the walls (bridging their gaps) with a ledge over its back edge, widening
+# into a tab at each corner; its own screws go through the tabs into its inserts. The ledge is left
+# out where the 2x10 header (to 27.5 up, 8.1 behind) would hit it, and the ring outside the wall
+# where the USB-C plug passes (it reaches 7.4 behind the front). Its right end sits on the panel's right edge, open
+# between y +-18 so the dial and buttons stick out past it; short walls at the right corners.
+# The plate under its bottom edge is cut away where the plugs and the SD card go in.
+# Printed front down, the ledge and tabs overhang the pocket (2 mm, and the tabs 8.5 from the corner).
+EINK = dict(
+    case=(168.22, 57.24), depth=7.1, clear=0.5,
+    wall=1.6, border=6.0, foot=10.0,
+    screws=[(sx * 79.8, sy * 24.3) for sx in (-1, 1) for sy in (-1, 1)],
+    screw_hole=2.7,                        # passes M2 or M2.5 (the screws are not measured)
+    tab=(8.5, 2.0),                        # from the screw to the tab's inner edges x2, thickness
+    ledge=2.0,                             # the ring's reach in over the display's back edge
+    header=30.0,                           # ledge left out over the header: wide
+    usb=(-45.0, -27.0),                    # ring left out outside the wall for the USB-C plug: x
+    side_open=36.0,                        # the right edge open for the dial and buttons: tall
+    top_notch=30.0,                        # top wall open in the middle, for the header's cable
+    bottom_open=[(-62.0, -26.0), (25.0, 51.0)],   # bottom wall open: battery + USB-C, SD card
+    reliefs=[(-59.0, -45.0, 2.0), (-45.0, -27.0, T), (26.0, 50.0, 1.5)],
+    # the plate under the bottom edge, thinned from the back: battery plug, USB-C plug (cut
+    # through: it reaches to 1 mm behind the front), SD card: x from, x to, depth
+)
+
+def eink_fit():
+    e = EINK
+    pw, ph = (s + 2 * e["clear"] for s in e["case"])
+    t, back_z = e["wall"], e["depth"]               # back_z: the spacer's back, from the front
+    th = e["side_open"]
+    x0 = -pw / 2 - t - e["border"]
+    x1 = pw / 2 + t                                 # no border on the right
+    y0 = -ph / 2 - t - e["border"] - e["foot"]
+    y1 = ph / 2 + t + e["border"]
+    outline = rect(x1 - x0, y1 - y0, (x0 + x1) / 2, (y0 + y1) / 2, 2.0)
+    side = rect(t + 2, th, pw / 2 + t / 2 + 1, 0)
+    label = text(f"e-ink {pw:.1f}x{ph:.1f}x{back_z:g}  screws {e['screw_hole']:g}", 4.2,
+                 30.0, y0 + e["foot"] / 2 + 0.5)
+
+    body = (outline - side - rect(pw, ph)).extrude(T)
+    ring = rect(pw + 2 * t, ph + 2 * t) - rect(pw, ph)
+    ring -= rect(2 * t + 2, th, pw / 2 + t / 2, 0)                    # right: the dial and buttons
+    ring -= rect(e["top_notch"], 2 * t + 2, 0, ph / 2 + t / 2)
+    for a, b in e["bottom_open"]:
+        ring -= rect(b - a, 2 * t + 2, (a + b) / 2, -ph / 2 - t / 2)
+    body += ring.extrude(back_z)
+    for a, b, d in e["reliefs"]:
+        body -= rect(b - a, -ph / 2 - y0 + 0.1, (a + b) / 2, (y0 - ph / 2) / 2).extrude(d + 0.1).translate([0, 0, T - d])
+    reach, tt = e["tab"]
+    led = e["ledge"]
+    frame = rect(pw + 2 * t, ph + 2 * t) - rect(pw - 2 * led, ph - 2 * led)
+    for x, y in e["screws"]:
+        sx, sy = (1 if x > 0 else -1), (1 if y > 0 else -1)
+        ex, ey = sx * (pw / 2 + t), sy * (ph / 2 + t)                 # the wall's outer corner
+        ix, iy = x - sx * reach / 2, y - sy * reach / 2               # the tab's inner corner
+        frame += rect(abs(ex - ix), abs(ey - iy), (ex + ix) / 2, (ey + iy) / 2)
+    frame -= rect(e["header"], led + 0.2, 0, ph / 2 - led / 2 - 0.1)
+    ua, ub = e["usb"]
+    frame -= rect(ub - ua, t + 0.2, (ua + ub) / 2, -ph / 2 - t / 2 - 0.1)
+    frame -= union([circle(e["screw_hole"], x, y) for x, y in e["screws"]])
+    body += frame.extrude(tt).translate([0, 0, back_z])
+    body -= label.extrude(DEBOSS + 0.1).translate([0, 0, -0.1])
+    return body.mirror([1, 0, 0])
+
+# The clip version (the user printed it on 2026-12-20): it drops into a pocket from the back, onto a
+# front lip that frames the screen; four snap hooks catch its back edge (back panel left on, 9.1 deep).
+# The window is the active area + 1.5 a side, placed from the glass's own drawing (GDEY0579T93,
+# 150.92 x 56.94, the same glass as the STEP's, x +-75.46): the active area is 2.80 from the right
+# end and 9.12 from the left, where the flex cable leaves the glass; 4.60 top and bottom. So its
+# centre is x +3.16, not the film's +0.6: the first print's window was 2.56 too far left (the user
+# saw about 2). Right edge open for the dial and buttons, as above.
+EINK_CLIP = dict(
+    case=EINK["case"], depth=9.1, clear=EINK["clear"],
+    win=(142.0, 50.7), win_x=3.16,         # active area 139.00 x 47.74 + 1.5 a side
+    lip=1.2, wall=EINK["wall"], border=EINK["border"], foot=EINK["foot"],
+    side_open=EINK["side_open"], top_notch=EINK["top_notch"], bottom_open=EINK["bottom_open"],
+    usb_relief=(-36.0, 16.0, 2.0),         # back of the plate thinned under the USB-C plug: x, width, depth
+    hooks=[("top", -62.0), ("top", 45.0), ("bottom", -8.0), ("bottom", 66.0)],
+    hook=(10.0, 1.2, 1.0, 2.0),            # arm width, arm thickness, catch (0.5 over the case
+                                           # edge after the clearance), ramp height
+)
+
+def eink_clip():
+    e = EINK_CLIP
+    pw, ph = (s + 2 * e["clear"] for s in e["case"])
+    t, lip = e["wall"], e["lip"]
+    back_z = lip + e["depth"]                       # the case's back face, from the panel's front
+    th = e["side_open"]
+    x0 = -pw / 2 - t - e["border"]
+    x1 = pw / 2 + t                                 # no border on the right
+    y0 = -ph / 2 - t - e["border"] - e["foot"]
+    y1 = ph / 2 + t + e["border"]
+    outline = rect(x1 - x0, y1 - y0, (x0 + x1) / 2, (y0 + y1) / 2, 2.0)
+    side = rect(t + 2, th, pw / 2 + t / 2 + 1, 0)
+    win = rect(*e["win"], e["win_x"], 0)
+    label = text(f"e-ink clip  window {e['win'][0]:g}x{e['win'][1]:g} at x{e['win_x']:+g}", 4.2,
+                 30.0, y0 + e["foot"] / 2 + 0.5)
+
+    body = (outline - side - win).extrude(T)
+    body -= rect(pw, ph).extrude(20).translate([0, 0, lip])           # the pocket
+    ring = rect(pw + 2 * t, ph + 2 * t) - rect(pw, ph)
+    ring -= rect(2 * t + 2, th, pw / 2 + t / 2, 0)                    # right: the dial and buttons
+    ring -= rect(e["top_notch"], 2 * t + 2, 0, ph / 2 + t / 2)
+    for a, b in e["bottom_open"]:
+        ring -= rect(b - a, 2 * t + 2, (a + b) / 2, -ph / 2 - t / 2)
+    aw, at, catch, ramp = e["hook"]
+    for side, x in e["hooks"]:                                        # slits free the arms
+        ring -= rect(aw + 2.0, 2 * t + 2, x, (ph / 2 + t / 2) * (1 if side == "top" else -1))
+    body += ring.extrude(back_z)
+    ux, uw, ud = e["usb_relief"]
+    body -= rect(uw, -ph / 2 - y0 + 0.1, ux, (y0 - ph / 2) / 2).extrude(ud + 0.1).translate([0, 0, T - ud])
+    z0 = back_z + 0.15                                                # catch's underside
+    for side, x in e["hooks"]:
+        s = 1 if side == "top" else -1
+        edge = s * ph / 2
+        arm = rect(aw, at, x, edge + s * at / 2).extrude(z0 + ramp)
+        pts = [(xx, yy, zz) for xx in (x - aw / 2, x + aw / 2)
+               for yy, zz in ((edge, z0), (edge - s * catch, z0), (edge, z0 + ramp))]
+        body += arm + Manifold.hull_points(pts)
+    body -= label.extrude(DEBOSS + 0.1).translate([0, 0, -0.1])
+    return body.mirror([1, 0, 0])
 
 # ---------------------------------------------------------------- the box behind a front panel
 # A separate frame, so front panels can be swapped: the panel screws on through its four corner
@@ -332,13 +538,401 @@ def back(size):
     body += ridge ^ plate.extrude(BACK_T + DETENT + 1)
     return body
 
+# ---------------------------------------------------------------- the EP-133-sized case
+# Asked for on 2026-12-20: the same outline as the user's teenage engineering EP-133 K.O. II (and its
+# EP-136 Sidekick), 176 x 240 upright, which is 22 x 30 units of the 8 mm LEGO grid it is drawn on
+# (from a grid drawing on r/teenageengineering, "EP133 lego grid"). Face, top down, as on the EP-133:
+# the LED matrix in its label/speaker strip (y_down 0-56); the e-ink in its display band (y_down
+# 56-104, 48 tall) behind a 142 x 48 window, its dial and buttons out of the right wall; below, the
+# K0 upright where its pads are and a column on the left (its volume and fader) of the TM1637 over
+# four knobs. One piece: face and walls, back open (the user is still arranging the inside).
+# Coordinates as everywhere here: from the front, x right, y UP from the bottom edge.
+# The e-ink slides in from the right: its front rests on a 1.2 mm skin behind the window, two rails
+# hold its top and bottom edges, ledges reach in over its back edge, and a block at the left end
+# stops it. Nothing stops it sliding back out to the right yet: a keeper is for after the test print.
+# Its USB-C and the K0's (the K0's top edge ends 6 mm under the band) take flat FPC USB-C cables
+# with 90-degree ends that turn straight back (the user's choice, over a straight plug).
+# LEGO Technic holes (6.2 counterbore, 4.8 bore) through both side walls where the EP-133 has its
+# side holes (y_down 16, 24, 48, 216, 224), in two rows: 8 mm behind the face (faces level with the
+# EP-133's, its holes taken as mid-thickness of its 16 mm) and 8 mm above the open back's edge (both
+# standing on the desk). The right wall loses its front y_down 48 hole: it would cut into the e-ink's
+# slot. No stud holes in the face (the user said no).
+EP = dict(
+    size=(176.0, 240.0), depth=45.0, grid=8.0,
+    band=(56.0, 104.0),                    # y_down of the EP-133's display band
+    win=(142.0, 48.0),                     # e-ink window: the active area's width, the band's height
+    skin=1.2,                              # face in front of the e-ink
+    eink_depth=9.1, eink_play=0.3,         # the e-ink with its back panel on, front to back
+    button_room=0.6,                       # its back buttons stand 0.5 past the back panel
+    rail=1.6, ledge=2.0, ledge_t=2.0, header_gap=60.0,   # gap: 30 until 2026-12-21, too tight for the wires
+    # the e-ink's own top wall is open for its header's plugs (from Elecrow's STEP, 2026-12-21): x -14.0..+13.85
+    # from its centre, from its board (3.05 behind its front) to its back. The port in the top rail:
+    header_port=(-14.0 - 0.6, 13.85 + 0.6, 3.05 - 0.5),   # x from, x to (from the e-ink's centre), z from its front
+    holes=[16.0, 24.0, 48.0, 216.0, 224.0],    # y_down of the side holes
+    hole_rows=(8.0, 8.0),                  # from the face, from the back edge
+    technic=(4.8, 6.2, 0.8, 8.0, 8.0),     # bore, counterbore, its depth, hole depth, boss size
+    power=(16.0, 16.0, 10.0, 3.0, 9.5),    # the room kept for power in, bottom wall: x centre, w (h, r, z unused)
+    # The power socket (2026-12-21): the user's panel-mount USB-C extension ("USB C 3.2 Panel Mount",
+    # 30 cm; listing: flange 25 x 8, 33 long, screws about 11 long, holes threaded in the flange). It
+    # stands on end (only 24 mm between the left wall and the DAC), its flange inside against the
+    # bottom wall, the screws in from outside. From outside the wall is thinned to a skin round the
+    # socket so a plug's grip lets it go fully in. Screw holes slotted until the spacing is measured.
+    usb_in=dict(x=16.0, z=17.0, flange=(8.0, 25.0), hole=(4.4, 10.2, 1.8), grip=(8.6, 13.6, 2.5),
+                skin=1.0, screw=3.4, spacing=(15.0, 20.0)),
+)
+
+def layout_ep():
+    w, h = EP["size"]
+    t = BOX_WALL
+    k0w, k0h = PARTS["k0"]["win"]
+    kt = PARTS["k0"]["wall"]
+    k0_right = w - t - (EP["technic"][3] - t) - kt   # clear of the right wall's hole bosses
+    # upright against the bottom wall, its USB-C on the top edge, inside the case (2026-12-21: it was
+    # turned half round with its port out of the bottom wall; turned back so no cable leaves the box).
+    # 8.9 clear from its top edge to the e-ink's bottom rail, for a 90-degree FPC USB-C head.
+    k0 = (k0_right - k0w / 2, t + k0h / 2)
+    # the matrix at the top of the strip, its lip against the top wall (moved up on 2026-12-21 from the
+    # e-ink's top rail, for room to run wires from the e-ink's header)
+    mat = h - t - WALL - PARTS["matrix"]["win"][1] / 2
+    p = [("matrix", w / 2, mat)]
+    # no knobs (the last two were taken out on 2026-12-21: the ESP32 is where they were)
+    p += [("k0", *k0)]
+    return dict(key="EP", title="EP-133 size", size=(w, h), parts=p, spare=[])
+
+def eink_place():
+    """The e-ink's case centre (x, y), its envelope with clearance (x0, y0, x1, y1), the window's centre."""
+    w, h = EP["size"]
+    cw, ch = EINK["case"]
+    c = EINK["clear"]
+    b0, b1 = EP["band"]
+    cy = h - (b0 + b1) / 2
+    cx = w - cw / 2                                  # its right end on the wall's outer face
+    env = (cx - cw / 2 - c, cy - ch / 2 - c, w + 1.0, cy + ch / 2 + c)
+    return (cx, cy), env, (cx + EINK_CLIP["win_x"], cy)
+
+# The headphone jack: the GY-PCM5102 board in the holder of the DAC tub printed on 2026-12-12
+# (Desktop/3d_print/esp_synth_box/dac_version/dac_tub.scad, its numbers kept): the board lies upside
+# down on four supports, jack towards the floor, its end against a stop, held from behind by a key
+# that drops in (here from the open back) with lips over the board's edge. Here the floor is the
+# face itself, at the bottom left next to the power opening (moved there on 2026-12-21; before, a
+# shelf on the K0 pocket's rim at the bottom right). The jack's nose goes out through the bottom wall.
+# Below, everything is in the tub's own coordinates: x along the board, y towards the jack's wall
+# (its inside face at y = iy), z up from the shelf's front face; turned half round (about z) onto
+# the case, so the supports still meet the board's bare spots (a mirror would not).
+DAC = dict(board=(32.0, 17.0, 1.6), jack_h=5.0, jack_d=5.0, jack_from_end=5.2,
+           fit=0.4, hole=5.4, plug_d=11.0, plug_deep=1.6, lift=2.0, fl=2.0, iy=14.1, ix=31.7,
+           gap=3.0)                        # from the power opening to the holder's left edge
+
+def dac_frame():
+    d = DAC
+    bl, bw, bt = d["board"]
+    ix, iy, fl = d["ix"], d["iy"], d["fl"]
+    bx1 = -ix + bl + d["fit"]
+    bx = bx1 - 0.1
+    by1 = iy - 0.8
+    by0 = by1 - bw
+    pz = fl + d["lift"] + d["jack_h"]
+    pt = pz + bt
+    jx, jz = bx - d["jack_from_end"], fl + d["lift"] + d["jack_d"] / 2
+    ky1 = by0 - 0.15
+    ky0 = ky1 - 3.5
+    px, pw = EP["power"][:2]
+    left = px + pw / 2 + d["gap"]                   # the holder's left edge: just right of the power opening
+    right = left + ix + bx1 + 4.0
+    off = (right - ix - 2.0, BOX_WALL + iy, T)      # tub coordinates to the case's: case = off - (x, y), z + off
+    return dict(bx1=bx1, bx=bx, by0=by0, by1=by1, pz=pz, pt=pt, jx=jx, jz=jz, ky0=ky0, ky1=ky1, off=off)
+
+def box3(x0, x1, y0, y1, z0, z1):
+    return Manifold.cube([x1 - x0, y1 - y0, z1 - z0]).translate([x0, y0, z0])
+
+def dac_holder():
+    """The shelf, supports, stops and the jack's hole, in the case's coordinates (unmirrored)."""
+    d, f = DAC, dac_frame()
+    ix, iy, fl = d["ix"], d["iy"], d["fl"]
+    bx, by0, pz, pt = f["bx"], f["by0"], f["pz"], f["pt"]
+    y0 = f["ky0"] - 2.15
+    body = box3(-ix - 2.0, f["bx1"] + 2.0, y0, iy + 0.5, 0, fl)            # the shelf, into the wall
+    body += box3(-ix - 2.0, -ix, y0, iy + 0.5, 0, pt + 1.5)                 # the far end's wall
+    for f0, f1, g0, g1 in ((0, 1.9, 0, 3.8), (0, 1.9, 8.5, 13), (25.3, 28.1, 0, 2.2), (26.3, 28.5, 15.7, 17)):
+        body += box3(bx - f1, bx - f0, by0 + g0, by0 + g1, fl - 0.1, pz)    # bare spots on the board
+    body += box3(f["jx"] - 3, f["jx"] + 3, by0 + 5, f["by1"], fl - 0.1, fl + d["lift"] - 0.3)   # under the jack
+    body += box3(f["bx1"], f["bx1"] + 2, y0, iy + 0.5, fl - 0.1, pt + 1.5)                     # end stop
+    body += box3(-ix - 0.1, f["bx1"] + 2, y0, f["ky0"] - 0.15, fl - 0.1, pt + 1.5)             # backs the key
+    return body.rotate([0, 0, 180]).translate(list(f["off"]))
+
+def dac_cuts():
+    """The jack's hole through the bottom wall and the recess round it for the plug's grip."""
+    d, f = DAC, dac_frame()
+    ox, _, oz = f["off"]
+    x, z = ox - f["jx"], f["jz"] + oz
+    hole = Manifold.cylinder(BOX_WALL + 2, d["hole"] / 2, d["hole"] / 2, 48).rotate([90, 0, 0])
+    grip = Manifold.cylinder(d["plug_deep"] + 1, d["plug_d"] / 2, d["plug_d"] / 2, 64).rotate([90, 0, 0])
+    return [hole.translate([x, BOX_WALL + 1, z]), grip.translate([x, d["plug_deep"], z])]
+
+def dac_key():
+    """The key, as printed: lying on its back face. Its pillars reach the open back's edge, where a
+    back panel will press on them; until then it holds by friction."""
+    d, f = DAC, dac_frame()
+    ix, fl = d["ix"], d["fl"]
+    bx, pt, ky0, ky1 = f["bx"], f["pt"], f["ky0"], f["ky1"]
+    top = EP["depth"] - 0.2 - f["off"][2]
+    x0, x1 = -ix + 0.25, f["bx1"] - 0.25
+    body = box3(x0, x1, ky0, ky1, fl + 0.1, pt)
+    for a, b in ((bx - 28.1, bx - 25.3), (bx - 1.8, bx - 0.1)):
+        body += box3(a, b, ky0, f["by0"] + 2, pt + 0.1, pt + 1.9)      # lips over the board's edge
+    for a, b in ((bx - 28.1, bx - 25.1), (bx - 4, x1)):
+        body += box3(a, b, ky0, ky1, pt - 1, top)                          # pillars
+    return body.translate([0, -ky0, 0]).rotate([90, 0, 0])
+
+# The ESP32-S3 board, inside the case (2026-12-21): against the left wall where the knobs were, its
+# far end under the e-ink, its USB-C ports facing DOWN into the case, so the K0's cable and the power
+# cable plug in inside. Power comes in through a panel-mount USB-C socket in the bottom wall at the
+# bottom left (EP["usb_in"]); its 30 cm cable goes to the ESP32's COM port.
+# It goes in the user's own printed holder: the bottom plate of the 3-piece enclosure printed in
+# February (Desktop/3d_print/esp_synth_box/esp32-s3-wroom-1.3mf). The board clicks into the plate
+# (67.4 x 32.2, walls 2.0, 6.0 deep), its header strips through two slots in the plate's floor. That
+# enclosure's lid (2.0 plate, 1.0 rim, four 1.0 corner pegs into 1.0 sockets in the plate's wall
+# tops: a press fit the user knows holds) is built into the face here, as its own mesh
+# (case/ref/esp_holder_lid.stl, taken from the user's 3MF), so the plate with the board presses onto
+# the face as it does onto that lid (asked for on 2026-12-21; its third part, the vented cap over the
+# pins, is left out). The lid takes the face's place, its outer face flush with the front, so its
+# vents, LED ring and two flexure buttons (BOOT, RST) are open to the outside. Lid and plate are 9.0
+# together; the plate's floor faces the open back, the pins out of it for dupont plugs. Round it, the
+# left wall, a right wall and a far wall, and posts at the USB end's corners so pulling a plug does
+# not pull it out. The board's ports then sit 3.9 behind the front, so a USB-C plug (6.5 thick) would
+# reach to 0.6: under them the face is thinned from the back to a 1.0 skin, a channel for the plugs.
+ESP = dict(module=(32.2, 67.4), stack=9.0, fit=0.2, wall=2.0, rim_gap=0.3,
+           usb=(-5.95, 5.95), post=1.5, lid_z=0.0, lid_in=0.3,
+           plugs=(25.0, 25.0, 1.0))
+# module: the holder's outline, wide (case x) and long (case y); stack: lid + plate, front to back;
+# usb: the ports from the board's middle; post: the USB end's corner posts; lid_z: the lid's outer
+# face (0: flush with the front); lid_in: the face's hole for it, inside its outline (it overlaps the
+# face there); plugs: the plugs' channel under the ports, wide, long (down from the USB end), skin
+REF = Path(__file__).resolve().parent / "ref"
+
+def esp_room():
+    """The holder's room: x0 (the left wall's inside), x1, y0 (the USB end), y1 (the far end)."""
+    e = ESP
+    mw, ml = e["module"]
+    _, (_, ey0, _, _), _ = eink_place()
+    y1 = ey0 - EP["rail"] - e["wall"]                # the far wall ends at the e-ink's bottom rail
+    return BOX_WALL, BOX_WALL + mw + 2 * e["fit"], y1 - ml - 2 * e["fit"], y1
+
+def esp_z():
+    """The bottom plate's back face, and the bay's walls' rim."""
+    zp = ESP["lid_z"] + ESP["stack"]
+    return zp, zp - ESP["rim_gap"]
+
+def esp_holder(name):
+    """One of the user's holder parts placed in the case (unmirrored): "lid" or "plate". In their own
+    files: x along the board (+x the USB end), z up; the plate's walls up from its floor, the lid's rim
+    and pegs up from its outer face. Here the lid's outer face lies on the face, and the plate sits on
+    the lid turned over (about its long axis, so the lid's open end meets the plate's tall USB end)."""
+    x0, x1, y0, y1 = esp_room()
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    t = trimesh.load(REF / f"esp_holder_{name}.stl")
+    t.merge_vertices()
+    v = t.vertices
+    lz = ESP["lid_z"]
+    if name == "lid":                                # (x, y, z) -> (cx + y, cy - x, lz + 2 + z)
+        nv = np.c_[cx + v[:, 1], cy - v[:, 0], lz + 2.0 + v[:, 2]]
+    else:                                            # (x, y, z) -> (cx - y, cy - x, lz + 5.5 - z)
+        nv = np.c_[cx - v[:, 1], cy - v[:, 0], lz + 5.5 - v[:, 2]]
+    m = trimesh.Trimesh(nv, t.faces, process=False)
+    if m.volume < 0:
+        m.invert()
+    return Manifold(Mesh(vert_properties=np.asarray(m.vertices, np.float32),
+                         tri_verts=np.asarray(m.faces, np.uint32)))
+
+def esp_bay():
+    """The right and far walls, the USB end's corner posts (the lid goes in after esp_cuts())."""
+    e = ESP
+    x0, x1, y0, y1 = esp_room()
+    bw = e["wall"]
+    zp, rim = esp_z()
+    block = box3(x0 - 0.01, x1 + bw, y0, y1 + bw, T - 0.01, rim)
+    block -= box3(x0, x1, y0 - 1, y1, T - 1, rim + 1)
+    pw = e["post"]
+    for a, b in ((x0, x0 + pw), (x1 - pw, x1 + bw)):  # posts at the USB end's corners
+        block += box3(a, b, y0 - pw, y0, T - 0.01, rim)
+    return block
+
+def esp_cuts():
+    """The power socket's holes in the bottom wall, the face's hole for the lid, the plugs' channel."""
+    x0, x1, y0, y1 = esp_room()
+    i = ESP["fit"] + ESP["lid_in"]
+    cw, cl, skin = ESP["plugs"]
+    cx = (x0 + x1) / 2
+    out = [box3(x0 + i, x1 - i, y0 + i, y1 - i, -1, T + 0.01),
+           box3(cx - cw / 2, cx + cw / 2, y0 - cl, y0 + i + 0.01, skin, T + 0.01),
+           # the lid has no rim at the USB end: the plate's taller end wall comes down to its inner face
+           box3(x0 + ESP["fit"], x1 - ESP["fit"], y0 + ESP["fit"] - 0.01, y0 + i + 0.01, ESP["lid_z"] + 2.0, T + 0.01)]
+    return out + usb_in_cuts()
+
+def wall_cut(w, h, cx, cz, r, y0, y1):
+    """A rounded rectangle w (x) by h (z) through the bottom wall, from y0 to y1."""
+    return rect(w, h, cx, cz, r).extrude(y1 - y0).rotate([90, 0, 0]).translate([0, y1, 0])
+
+def usb_in_cuts():
+    """The power socket: its mouth, the pocket for a plug's grip (leaving a skin), two screw slots."""
+    u = EP["usb_in"]
+    x, z = u["x"], u["z"]
+    s0, s1 = u["spacing"]
+    out = [wall_cut(*u["hole"][:2], x, z, u["hole"][2], -1.0, BOX_WALL + 1.0),
+           wall_cut(*u["grip"][:2], x, z, u["grip"][2], -1.0, BOX_WALL - u["skin"])]
+    for side in (-1, 1):
+        out.append(wall_cut(u["screw"], (s1 - s0) / 2 + u["screw"], x, z + side * (s0 + s1) / 4,
+                            u["screw"] / 2 - 0.05, -1.0, BOX_WALL + 1.0))
+    return out
+
+def ep_case():
+    lay = layout_ep()
+    w, h = lay["size"]
+    t, H = BOX_WALL, EP["depth"]
+    outline = rect(w, h, w / 2, h / 2, CORNER)
+    (cx, cy), (ex0, ey0, ex1, ey1), (wx, wy) = eink_place()
+    win = rect(*EP["win"], wx, wy)
+    body = solid(outline - win, lay["parts"], mirror=False)
+    # walls, open at the back
+    body += (outline - rect(w - 2 * t, h - 2 * t, w / 2, h / 2, 1.0)).extrude(H)
+    # the e-ink: pocket behind the skin, rails, ledges, the stop
+    sk, rl = EP["skin"], EP["rail"]
+    back = sk + EP["eink_depth"] + EP["eink_play"] + EP["button_room"]    # the ledges' front
+    lt = EP["ledge_t"]
+    rails = rect(ex1 - ex0 + 1, rl, (ex0 + ex1 + 1) / 2, ey1 + rl / 2) + rect(ex1 - ex0 + 1, rl, (ex0 + ex1 + 1) / 2, ey0 - rl / 2)
+    for a, b in EINK["bottom_open"]:                 # its plugs and SD card on the bottom edge
+        rails -= rect(b - a, rl + 1, cx + (a + b) / 2, ey0 - rl / 2)
+    body += (rails ^ outline).extrude(back + lt - sk).translate([0, 0, sk])
+    led = EP["ledge"]
+    ledges = (rect(ex1 - ex0, led + rl, (ex0 + ex1) / 2, ey1 + rl / 2 - led / 2)
+              + rect(ex1 - ex0, led + rl, (ex0 + ex1) / 2, ey0 - rl / 2 + led / 2))
+    ledges -= rect(EP["header_gap"], led + 1, cx, ey1 - led / 2)      # the 2x10 header, top centre
+    body += (ledges ^ outline).extrude(lt).translate([0, 0, back])
+    # room for the header's plugs and wires (asked for on 2026-12-21): the top rail cut down to the
+    # e-ink's back across the ledge's gap, so the plugs and their wires have nothing beside them
+    gap = EP["header_gap"]
+    body -= box3(cx - gap / 2, cx + gap / 2, ey1 - led - 0.5, ey1 + rl + 0.01, back - 0.6, back + lt + 1)
+    # The header is a right-angle 2x10 on the e-ink's back, its pins pointing UP to its top edge, so the
+    # plugs go in from above through the e-ink's own top-wall slot: the rail gets a port to match
+    px0, px1, pz = EP["header_port"]
+    body -= box3(cx + px0, cx + px1, ey1 - 0.5, ey1 + rl + 0.01, sk + pz, back + lt + 1)
+    stop = rect(ex0 - t + 0.01, ey1 - ey0 + 2 * rl, (t + ex0) / 2, (ey0 + ey1) / 2)
+    body += stop.extrude(back + lt)
+    pocket = rect(ex1 - ex0, ey1 - ey0, (ex0 + ex1) / 2, (ey0 + ey1) / 2).extrude(back - sk).translate([0, 0, sk])
+    # Technic holes: a boss inside the wall at each, so a pin gets its full depth
+    bore, cb, cbd, deep, boss = EP["technic"]
+    zs = (EP["hole_rows"][0], H - EP["hole_rows"][1])
+    cuts = []
+    for yd in EP["holes"]:
+        y = h - yd
+        for zi, z in enumerate(zs):
+            for side in (0, 1):
+                if side == 1 and zi == 0 and y > ey0 - boss and y < ey1 + boss:
+                    continue                         # the right wall's front hole by the e-ink slot
+                bx0, bx1 = (t - 0.01, deep) if side == 0 else (w - deep, w - t + 0.01)
+                body += Manifold.cube([bx1 - bx0, boss, boss]).translate([bx0, y - boss / 2, z - boss / 2])
+                hole = Manifold.cylinder(deep + 0.1, bore / 2, bore / 2, 48)
+                cbore = Manifold.cylinder(cbd + 0.1, cb / 2, cb / 2, 48)
+                if side == 0:
+                    cuts += [hole.rotate([0, 90, 0]).translate([-0.1, y, z]),
+                             cbore.rotate([0, 90, 0]).translate([-0.1, y, z])]
+                else:
+                    cuts += [hole.rotate([0, -90, 0]).translate([w + 0.1, y, z]),
+                             cbore.rotate([0, -90, 0]).translate([w + 0.1, y, z])]
+    body += dac_holder()
+    cuts += dac_cuts()
+    body -= pocket
+    for c in cuts:
+        body -= c
+    # the right wall opened for the e-ink to slide in, its dial and buttons to stand out
+    body -= Manifold.cube([t + 2, ey1 - ey0, back - sk]).translate([w - t - 1, ey0, sk])
+    body += esp_bay()
+    for c in esp_cuts():
+        body -= c
+    body += esp_holder("lid")                         # in the face's hole, flush with the front
+    return body.mirror([1, 0, 0]), lay
+
+# A test print of the power socket's mount (asked for on 2026-12-21, before deciding how to hold it):
+# the bottom-left corner of case_EP, the bottom wall up to just past the flange, a strip of the face
+# and the left wall's end, cut short of the Technic bosses and the DAC holder.
+USB_IN_TEST = dict(x=26.0, y=11.0, z=32.0)
+
+def usb_in_test(body):
+    """case_EP's print body (mirrored) cut down to the power socket's corner."""
+    k = USB_IN_TEST
+    return body ^ box3(-k["x"], 1.0, -1.0, k["y"], -1.0, k["z"])
+
+# A test print of the e-ink's slide-in and the K0's top (asked for on 2026-12-21; the user kept the
+# slide-in rails over snap hooks): a full-width band of case_EP from the K0 pocket's top bed bar to
+# the top wall, the matrix's pocket included (asked for: to test the wires from the e-ink's header
+# into the space under the matrix), the walls cut to 22 (the K0's lip and bar reach 20).
+# Tests the e-ink sliding in, its window and dial, its header's wiring, an FPC head over the K0's port.
+EINK_K0_TEST = dict(y0=105.0, y1=241.0, z=22.0)
+
+def eink_k0_test(body):
+    """case_EP's print body (mirrored) cut down to the e-ink band and the K0's top."""
+    k, w = EINK_K0_TEST, EP["size"][0]
+    return body ^ box3(-w - 1.0, 1.0, k["y0"], k["y1"], -1.0, k["z"])
+
+def draw_ep(lay, bad):
+    """The layout drawing, with the e-ink band, window and side holes added."""
+    w, h = lay["size"]
+    svg = draw_layout(lay, bad)
+    (cx, cy), (ex0, ey0, ex1, ey1), (wx, wy) = eink_place()
+    b0, b1 = EP["band"]
+    ww, wh = EP["win"]
+    o = [r_(0, b0, w, b1 - b0, "#26262a"),
+         r_(wx - ww / 2, h - wy - wh / 2, ww, wh, "#eceae2", 0.6),
+         t_(wx, h - wy - 6, "e-ink 5.79&#8243;", 5.0, "#222"),
+         t_(wx, h - wy + 2, f"window {ww:g} x {wh:g} &#183; slides in from the right", 3.2, "#555"),
+         t_(wx, h - wy + 8, "PRESET 12 &#183; CH 3 &#183; 120 BPM", 4.0, "#222"),
+         r_(w - 0.2, h - cy - 6.6, 2.35, 13.2, ORANGE, 1.0)]
+    for yd in EP["holes"]:
+        for x in (0, w):
+            o.append(f'<circle cx="{x}" cy="{yd}" r="{EP["technic"][1] / 2}" fill="none" stroke="#4466cc" stroke-width="0.5"/>')
+    e = ESP                                          # the ESP32 inside, its USB-C ports facing down
+    x0, x1, y0, y1 = esp_room()
+    o.append(r_(x0, h - y1, x1 - x0, y1 - y0, "#eef3fb", 0.5,
+                'fill-opacity="0.85" stroke="#4466cc" stroke-width="0.4" stroke-dasharray="1.5 1"'))
+    o.append(t_((x0 + x1) / 2, h - y1 + 8, "ESP32 inside", 2.8, "#4466cc"))
+    o.append(t_((x0 + x1) / 2, h - y1 + 12, "its lid in the face", 2.4, "#4466cc"))
+    for u in e["usb"]:
+        o.append(r_((x0 + x1) / 2 + u - 4.5, h - y0 - 1.5, 9.0, 1.5, "#4466cc"))
+    o.append(t_((x0 + x1) / 2, h - y0 + 5, "USB-C x2 (K0, power)", 2.4, "#4466cc"))
+    kx, ky = [(x, y) for k, x, y in lay["parts"] if k == "k0"][0]
+    ktop = h - ky - PARTS["k0"]["win"][1] / 2          # the K0's USB-C, inside: an FPC cable to the ESP32
+    o.append(r_(kx + K0_USB - 4.5, ktop - 1.6, 9.0, 1.6, "#4466cc"))
+    u = EP["usb_in"]
+    o.append(r_(u["x"] - u["grip"][0] / 2, h, u["grip"][0], 1.6, "#4466cc"))
+    o.append(t_(u["x"], h + 5.5, "USB-C in", 3.0, "#4466cc"))
+    f = dac_frame()                                  # the DAC on the face, next to the power opening
+    ox, oy, _ = f["off"]
+    x0, x1 = ox - (f["bx1"] + 2.0), ox + DAC["ix"] + 2.0
+    y1 = oy - (f["ky0"] - 2.15)                      # the shelf's top edge (turned)
+    o.append(r_(x0, h - y1, x1 - x0, y1 - BOX_WALL, "#f3eefb", 0.5,
+                'fill-opacity="0.85" stroke="#7a4fb8" stroke-width="0.4" stroke-dasharray="1.5 1"'))
+    o.append(t_((x0 + x1) / 2, h - y1 + 5, "PCM5102 behind", 2.8, "#7a4fb8"))
+    jx = ox - f["jx"]
+    o.append(f'<circle cx="{jx:.2f}" cy="{h + 1.5}" r="{DAC["plug_d"] / 2}" fill="none" stroke="#7a4fb8" stroke-width="0.5"/>')
+    o.append(t_(jx + 8, h + 5.5, "headphones", 3.0, "#7a4fb8", "start"))
+    for gx in range(1, int(w // EP["grid"])):          # the 8 mm grid, faint
+        o.append(f'<line x1="{gx * 8}" y1="0" x2="{gx * 8}" y2="{h}" stroke="#4466cc" stroke-opacity="0.12" stroke-width="0.25"/>')
+    for gy in range(1, int(h // EP["grid"])):
+        o.append(f'<line x1="0" y1="{gy * 8}" x2="{w}" y2="{gy * 8}" stroke="#4466cc" stroke-opacity="0.12" stroke-width="0.25"/>')
+    svg = re.sub(r'<circle [^>]*r="2.6" fill="#b9b9b3"[^>]*/>', "", svg)   # no corner screws: one piece
+    head, tail = svg.rsplit("</svg>", 1)
+    # the band goes under the parts: put it right after the plate
+    plate = r_(0, 0, w, h, PLATE, CORNER)
+    head = head.replace(plate, plate + "\n" + o[0], 1)
+    return head + "\n".join(o[1:]) + "\n</svg>" + tail
+
 # ---------------------------------------------------------------- checks
 def check(lay):
     w, h = lay["size"]
     boxes = [(k, behind(k, x, y)) for k, x, y in lay["parts"]]
     bad = []
     for n, (k, b) in enumerate(boxes):
-        if b[0] < 2 or b[1] < 2 or b[2] > w - 2 or b[3] > h - 2:
+        if (b[0] < 2 or b[1] < 2 or b[2] > w - 2 or b[3] > h - 2):
             bad.append(f"{k} within 2 mm of the edge")
         for k2, c in boxes[n + 1:]:
             if b[0] < c[2] and c[0] < b[2] and b[1] < c[3] and c[1] < b[3]:
@@ -371,7 +965,7 @@ def t_(x, y, s, size=3.0, fill="#555", anchor="middle", extra=""):
 def draw_part(kind, cx, cy, H, n):
     """A part as it looks from the front. H turns y over; n counts parts of this kind."""
     o, y = [], H - cy
-    if kind == "pot":
+    if kind in ("pot", "potv"):
         a = math.radians(-130 + 65 * n)
         o.append(f'<circle cx="{cx}" cy="{y}" r="{POT_CAP / 2}" fill="{INK}"/>')
         o.append(f'<line x1="{cx + 3 * math.sin(a):.2f}" y1="{y - 3 * math.cos(a):.2f}" x2="{cx + 8.5 * math.sin(a):.2f}" '
@@ -429,7 +1023,7 @@ def draw_layout(lay, bad):
         o.append(t_(x + sw / 2, h - y - sh / 2 + 1, label, 3.0, "#555"))
     for k, x, y in lay["parts"]:                       # what hides behind the panel
         b = behind(k, x, y)
-        if k == "pot":
+        if k in ("pot", "potv"):
             o.append(f'<circle cx="{x}" cy="{h - y}" r="{POT_BODY / 2}" fill="none" stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"/>')
         elif k != "k0":
             o.append(r_(b[0], h - b[3], b[2] - b[0], b[3] - b[1], "none", 0.5, 'stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"'))
@@ -501,6 +1095,12 @@ def main():
         items.append((f"test_{kind}: {PARTS[kind]['name']}", shape, labels, *spots[kind]))
     (OUT / "testfit.svg").write_text(draw_tests(items))
     save_3mf(plate, "testfit_plate")      # all six, placed on the 256 mm bed
+    body = eink_fit()
+    save(body, "test_eink")
+    save_3mf([("test_eink", body, 128.0, 128.0)], "test_eink")
+    body = eink_clip()
+    save(body, "test_eink_clip")
+    save_3mf([("test_eink_clip", body, 128.0, 128.0)], "test_eink_clip")
     print("Panels (not for printing until the test fits are in):")
     for make in LAYOUTS:
         lay = make()
@@ -511,6 +1111,26 @@ def main():
         save(body, f"panel_{lay['key']}")
         save_3mf([(f"panel_{lay['key']}", body, 246.0, 3.0)], f"panel_{lay['key']}")
         (OUT / f"layout_{lay['key']}.svg").write_text(draw_layout(lay, bad))
+    print("EP-133-sized case (face and walls, one piece):")
+    body, lay = ep_case()
+    bad = check(lay)
+    for b in bad:
+        print(f"  ! layout EP: {b}")
+    save(body, "case_EP")
+    usb = usb_in_test(body)
+    save(usb, "test_usb_in")
+    ek = eink_k0_test(body)
+    save(ek, "test_eink_k0")
+    k = EINK_K0_TEST
+    save_3mf([("test_eink_k0", ek, 128.0 + EP["size"][0] / 2, 128.0 - (k["y0"] + k["y1"]) / 2)], "test_eink_k0")
+    save_3mf([("test_usb_in", usb, 128.0 + USB_IN_TEST["x"] / 2, 128.0 - USB_IN_TEST["y"] / 2)], "test_usb_in")
+    key = dac_key()
+    save(key, "case_EP_dac_key")
+    kx0, ky0_, _, kx1, ky1_, _ = key.bounding_box()
+    # the case against the bed's right edge, the DAC key in the 78 mm left of it
+    save_3mf([("case_EP", body, 254.0, 8.0),
+              ("case_EP_dac_key", key, 38.0 - (kx0 + kx1) / 2, 128.0 - (ky0_ + ky1_) / 2)], "case_EP")
+    (OUT / "layout_EP.svg").write_text(draw_ep(lay, bad))
     print("Box (fits any front panel of this size):")
     for size in (layout_p()["size"], layout_s()["size"]):
         tag = f"{size[0]:g}x{size[1]:g}"
