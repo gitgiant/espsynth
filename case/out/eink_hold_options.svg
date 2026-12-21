@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="1620" viewBox="0 0 960 1620">
+<style>
+text{font-family:Segoe UI,Arial,sans-serif;fill:#222}
+.h{font-size:22px;font-weight:600}.lab{font-size:14px}.small{font-size:11px;fill:#444}
+.face{fill:#eef0f3;stroke:#999}.wall{fill:#b9bec6}.other{fill:none;stroke:#999;stroke-dasharray:5 4}
+.eink{fill:#c9d3df;stroke:#556}.screw0{fill:#889;stroke:#445}.hdr{fill:#333}.wires{fill:#f6c34522;stroke:#d9a400;stroke-dasharray:3 3}
+.plug{fill:#7a8}.post{fill:#e07a3f;stroke:#8a3d12}.bar{fill:#e07a3faa;stroke:#8a3d12;stroke-width:2}.screw{fill:#555}
+.hook{fill:#3f7fe0;stroke:#123f8a}.catch{fill:#3f7fe099;stroke:#123f8a;stroke-dasharray:2 2}.slit{fill:#fff;stroke:#888}.ledge{fill:#3f7fe066;stroke:#123f8a}
+.faceS{fill:#b9bec6}.einkS{fill:#c9d3df;stroke:#556}.postS{fill:#e07a3f}.insert{fill:#c8a54a}.screwS{fill:#555}.barS{fill:#e07a3f;stroke:#8a3d12}
+.hookS{fill:#3f7fe0;stroke:#123f8a}.slitS{fill:#fff;stroke:#888}.none{fill:none}
+</style>
+<rect width="960" height="1620" fill="#fff"/>
+<text x="40" y="26" class="h">Option 2: two clamp bars screwed to posts (seen from the open back)</text>
+<rect x="40.0" y="54.0" width="880.0" height="500.0" class="face"/>
+<rect x="904.0" y="54.0" width="16.0" height="500.0" class="wall"/>
+<rect x="40.0" y="404.0" width="16.0" height="150.0" class="wall"/>
+<rect x="40.0" y="54.0" width="16.0" height="170.0" class="wall"/>
+<text x="48.0" y="314.0" class="lab" text-anchor="middle"></text>
+<rect x="110.0" y="54.0" width="740.0" height="44.0" class="other"/>
+<text x="480.0" y="79.0" class="lab" text-anchor="middle">LED matrix</text>
+<rect x="753.0" y="467.6" width="151.0" height="86.4" class="other"/>
+<text x="828.5" y="524.0" class="lab" text-anchor="middle">ESP32 bay</text>
+<rect x="80.0" y="514.0" width="517.0" height="40.0" class="other"/>
+<text x="340.0" y="541.5" class="lab" text-anchor="middle">K0 pocket</text>
+<rect x="40.0" y="170.9" width="841.1" height="286.2" class="eink"/>
+<text x="460.6" y="299.0" class="lab" text-anchor="middle">e-ink back panel (dropped in from the back, face down on the skin)</text>
+<circle cx="859.5" cy="435.5" r="6.0" class="screw0"/>
+<circle cx="859.5" cy="192.5" r="6.0" class="screw0"/>
+<circle cx="61.6" cy="435.5" r="6.0" class="screw0"/>
+<circle cx="61.6" cy="192.5" r="6.0" class="screw0"/>
+<rect x="391.3" y="170.9" width="139.2" height="15.0" class="hdr"/>
+<text x="460.6" y="200.9" class="small" text-anchor="middle">2x10 header, plugs in from above</text>
+<rect x="310.6" y="104.0" width="300.0" height="64.4" class="wires"/>
+<text x="460.6" y="134.0" class="small" text-anchor="middle">header wires</text>
+<rect x="710.6" y="457.1" width="20.0" height="15.0" class="plug"/>
+<text x="720.6" y="489.6" class="small" text-anchor="middle">batt</text>
+<rect x="618.0" y="457.1" width="45.0" height="15.0" class="plug"/>
+<text x="640.5" y="489.6" class="small" text-anchor="middle">USB-C</text>
+<rect x="231.1" y="457.1" width="82.0" height="15.0" class="plug"/>
+<text x="272.0" y="489.6" class="small" text-anchor="middle">SD</text>
+<text x="40" y="52" class="small" text-anchor="start">Seen from behind, so mirrored: the RIGHT wall (dial end; its notch for the dial and buttons is open to the back) is on the LEFT here.</text>
+<circle cx="735.0" cy="486.5" r="20.0" class="post"/>
+<circle cx="735.0" cy="141.5" r="20.0" class="post"/>
+<rect x="715.0" y="121.5" width="40.0" height="385.0" class="bar"/>
+<circle cx="735.0" cy="486.5" r="8.5" class="screw"/>
+<circle cx="735.0" cy="141.5" r="8.5" class="screw"/>
+<circle cx="135.0" cy="486.5" r="20.0" class="post"/>
+<circle cx="135.0" cy="141.5" r="20.0" class="post"/>
+<rect x="115.0" y="121.5" width="40.0" height="385.0" class="bar"/>
+<circle cx="135.0" cy="486.5" r="8.5" class="screw"/>
+<circle cx="135.0" cy="141.5" r="8.5" class="screw"/>
+<text x="735.0" y="451.5" class="small" text-anchor="middle">this post blocks the battery plug</text>
+<text x="735.0" y="104.0" class="small" text-anchor="middle">bar 8 wide, 3 thick</text>
+<text x="135.0" y="104.0" class="small" text-anchor="middle">M3 screw into heat-set insert</text>
+<text x="70" y="576.0" class="lab" text-anchor="start">Section through x = 157 (front of the case at the top, open back below)</text>
+<rect x="70.0" y="602.0" width="123.0" height="24.0" class="faceS"/>
+<rect x="651.0" y="602.0" width="123.0" height="24.0" class="faceS"/>
+<rect x="193.0" y="602.0" width="37.0" height="9.6" class="faceS"/>
+<rect x="614.0" y="602.0" width="37.0" height="9.6" class="faceS"/>
+<text x="422.0" y="594.0" class="small" text-anchor="middle">window 48 tall</text>
+<rect x="197.0" y="611.6" width="449.9" height="72.8" class="einkS"/>
+<text x="422.0" y="654.0" class="lab" text-anchor="middle">e-ink, 9.1 deep with its back panel</text>
+<rect x="114.0" y="626.0" width="64.0" height="60.8" class="postS"/>
+<rect x="130.0" y="634.0" width="32.0" height="52.8" class="insert"/>
+<rect x="134.0" y="650.0" width="24.0" height="68.8" class="screwS"/>
+<rect x="123.6" y="710.8" width="44.8" height="12.8" class="screwS"/>
+<rect x="666.0" y="626.0" width="64.0" height="60.8" class="postS"/>
+<rect x="682.0" y="634.0" width="32.0" height="52.8" class="insert"/>
+<rect x="686.0" y="650.0" width="24.0" height="68.8" class="screwS"/>
+<rect x="675.6" y="710.8" width="44.8" height="12.8" class="screwS"/>
+<rect x="114.0" y="686.8" width="616.0" height="24.0" class="barS"/>
+<text x="422.0" y="702.8" class="lab" text-anchor="middle">clamp bar on the e-ink's back</text>
+<text x="146.0" y="747.6" class="small" text-anchor="middle">post + insert</text>
+<text x="698.0" y="747.6" class="small" text-anchor="middle">post + insert</text>
+<rect x="70.0" y="582.0" width="704.0" height="0.8" class="none"/>
+<text x="40" y="816.0" class="h">Option 3: stronger snap hooks round the pocket (seen from the open back)</text>
+<rect x="40.0" y="844.0" width="880.0" height="500.0" class="face"/>
+<rect x="904.0" y="844.0" width="16.0" height="500.0" class="wall"/>
+<rect x="40.0" y="1194.0" width="16.0" height="150.0" class="wall"/>
+<rect x="40.0" y="844.0" width="16.0" height="170.0" class="wall"/>
+<text x="48.0" y="1104.0" class="lab" text-anchor="middle"></text>
+<rect x="110.0" y="844.0" width="740.0" height="44.0" class="other"/>
+<text x="480.0" y="869.0" class="lab" text-anchor="middle">LED matrix</text>
+<rect x="753.0" y="1257.6" width="151.0" height="86.4" class="other"/>
+<text x="828.5" y="1314.0" class="lab" text-anchor="middle">ESP32 bay</text>
+<rect x="80.0" y="1304.0" width="517.0" height="40.0" class="other"/>
+<text x="340.0" y="1331.5" class="lab" text-anchor="middle">K0 pocket</text>
+<rect x="40.0" y="960.9" width="841.1" height="286.2" class="eink"/>
+<text x="460.6" y="1089.0" class="lab" text-anchor="middle">e-ink back panel (dropped in from the back, face down on the skin)</text>
+<circle cx="859.5" cy="1225.5" r="6.0" class="screw0"/>
+<circle cx="859.5" cy="982.5" r="6.0" class="screw0"/>
+<circle cx="61.6" cy="1225.5" r="6.0" class="screw0"/>
+<circle cx="61.6" cy="982.5" r="6.0" class="screw0"/>
+<rect x="391.3" y="960.9" width="139.2" height="15.0" class="hdr"/>
+<text x="460.6" y="990.9" class="small" text-anchor="middle">2x10 header, plugs in from above</text>
+<rect x="310.6" y="894.0" width="300.0" height="64.4" class="wires"/>
+<text x="460.6" y="924.0" class="small" text-anchor="middle">header wires</text>
+<rect x="710.6" y="1247.1" width="20.0" height="15.0" class="plug"/>
+<text x="720.6" y="1279.6" class="small" text-anchor="middle">batt</text>
+<rect x="618.0" y="1247.1" width="45.0" height="15.0" class="plug"/>
+<text x="640.5" y="1279.6" class="small" text-anchor="middle">USB-C</text>
+<rect x="231.1" y="1247.1" width="82.0" height="15.0" class="plug"/>
+<text x="272.0" y="1279.6" class="small" text-anchor="middle">SD</text>
+<text x="40" y="842.0" class="small" text-anchor="start">Seen from behind, so mirrored: the RIGHT wall (dial end; its notch for the dial and buttons is open to the back) is on the LEFT here.</text>
+<rect x="740.6" y="950.9" width="60.0" height="10.0" class="hook"/>
+<rect x="740.6" y="960.9" width="60.0" height="5.0" class="catch"/>
+<rect x="800.6" y="943.4" width="5.0" height="17.5" class="slit"/>
+<rect x="735.6" y="943.4" width="5.0" height="17.5" class="slit"/>
+<rect x="205.6" y="950.9" width="60.0" height="10.0" class="hook"/>
+<rect x="205.6" y="960.9" width="60.0" height="5.0" class="catch"/>
+<rect x="265.6" y="943.4" width="5.0" height="17.5" class="slit"/>
+<rect x="200.6" y="943.4" width="5.0" height="17.5" class="slit"/>
+<rect x="470.6" y="1247.1" width="60.0" height="10.0" class="hook"/>
+<rect x="470.6" y="1242.1" width="60.0" height="5.0" class="catch"/>
+<rect x="530.5" y="1247.1" width="5.0" height="17.5" class="slit"/>
+<rect x="465.6" y="1247.1" width="5.0" height="17.5" class="slit"/>
+<rect x="100.6" y="1247.1" width="60.0" height="10.0" class="hook"/>
+<rect x="100.6" y="1242.1" width="60.0" height="5.0" class="catch"/>
+<rect x="160.6" y="1247.1" width="5.0" height="17.5" class="slit"/>
+<rect x="95.6" y="1247.1" width="5.0" height="17.5" class="slit"/>
+<rect x="580.5" y="950.9" width="60.0" height="10.0" class="hook"/>
+<rect x="580.5" y="960.9" width="60.0" height="5.0" class="catch"/>
+<rect x="640.5" y="943.4" width="5.0" height="17.5" class="slit"/>
+<rect x="575.5" y="943.4" width="5.0" height="17.5" class="slit"/>
+<rect x="881.1" y="1074.0" width="10.0" height="60.0" class="hook"/>
+<rect x="876.1" y="1074.0" width="5.0" height="60.0" class="catch"/>
+<rect x="56.0" y="960.9" width="16.0" height="53.1" class="ledge"/>
+<rect x="56.0" y="1194.0" width="16.0" height="53.1" class="ledge"/>
+<text x="770.6" y="935.9" class="small" text-anchor="middle">hook</text>
+<text x="876.1" y="1059.0" class="small" text-anchor="middle">hook</text>
+<text x="64.0" y="940.9" class="small" text-anchor="start">fixed lips at the dial end: tuck under first</text>
+<text x="70" y="1366.0" class="lab" text-anchor="start">Section through x = 137 (front of the case at the top, open back below)</text>
+<rect x="70.0" y="1392.0" width="123.0" height="24.0" class="faceS"/>
+<rect x="651.0" y="1392.0" width="123.0" height="24.0" class="faceS"/>
+<rect x="193.0" y="1392.0" width="37.0" height="9.6" class="faceS"/>
+<rect x="614.0" y="1392.0" width="37.0" height="9.6" class="faceS"/>
+<text x="422.0" y="1384.0" class="small" text-anchor="middle">window 48 tall</text>
+<rect x="197.0" y="1401.6" width="449.9" height="72.8" class="einkS"/>
+<text x="422.0" y="1444.0" class="lab" text-anchor="middle">e-ink, 9.1 deep with its back panel</text>
+<rect x="655.0" y="1401.6" width="16.0" height="76.8" class="hookS"/>
+<rect x="671.0" y="1401.6" width="8.0" height="14.4" class="slitS"/>
+<polygon points="655.0,1478.4 647.0,1478.4 655.0,1494.4" class="hookS"/>
+<polygon points="655.0,1478.4 671.0,1478.4 671.0,1494.4 655.0,1494.4" class="hookS"/>
+<text x="663.0" y="1512.0" class="small" text-anchor="middle">hook: 12 wide, 2 thick, catch 1.0</text>
+<text x="663.0" y="1524.8" class="small" text-anchor="middle">arm rooted at the skin (slot behind it): ~9.5 long</text>
+<text x="193.0" y="1510.4" class="small" text-anchor="middle">bottom: hook at other x (none at this cut)</text>
+<rect x="70.0" y="1372.0" width="704.0" height="0.8" class="none"/>
+</svg>
