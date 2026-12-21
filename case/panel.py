@@ -862,6 +862,17 @@ def usb_in_test(body):
     k = USB_IN_TEST
     return body ^ box3(-k["x"], 1.0, -1.0, k["y"], -1.0, k["z"])
 
+# A test print of the e-ink's slide-in and the K0's top (asked for on 2026-12-21; the user kept the
+# slide-in rails over snap hooks): a full-width band of case_EP from the K0 pocket's top bed bar to
+# just over the e-ink's top rail and header port, the walls cut to 22 (the K0's lip and bar reach 20).
+# Tests the e-ink sliding in, its window and dial, and an FPC USB-C head over the K0's port.
+EINK_K0_TEST = dict(y0=105.0, y1=195.0, z=22.0)
+
+def eink_k0_test(body):
+    """case_EP's print body (mirrored) cut down to the e-ink band and the K0's top."""
+    k, w = EINK_K0_TEST, EP["size"][0]
+    return body ^ box3(-w - 1.0, 1.0, k["y0"], k["y1"], -1.0, k["z"])
+
 def draw_ep(lay, bad):
     """The layout drawing, with the e-ink band, window and side holes added."""
     w, h = lay["size"]
@@ -1107,6 +1118,10 @@ def main():
     save(body, "case_EP")
     usb = usb_in_test(body)
     save(usb, "test_usb_in")
+    ek = eink_k0_test(body)
+    save(ek, "test_eink_k0")
+    k = EINK_K0_TEST
+    save_3mf([("test_eink_k0", ek, 128.0 + EP["size"][0] / 2, 128.0 - (k["y0"] + k["y1"]) / 2)], "test_eink_k0")
     save_3mf([("test_usb_in", usb, 128.0 + USB_IN_TEST["x"] / 2, 128.0 - USB_IN_TEST["y"] / 2)], "test_usb_in")
     key = dac_key()
     save(key, "case_EP_dac_key")
