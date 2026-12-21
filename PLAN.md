@@ -404,6 +404,28 @@ Decided with the user (a grilling session; the user's "ESP synth front panel" ca
   - Also in: Latch, All notes off, every profile's name in the Profile list.
 - Its own round later: lights driven by the synth (levels, the sequencer's beat).
 
+## Control mode: the numpad drives the panel (grilled 2026-12-21)
+
+Goal: play and tweak the synth with only the numpad and the e-ink panel, no laptop or web page, with little menu diving.
+
+- Two modes on the numpad: **Play** (today's controller) and **Control**. **Fn + knob press** toggles them; power-on is Play.
+- Numpad firmware (`keychron/`, flashed once from the laptop) gains a generic **Host mode**: no notes go out; every key down/up and knob click goes to the host as SysEx; the host draws all the lights; State reports the mode. Nothing synth-specific in it.
+- Switching to Control releases the keys held under fingers (as if let go); latched notes, the sequencer and the song play on. Back in Play, profile, octave and latch are as left.
+- **Favourites:** 9 parameters per channel on pads 1-9 (laid out as the pads). Defaults per engine; reassign by highlighting a parameter in the menu and holding a pad 1 s. Saved in patch files (presets without them get the engine's defaults).
+- Key map in Control:
+  - Esc Back (and undoes a preset browse) · Del Preset - · Tab full menu · Bksp Preset +
+  - M1 Channel - · M2 Channel + · M3 Mute · M4 Solo (the selected channel)
+  - Num Play/Stop · / Record · * Pattern/Song · - Tempo - · + Tempo +
+  - 1-9 pick a favourite · 0 held: fine steps · . reset the value to default · Enter OK
+  - Knob: the selected favourite's value (or scroll in the menu); knob press OK in the menu.
+- Preset -/+ load at once (the 55 presets, then saved patches); the sound before browsing is kept and Esc puts it back.
+- The edited channel and the numpad's play channel are one (Drums keeps channel 10).
+- **Lights in Control:** colour by job (favourites cyan, the selected one bright, each pad's brightness = its value; navigation white; channel/mute/solo amber; transport green/red; tempo blue, pulsing on the beat); live state (Play lit while playing, Record blinking, Mute/Solo lit); unused keys dark.
+- **Panel:** entering Control shows the Favourites screen (3x3 cells as the pads: name, value, bar; header: channel, patch, tempo, play state); leaving it goes back to home. Tab opens the menu tree in either mode; the panel's dial keeps working. The grid is a new generic screen in `eink/` that the synth describes (the terminal stays generic).
+- **Web page:** a Favourites row on the Synth tab (9 knobs, assign by right-click on a parameter). Control mode itself is numpad and panel only.
+
+Order: (1) numpad Host mode + `tools/k0.py` check; (2) synth: favourites in the patch, defaults, page row; (3) synth: Control mode keys and lights (`k0.cpp`); (4) eink grid screen and the synth describing it; (5) preset browse with undo, assign-by-hold.
+
 ## Drum kit and tempo sync (2026-12-20)
 Asked for by the user ("lets do 2 and 3" of the missing features); the choices were theirs: a pad is a sample slot, and all four tempo parts.
 
