@@ -571,7 +571,14 @@ EP = dict(
     holes=[16.0, 24.0, 48.0, 216.0, 224.0],    # y_down of the side holes
     hole_rows=(8.0, 8.0),                  # from the face, from the back edge
     technic=(4.8, 6.2, 0.8, 8.0, 8.0),     # bore, counterbore, its depth, hole depth, boss size
-    power=(16.0, 16.0, 10.0, 3.0, 9.5),    # the power cable's opening, bottom wall: x centre, w, h, r, z centre
+    power=(16.0, 16.0, 10.0, 3.0, 9.5),    # the room kept for power in, bottom wall: x centre, w (h, r, z unused)
+    # The power socket (2026-12-21): the user's panel-mount USB-C extension ("USB C 3.2 Panel Mount",
+    # 30 cm; listing: flange 25 x 8, 33 long, screws about 11 long, holes threaded in the flange). It
+    # stands on end (only 24 mm between the left wall and the DAC), its flange inside against the
+    # bottom wall, the screws in from outside. From outside the wall is thinned to a skin round the
+    # socket so a plug's grip lets it go fully in. Screw holes slotted until the spacing is measured.
+    usb_in=dict(x=16.0, z=17.0, flange=(8.0, 25.0), hole=(4.4, 10.2, 1.8), grip=(8.6, 13.6, 2.5),
+                skin=1.0, screw=3.4, spacing=(15.0, 20.0)),
 )
 
 def layout_ep():
@@ -679,8 +686,8 @@ def dac_key():
 
 # The ESP32-S3 board, inside the case (2026-12-21): against the left wall where the knobs were, its
 # far end under the e-ink, its USB-C ports facing DOWN into the case, so the K0's cable and the power
-# cable plug in inside. Power comes in through one opening in the bottom wall at the bottom left
-# (EP["power"]), big enough to feed a USB-C plug through.
+# cable plug in inside. Power comes in through a panel-mount USB-C socket in the bottom wall at the
+# bottom left (EP["usb_in"]); its 30 cm cable goes to the ESP32's COM port.
 # It goes in the user's own printed holder: the bottom plate of the 3-piece enclosure printed in
 # February (Desktop/3d_print/esp_synth_box/esp32-s3-wroom-1.3mf). The board clicks into the plate
 # (67.4 x 32.2, walls 2.0, 6.0 deep), its header strips through two slots in the plate's floor. That
@@ -751,8 +758,7 @@ def esp_bay():
     return block
 
 def esp_cuts():
-    """The power opening in the bottom wall, the face's hole for the lid, the plugs' channel."""
-    px, pw, ph, pr, pz = EP["power"]
+    """The power socket's holes in the bottom wall, the face's hole for the lid, the plugs' channel."""
     x0, x1, y0, y1 = esp_room()
     i = ESP["fit"] + ESP["lid_in"]
     cw, cl, skin = ESP["plugs"]
@@ -761,7 +767,22 @@ def esp_cuts():
            box3(cx - cw / 2, cx + cw / 2, y0 - cl, y0 + i + 0.01, skin, T + 0.01),
            # the lid has no rim at the USB end: the plate's taller end wall comes down to its inner face
            box3(x0 + ESP["fit"], x1 - ESP["fit"], y0 + ESP["fit"] - 0.01, y0 + i + 0.01, ESP["lid_z"] + 2.0, T + 0.01)]
-    out.append(rect(pw, ph, px, pz, pr).extrude(BOX_WALL + 2).rotate([90, 0, 0]).translate([0, BOX_WALL + 1, 0]))
+    return out + usb_in_cuts()
+
+def wall_cut(w, h, cx, cz, r, y0, y1):
+    """A rounded rectangle w (x) by h (z) through the bottom wall, from y0 to y1."""
+    return rect(w, h, cx, cz, r).extrude(y1 - y0).rotate([90, 0, 0]).translate([0, y1, 0])
+
+def usb_in_cuts():
+    """The power socket: its mouth, the pocket for a plug's grip (leaving a skin), two screw slots."""
+    u = EP["usb_in"]
+    x, z = u["x"], u["z"]
+    s0, s1 = u["spacing"]
+    out = [wall_cut(*u["hole"][:2], x, z, u["hole"][2], -1.0, BOX_WALL + 1.0),
+           wall_cut(*u["grip"][:2], x, z, u["grip"][2], -1.0, BOX_WALL - u["skin"])]
+    for side in (-1, 1):
+        out.append(wall_cut(u["screw"], (s1 - s0) / 2 + u["screw"], x, z + side * (s0 + s1) / 4,
+                            u["screw"] / 2 - 0.05, -1.0, BOX_WALL + 1.0))
     return out
 
 def ep_case():
@@ -859,9 +880,9 @@ def draw_ep(lay, bad):
     kx, ky = [(x, y) for k, x, y in lay["parts"] if k == "k0"][0]
     ktop = h - ky - PARTS["k0"]["win"][1] / 2          # the K0's USB-C, inside: an FPC cable to the ESP32
     o.append(r_(kx + K0_USB - 4.5, ktop - 1.6, 9.0, 1.6, "#4466cc"))
-    px, pw = EP["power"][:2]
-    o.append(r_(px - pw / 2, h, pw, 1.6, "#4466cc"))
-    o.append(t_(px, h + 5.5, "USB power in", 3.0, "#4466cc"))
+    u = EP["usb_in"]
+    o.append(r_(u["x"] - u["grip"][0] / 2, h, u["grip"][0], 1.6, "#4466cc"))
+    o.append(t_(u["x"], h + 5.5, "USB-C in", 3.0, "#4466cc"))
     f = dac_frame()                                  # the DAC on the face, next to the power opening
     ox, oy, _ = f["off"]
     x0, x1 = ox - (f["bx1"] + 2.0), ox + DAC["ix"] + 2.0
