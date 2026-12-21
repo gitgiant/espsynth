@@ -852,6 +852,16 @@ def ep_case():
     body += esp_holder("lid")                         # in the face's hole, flush with the front
     return body.mirror([1, 0, 0]), lay
 
+# A test print of the power socket's mount (asked for on 2026-12-21, before deciding how to hold it):
+# the bottom-left corner of case_EP, the bottom wall up to just past the flange, a strip of the face
+# and the left wall's end, cut short of the Technic bosses and the DAC holder.
+USB_IN_TEST = dict(x=26.0, y=11.0, z=32.0)
+
+def usb_in_test(body):
+    """case_EP's print body (mirrored) cut down to the power socket's corner."""
+    k = USB_IN_TEST
+    return body ^ box3(-k["x"], 1.0, -1.0, k["y"], -1.0, k["z"])
+
 def draw_ep(lay, bad):
     """The layout drawing, with the e-ink band, window and side holes added."""
     w, h = lay["size"]
@@ -1095,6 +1105,9 @@ def main():
     for b in bad:
         print(f"  ! layout EP: {b}")
     save(body, "case_EP")
+    usb = usb_in_test(body)
+    save(usb, "test_usb_in")
+    save_3mf([("test_usb_in", usb, 128.0 + USB_IN_TEST["x"] / 2, 128.0 - USB_IN_TEST["y"] / 2)], "test_usb_in")
     key = dac_key()
     save(key, "case_EP_dac_key")
     kx0, ky0_, _, kx1, ky1_, _ = key.bounding_box()
