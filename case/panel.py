@@ -16,7 +16,7 @@ import re
 import zipfile
 import numpy as np
 import trimesh
-from manifold3d import Manifold, CrossSection, JoinType
+from manifold3d import Manifold, Mesh, CrossSection, JoinType
 from matplotlib.textpath import TextPath
 from matplotlib.font_manager import FontProperties
 
@@ -686,25 +686,21 @@ def dac_key():
 # far end under the e-ink, its USB-C ports facing DOWN into the case, so the K0's cable and the power
 # cable plug in inside. Power comes in through one opening in the bottom wall at the bottom left
 # (EP["power"]), big enough to feed a USB-C plug through.
-# It goes in in the user's own printed holder (asked for on 2026-12-21): the bottom plate and the lid
-# of the 3-piece enclosure printed in February (Desktop/3d_print/esp_synth_box/esp32-s3-wroom-1.3mf;
-# its third part, the 15 mm vented cap over the pins, is left out). The board clicks into the bottom
-# plate (67.4 x 32.2, walls 2.0, 6.0 deep), its header strips through two slots in the plate's floor;
-# the lid (2.0 plate, 1.0 rim) rests on the plate's walls: 9.0 together. Here the lid lies on the
-# face (components to the front) and the plate's floor faces the open back, the pins out of it for
-# dupont plugs. The bay: the left wall, a right wall and a far wall round the pair, posts at the USB
-# end's corners so pulling a plug does not pull it out. A separate keeper, the same idea as before, is
-# a frame over the plate's back rim (open inside its walls, so every pin is free): its far edge is a
-# tongue into a groove in the bay's far wall, then its right side clicks onto the bay's right wall with
-# a hook arm near the USB end.
-ESP = dict(module=(32.2, 67.4), stack=9.0, fit=0.2, wall=2.0, rim_gap=0.3, plate_wall=2.0,
-           usb=(-5.95, 5.95), post=1.5,
-           keep_t=1.6, tongue=1.0, groove_play=0.4,
-           arm=(12.0, 8.0, 1.2, 0.2), hook=(0.8, 1.0, 1.6), groove=1.0)
+# It goes in the user's own printed holder: the bottom plate of the 3-piece enclosure printed in
+# February (Desktop/3d_print/esp_synth_box/esp32-s3-wroom-1.3mf). The board clicks into the plate
+# (67.4 x 32.2, walls 2.0, 6.0 deep), its header strips through two slots in the plate's floor. That
+# enclosure's lid (2.0 plate, 1.0 rim, four 1.0 corner pegs into 1.0 sockets in the plate's wall
+# tops: a press fit the user knows holds) is built into the face here, as its own mesh
+# (case/ref/esp_holder_lid.stl, taken from the user's 3MF), so the plate with the board presses onto
+# the face as it does onto that lid (asked for on 2026-12-21; its third part, the vented cap over the
+# pins, is left out). Lid and plate are 9.0 together; the plate's floor faces the open back, the pins
+# out of it for dupont plugs. Round it, the left wall, a right wall and a far wall, and posts at the
+# USB end's corners so pulling a plug does not pull it out.
+ESP = dict(module=(32.2, 67.4), stack=9.0, fit=0.2, wall=2.0, rim_gap=0.3,
+           usb=(-5.95, 5.95), post=1.5)
 # module: the holder's outline, wide (case x) and long (case y); stack: lid + plate, front to back;
-# usb: the ports from the board's middle (the drawing only); post: the USB end's corner posts; tongue:
-# the keeper's edge into the far wall; arm: width, length, thickness, gap to the wall; hook: depth,
-# lead-in, length
+# usb: the ports from the board's middle (the drawing only); post: the USB end's corner posts
+REF = Path(__file__).resolve().parent / "ref"
 
 def esp_room():
     """The holder's room: x0 (the left wall's inside), x1, y0 (the USB end), y1 (the far end)."""
@@ -715,29 +711,32 @@ def esp_room():
     return BOX_WALL, BOX_WALL + mw + 2 * e["fit"], y1 - ml - 2 * e["fit"], y1
 
 def esp_z():
-    """The bottom plate's back face (where the keeper sits), and the bay's walls' rim."""
+    """The bottom plate's back face, and the bay's walls' rim."""
     zp = T + ESP["stack"]
     return zp, zp - ESP["rim_gap"]
 
-def esp_arm_xz():
-    """The right arm with its hook, in (x, z); and the groove's box (x0, x1, z0, z1)."""
-    e = ESP
-    _, x1, _, _ = esp_room()
-    zp, _ = esp_z()
-    aw, al, at, gap = e["arm"]
-    hd, hin, hl = e["hook"]
-    inner = x1 + e["wall"] + gap                     # the arm's inner face
-    tip = zp - al
-    pts = [(inner, zp + 0.01), (inner, tip + hl), (inner - hd, tip + hl), (inner - hd, tip + hin),
-           (inner, tip), (inner + at, tip), (inner + at, zp + 0.01)]
-    return pts, (x1 + e["wall"] - e["groove"], x1 + e["wall"], tip - 0.4, tip + hl + 0.1)
-
-def esp_arms_y():
-    _, _, y0, _ = esp_room()
-    return y0 + 3.0, y0 + 3.0 + ESP["arm"][0]      # near the USB end: the tongue holds the far end
+def esp_holder(name):
+    """One of the user's holder parts placed in the case (unmirrored): "lid" or "plate". In their own
+    files: x along the board (+x the USB end), z up; the plate's walls up from its floor, the lid's rim
+    and pegs up from its outer face. Here the lid's outer face lies on the face, and the plate sits on
+    the lid turned over (about its long axis, so the lid's open end meets the plate's tall USB end)."""
+    x0, x1, y0, y1 = esp_room()
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    t = trimesh.load(REF / f"esp_holder_{name}.stl")
+    t.merge_vertices()
+    v = t.vertices
+    if name == "lid":                                # (x, y, z) -> (cx + y, cy - x, T + 2 + z)
+        nv = np.c_[cx + v[:, 1], cy - v[:, 0], T + 2.0 + v[:, 2]]
+    else:                                            # (x, y, z) -> (cx - y, cy - x, T + 5.5 - z)
+        nv = np.c_[cx - v[:, 1], cy - v[:, 0], T + 5.5 - v[:, 2]]
+    m = trimesh.Trimesh(nv, t.faces, process=False)
+    if m.volume < 0:
+        m.invert()
+    return Manifold(Mesh(vert_properties=np.asarray(m.vertices, np.float32),
+                         tri_verts=np.asarray(m.faces, np.uint32)))
 
 def esp_bay():
-    """The right and far walls up from the face, the USB end's corner posts, the hook's groove."""
+    """The lid on the face, the right and far walls, the USB end's corner posts."""
     e = ESP
     x0, x1, y0, y1 = esp_room()
     bw = e["wall"]
@@ -747,13 +746,7 @@ def esp_bay():
     pw = e["post"]
     for a, b in ((x0, x0 + pw), (x1 - pw, x1 + bw)):  # posts at the USB end's corners
         block += box3(a, b, y0 - pw, y0, T - 0.01, rim)
-    _, (gx0, gx1, gz0, gz1) = esp_arm_xz()
-    ga, gb = esp_arms_y()
-    block -= box3(gx0, gx1, ga - 0.5, gb + 0.5, gz0, gz1)
-    kt, gp = e["keep_t"], e["groove_play"]
-    block += box3(x0 - 0.01, x1 + bw, y1, y1 + bw, rim - 0.01, zp + kt + gp / 2 + 1.0)   # the far wall, taller
-    block -= box3(x0, x1, y1 - 0.01, y1 + e["tongue"] + gp / 2, zp - gp / 2, zp + kt + gp / 2)   # its groove
-    return block
+    return block + esp_holder("lid")
 
 def esp_cuts():
     """The power opening in the bottom wall."""
@@ -761,24 +754,6 @@ def esp_cuts():
     out = []
     out.append(rect(pw, ph, px, pz, pr).extrude(BOX_WALL + 2).rotate([90, 0, 0]).translate([0, BOX_WALL + 1, 0]))
     return out
-
-def esp_keeper():
-    """The keeper, as printed: its back face on the bed, the arm up (turned over, not mirrored). A frame
-    on the bottom plate's back rim, open inside the plate's walls so the pins and their plugs are free."""
-    e = ESP
-    x0, x1, y0, y1 = esp_room()
-    bw = e["wall"]
-    zp, _ = esp_z()
-    kt = e["keep_t"]
-    aw, al, at, gap = e["arm"]
-    body = box3(x0 + 0.2, x1 + bw + gap + at, y0 + 0.2, y1 - 0.2, zp, zp + kt)
-    body += box3(x0 + 0.2, x1 - 0.2, y1 - 0.3, y1 + e["tongue"], zp, zp + kt)   # the tongue, in the groove only
-    i = e["fit"] + e["plate_wall"] + 0.2             # the plate's walls' inside, +0.2
-    body -= box3(x0 + i, x1 - i, y0 + i, y1 - i, zp - 1, zp + kt + 1)
-    ga, gb = esp_arms_y()
-    pts, _ = esp_arm_xz()
-    body += CrossSection([pts]).extrude(gb - ga).rotate([90, 0, 0]).translate([0, gb, 0])
-    return body.rotate([0, 180, 0]).translate([0, 0, zp + kt])
 
 def ep_case():
     lay = layout_ep()
@@ -875,7 +850,7 @@ def draw_ep(lay, bad):
     o.append(r_(x0, h - y1, x1 - x0, y1 - y0, "#eef3fb", 0.5,
                 'fill-opacity="0.85" stroke="#4466cc" stroke-width="0.4" stroke-dasharray="1.5 1"'))
     o.append(t_((x0 + x1) / 2, h - y1 + 8, "ESP32 inside", 2.8, "#4466cc"))
-    o.append(t_((x0 + x1) / 2, h - y1 + 12, "keeper clicks on", 2.4, "#4466cc"))
+    o.append(t_((x0 + x1) / 2, h - y1 + 12, "presses onto the lid", 2.4, "#4466cc"))
     for u in e["usb"]:
         o.append(r_((x0 + x1) / 2 + u - 4.5, h - y0 - 1.5, 9.0, 1.5, "#4466cc"))
     o.append(t_((x0 + x1) / 2, h - y0 + 5, "USB-C x2 (K0, power)", 2.4, "#4466cc"))
@@ -1104,14 +1079,9 @@ def main():
     key = dac_key()
     save(key, "case_EP_dac_key")
     kx0, ky0_, _, kx1, ky1_, _ = key.bounding_box()
-    keeper = esp_keeper()
-    save(keeper, "case_EP_esp_keeper")
-    ex0, ey0_, _, ex1, ey1_, _ = keeper.bounding_box()
-    # the case against the bed's right edge, the small parts one above the other in the 78 mm left of it
-    # (the keeper 2 mm from the case gave Bambu Studio "conflicts of gcode paths", 2026-12-21)
+    # the case against the bed's right edge, the DAC key in the 78 mm left of it
     save_3mf([("case_EP", body, 254.0, 8.0),
-              ("case_EP_dac_key", key, 38.0 - (kx0 + kx1) / 2, 190.0 - (ky0_ + ky1_) / 2),
-              ("case_EP_esp_keeper", keeper, 38.0 - (ex0 + ex1) / 2, 70.0 - (ey0_ + ey1_) / 2)], "case_EP")
+              ("case_EP_dac_key", key, 38.0 - (kx0 + kx1) / 2, 128.0 - (ky0_ + ky1_) / 2)], "case_EP")
     (OUT / "layout_EP.svg").write_text(draw_ep(lay, bad))
     print("Box (fits any front panel of this size):")
     for size in (layout_p()["size"], layout_s()["size"]):

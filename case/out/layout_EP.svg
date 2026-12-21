@@ -320,7 +320,7 @@
 <circle cx="176.0" cy="224.0" r="3.1" fill="none" stroke="#4466cc" stroke-width="0.5"/>
 <rect x="3.20" y="112.72" width="32.60" height="67.80" rx="0.5" fill="#eef3fb" fill-opacity="0.85" stroke="#4466cc" stroke-width="0.4" stroke-dasharray="1.5 1"/>
 <text x="19.50" y="120.72" font-size="2.8" fill="#4466cc" text-anchor="middle" font-family="'IBM Plex Mono', monospace" >ESP32 inside</text>
-<text x="19.50" y="124.72" font-size="2.4" fill="#4466cc" text-anchor="middle" font-family="'IBM Plex Mono', monospace" >keeper clicks on</text>
+<text x="19.50" y="124.72" font-size="2.4" fill="#4466cc" text-anchor="middle" font-family="'IBM Plex Mono', monospace" >presses onto the lid</text>
 <rect x="9.05" y="179.02" width="9.00" height="1.50" rx="0.0" fill="#4466cc" />
 <rect x="20.95" y="179.02" width="9.00" height="1.50" rx="0.0" fill="#4466cc" />
 <text x="19.50" y="185.52" font-size="2.4" fill="#4466cc" text-anchor="middle" font-family="'IBM Plex Mono', monospace" >USB-C x2 (K0, power)</text>
