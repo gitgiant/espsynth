@@ -864,9 +864,10 @@ def usb_in_test(body):
 
 # A test print of the e-ink's slide-in and the K0's top (asked for on 2026-12-21; the user kept the
 # slide-in rails over snap hooks): a full-width band of case_EP from the K0 pocket's top bed bar to
-# just over the e-ink's top rail and header port, the walls cut to 22 (the K0's lip and bar reach 20).
-# Tests the e-ink sliding in, its window and dial, and an FPC USB-C head over the K0's port.
-EINK_K0_TEST = dict(y0=105.0, y1=195.0, z=22.0)
+# the top wall, the matrix's pocket included (asked for: to test the wires from the e-ink's header
+# into the space under the matrix), the walls cut to 22 (the K0's lip and bar reach 20).
+# Tests the e-ink sliding in, its window and dial, its header's wiring, an FPC head over the K0's port.
+EINK_K0_TEST = dict(y0=105.0, y1=241.0, z=22.0)
 
 def eink_k0_test(body):
     """case_EP's print body (mirrored) cut down to the e-ink band and the K0's top."""
