@@ -16,7 +16,7 @@ import re
 import zipfile
 import numpy as np
 import trimesh
-from manifold3d import Manifold, Mesh, CrossSection, JoinType
+from manifold3d import Manifold, Mesh, CrossSection, JoinType, OpType
 from matplotlib.textpath import TextPath
 from matplotlib.font_manager import FontProperties
 
@@ -785,6 +785,30 @@ def usb_in_cuts():
                             u["screw"] / 2 - 0.05, -1.0, BOX_WALL + 1.0))
     return out
 
+def technic(w, h, zs, skip=lambda side, zi, y: False):
+    """LEGO Technic holes through both side walls of a w x h box (face on z = 0, z going back) at the
+    EP-133's side-hole places, a row at each z of zs: (the bosses inside the walls, the cuts)."""
+    t = BOX_WALL
+    bore, cb, cbd, deep, boss = EP["technic"]
+    bosses, cuts = [], []
+    for yd in EP["holes"]:
+        y = h - yd
+        for zi, z in enumerate(zs):
+            for side in (0, 1):
+                if skip(side, zi, y):
+                    continue
+                bx0, bx1 = (t - 0.01, deep) if side == 0 else (w - deep, w - t + 0.01)
+                bosses.append(Manifold.cube([bx1 - bx0, boss, boss]).translate([bx0, y - boss / 2, z - boss / 2]))
+                hole = Manifold.cylinder(deep + 0.1, bore / 2, bore / 2, 48)
+                cbore = Manifold.cylinder(cbd + 0.1, cb / 2, cb / 2, 48)
+                if side == 0:
+                    cuts += [hole.rotate([0, 90, 0]).translate([-0.1, y, z]),
+                             cbore.rotate([0, 90, 0]).translate([-0.1, y, z])]
+                else:
+                    cuts += [hole.rotate([0, -90, 0]).translate([w + 0.1, y, z]),
+                             cbore.rotate([0, -90, 0]).translate([w + 0.1, y, z])]
+    return Manifold.batch_boolean(bosses, OpType.Add) if bosses else Manifold(), cuts
+
 def ep_case():
     lay = layout_ep()
     w, h = lay["size"]
@@ -820,25 +844,10 @@ def ep_case():
     body += stop.extrude(back + lt)
     pocket = rect(ex1 - ex0, ey1 - ey0, (ex0 + ex1) / 2, (ey0 + ey1) / 2).extrude(back - sk).translate([0, 0, sk])
     # Technic holes: a boss inside the wall at each, so a pin gets its full depth
-    bore, cb, cbd, deep, boss = EP["technic"]
     zs = (EP["hole_rows"][0], H - EP["hole_rows"][1])
-    cuts = []
-    for yd in EP["holes"]:
-        y = h - yd
-        for zi, z in enumerate(zs):
-            for side in (0, 1):
-                if side == 1 and zi == 0 and y > ey0 - boss and y < ey1 + boss:
-                    continue                         # the right wall's front hole by the e-ink slot
-                bx0, bx1 = (t - 0.01, deep) if side == 0 else (w - deep, w - t + 0.01)
-                body += Manifold.cube([bx1 - bx0, boss, boss]).translate([bx0, y - boss / 2, z - boss / 2])
-                hole = Manifold.cylinder(deep + 0.1, bore / 2, bore / 2, 48)
-                cbore = Manifold.cylinder(cbd + 0.1, cb / 2, cb / 2, 48)
-                if side == 0:
-                    cuts += [hole.rotate([0, 90, 0]).translate([-0.1, y, z]),
-                             cbore.rotate([0, 90, 0]).translate([-0.1, y, z])]
-                else:
-                    cuts += [hole.rotate([0, -90, 0]).translate([w + 0.1, y, z]),
-                             cbore.rotate([0, -90, 0]).translate([w + 0.1, y, z])]
+    boss = EP["technic"][4]
+    bosses, cuts = technic(w, h, zs, skip=lambda side, zi, y: side == 1 and zi == 0 and ey0 - boss < y < ey1 + boss)
+    body += bosses                                   # skip: the right wall's front hole by the e-ink slot
     body += dac_holder()
     cuts += dac_cuts()
     body -= pocket
@@ -1078,6 +1087,124 @@ def draw_tests(items):
     return "\n".join(o)
 
 # ---------------------------------------------------------------- main
+# The rig (asked for on 2026-12-21): the user's EP-133 and EP-136 Sidekick clicked together with LEGO,
+# the Sidekick on the EP-133's right, and case_EP pinned on the Sidekick's right. The EP-133s are 16
+# thick (teenage engineering: 240 x 176 x 16) against case_EP's 48, so each stands on a riser 32 tall
+# (4 grid units) and the three faces are level. Every hole is on the 8 mm grid from the face: the
+# EP-133s' own side holes (taken as mid-thickness, 8 behind the face) meet case_EP's front row; the
+# risers' bottom row (40 behind the face, 8 above the desk) meets case_EP's back row, and a second
+# row 24 behind the face pins the two risers together. A riser: the EP-133's outline, walls, a deck
+# round the top 14 wide for the EP-133 to rest on (open in the middle), open underneath. It prints
+# deck down. Nothing holds an EP-133 down onto its riser but the pins to its neighbours.
+RISER = dict(h=32.0, deck=2.4, ledge=14.0, rows=(8.0, 24.0))   # rows: from the riser's top
+
+def ep_riser():
+    """One riser, as printed: deck on the bed (z = 0 is its top, where the EP-133 sits)."""
+    w, h = EP["size"]
+    t, H, r = BOX_WALL, RISER["h"], RISER
+    outline = rect(w, h, w / 2, h / 2, CORNER)
+    body = (outline - rect(w - 2 * t, h - 2 * t, w / 2, h / 2, 1.0)).extrude(H)
+    body += (outline - rect(w - 2 * r["ledge"], h - 2 * r["ledge"], w / 2, h / 2, 4.0)).extrude(r["deck"])
+    bosses, cuts = technic(w, h, r["rows"])
+    body += bosses
+    for c in cuts:
+        body -= c
+    return body
+
+def draw_rig(case_body, riser, path):
+    """A picture of the rig: from the front and above, and from the right side."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+    w, h = EP["size"]
+    H, rh = EP["depth"], RISER["h"]
+    ep_t = H - rh
+    def world(body, dx, top, flip=True):
+        """A body built face (or top) on z = 0, z going back, placed with that face at height top."""
+        m = mesh_of(body)
+        v = m.vertices.copy()
+        v[:, 2] = top - v[:, 2]
+        v[:, 0] += dx
+        return v[m.faces]
+    def block(x0, x1, y0, y1, z0, z1):
+        return world(box3(x0, x1, y0, y1, 0, z1 - z0), 0, z1)
+    parts = []                                   # (triangles, colour)
+    grey, dark, orange, white, riser_c = "#c9c9c4", "#3a3a3a", "#ff6a13", "#ecebe6", "#7fa7d9"
+    for i, name in enumerate(("EP-133", "Sidekick")):
+        dx = i * w
+        parts.append((world(riser, dx, rh), riser_c))
+        parts.append((block(dx, dx + w, 0, h, rh, H), grey if i == 0 else white))
+        b0, b1 = EP["band"]
+        parts.append((block(dx + 12, dx + w - 12, h - b1 + 4, h - b0 - 4, H, H + 0.3), dark))   # display band
+        for gx in range(4):                                                   # pads
+            for gy in range(4):
+                x, y = dx + 72 + gx * 24, 20 + gy * 24
+                parts.append((block(x, x + 18, y, y + 18, H, H + 1.5), orange if (i == 0 and gx == 3 and gy == 0) else "#9b9b96"))
+        for gy in range(3):                                                    # left column of buttons
+            parts.append((block(dx + 14, dx + 50, 20 + gy * 24, 38 + gy * 24, H, H + 1.5), "#9b9b96"))
+    cb = case_body.mirror([1, 0, 0])             # back to the front view (ep_case mirrors for printing)
+    parts.append((world(cb, 2 * w, H), "#4d4f53"))
+    (cx, cy), _, (wx, wy) = eink_place()
+    parts.append((block(2 * w + wx - EP["win"][0] / 2, 2 * w + wx + EP["win"][0] / 2,
+                        wy - EP["win"][1] / 2, wy + EP["win"][1] / 2, H - 1.3, H - 1.2), "#e6e4dc"))   # e-ink
+    for k, x, y in layout_ep()["parts"]:          # stand-ins in the windows
+        ww, wh = PARTS[k]["win"]
+        if k == "matrix":
+            parts.append((block(2 * w + x - ww / 2, 2 * w + x + ww / 2, y - wh / 2, y + wh / 2, H - 3.5, H - 3.4), "#2a0d0d"))
+            for i in range(0, 32, 3):
+                for j in range(8):
+                    px, py = 2 * w + x - ww / 2 + (i + 0.5) * ww / 32, y - wh / 2 + (j + 0.5) * wh / 8
+                    parts.append((block(px - 1.4, px + 1.4, py - 1.4, py + 1.4, H - 3.4, H - 3.3), "#ff3b1f"))
+        elif k == "k0":
+            pitch = min(ww / 4, wh / 5)
+            for i in range(4):
+                for j in range(5):
+                    kx, ky = 2 * w + x + (i - 1.5) * pitch, y + (j - 2) * pitch
+                    parts.append((block(kx - pitch * 0.42, kx + pitch * 0.42, ky - pitch * 0.42, ky + pitch * 0.42, H - 6, H + 1.0), "#e9e7e1"))
+    tris = np.concatenate([t for t, _ in parts])
+    base = np.concatenate([np.tile(matplotlib.colors.to_rgb(c), (len(t), 1)) for t, c in parts])
+    n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+    light = np.array([0.35, -0.55, 0.75]); light /= np.linalg.norm(light)
+    cols = np.clip(base * (0.5 + 0.5 * np.abs(n @ light))[:, None], 0, 1)
+    fig = plt.figure(figsize=(16, 10), dpi=110)
+    # from the front and above; then straight at the front edges, where the risers show
+    views = [(fig.add_axes([-0.12, 0.22, 1.24, 0.95], projection="3d"), 38, -70, (-40, h + 20), (-20, 70), 1.0),
+             ]
+    for ax, elev, azim, ylim, zlim, zoom in views:
+        ax.add_collection3d(Poly3DCollection(tris, facecolors=cols, edgecolors="none", linewidths=0))
+        ax.set_xlim(-5, 3 * w + 5); ax.set_ylim(*ylim); ax.set_zlim(*zlim)
+        ax.set_box_aspect((3 * w + 10, ylim[1] - ylim[0], zlim[1] - zlim[0]), zoom=zoom)
+        ax.set_proj_type("ortho")
+        ax.view_init(elev=elev, azim=azim)
+        ax.set_axis_off()
+    # the front edges, drawn flat to scale, with the side holes where pins join neighbours
+    ax = fig.add_axes([0.06, 0.13, 0.88, 0.2])
+    from matplotlib.patches import Rectangle, Circle
+    for i, (col, lab) in enumerate(((grey, "EP-133"), (white, "Sidekick"))):
+        ax.add_patch(Rectangle((i * w, 0), w, rh, fc=riser_c, ec="k", lw=0.6))
+        ax.add_patch(Rectangle((i * w, rh), w, ep_t, fc=col, ec="k", lw=0.6))
+        ax.text(i * w + w / 2, rh + ep_t / 2, lab, ha="center", va="center", fontsize=10)
+        ax.text(i * w + w / 2, rh / 2, f"riser {rh:g}", ha="center", va="center", fontsize=10, color="white")
+    ax.add_patch(Rectangle((2 * w, 0), w, H, fc="#4d4f53", ec="k", lw=0.6))
+    ax.text(2.5 * w, H / 2, f"espsynth, case_EP {H:g}", ha="center", va="center", fontsize=10, color="white")
+    for x in (0, w, 2 * w, 3 * w):
+        for z in (H - 8, H - 24, 8):
+            if x == 3 * w and z == H - 24 or x == 2 * w and z == H - 24:
+                continue                             # case_EP has no row there
+            ax.add_patch(Circle((x, z), EP["technic"][1] / 2, fc="#ffd23f", ec="k", lw=0.5, zorder=5))
+    for z in (8, 16, 24, 32, 40, 48):
+        ax.axhline(z, color="#4466cc", lw=0.3, alpha=0.4, zorder=0)
+    ax.set_xlim(-8, 3 * w + 40); ax.set_ylim(-4, H + 6); ax.set_aspect("equal"); ax.set_axis_off()
+    ax.text(3 * w + 8, H - 8, "face row", va="center", fontsize=9)
+    ax.text(3 * w + 8, 8, "back row", va="center", fontsize=9)
+    fig.text(0.03, 0.07, "EP-133   |   Sidekick   |   espsynth (case_EP)", fontsize=16, weight="bold")
+    fig.text(0.03, 0.03, f"EP-133 and Sidekick: {ep_t:g} thick on {rh:g} risers (blue), faces level with case_EP's {H:g}. "
+             f"Rig {3 * w:g} x {h:g} x {H:g}. Holes on the 8 mm grid: face row 8 back, risers' rows 24 and 40.", fontsize=11)
+    fig.savefig(path)
+    plt.close(fig)
+
 def main():
     OUT.mkdir(exist_ok=True)
     print("Test fits:")
@@ -1131,6 +1258,11 @@ def main():
     save_3mf([("case_EP", body, 254.0, 8.0),
               ("case_EP_dac_key", key, 38.0 - (kx0 + kx1) / 2, 128.0 - (ky0_ + ky1_) / 2)], "case_EP")
     (OUT / "layout_EP.svg").write_text(draw_ep(lay, bad))
+    print("Risers for the EP-133 and the Sidekick, and the rig:")
+    riser = ep_riser()
+    save(riser, "riser_EP")
+    save_3mf([("riser_EP", riser, 128.0 - EP["size"][0] / 2, 128.0 - EP["size"][1] / 2)], "riser_EP")
+    draw_rig(body, riser, OUT / "rig_mockup.png")
     print("Box (fits any front panel of this size):")
     for size in (layout_p()["size"], layout_s()["size"]):
         tag = f"{size[0]:g}x{size[1]:g}"
