@@ -353,7 +353,9 @@ def gauge(pitch=19.0, height=27.0):
 # that come from the front frame; the panel was 2.0 thick, so tabs of 2.0 take the same screws.
 # Right edge: the dial (y +-6.6, 2.35 out, 2.5-5.3 behind the front) and two buttons (y +-8.7..16.3,
 # 0.9 out, 4.1-5.6 behind). Bottom edge: battery plug x -54..-50, USB-C x -40.5..-31.5 (2.1-6.3
-# behind), SD card x +29.5..+45.9 (2.5-4.9 behind). The 2x10 header is on the back, top centre.
+# behind), SD card x +29.5..+45.9 (2.5-4.9 behind). The 2x10 header is on the back, top centre: a
+# right-angle one (x -12.8..+12.8, 4.2-9.3 behind), its pins pointing up, ending 1.15 inside the top
+# edge, where the e-ink's own top wall has a slot (x -14.0..+13.85) open to its back: plugs go in from above.
 # It goes in from the FRONT, its face flush with the panel's, and rests on a frame round its back:
 # one continuous ring on the walls (bridging their gaps) with a ledge over its back edge, widening
 # into a tab at each corner; its own screws go through the tabs into its inserts. The ledge is left
@@ -558,6 +560,9 @@ EP = dict(
     eink_depth=9.1, eink_play=0.3,         # the e-ink with its back panel on, front to back
     button_room=0.6,                       # its back buttons stand 0.5 past the back panel
     rail=1.6, ledge=2.0, ledge_t=2.0, header_gap=60.0,   # gap: 30 until 2026-12-21, too tight for the wires
+    # the e-ink's own top wall is open for its header's plugs (from Elecrow's STEP, 2026-12-21): x -14.0..+13.85
+    # from its centre, from its board (3.05 behind its front) to its back. The port in the top rail:
+    header_port=(-14.0 - 0.6, 13.85 + 0.6, 3.05 - 0.5),   # x from, x to (from the e-ink's centre), z from its front
     holes=[16.0, 24.0, 48.0, 216.0, 224.0],    # y_down of the side holes
     hole_rows=(8.0, 8.0),                  # from the face, from the back edge
     technic=(4.8, 6.2, 0.8, 8.0, 8.0),     # bore, counterbore, its depth, hole depth, boss size
@@ -804,6 +809,10 @@ def ep_case():
     # e-ink's back across the ledge's gap, so the plugs and their wires have nothing beside them
     gap = EP["header_gap"]
     body -= box3(cx - gap / 2, cx + gap / 2, ey1 - led - 0.5, ey1 + rl + 0.01, back - 0.6, back + lt + 1)
+    # The header is a right-angle 2x10 on the e-ink's back, its pins pointing UP to its top edge, so the
+    # plugs go in from above through the e-ink's own top-wall slot: the rail gets a port to match
+    px0, px1, pz = EP["header_port"]
+    body -= box3(cx + px0, cx + px1, ey1 - 0.5, ey1 + rl + 0.01, sk + pz, back + lt + 1)
     stop = rect(ex0 - t + 0.01, ey1 - ey0 + 2 * rl, (t + ex0) / 2, (ey0 + ey1) / 2)
     body += stop.extrude(back + lt)
     pocket = rect(ex1 - ex0, ey1 - ey0, (ex0 + ex1) / 2, (ey0 + ey1) / 2).extrude(back - sk).translate([0, 0, sk])
