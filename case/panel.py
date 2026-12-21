@@ -561,7 +561,6 @@ EP = dict(
     holes=[16.0, 24.0, 48.0, 216.0, 224.0],    # y_down of the side holes
     hole_rows=(8.0, 8.0),                  # from the face, from the back edge
     technic=(4.8, 6.2, 0.8, 8.0, 8.0),     # bore, counterbore, its depth, hole depth, boss size
-    ports=(60.0, 12.0, 25.0),              # slot in the top wall: width, height, from the face
 )
 
 def layout_ep():
@@ -670,6 +669,52 @@ def dac_key():
         body += box3(a, b, ky0, ky1, pt - 1, top)                          # pillars
     return body.translate([0, -ky0, 0]).rotate([90, 0, 0])
 
+# The ESP32-S3 board's bay (asked for on 2026-12-20): the board slides in through the top wall like
+# a cartridge, its USB-C end last, the two ports finishing flush in the top edge. Its size and port
+# places are from the enclosure the user printed in February (ESP32-S3-WROOM-1 Enclosure, BY-NC, in
+# Desktop/3d_print/esp_synth_box): pocket 63.9 x 28.2, the ports 11.9 apart about the middle, the
+# pin rows 1.27 in from the long edges, from the USB end to 6.9 short of the far end. Components face
+# the front; the header strips (2.5) ride on a back plate (1.2) with a slit under each pin row, so
+# the pins come through and dupont plugs go on from the open back (4.8 of pin left for them); the
+# plugged wires lock the board in. Behind the matrix (it must end in front of z 17: not measured)
+# and over the e-ink, on the left, clear of the left wall's hole bosses. Lips at the far end's
+# corners (free of parts) keep the board on the plate.
+ESP = dict(pocket=(28.2, 63.9), pcb=1.6, parts=4.0, strip=2.5, plate=1.2, front=21.0,
+           x0=9.5, rail=2.0, stop=2.1, row_in=1.27, slit=1.4, pin=6.0, rows_short=6.9,
+           usb=(-5.95, 5.95), lip=(2.0, 5.0, 1.0))
+# front: z of the board's front (component) face; x0: the pocket's left edge
+
+def esp_bay():
+    e = ESP
+    w, h = EP["size"]
+    t = BOX_WALL
+    bw, bl = e["pocket"]
+    x0, x1 = e["x0"], e["x0"] + bw
+    y0 = h - bl                                      # the far end; the USB end is the top edge
+    zf = e["front"] - e["parts"]                     # the bay's front: the parts' front
+    zp = e["front"] + e["pcb"] + e["strip"]          # the plate's front face
+    block = box3(t - 0.01, x1 + e["rail"], y0 - e["stop"], h - t + 0.01, zf, zp + e["plate"])
+    block -= box3(x0, x1, y0, h + 1, zf - 1, zp)     # the board's room, open to the front
+    lw, ll, lt = e["lip"]
+    for a, b in ((x0, x0 + lw), (x1 - lw, x1)):      # lips over the far end's corners
+        block += box3(a, b, y0, y0 + ll, e["front"] - 0.2 - lt, e["front"] - 0.2)
+    return block
+
+def esp_cuts():
+    """The board's way in through the top wall, and the slits for its pins (plate and wall)."""
+    e = ESP
+    w, h = EP["size"]
+    t = BOX_WALL
+    bw, bl = e["pocket"]
+    x0, x1 = e["x0"], e["x0"] + bw
+    zf = e["front"] - e["parts"]
+    zp = e["front"] + e["pcb"] + e["strip"]
+    out = [box3(x0, x1, h - t - 1, h + 1, zf, zp)]
+    ys = h - bl + e["rows_short"] - 0.5
+    for xr in (x0 + e["row_in"], x1 - e["row_in"]):
+        out.append(box3(xr - e["slit"] / 2, xr + e["slit"] / 2, ys, h + 1, zp - 0.1, zp + e["pin"] + 0.5))
+    return out
+
 def ep_case():
     lay = layout_ep()
     w, h = lay["size"]
@@ -723,9 +768,9 @@ def ep_case():
         body -= c
     # the right wall opened for the e-ink to slide in, its dial and buttons to stand out
     body -= Manifold.cube([t + 2, ey1 - ey0, back - sk]).translate([w - t - 1, ey0, sk])
-    # the ports' slot in the top wall: ESP32 USB-C and the DAC's audio out
-    pw, ph, pz = EP["ports"]
-    body -= Manifold.cube([pw, t + 2, ph]).translate([w / 2 - pw / 2, h - t - 1, pz])
+    body += esp_bay()
+    for c in esp_cuts():
+        body -= c
     return body.mirror([1, 0, 0]), lay
 
 def draw_ep(lay, bad):
@@ -744,9 +789,14 @@ def draw_ep(lay, bad):
     for yd in EP["holes"]:
         for x in (0, w):
             o.append(f'<circle cx="{x}" cy="{yd}" r="{EP["technic"][1] / 2}" fill="none" stroke="#4466cc" stroke-width="0.5"/>')
-    pw = EP["ports"][0]
-    o.append(r_(w / 2 - pw / 2, -1.6, pw, 1.6, "#4466cc"))
-    o.append(t_(w / 2, -3, "USB-C (top edge)", 3.0, "#4466cc"))
+    e = ESP                                          # the ESP32's bay, its USB-C end in the top edge
+    bw, bl = e["pocket"]
+    o.append(r_(e["x0"], 0, bw, bl, "#eef3fb", 0.5,
+                'fill-opacity="0.85" stroke="#4466cc" stroke-width="0.4" stroke-dasharray="1.5 1"'))
+    o.append(t_(e["x0"] + bw / 2, bl - 4, "ESP32 behind", 2.8, "#4466cc"))
+    for u in e["usb"]:
+        o.append(r_(e["x0"] + bw / 2 + u - 4.6, -1.6, 9.2, 1.6, "#4466cc"))
+    o.append(t_(e["x0"] + bw / 2, -3, "USB-C x2, board slides in here", 3.0, "#4466cc"))
     f = dac_frame()                                  # the DAC on its shelf behind the K0
     ox, oy, _ = f["off"]
     x0, x1 = ox - (f["bx1"] + 2.0), ox + DAC["ix"] + 2.0
