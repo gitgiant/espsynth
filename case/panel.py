@@ -287,13 +287,14 @@ def gauge(pitch=19.0, height=27.0):
 # 0.9 out, 4.1-5.6 behind). Bottom edge: battery plug x -54..-50, USB-C x -40.5..-31.5 (2.1-6.3
 # behind), SD card x +29.5..+45.9. The 2x10 header is on the back, top centre.
 # It drops into a pocket from the back, onto a front lip that frames the screen; four snap hooks
-# catch its back edge. The right side is open through the panel so a thumb can reach the dial
-# and buttons.
+# catch its back edge. Its right end sits on the panel's right edge, which is open between
+# y +-18 so the dial and buttons stick out past it (the dial 1.85, the buttons 0.4, with the
+# clearance); short walls at the two right corners keep it from sliding.
 EINK = dict(
     case=(168.22, 57.24), depth=9.1, clear=0.5,
     win=(142.0, 50.7), win_x=0.6,          # active area + 1.5 a side
     lip=1.2, wall=1.6, border=6.0, foot=10.0,
-    thumb=(15.0, 40.0),                    # the opening right of the case: across, tall
+    side_open=36.0,                        # the right edge open for the dial and buttons: tall
     top_notch=30.0,                        # top wall open in the middle, for the header's cable
     bottom_open=[(-62.0, -26.0), (25.0, 51.0)],   # bottom wall open: battery + USB-C, SD card
     usb_relief=(-36.0, 16.0, 2.0),         # back of the plate thinned under the USB-C plug: x, width, depth
@@ -307,21 +308,21 @@ def eink_fit():
     pw, ph = (s + 2 * e["clear"] for s in e["case"])
     t, lip = e["wall"], e["lip"]
     back_z = lip + e["depth"]                       # the case's back face, from the panel's front
-    tw, th = e["thumb"]
+    th = e["side_open"]
     x0 = -pw / 2 - t - e["border"]
-    x1 = pw / 2 + t + tw + e["border"]
+    x1 = pw / 2 + t                                 # no border on the right
     y0 = -ph / 2 - t - e["border"] - e["foot"]
     y1 = ph / 2 + t + e["border"]
     outline = rect(x1 - x0, y1 - y0, (x0 + x1) / 2, (y0 + y1) / 2, 2.0)
-    thumb = rect(t + tw, th, pw / 2 + (t + tw) / 2, 0, 3.0) + rect(t + 2, th, pw / 2 + t / 2, 0)
+    side = rect(t + 2, th, pw / 2 + t / 2 + 1, 0)
     win = rect(*e["win"], e["win_x"], 0)
     label = text(f"e-ink {pw:.1f}x{ph:.1f}  window {e['win'][0]:g}x{e['win'][1]:g}", 4.2,
                  30.0, y0 + e["foot"] / 2 + 0.5)
 
-    body = (outline - thumb - win).extrude(T)
+    body = (outline - side - win).extrude(T)
     body -= rect(pw, ph).extrude(20).translate([0, 0, lip])           # the pocket
     ring = rect(pw + 2 * t, ph + 2 * t) - rect(pw, ph)
-    ring -= rect(2 * t + 2, th, pw / 2 + t / 2, 0)                    # right: the thumb opening
+    ring -= rect(2 * t + 2, th, pw / 2 + t / 2, 0)                    # right: the dial and buttons
     ring -= rect(e["top_notch"], 2 * t + 2, 0, ph / 2 + t / 2)
     for a, b in e["bottom_open"]:
         ring -= rect(b - a, 2 * t + 2, (a + b) / 2, -ph / 2 - t / 2)
