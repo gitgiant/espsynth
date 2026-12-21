@@ -11,7 +11,6 @@ namespace {
 
 const size_t CHUNK = 3800;                 // file data in a frame (the terminal takes 4096 at most)
 const uint32_t REPLY_MS = 4000, TRIES = 3;
-const int MAX_ENTRIES = 200;
 const char *const TEMP = "/samples/.saving";
 
 enum Status : uint8_t { OK = 0, NO_CARD = 1, NOT_FOUND = 2, EXISTS = 3, IO = 4, BAD = 5 };
@@ -24,8 +23,53 @@ size_t reqLen = 0;
 uint8_t tag = 0;
 uint32_t sentAt = 0, tries = 0;
 
+// A folder's entries: their names one after another in one buffer, all in PSRAM, so that a
+// folder of thousands costs the internal memory nothing.
+struct Listing {
+  char *names = nullptr;
+  uint32_t *at = nullptr;            // where each name starts
+  uint8_t *folder = nullptr;
+  uint16_t *order = nullptr;         // sorted: folders first, then by name
+  size_t used = 0, cap = 0;
+  int count = 0, room = 0;
+
+  template <typename T> static bool grow(T *&p, size_t n) {
+    T *q = (T *)heap_caps_realloc(p, n * sizeof(T), MALLOC_CAP_SPIRAM);
+    if (q) p = q;
+    return q != nullptr;
+  }
+  bool add(const char *name, size_t len, bool isFolder) {
+    if (count >= CARD_MAX_ENTRIES) return false;
+    if (count == room) {
+      const int r = room ? room * 2 : 256;
+      if (!grow(at, r) || !grow(folder, r) || !grow(order, r)) return false;
+      room = r;
+    }
+    if (used + len + 1 > cap) {
+      const size_t c = max(cap * 2, used + len + 1 + 8192);
+      if (!grow(names, c)) return false;
+      cap = c;
+    }
+    at[count] = used;
+    folder[count] = isFolder;
+    order[count] = count;
+    memcpy(names + used, name, len);
+    names[used + len] = 0;
+    used += len + 1;
+    count++;
+    return true;
+  }
+  void sort() {
+    std::sort(order, order + count, [this](uint16_t a, uint16_t b) {
+      if (folder[a] != folder[b]) return folder[a] > folder[b];
+      return strcasecmp(names + at[a], names + at[b]) < 0;
+    });
+  }
+  void clear() { used = 0; count = 0; }
+};
+Listing building, shown;
+
 String dir, path;                    // the job's folder (a list) or file
-std::vector<CardEntry> entries;
 int slot = -1;
 uint8_t *file = nullptr;             // a load: the file as it arrives
 uint32_t size = 0, at = 0, noted = 0;
@@ -97,8 +141,11 @@ void finish(const String &note) {
   step = IDLE;
   reqLen = 0;
   if (was == LISTING) {
-    terminalCardListed(dir, entries, note.length() ? note.c_str() : nullptr);
-    entries.clear();
+    if (note.length()) building.clear();
+    else building.sort();
+    std::swap(building, shown);
+    building.clear();
+    terminalCardListed(dir, note.length() ? note.c_str() : nullptr);
   } else if (note.length()) terminalCardNote(note);
 }
 
@@ -135,7 +182,7 @@ bool cardList(const String &folder) {
   if (step != IDLE) return false;
   step = LISTING;
   dir = folder;
-  entries.clear();
+  building.clear();
   list(0);
   return true;
 }
@@ -170,7 +217,15 @@ void cardStop() {
   if (file) heap_caps_free(file);
   file = nullptr;
   saving = nullptr;
-  entries.clear();
+  building.clear();
+}
+
+int cardEntries() { return shown.count; }
+const char *cardEntry(int i, bool *folder) {
+  if (i < 0 || i >= shown.count) return "";
+  const int k = shown.order[i];
+  if (folder) *folder = shown.folder[k];
+  return shown.names + shown.at[k];
 }
 
 void cardFromTerminal(const uint8_t *m, size_t len) {
@@ -185,22 +240,18 @@ void cardFromTerminal(const uint8_t *m, size_t len) {
       const uint16_t from = m[0] | m[1] << 8;
       const bool more = m[2];
       int count = from;
+      bool full = false;
       for (size_t i = 3; i + 6 <= len; count++) {
         const bool folder = m[i] & 1;
-        const uint32_t sz = le32(m + i + 1);
         const size_t n = m[i + 5];
         if (i + 6 + n > len) break;
-        String e;
-        e.concat((const char *)m + i + 6, n);
+        const char *e = (const char *)m + i + 6;
         i += 6 + n;
-        if (e[0] == '.' || (!folder && !isWav(e)) || (int)entries.size() >= MAX_ENTRIES) continue;
-        entries.push_back({e, folder, sz});
+        if (!n || e[0] == '.') continue;
+        if (!folder && !(n >= 4 && !strncasecmp(e + n - 4, ".wav", 4))) continue;
+        full = full || !building.add(e, n, folder);
       }
-      if (more && count > from && (int)entries.size() < MAX_ENTRIES) return list(count);
-      std::sort(entries.begin(), entries.end(), [](const CardEntry &a, const CardEntry &b) {
-        if (a.folder != b.folder) return a.folder;
-        return strcasecmp(a.name.c_str(), b.name.c_str()) < 0;
-      });
+      if (more && count > from && !full) return list(count);
       return finish("");
     }
     case LOADING: {

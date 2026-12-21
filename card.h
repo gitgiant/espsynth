@@ -8,15 +8,9 @@
 // the terminal. A file is read whole into PSRAM before it is decoded, so it must fit there.
 #pragma once
 #include <Arduino.h>
-#include <vector>
-
-struct CardEntry {
-  String name;
-  bool folder;
-  uint32_t size;
-};
 
 const char *const CARD_ROOT = "/samples";
+const int CARD_MAX_ENTRIES = 4000;               // in a folder; the rest are not shown
 
 void cardFromTerminal(const uint8_t *msg, size_t len);   // a frame on channel 1
 void cardLoop();
@@ -24,10 +18,13 @@ void cardStop();                                          // the terminal went a
 bool cardBusy();
 // Each starts a job; false if one is running. What comes of it is told to terminal.cpp below.
 bool cardList(const String &dir);                // the folders and WAV files in dir, sorted
+// The last listing told to terminalCardListed (kept in PSRAM, whatever its length).
+int cardEntries();
+const char *cardEntry(int i, bool *folder);
 bool cardLoad(const String &path, int slot);     // a WAV file into slot 0-15
 bool cardSave(int slot);                         // slot 0-15 to /samples/<its name>.wav
 
 // In terminal.cpp:
 void terminalCardSend(const uint8_t *msg, size_t len);                // to the terminal, channel 1
-void terminalCardListed(const String &dir, const std::vector<CardEntry> &entries, const char *why);
+void terminalCardListed(const String &dir, const char *why);        // see cardEntries
 void terminalCardNote(const String &text);                            // how a load or save goes

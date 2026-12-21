@@ -75,11 +75,10 @@ def card(t, nodes, ready):
     check(len(slots) == 16 and all(x.split()[0] == str(n + 1) for n, x in enumerate(slots)), f"Save to card lists the 16 slots ({slots[0] if slots else '?'}, ...)")
 
     def request(op):
-        t.files = []
         end = time.time() + 2
         while time.time() < end and not t.files:
             t.read(0.1)
-        r = t.files[0] if t.files else b"\0\0"
+        r = t.files.pop(0) if t.files else b"\0\0"   # the next one asked (it may have come with a reply)
         check(r[:1] == op.encode(), f"the synth asks the card: {chr(r[0]) if r[0] else 'nothing'} {r[2:]!r}"[:90])
         return r
 
@@ -91,7 +90,12 @@ def card(t, nodes, ready):
         return bytes([1 if folder else 0]) + struct.pack("<I", size) + bytes([len(name)]) + name.encode()
 
     def items(got):
-        return next((m["i"] for m in reversed(got) if m["t"] == "l" and m["id"] == browser["id"]), None)
+        """The browser's items: the last list sent, with the parts added to it."""
+        out = None
+        for m in got:
+            if m["t"] == "l" and m["id"] == browser["id"]:
+                out = (out or []) + m["i"] if m.get("add") else list(m["i"])
+        return out
 
     t.say(t="open", id=browser.get("id"))
     r = request("L")
@@ -108,6 +112,23 @@ def card(t, nodes, ready):
     got = answer(r, 0, struct.pack("<HB", 0, 0) + entry("k.wav"))
     title = [m.get("n") for m in got if m["t"] == "v" and m["id"] == browser["id"]]
     check(b"/samples/kicks" in r and items(got) == [".. (up)", "k.wav"] and title == ["Card: kicks"], f"into kicks/: {title} {items(got)}")
+    # A big folder: the card answers in parts, the synth asks on, and the panel gets every name.
+    t.say(t="p", id=browser["id"], i=0)   # up
+    r = request("L")
+    answer(r, 0, body)
+    t.say(t="p", id=browser["id"], i=0)   # into kicks/ again, which is big now
+    names = [f"Hit {n:03d}.wav" for n in range(600, 0, -1)]
+    got, asked = [], []
+    for part in range(0, 600, 150):
+        r = request("L")
+        asked.append(struct.unpack("<H", r[2:4])[0])
+        more = 1 if part + 150 < 600 else 0
+        got += answer(r, 0, struct.pack("<HB", part, more) + b"".join(entry(x) for x in names[part:part + 150]))
+    got += t.read(1)
+    parts = [m for m in got if m["t"] == "l" and m["id"] == browser["id"]]
+    want = [".. (up)"] + sorted(names, key=str.lower)
+    check(asked == [0, 150, 300, 450] and items(got) == want and len(parts) > 1 and all(m.get("more") for m in parts[:-1]) and not parts[-1].get("more"),
+          f"a folder of 600: asked from {asked}, {len(items(got) or [])} items in {len(parts)} parts, in order")
     t.say(t="p", id=browser["id"], i=1)
     got = t.read(1)
     check(any(m["t"] == "go" and m["id"] == into.get("id") for m in got), "picking a file opens the slot list")
@@ -115,7 +136,7 @@ def card(t, nodes, ready):
     r = request("R")
     got = answer(r, 2)   # not found: no slot is changed
     bars = [m["x"] for m in got if m["t"] == "bar"]
-    check(b"/samples/kicks/k.wav" in r and bars and bars[-1].startswith("Not on the card"), f"a load that fails says so: {bars[-1] if bars else '?'}")
+    check(b"/samples/kicks/Hit 001.wav" in r and bars and bars[-1].startswith("Not on the card"), f"a load that fails says so: {bars[-1] if bars else '?'}")
     t.say(t="p", id=browser["id"], i=0)   # up again, for the next run's sake
     answer(request("L"), 1)
 

@@ -176,7 +176,7 @@ int nPresets[PRESET_GROUP_COUNT];           // a list for each group of presets
 // and the slots to save to the card. What a load or save is doing shows in the title bar.
 int nCard, nIntoSlot, nSaveCard;
 String cardDir = CARD_ROOT, cardShown, cardFile;   // the folder, the one on the panel, the picked file
-std::vector<CardEntry> cardItems;
+bool cardHasItems = false;                          // the list shows cardEntries(), not a message
 String cardNote;
 uint32_t cardNoteAt = 0;
 // The number pad on the USB port (k0.h): its menu, and Chords inside it. A node for each setting
@@ -299,26 +299,42 @@ void sendBar() {
 
 bool cardHasUp() { return cardDir != CARD_ROOT; }
 
+// The browser's items, as many frames as they take: the first replaces the list, the rest add
+// to it.
 void sendCardList(const char *why = nullptr) {
-  String items;
-  if (why) items = String(why) + "\n";
-  else {
-    if (cardHasUp()) items += ".. (up)\n";
-    for (const CardEntry &e : cardItems) items += e.folder ? e.name + "/\n" : e.name + "\n";
-    if (!cardItems.size()) items += "(no WAV files here)\n";
-  }
-  const String title = cardHasUp() ? "Card: " + cardDir.substring(strlen(CARD_ROOT) + 1) : String("Card");
+  // The folder's own name, with ".../" when it is deeper: a whole path runs into the bar's text.
+  const String inside = cardDir.substring(strlen(CARD_ROOT) + 1);
+  const String title = !cardHasUp() ? String("Card") : inside.indexOf('/') < 0 ? "Card: " + inside : ".../" + inside.substring(inside.lastIndexOf('/') + 1);
   say("{\"t\":\"v\",\"id\":" + String(nCard) + ",\"n\":" + quoted(title) + "}");
   const bool moved = cardShown != cardDir;
   cardShown = cardDir;
-  String s = "{\"t\":\"l\",\"id\":" + String(nCard) + ",\"i\":[";
-  int count = 0;
-  for (int from = 0; from < (int)items.length() && s.length() < SEND_MAX - 100;) {
-    const int end = items.indexOf('\n', from);
-    s += (count++ ? "," : "") + quoted(items.substring(from, end));
-    from = end + 1;
+  cardHasItems = !why;
+  const String head = "{\"t\":\"l\",\"id\":" + String(nCard) + ",\"i\":[";
+  String s = head, held;   // held: a whole frame, sent once it is known whether more follow
+  int inFrame = 0, frames = 0;
+  auto flush = [&] {
+    if (held.length()) say(held + ",\"more\":1}");
+    held = s + "]" + (frames++ ? String(",\"add\":1") : String(",\"sel\":-1") + (moved ? ",\"cur\":0" : ""));
+    s = head;
+    inFrame = 0;
+  };
+  auto item = [&](const String &x) {
+    const String q = quoted(x);
+    if (inFrame && s.length() + q.length() > SEND_MAX - 100) flush();
+    s += (inFrame++ ? "," : "") + q;
+  };
+  if (why) item(why);
+  else {
+    if (cardHasUp()) item(".. (up)");
+    for (int i = 0; i < cardEntries(); i++) {
+      bool folder;
+      const char *name = cardEntry(i, &folder);
+      item(folder ? String(name) + "/" : String(name));
+    }
+    if (!cardEntries()) item("(no WAV files here)");
   }
-  say(s + "],\"sel\":-1" + (moved ? ",\"cur\":0" : "") + "}");
+  flush();
+  say(held + "}");
 }
 
 void sendSlotLists() {
@@ -344,16 +360,17 @@ void cardPicked(int id, int i) {
       if (!cardList(cardDir)) note("The card is busy");
       return;
     }
-    if (i < 0 || i >= (int)cardItems.size()) return;
-    const CardEntry &e = cardItems[i];
-    if (e.folder) {
-      cardDir += "/" + e.name;
+    if (!cardHasItems || i < 0 || i >= cardEntries()) return;
+    bool folder;
+    const String name = cardEntry(i, &folder);
+    if (folder) {
+      cardDir += "/" + name;
       if (!cardList(cardDir)) note("The card is busy");
       return;
     }
-    cardFile = cardDir + "/" + e.name;
+    cardFile = cardDir + "/" + name;
     sendSlotLists();
-    say("{\"t\":\"v\",\"id\":" + String(nIntoSlot) + ",\"n\":" + quoted(e.name + " into slot") + "}");
+    say("{\"t\":\"v\",\"id\":" + String(nIntoSlot) + ",\"n\":" + quoted(name + " into slot") + "}");
     say("{\"t\":\"go\",\"id\":" + String(nIntoSlot) + "}");
   } else if (id == nIntoSlot) {
     if (i < 0 || !cardFile.length()) return;
@@ -677,12 +694,10 @@ void terminalLoop() {
 
 void terminalCardSend(const uint8_t *msg, size_t len) { if (out) out->send(CH_FILES, msg, len); }
 
-void terminalCardListed(const String &dir, const std::vector<CardEntry> &entries, const char *why) {
+void terminalCardListed(const String &dir, const char *why) {
   if (dir != cardDir) return;   // the user has gone elsewhere since
-  cardItems = entries;
   if (why && dir != CARD_ROOT) {   // the folder has gone, or the card: from the top again
     cardDir = CARD_ROOT;
-    cardItems.clear();
     if (!strcmp(why, "Not on the card")) { cardList(cardDir); return; }
   }
   sendCardList(why && !strcmp(why, "Not on the card") ? "No /samples folder on the card" : why);
