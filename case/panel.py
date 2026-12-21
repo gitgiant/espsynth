@@ -171,12 +171,17 @@ def text(s, size, cx, cy):
     return c.translate([cx - (x0 + x1) / 2, cy - (y0 + y1) / 2])
 
 def cut_of(kind, cx, cy):
-    if kind == "pot":
+    if kind in ("pot", "potv"):
         return circle(POT_HOLE, cx, cy)
     d = PARTS[kind]
     return rect(*d["win"], cx, cy, d.get("r", 0.0))
 
-def tab_slots(cx, cy):
+def tab_slots(cx, cy, vertical=False):
+    """Left and right of the hole; vertical: above and below it (part "potv"), so the pot's lugs and
+    wires point left or right."""
+    if vertical:
+        a, b = TAB_SLOT
+        return rect(b, a, cx, cy - TAB_R) + rect(b, a, cx, cy + TAB_R)
     return rect(*TAB_SLOT, cx - TAB_R, cy) + rect(*TAB_SLOT, cx + TAB_R, cy)
 
 def sink(body, shape):
@@ -199,7 +204,7 @@ def lip_of(kind, cx, cy):
 
 def behind(kind, cx, cy):
     """The room a part takes behind the panel: x0, y0, x1, y1."""
-    w, h = (POT_BODY, POT_BODY) if kind == "pot" else PARTS[kind]["pcb"]
+    w, h = (POT_BODY, POT_BODY) if kind in ("pot", "potv") else PARTS[kind]["pcb"]
     return cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2
 
 # ---------------------------------------------------------------- solids
@@ -216,7 +221,7 @@ def solid(outline, parts, labels=(), mirror=True):
         if k == "k0":
             for bar in k0_bars(x, y):
                 body += bar
-    pots = [tab_slots(x, y) for k, x, y in parts if k == "pot"]
+    pots = [tab_slots(x, y, k == "potv") for k, x, y in parts if k in ("pot", "potv")]
     if pots:
         body = sink(body, union(pots))
     x0, x1, hh, depth = HEADER
@@ -567,8 +572,11 @@ def layout_ep():
     k0_right = w - t - (EP["technic"][3] - t) - kt   # clear of the right wall's hole bosses
     k0 = (k0_right - k0w / 2, t + kt + k0h / 2)
     col = 36.0                                       # the column's centre: a grid cell's centre
-    p = [("matrix", w / 2, h - 28.0), ("seg", col, 110.0)]
-    p += [("pot", col, y) for y in (88.0, 64.0, 40.0, 16.0)]   # on the grid, 24 apart
+    # the matrix on the strip's lower edge, its lip on the e-ink's top rail: the DAC goes above it
+    _, (_, _, _, ey1), _ = eink_place()
+    mat = ey1 + EP["rail"] + WALL + PARTS["matrix"]["win"][1] / 2
+    p = [("matrix", w / 2, mat)]
+    p += [("potv", col, y) for y in (88.0, 64.0, 40.0, 16.0)]  # on the grid, 24 apart; lugs sideways
     p += [("k0", *k0)]
     return dict(key="EP", title="EP-133 size", size=(w, h), parts=p, spare=[])
 
@@ -582,6 +590,78 @@ def eink_place():
     cx = w - cw / 2                                  # its right end on the wall's outer face
     env = (cx - cw / 2 - c, cy - ch / 2 - c, w + 1.0, cy + ch / 2 + c)
     return (cx, cy), env, (cx + EINK_CLIP["win_x"], cy)
+
+# The headphone jack: the GY-PCM5102 board in the holder of the DAC tub printed on 2026-12-12
+# (Desktop/3d_print/esp_synth_box/dac_version/dac_tub.scad, its numbers kept): the board lies upside
+# down on four supports, jack towards the floor, its end against a stop, held from behind by a key
+# that drops in (here from the open back) with lips over the board's edge. Here the floor is a shelf
+# parallel to the face, DAC_Z behind it, over the matrix board (which must end in front of it:
+# its depth is not measured), against the top wall; the jack's nose goes out through the top wall.
+# Below, everything is in the tub's own coordinates: x along the board, y towards the jack's wall
+# (its inside face at y = iy), z up from the shelf's front face.
+DAC = dict(board=(32.0, 17.0, 1.6), jack_h=5.0, jack_d=5.0, jack_from_end=5.2,
+           fit=0.4, hole=5.4, plug_d=11.0, plug_deep=1.6, lift=2.0, fl=2.0, iy=14.1, ix=31.7,
+           z=17.0, right=166.0)            # shelf's front face from the face; the end stop's right edge, x
+
+def dac_frame():
+    d = DAC
+    bl, bw, bt = d["board"]
+    ix, iy, fl = d["ix"], d["iy"], d["fl"]
+    bx1 = -ix + bl + d["fit"]
+    bx = bx1 - 0.1
+    by1 = iy - 0.8
+    by0 = by1 - bw
+    pz = fl + d["lift"] + d["jack_h"]
+    pt = pz + bt
+    jx, jz = bx - d["jack_from_end"], fl + d["lift"] + d["jack_d"] / 2
+    ky1 = by0 - 0.15
+    ky0 = ky1 - 3.5
+    w, h = EP["size"]
+    off = (d["right"] - (bx1 + 2.0), h - BOX_WALL - iy, d["z"])     # tub coordinates to the case's
+    return dict(bx1=bx1, bx=bx, by0=by0, by1=by1, pz=pz, pt=pt, jx=jx, jz=jz, ky0=ky0, ky1=ky1, off=off)
+
+def box3(x0, x1, y0, y1, z0, z1):
+    return Manifold.cube([x1 - x0, y1 - y0, z1 - z0]).translate([x0, y0, z0])
+
+def dac_holder():
+    """The shelf, supports, stops and the jack's hole, in the case's coordinates (unmirrored)."""
+    d, f = DAC, dac_frame()
+    ix, iy, fl = d["ix"], d["iy"], d["fl"]
+    bx, by0, pz, pt = f["bx"], f["by0"], f["pz"], f["pt"]
+    y0 = f["ky0"] - 2.15
+    body = box3(-ix - 2.0, f["bx1"] + 2.0, y0, iy + 0.5, 0, fl)            # the shelf, into the wall
+    body += box3(-ix - 2.0, -ix, y0, iy + 0.5, 0, pt + 1.5)                 # the far end's wall
+    for f0, f1, g0, g1 in ((0, 1.9, 0, 3.8), (0, 1.9, 8.5, 13), (25.3, 28.1, 0, 2.2), (26.3, 28.5, 15.7, 17)):
+        body += box3(bx - f1, bx - f0, by0 + g0, by0 + g1, fl - 0.1, pz)    # bare spots on the board
+    body += box3(f["jx"] - 3, f["jx"] + 3, by0 + 5, f["by1"], fl - 0.1, fl + d["lift"] - 0.3)   # under the jack
+    body += box3(f["bx1"], f["bx1"] + 2, y0, iy + 0.5, fl - 0.1, pt + 1.5)                     # end stop
+    body += box3(-ix - 0.1, f["bx1"] + 2, y0, f["ky0"] - 0.15, fl - 0.1, pt + 1.5)             # backs the key
+    return body.translate(list(f["off"]))
+
+def dac_cuts():
+    """The jack's hole through the top wall and the recess round it for the plug's grip."""
+    d, f = DAC, dac_frame()
+    h = EP["size"][1]
+    ox, _, oz = f["off"]
+    x, z = f["jx"] + ox, f["jz"] + oz
+    hole = Manifold.cylinder(BOX_WALL + 2, d["hole"] / 2, d["hole"] / 2, 48).rotate([-90, 0, 0])
+    grip = Manifold.cylinder(d["plug_deep"] + 1, d["plug_d"] / 2, d["plug_d"] / 2, 64).rotate([-90, 0, 0])
+    return [hole.translate([x, h - BOX_WALL - 1, z]), grip.translate([x, h - d["plug_deep"], z])]
+
+def dac_key():
+    """The key, as printed: lying on its back face. Its pillars reach the open back's edge, where a
+    back panel will press on them; until then it holds by friction."""
+    d, f = DAC, dac_frame()
+    ix, fl = d["ix"], d["fl"]
+    bx, pt, ky0, ky1 = f["bx"], f["pt"], f["ky0"], f["ky1"]
+    top = EP["depth"] - 0.2 - f["off"][2]
+    x0, x1 = -ix + 0.25, f["bx1"] - 0.25
+    body = box3(x0, x1, ky0, ky1, fl + 0.1, pt)
+    for a, b in ((bx - 28.1, bx - 25.3), (bx - 1.8, bx - 0.1)):
+        body += box3(a, b, ky0, f["by0"] + 2, pt + 0.1, pt + 1.9)      # lips over the board's edge
+    for a, b in ((bx - 28.1, bx - 25.1), (bx - 4, x1)):
+        body += box3(a, b, ky0, ky1, pt - 1, top)                          # pillars
+    return body.translate([0, -ky0, 0]).rotate([90, 0, 0])
 
 def ep_case():
     lay = layout_ep()
@@ -629,6 +709,8 @@ def ep_case():
                 else:
                     cuts += [hole.rotate([0, -90, 0]).translate([w + 0.1, y, z]),
                              cbore.rotate([0, -90, 0]).translate([w + 0.1, y, z])]
+    body += dac_holder()
+    cuts += dac_cuts()
     body -= pocket
     for c in cuts:
         body -= c
@@ -657,7 +739,17 @@ def draw_ep(lay, bad):
             o.append(f'<circle cx="{x}" cy="{yd}" r="{EP["technic"][1] / 2}" fill="none" stroke="#4466cc" stroke-width="0.5"/>')
     pw = EP["ports"][0]
     o.append(r_(w / 2 - pw / 2, -1.6, pw, 1.6, "#4466cc"))
-    o.append(t_(w / 2, -3, "USB-C + audio out (top edge)", 3.0, "#4466cc"))
+    o.append(t_(w / 2, -3, "USB-C (top edge)", 3.0, "#4466cc"))
+    f = dac_frame()                                  # the DAC on its shelf behind the matrix
+    ox, oy, _ = f["off"]
+    x0, x1 = -DAC["ix"] - 2.0 + ox, f["bx1"] + 2.0 + ox
+    y0 = f["ky0"] - 2.15 + oy
+    o.append(r_(x0, BOX_WALL, x1 - x0, h - BOX_WALL - y0, "none", 0.5,
+                'stroke="#7a4fb8" stroke-width="0.4" stroke-dasharray="1.5 1"'))
+    o.append(t_((x0 + x1) / 2, h - y0 - 2, "PCM5102 behind", 2.8, "#7a4fb8"))
+    jx = f["jx"] + ox
+    o.append(f'<circle cx="{jx:.2f}" cy="-1.5" r="{DAC["plug_d"] / 2}" fill="none" stroke="#7a4fb8" stroke-width="0.5"/>')
+    o.append(t_(jx, -8.5, "headphones", 3.0, "#7a4fb8"))
     for gx in range(1, int(w // EP["grid"])):          # the 8 mm grid, faint
         o.append(f'<line x1="{gx * 8}" y1="0" x2="{gx * 8}" y2="{h}" stroke="#4466cc" stroke-opacity="0.12" stroke-width="0.25"/>')
     for gy in range(1, int(h // EP["grid"])):
@@ -708,7 +800,7 @@ def t_(x, y, s, size=3.0, fill="#555", anchor="middle", extra=""):
 def draw_part(kind, cx, cy, H, n):
     """A part as it looks from the front. H turns y over; n counts parts of this kind."""
     o, y = [], H - cy
-    if kind == "pot":
+    if kind in ("pot", "potv"):
         a = math.radians(-130 + 65 * n)
         o.append(f'<circle cx="{cx}" cy="{y}" r="{POT_CAP / 2}" fill="{INK}"/>')
         o.append(f'<line x1="{cx + 3 * math.sin(a):.2f}" y1="{y - 3 * math.cos(a):.2f}" x2="{cx + 8.5 * math.sin(a):.2f}" '
@@ -766,7 +858,7 @@ def draw_layout(lay, bad):
         o.append(t_(x + sw / 2, h - y - sh / 2 + 1, label, 3.0, "#555"))
     for k, x, y in lay["parts"]:                       # what hides behind the panel
         b = behind(k, x, y)
-        if k == "pot":
+        if k in ("pot", "potv"):
             o.append(f'<circle cx="{x}" cy="{h - y}" r="{POT_BODY / 2}" fill="none" stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"/>')
         elif k != "k0":
             o.append(r_(b[0], h - b[3], b[2] - b[0], b[3] - b[1], "none", 0.5, 'stroke="#77776f" stroke-width="0.3" stroke-dasharray="1.5 1"'))
@@ -860,7 +952,11 @@ def main():
     for b in bad:
         print(f"  ! layout EP: {b}")
     save(body, "case_EP")
-    save_3mf([("case_EP", body, 128.0 + 88.0, 8.0)], "case_EP")
+    key = dac_key()
+    save(key, "case_EP_dac_key")
+    kx0, ky0_, _, kx1, ky1_, _ = key.bounding_box()
+    save_3mf([("case_EP", body, 128.0 + 88.0, 8.0),
+              ("case_EP_dac_key", key, 236.0 - (kx0 + kx1) / 2, 128.0 - (ky0_ + ky1_) / 2)], "case_EP")
     (OUT / "layout_EP.svg").write_text(draw_ep(lay, bad))
     print("Box (fits any front panel of this size):")
     for size in (layout_p()["size"], layout_s()["size"]):
