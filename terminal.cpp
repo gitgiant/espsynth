@@ -2,10 +2,12 @@
 #include <WiFi.h>
 #include <driver/gpio.h>
 #include "audio.h"
+#include "card.h"
 #include "k0.h"
 #include "pins.h"
 #include "presets_gen.h"
 #include "protocol.h"
+#include "samples.h"
 #include "store.h"
 #include "web.h"
 
@@ -16,8 +18,8 @@ namespace {
 // and payload; low byte first).
 
 const int SEND_MAX = 4096;     // the terminal takes no more in a frame
-const int RECEIVE_MAX = 1024;  // what the terminal says is short; longer frames are skipped
-const uint8_t CH_UI = 0;
+const int RECEIVE_MAX = 4096;  // a part of a file from the SD card (card.h); longer frames are skipped
+const uint8_t CH_UI = 0, CH_FILES = 1;
 const uint32_t WIRE_BAUD = 921600;
 const uint16_t DEV_PORT = 82;
 
@@ -169,6 +171,14 @@ int nextId = 1;
 int openId = 0;
 int home, hSong, hChannel, hPlay, hTempo, homeChannel, menu, nChannel, nPlay, nRecord, nPlays, nPattern, nPatches, nSongs;
 int nPresets[PRESET_GROUP_COUNT];           // a list for each group of presets
+// Samples: the SD card's /samples as a browser (a list that stays open; picking a folder goes
+// into it), the slot a picked file goes into (a list under the browser, so Back returns to it),
+// and the slots to save to the card. What a load or save is doing shows in the title bar.
+int nCard, nIntoSlot, nSaveCard;
+String cardDir = CARD_ROOT, cardShown, cardFile;   // the folder, the one on the panel, the picked file
+std::vector<CardEntry> cardItems;
+String cardNote;
+uint32_t cardNoteAt = 0;
 // The number pad on the USB port (k0.h): its menu, and Chords inside it. A node for each setting
 // shown (the layout is in both menus).
 int nK0Menu, nK0Chords, nK0Save, nK0Panic, k0Nodes;
@@ -279,6 +289,85 @@ void sendLists() {
   sendList(nSongs, songs, storeSongName());
 }
 
+// The title bar: the channel and tempo, or for a while what the SD card is doing.
+void sendBar() {
+  const String x = cardNote.length() ? cardNote : "Ch " + String(cur + 1) + "   " + text(P_tempo, engine.getParam(0, P_tempo));
+  say("{\"t\":\"bar\",\"x\":" + quoted(x) + "}");
+}
+
+// ---------- samples on the SD card ----------
+
+bool cardHasUp() { return cardDir != CARD_ROOT; }
+
+void sendCardList(const char *why = nullptr) {
+  String items;
+  if (why) items = String(why) + "\n";
+  else {
+    if (cardHasUp()) items += ".. (up)\n";
+    for (const CardEntry &e : cardItems) items += e.folder ? e.name + "/\n" : e.name + "\n";
+    if (!cardItems.size()) items += "(no WAV files here)\n";
+  }
+  const String title = cardHasUp() ? "Card: " + cardDir.substring(strlen(CARD_ROOT) + 1) : String("Card");
+  say("{\"t\":\"v\",\"id\":" + String(nCard) + ",\"n\":" + quoted(title) + "}");
+  const bool moved = cardShown != cardDir;
+  cardShown = cardDir;
+  String s = "{\"t\":\"l\",\"id\":" + String(nCard) + ",\"i\":[";
+  int count = 0;
+  for (int from = 0; from < (int)items.length() && s.length() < SEND_MAX - 100;) {
+    const int end = items.indexOf('\n', from);
+    s += (count++ ? "," : "") + quoted(items.substring(from, end));
+    from = end + 1;
+  }
+  say(s + "],\"sel\":-1" + (moved ? ",\"cur\":0" : "") + "}");
+}
+
+void sendSlotLists() {
+  String s;
+  for (int i = 0; i < Engine::SAMPLE_SLOTS; i++) {
+    const String n = sampleName(i);
+    s += String(i + 1) + "   " + (n.length() ? n : String("(empty)")) + "\n";
+  }
+  sendList(nIntoSlot, s, "");
+  sendList(nSaveCard, s, "");
+}
+
+void note(const String &x) {
+  cardNote = x.length() > 50 ? x.substring(0, 47) + "..." : x;
+  cardNoteAt = millis();
+  sendBar();
+}
+
+void cardPicked(int id, int i) {
+  if (id == nCard) {
+    if (cardHasUp() && i-- == 0) {
+      cardDir = cardDir.substring(0, cardDir.lastIndexOf('/'));
+      if (!cardList(cardDir)) note("The card is busy");
+      return;
+    }
+    if (i < 0 || i >= (int)cardItems.size()) return;
+    const CardEntry &e = cardItems[i];
+    if (e.folder) {
+      cardDir += "/" + e.name;
+      if (!cardList(cardDir)) note("The card is busy");
+      return;
+    }
+    cardFile = cardDir + "/" + e.name;
+    sendSlotLists();
+    say("{\"t\":\"v\",\"id\":" + String(nIntoSlot) + ",\"n\":" + quoted(e.name + " into slot") + "}");
+    say("{\"t\":\"go\",\"id\":" + String(nIntoSlot) + "}");
+  } else if (id == nIntoSlot) {
+    if (i < 0 || !cardFile.length()) return;
+    if (cardLoad(cardFile, i)) note("Loading " + cardFile.substring(cardFile.lastIndexOf('/') + 1));
+    else note("The card is busy");
+  } else if (id == nSaveCard) {
+    if (i < 0 || i >= Engine::SAMPLE_SLOTS) return;
+    if (!sampleName(i).length()) note("Slot " + String(i + 1) + " is empty");
+    else if (cardSave(i)) note("Saving slot " + String(i + 1));
+    else note("The card is busy");
+    sendSlotLists();   // not a setting: the menu shows no slot beside Save to card
+  }
+}
+
 // The home page and the other things that are not parameters.
 void sendStatus() {
   const String tempo = text(P_tempo, engine.getParam(0, P_tempo));
@@ -296,7 +385,7 @@ void sendStatus() {
     b.add(nPlays, songMode, songMode ? "The song" : "The pattern");
     b.add(nPattern, pattern, String(pattern + 1));
   }
-  say("{\"t\":\"bar\",\"x\":" + quoted("Ch " + String(cur + 1) + "   " + tempo) + "}");
+  sendBar();
 }
 
 // The number pad's settings: the dial's place is a value counted from the lowest one.
@@ -332,6 +421,10 @@ void sendTree() {
   paramNode(transport, P_sigUnit, 0);
   const int presets = menuNode(menu, "Presets");
   for (int g = 0; g < PRESET_GROUP_COUNT; g++) nPresets[g] = otherNode(presets, 'l', PRESET_GROUPS[g]);
+  const int samples = menuNode(menu, "Samples");
+  nCard = node(samples, ",\"k\":\"l\",\"n\":\"Card\",\"stay\":1");
+  nIntoSlot = otherNode(nCard, 'l', "Into slot");
+  nSaveCard = otherNode(samples, 'l', "Save to card");
   nPatches = otherNode(menu, 'l', "Load patch");
   nSongs = otherNode(menu, 'l', "Load song");
   groupMenus(menuNode(menu, "Sound"), CUR, [](const ParamInfo &p) { return p.scope == PS_PATCH; });
@@ -363,6 +456,9 @@ void sendTree() {
     sendList(nPresets[g], names, "");
   }
   sendLists();
+  sendSlotLists();
+  cardShown = "";
+  sendCardList("Reading the card...");
   sendStatus();
   say("{\"t\":\"ready\",\"home\":" + String(home) + ",\"menu\":" + String(menu) + "}");
 }
@@ -404,6 +500,7 @@ void loadPreset(const PresetInfo &preset) {
 void fromTerminal(Line &from, const char *json) {
   if (jsonIs(json, "t", "hello")) {
     out = &from;
+    cardStop();
     webTerminalOpen(true);
     sendTree();
     return;
@@ -418,6 +515,7 @@ void fromTerminal(Line &from, const char *json) {
     for (int i = 1; i < nodes(); i++) if (refs[i].param != NO_PARAM && shown(i)) b.param(i);
     b.flush();
     if (id == nK0Menu || id == nK0Chords) sendK0();
+    if (id == nCard) cardList(cardDir);   // fresh, unless a load is running
   } else if (jsonIs(json, "t", "v")) {
     const int v = jsonInt(json, "v", 0);
     if (id > 0 && id < nodes() && refs[id].param != NO_PARAM) {
@@ -461,6 +559,7 @@ void fromTerminal(Line &from, const char *json) {
     else if (id == nK0Panic) toSynth({MSG_K0, K0_PANIC, 0});
   } else if (jsonIs(json, "t", "p")) {
     const int i = jsonInt(json, "i", -1);
+    if (id == nCard || id == nIntoSlot || id == nSaveCard) return cardPicked(id, i);
     for (int g = 0; g < PRESET_GROUP_COUNT; g++) {
       if (id != nPresets[g]) continue;
       for (int k = 0, at = 0; k < PRESET_COUNT; k++)
@@ -477,6 +576,7 @@ void fromTerminal(Line &from, const char *json) {
 void pollLine(Line &w) {
   int len;
   for (int i = 0; i < 8 && w.poll(len); i++) {
+    if (w.buf[0] == CH_FILES && &w == out) cardFromTerminal(w.buf + 3, len);
     if (w.buf[0] != CH_UI) continue;
     w.buf[3 + len] = 0;   // over the CRC: the payload as a string
     fromTerminal(w, (const char *)w.buf + 3);
@@ -516,6 +616,9 @@ void terminalFromSynth(const uint8_t *m, size_t len) {
     case MSG_K0:
       sendK0();
       break;
+    case MSG_SAMPLE_LIST:
+      sendSlotLists();
+      break;
     case MSG_PATCH_LIST:
       sendLists();
       break;
@@ -538,7 +641,7 @@ void terminalFromSynth(const uint8_t *m, size_t len) {
 }
 
 void terminalStart() {
-  Serial1.setRxBufferSize(2048);
+  Serial1.setRxBufferSize(8192);   // a part of a file from the SD card is 3.8 KB
   Serial1.begin(WIRE_BAUD, SERIAL_8N1, PIN_TERM_RX, PIN_TERM_TX);
   gpio_pullup_en((gpio_num_t)PIN_TERM_RX);   // quiet with no cable in
   cable.s = &Serial1;
@@ -552,7 +655,7 @@ void terminalLoop() {
     if (dev.s) {   // the development link went away
       devClient.stop();
       dev = Line();
-      if (out == &dev) { out = nullptr; webTerminalOpen(false); }
+      if (out == &dev) { out = nullptr; cardStop(); webTerminalOpen(false); }
     }
     WiFiClient c = devServer.accept();
     if (c) {
@@ -563,7 +666,29 @@ void terminalLoop() {
   }
   pollLine(cable);
   pollLine(dev);
+  cardLoop();
+  if (cardNote.length() && !cardBusy() && millis() - cardNoteAt > 6000) {
+    cardNote = "";
+    if (out) sendBar();
+  }
 }
+
+// ---------- the SD card (card.h) ----------
+
+void terminalCardSend(const uint8_t *msg, size_t len) { if (out) out->send(CH_FILES, msg, len); }
+
+void terminalCardListed(const String &dir, const std::vector<CardEntry> &entries, const char *why) {
+  if (dir != cardDir) return;   // the user has gone elsewhere since
+  cardItems = entries;
+  if (why && dir != CARD_ROOT) {   // the folder has gone, or the card: from the top again
+    cardDir = CARD_ROOT;
+    cardItems.clear();
+    if (!strcmp(why, "Not on the card")) { cardList(cardDir); return; }
+  }
+  sendCardList(why && !strcmp(why, "Not on the card") ? "No /samples folder on the card" : why);
+}
+
+void terminalCardNote(const String &text) { note(text); }
 
 String terminalStateText() {
   const String counts = " (" + String(cable.frames + dev.frames) + " messages, " + String(cable.bad + dev.bad) + " damaged)";

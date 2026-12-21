@@ -174,22 +174,29 @@ static bool save(int slot, const String &name, const int16_t *data, uint32_t len
   return writeParts(path(slot), h, (const uint8_t *)data, 2 * (size_t)len);
 }
 
-// The uploaded WAV file, turned into 16-bit mono in place (or `out` is a new buffer for 8-bit mono,
-// which would grow). Afterwards `out` belongs to the caller. Returns the reason on a problem.
-static const char *decodeUpload(WavInfo &w, int16_t *&out) {
+// A WAV file in PSRAM, turned into 16-bit mono in place (or `out` is a new buffer for 8-bit mono,
+// which would grow). Afterwards `out` belongs to the caller; `file` is nullptr if `out` is made
+// from it, and is still the caller's otherwise. Returns the reason on a problem.
+static const char *decodeWav(uint8_t *&file, size_t len, WavInfo &w, int16_t *&out) {
   const char *why = "";
-  if (upTooBig) return "The file is too big: there is not enough memory for it";
-  if (!up || !wavParse(up, min(upLen, (size_t)65536), upLen, w, &why)) return why;
-  if (w.channels * (w.bits / 8) >= 2) out = (int16_t *)up;
+  if (!file || !wavParse(file, min(len, (size_t)65536), len, w, &why)) return why;
+  if (w.channels * (w.bits / 8) >= 2) out = (int16_t *)file;
   else if (!(out = (int16_t *)heap_caps_malloc(2 * (size_t)w.frames, MALLOC_CAP_SPIRAM))) return "Not enough memory for this sound";
-  wavDecode(up + w.dataAt, w.frames, w, out);
-  if (out == (int16_t *)up) {
-    int16_t *small = (int16_t *)heap_caps_realloc(up, 2 * (size_t)w.frames, MALLOC_CAP_SPIRAM);
+  wavDecode(file + w.dataAt, w.frames, w, out);
+  if (out == (int16_t *)file) {
+    int16_t *small = (int16_t *)heap_caps_realloc(file, 2 * (size_t)w.frames, MALLOC_CAP_SPIRAM);
     if (small) out = small;
-    up = nullptr;                                // now the caller's: not freed with the upload
-    upLen = upCap = 0;
+    file = nullptr;
   }
   return nullptr;
+}
+
+// The uploaded file, decoded as decodeWav does.
+static const char *decodeUpload(WavInfo &w, int16_t *&out) {
+  if (upTooBig) return "The file is too big: there is not enough memory for it";
+  const char *why = decodeWav(up, upLen, w, out);
+  if (!up) upLen = upCap = 0;                    // now the caller's: not freed with the upload
+  return why;
 }
 
 static void onTable() {
@@ -217,6 +224,23 @@ static void onTable() {
   answer(true, "");
 }
 
+// A decoded sound (`out`, taken whatever happens) into a slot and flash. Returns the reason on a problem.
+static const char *putSample(int slot, const String &name, const WavInfo &w, int16_t *out) {
+  if ((size_t)w.frames * 2 > flashRoom()) {
+    heap_caps_free(out);
+    return "There is not enough room left in flash for this sound";
+  }
+  if (!save(slot, name, out, w.frames, w.rate)) {
+    heap_caps_free(out);
+    return "Could not write the sound to flash";
+  }
+  names[slot] = name;
+  engine.setSample(slot, out, w.frames, (float)w.rate);
+  Serial.printf("Sample %d \"%s\": %u samples at %u Hz (%u channels, %u bits%s)\n", slot + 1, name.c_str(), (unsigned)w.frames,
+                (unsigned)w.rate, w.channels, w.bits, w.isFloat ? ", float" : "");
+  return nullptr;
+}
+
 static void onUpload() {
   const int slot = slotArg();
   const String name = http->arg("name");
@@ -225,19 +249,23 @@ static void onUpload() {
   WavInfo w;
   int16_t *out = nullptr;
   if (const char *why = decodeUpload(w, out)) return answer(false, why);
-  if ((size_t)w.frames * 2 > flashRoom()) {
-    heap_caps_free(out);
-    return answer(false, "There is not enough room left in flash for this sound");
-  }
-  if (!save(slot, name, out, w.frames, w.rate)) {
-    heap_caps_free(out);
-    return answer(false, "Could not write the sound to flash");
-  }
-  names[slot] = name;
-  engine.setSample(slot, out, w.frames, (float)w.rate);
-  Serial.printf("Sample %d \"%s\": %u samples at %u Hz (%u channels, %u bits%s)\n", slot + 1, name.c_str(), (unsigned)w.frames,
-                (unsigned)w.rate, w.channels, w.bits, w.isFloat ? ", float" : "");
+  if (const char *why = putSample(slot, name, w, out)) return answer(false, why);
   answer(true, "");
+}
+
+size_t samplesFileRoom() { return psramRoom(); }
+String sampleName(int slot) { return slot >= 0 && slot < SLOTS && engine.sample(slot) ? names[slot] : String(); }
+
+const char *samplesPutWav(int slot, const String &name, uint8_t *wav, size_t len) {
+  const char *why = nullptr;
+  WavInfo w;
+  int16_t *out = nullptr;
+  if (slot < 0 || slot >= SLOTS) why = "Sample slots are 1 to 16";
+  else if (!storeNameOk(name)) why = "Sample names are 1 to 24 letters, digits, spaces, - or _";
+  else if (!(why = decodeWav(wav, len, w, out))) why = putSample(slot, name, w, out);
+  if (wav) heap_caps_free(wav);
+  if (!why) webSendSampleList();
+  return why;
 }
 
 void samplesStart(WebServer &server) {

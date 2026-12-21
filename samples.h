@@ -6,6 +6,7 @@
 //   POST /sample.clear?slot=N     empties the slot
 //   GET  /sample.wav?slot=N       the slot's sound, as a 16-bit mono WAV file
 //   GET  /sample.peaks?slot=N     512 pairs of int8 (lowest, highest): the sound's outline, for the page
+// A slot can also be loaded from, and saved to, the e-ink terminal's SD card (card.h).
 // Every page gets MSG_SAMPLE_LIST when a slot changes.
 //
 // Also the imported wavetables (the Wavetable mode's User 1 to User 4), kept as /tables/<1-4>.wtb:
@@ -23,3 +24,10 @@ void samplesLoad();                              // after storeStart: every save
 void samplesStart(WebServer &http);
 size_t samplesList(uint8_t *msg, size_t cap);    // MSG_SAMPLE_LIST (see protocol.h); returns its length
 size_t tablesList(uint8_t *msg, size_t cap);     // MSG_TABLE_LIST
+
+// For the e-ink terminal's SD card (card.h):
+size_t samplesFileRoom();                        // the biggest WAV file there is memory for now
+String sampleName(int slot);                     // "" for an empty slot (0-15)
+// A WAV file in PSRAM (heap_caps_malloc) into a slot (0-15) and flash, as an upload; every page is
+// told. Takes the buffer whatever happens. Returns nullptr, or the reason it was not taken.
+const char *samplesPutWav(int slot, const String &name, uint8_t *wav, size_t len);

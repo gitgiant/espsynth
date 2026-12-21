@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "eink" / "tools"))
-from eink_host import CH_UI, Host, frame, split_frames   # noqa: E402
+from eink_host import CH_FILES, CH_UI, Host, frame, split_frames   # noqa: E402
 
 PORT = 82
 
@@ -28,7 +28,11 @@ async def run(synth, port):
         if writer and m.get("t") != "drawn":
             writer.write(frame(CH_UI, json.dumps(m, separators=(",", ":")).encode()))
 
-    host = Host(port, from_terminal)
+    def frame_from_terminal(channel, payload):
+        if writer and channel == CH_FILES:   # the SD card's replies (card.cpp)
+            writer.write(frame(channel, payload))
+
+    host = Host(port, from_terminal, frame_from_terminal)
     terminal = asyncio.create_task(host.run())
     while not terminal.done():
         try:
