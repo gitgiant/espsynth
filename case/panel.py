@@ -1177,7 +1177,7 @@ def draw_tests(items):
 # screwed together side by side (EP["join"]): M3 from inside each box through its left wall into a
 # heat-set insert in the right wall of the box on its left (riser into riser, case_EP into the
 # Sidekick's riser), the heads reached from under the risers and through case_EP's back.
-RISER = dict(h=32.0, deck=2.4, ledge=14.0, rows=(8.0, 24.0))   # rows: from the riser's top
+RISER = dict(h=32.0, deck=2.4, ledge=14.0)   # no Technic holes in the risers since they are screwed (2026-12-21)
 # The Sidekick is half the EP-133's width (teenage engineering's EP-136 page: 240 x 88 x 16, 11 grid
 # units; its press release said 84), so it has its own riser, 88 wide. Its side holes are taken to be
 # at the EP-133's places (to check: it clicks onto the EP-133 with LEGO).
@@ -1207,8 +1207,7 @@ def ep_riser(w=None, cheek=False):
             ring = outline - rect(w - 2 * i, h - 2 * i, w / 2, h / 2, 4.0)
             body += ring.extrude(step + 0.01).translate([0, 0, z])
             z += step
-    bosses, cuts = technic(w, h, r["rows"])
-    body += bosses
+    cuts = []                                        # no Technic holes: the risers are screwed together (2026-12-21)
     # the side joints, 16 above the desk as on case_EP: inserts in the right wall, clear holes in the left
     jz = H - (EP["depth"] - EP["join"]["z"])
     body += Manifold.batch_boolean(join_holes(w, h, "boss", jz), OpType.Add)
@@ -1219,7 +1218,7 @@ def ep_riser(w=None, cheek=False):
         body += cs.extrude(H + up).translate([0, 0, -up])
         bore, cb, cbd, _, _ = EP["technic"]
         for yd in EP["holes"]:
-            for z in (-up / 2,) + tuple(r["rows"]):   # the EP-133's row, and the wall's rows through the cheek
+            for z in (-up / 2,):                     # the EP-133's row
                 cuts += [Manifold.cylinder(ct + 0.2, bore / 2, bore / 2, 48).rotate([0, 90, 0]).translate([-ct - 0.1, h - yd, z]),
                          Manifold.cylinder(cbd + 0.1, cb / 2, cb / 2, 48).rotate([0, 90, 0]).translate([-ct - 0.1, h - yd, z])]
     for c in cuts:
@@ -1327,10 +1326,7 @@ def draw_rig(case_body, back, risers, path):
     ax.add_patch(Rectangle((-CHEEK["t"], 0), CHEEK["t"], H, fc=riser_c, ec="k", lw=0.6))   # the cheek
     ax.add_patch(Rectangle((X[2], 0), w, H, fc="#4d4f53", ec="k", lw=0.6))
     ax.text(X[2] + w / 2, H / 2, f"espsynth, case_EP {H:g}", ha="center", va="center", fontsize=10, color="white")
-    for x in (-CHEEK["t"], X[1], X[2], total):
-        for z in (H - 8, H - 24, 8):
-            if x >= X[2] and z == H - 24:
-                continue                             # case_EP has no row there
+    for x, z in ((-CHEEK["t"], H - 8), (X[1], H - 8), (X[2], H - 8), (total, H - 8), (total, 8)):
             ax.add_patch(Circle((x, z), EP["technic"][1] / 2, fc="#ffd23f", ec="k", lw=0.5, zorder=5))
     jz = EP["depth"] - EP["join"]["z"]
     for x in (X[1], X[2]):                           # the screw joints
@@ -1345,8 +1341,8 @@ def draw_rig(case_body, back, risers, path):
     ax.text(total + 8, 8, "back row", va="center", fontsize=9)
     fig.text(0.03, 0.07, "EP-133   |   Sidekick   |   espsynth (case_EP)", fontsize=16, weight="bold")
     fig.text(0.03, 0.015, f"EP-133 and Sidekick: {ep_t:g} thick on {rh:g} risers (blue), faces level with case_EP's {H:g}. "
-             f"Rig {total + CHEEK['t']:g} x {h:g} x {H:g} (with the EP-133 riser's cheek). Holes on the 8 mm grid: face row 8 back, risers' rows 24 and 40.\n"
-             f"Boxes screwed side to side (M3 into heat-set inserts, 16 above the desk); case_EP's back panel screws on.", fontsize=11)
+             f"Rig {total + CHEEK['t']:g} x {h:g} x {H:g} (with the EP-133 riser's cheek). \n"
+             f"LEGO pins only at the faces (yellow). Boxes screwed side to side (M3 into heat-set inserts, 16 above the desk); case_EP's back panel screws on.", fontsize=11)
     fig.savefig(path)
     plt.close(fig)
 
