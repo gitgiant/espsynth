@@ -19,6 +19,9 @@ _Last trimmed 2026-12-21. Full history: git log of this file (before commit "Han
 
 ## Where things stand (newest first)
 
+**2.42" OLED (2026-12-21, giantbook).** SSD1309 on I2C beside the matrix: SDA 8, SCL 6, VCC 3V3 (not 5V before its pull-ups are measured). Own task, found when plugged in; test card, then tempo, waveform, spectrum, channel levels; follows the matrix's Source and Idle after. 600 kHz (falls to 400), 60 fps cap. `/oled?demo=1` smoothness demo, `/oled?khz=400`, `/oled?fps=30`. Flashed, seen by the user.
+**Open:** tearing on moving edges (panel refresh raised to its fastest: ask if better); load with notes playing not measured; the DAC's 3V3 was unplugged to power it: needs a 3V3 splice, then check the sound. Number displays read 0 of 5 found that day: ask if unplugged on purpose. Code `src/display/ssd1309.*`, `OledOutput` in `display.cpp`.
+
 **Control mode (2026-12-21).** The numpad drives the synth and the e-ink panel with no laptop: Fn + knob press toggles Play / Control. Pads 1-9 = the channel's Favourites, knob turns; Tab = panel menu; M1/M2 channel, M3/M4 mute/solo; Del/Bksp presets (Esc undoes); Num play, `/` record, `*` song, -/+ tempo, `.` default; lights show state. Synth (`control.*`, `favs.*`, protocol 16), numpad 0.9, panel all flashed and pushed. **Not tried on hardware:** at the last check the synth did not see the numpad at all (`MSG_K0` present 0): replug it into the board's USB port, switch on cable. Checks: `tools/favs_check.py HOST`, `page_check.py HOST --only numpad`, `keychron/test.sh`. PLAN.md "Control mode".
 
 **SD card samples on the panel (2026-12-21).** Menu, Samples, Card / Save to card; big folders list in parts. The card holds the user's 6,319 WAVs under `/samples`. Flashed and pushed. **Ask:** load and play one with the real dial; quicker way down long folders (by letter)?; should the slot list start on the channel's own slot? PLAN.md "SD card as sample storage".
@@ -60,7 +63,7 @@ _Last trimmed 2026-12-21. Full history: git log of this file (before commit "Han
 
 ## Reference
 - **Board:** ESP32-S3, 16 MB flash, 8 MB PSRAM, MAC 68:9d:d2:c3:1c:4c. USB-OTG pad bridged: the native port is a USB MIDI host (the numpad plugs in there); never power COM and plug the native port into a computer at once. COM port: flashing, logs, power.
-- **Pins:** all in `pins.h` (the page's Pins tab draws them). DAC PCM5102A on 3V3: BCK 15, LCK 16, DIN 17, XSMT 12 (soft mute). Matrix MAX7219 on 3V3: DIN 13, CS 14, CLK 21. Knobs: wipers 2, 3, 5, 10, 7. TM1637: CLK 42, DIO 11, 18, 47, 1, 4. Amp (not wired): 41, 40, 39. Panel link: TX 38, RX 9.
+- **Pins:** all in `pins.h` (the page's Pins tab draws them). DAC PCM5102A on 3V3: BCK 15, LCK 16, DIN 17, XSMT 12 (soft mute). Matrix MAX7219 on 3V3: DIN 13, CS 14, CLK 21. OLED on 3V3: SDA 8, SCL 6. Knobs: wipers 2, 3, 5, 10, 7. TM1637: CLK 42, DIO 11, 18, 47, 1, 4. Amp (not wired): 41, 40, 39. Panel link: TX 38, RX 9.
 - **Code:** `src/engine/` (synth, no Arduino), `param_list.h` (every parameter; add a control with one line), `web.*`, `store.*`, `protocol.h` (bump `PROTOCOL` in `web/app.js` with it), `terminal.*` (panel host), `k0.*` (numpad), `control.*`, `favs.*`, `web/` (page, joined in the order in `tools/build.py`). Checks: `tools/engine_check.py`, `tools/device_test.py HOST`, `tools/page_check.py HOST [--only x]`.
 
 ## Good to know

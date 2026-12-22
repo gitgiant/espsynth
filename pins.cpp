@@ -29,6 +29,7 @@ static const Use USES[] = {
   {PIN_DAC_XSMT, "DAC", "XSMT", "Soft mute: keep this wire"},
   {PIN_AMP_BCLK, "Amp", "BCLK", ""}, {PIN_AMP_LRC, "Amp", "LRC", ""}, {PIN_AMP_DIN, "Amp", "DIN", ""},
   {PIN_MATRIX_DIN, "LED matrix", "DIN", ""}, {PIN_MATRIX_CS, "LED matrix", "CS", ""}, {PIN_MATRIX_CLK, "LED matrix", "CLK", ""},
+  {PIN_OLED_SDA, "OLED", "SDA", ""}, {PIN_OLED_SCL, "OLED", "SCL", ""},
   {PIN_TERM_TX, "E-ink terminal", "TX", "To the terminal's RX"}, {PIN_TERM_RX, "E-ink terminal", "RX", "To the terminal's TX"},
 };
 
@@ -39,6 +40,7 @@ static const Power POWER[] = {
   {"DAC", "FLT, DEMP, FMT", "-", "Pads H1L, H2L, H4L soldered to L"},
   {"Amp", "VIN", "3V3", ""}, {"Amp", "GND", "GND", ""},
   {"LED matrix", "VCC", "3V3", "Not 5V: at 5 V only the first block reads the clock"}, {"LED matrix", "GND", "GND", ""},
+  {"OLED", "VCC", "3V3", ""}, {"OLED", "GND", "GND", ""},
   {"Knob 1", "red, yellow", "3V3, GND", "Shared wires"}, {"Knob 2", "red, yellow", "3V3, GND", "Shared wires"},
   {"Knob 3", "red, yellow", "3V3, GND", "Shared wires"}, {"Knob 4", "red, yellow", "3V3, GND", "Shared wires"},
   {"Knob 5", "red, yellow", "3V3, GND", "Shared wires"},
@@ -55,6 +57,7 @@ static void add(String &s, const char *key, const char *v) {
 static String partState(const String &part) {
   if (part == "Amp") return "Not wired";
   if (part == "LED matrix") return displayStateText();
+  if (part == "OLED") return displayOledStateText();
   if (part == "E-ink terminal") return terminalStateText();
   if (part == "Number displays") return displaySegStateText();
   if (part.startsWith("Knob ")) return knobPresent(part.substring(5).toInt() - 1) ? "Found" : "Not found";

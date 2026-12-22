@@ -3,6 +3,7 @@
 #include "pins.h"
 #include "knobs.h"
 #include "src/display/max7219.h"
+#include "src/display/ssd1309.h"
 #include "src/display/tm1637.h"
 #include "src/display/segtext.h"
 #include "midimap.h"
@@ -17,6 +18,24 @@
 static const int TICK_HZ = 500;
 
 static float param(int id) { return engine.getParam(0, id); }
+
+// Each channel's peak since the same reader last asked. Reading the engine's peaks clears them, so
+// what one display takes is kept for the other (they run in two tasks).
+enum { READER_MATRIX, READER_OLED, READERS };
+static void takePeaks(int reader, uint8_t *out) {
+  static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
+  static uint8_t kept[READERS][8];
+  uint8_t now[8];
+  engine.channelPeaks(now);
+  portENTER_CRITICAL(&lock);
+  for (int ch = 0; ch < 8; ch++) {
+    for (int r = 0; r < READERS; r++) if (kept[r][ch] < now[ch]) kept[r][ch] = now[ch];
+    out[ch] = kept[reader][ch];
+    kept[reader][ch] = 0;
+  }
+  portEXIT_CRITICAL(&lock);
+}
+static volatile bool oledOn = false;   // the OLED is there: it may be following a channel
 
 // One physical display. tick() is called TICK_HZ times a second; it reads its settings itself
 // and draws when a frame is due.
@@ -68,7 +87,7 @@ public:
     const float dt = last ? (nowUs - last) / 1e6f : 0;
     last = nowUs;
     const int mode = shuffled((int)param(P_dspMatrix) % MODES, nowUs);
-    if (mode == 0 && !text.active()) { if (lit) { chip.power(false); lit = false; } audioTapChannel(-1); notesSeen = engine.noteCount(); shownMode = 0; account(nowUs); return; }
+    if (mode == 0 && !text.active()) { if (lit) { chip.power(false); lit = false; } if (!oledOn) audioTapChannel(-1); notesSeen = engine.noteCount(); shownMode = 0; account(nowUs); return; }
     if (!lit) { chip.power(true); lit = true; }
 
     // What it shows: the mix, or one channel.
@@ -77,7 +96,7 @@ public:
     audioTapRead(source, samples, Analyzer::FFT_N);
     analyzer->update(*d, samples, AUDIO_SAMPLE_RATE);
     readNotes(source);
-    engine.channelPeaks(d->chLevel);
+    takePeaks(READER_MATRIX, d->chLevel);
     Engine::SeqClock clock;
     engine.seqClock(clock);
     d->playing = clock.on;
@@ -417,11 +436,204 @@ private:
   float busyPct = 0;
 };
 
+// The 2.42" OLED (128 x 64, SSD1309). Looked for every 2 seconds, so it can be plugged in at any
+// time. A test card for 3 seconds, then the tempo, the waveform, the spectrum and a level a channel.
+// Its Source and Idle after are the matrix's settings. It has a task of its own: a picture takes
+// some 16 ms on its bus, and the matrix's fake grey needs a tick every 2 ms.
+class OledOutput {
+public:
+  void start() {
+    analyzer = new (heap_caps_malloc(sizeof(Analyzer), MALLOC_CAP_SPIRAM)) Analyzer();
+    d = (VizData *)heap_caps_calloc(1, sizeof(VizData), MALLOC_CAP_SPIRAM);
+    samples = (int16_t *)heap_caps_calloc(Analyzer::FFT_N, 2, MALLOC_CAP_SPIRAM);
+    xTaskCreatePinnedToCore([](void *me) { ((OledOutput *)me)->run(); }, "oled", 4096, this, 2, nullptr, 1);   // above the matrix and the web server: it mostly waits for its bus; below MIDI and audio
+  }
+
+  String state() {
+    if (!oledOn) return "Not found";
+    return "Found at address 0x" + String(oled.address(), HEX) + ", " + (lit ? String(fps, 0) + " fps" : String("idle, off")) + ", " +
+           String(oled.errors()) + " errors, " + String(oled.khz()) + " kHz, " + String(busyPct, 1) + "% of a core";
+  }
+  void demo() { demoAsked = true; }
+  void setKhz(int n) { khzAsked = constrain(n, 100, 800); }
+  void setFps(int n) { fpsMost = constrain(n, 10, 60); }
+  void scroll(const char *t) { strlcpy(address, t, sizeof address); addressUntil = esp_timer_get_time() + 15000000; }
+
+private:
+  void run() {
+    for (;;) {
+      if (!oled.begin(PIN_OLED_SDA, PIN_OLED_SCL)) { vTaskDelay(pdMS_TO_TICKS(2000)); continue; }
+      oledOn = lit = true;
+      testUntil = esp_timer_get_time() + 3000000;
+      lastSound = 0;
+      int64_t next = esp_timer_get_time();
+      for (int bad = 0; bad < 10;) {   // ten failed pictures in a row: unplugged, look again
+        const int64_t from = esp_timer_get_time();
+        frame(from);
+        const uint32_t before = oled.errors();
+        while (oled.step()) {}
+        bool ok = oled.errors() == before;
+        if (ok && from - checked >= 1000000) { checked = from; ok = oled.power(lit); }   // a still or dark picture sends nothing
+        bad = ok ? 0 : bad + 1;
+        frames++;
+        next += 1000000 / fpsMost;
+        const int64_t left = next - esp_timer_get_time();
+        if (left < 0) next = esp_timer_get_time();   // fell behind: from now
+        vTaskDelay(pdMS_TO_TICKS(left > 1000 ? (left + 500) / 1000 : 1));
+      }
+      oledOn = false;
+      oled.end();
+    }
+  }
+
+  void frame(int64_t nowUs) {
+    if (nowUs - countFrom >= 1000000) {
+      TaskStatus_t me;
+      vTaskGetInfo(nullptr, &me, pdFALSE, eRunning);
+      const uint32_t ran = me.ulRunTimeCounter;   // this task's own time, in us
+      busyPct = (ran - ranBefore) * 100.0f / (nowUs - countFrom);
+      ranBefore = ran;
+      fps = frames * 1000000.0f / (nowUs - countFrom);
+      frames = 0;
+      countFrom = nowUs;
+    }
+    const float dt = last ? fminf((nowUs - last) / 1e6f, 0.2f) : 0;
+    last = nowUs;
+    if (khzAsked) { oled.speed(khzAsked); khzAsked = 0; }
+    if (nowUs < testUntil) { testCard(); return; }
+    if (demoAsked) { demoAsked = false; demoFrom = nowUs; demoFrame = 0; lastSound = nowUs; if (!lit) lit = oled.power(true); }
+    if (demoFrom && nowUs - demoFrom < 30000000) { drawDemo((nowUs - demoFrom) / 1e6f); lastSound = nowUs; return; }
+    demoFrom = 0;
+    const int source = (int)param(P_dspMatrixSource) - 1;
+    if (source >= 0) audioTapChannel(source);
+    audioTapRead(source, samples, Analyzer::FFT_N);
+    analyzer->update(*d, samples, AUDIO_SAMPLE_RATE);
+    takePeaks(READER_OLED, d->chLevel);
+    Engine::SeqClock clock;
+    engine.seqClock(clock);
+    d->playing = clock.on;
+    // Off after the idle time: OLED pixels wear where they stay lit.
+    if (d->sound || d->playing || !lastSound) lastSound = nowUs;
+    static const int IDLE_S[] = {0, 30, 60, 300};
+    const int idleS = IDLE_S[(int)param(P_dspMatrixIdle) & 3];
+    const bool want = !idleS || nowUs - lastSound < idleS * 1000000LL;
+    if (want != lit) { oled.power(want); lit = want; }
+    if (!lit) return;
+    draw(source, dt);
+  }
+
+  // A border on the outermost pixels (all four sides must show), text in two sizes, a checkerboard
+  // (every other pixel) and a solid block.
+  void testCard() {
+    oled.clear();
+    oled.frame(0, 0, 128, 64);
+    oled.text(10, 6, "espsynth", 2);
+    oled.text(10, 26, "OLED 128 x 64");
+    for (int y = 40; y < 58; y++) for (int x = 10; x < 60; x++) if ((x + y) & 1) oled.set(x, y);
+    oled.box(68, 40, 50, 18);
+  }
+
+  // First 15 seconds: the same block crossing at the full rate (top) and at half of it (bottom).
+  // Then 15 of a turning cube and the rate it really runs at.
+  void drawDemo(float t) {
+    char s[24];
+    oled.clear();
+    if (t < 15) {
+      if (!(demoFrame++ & 1)) demoHeld = t;
+      for (int lane = 0; lane < 2; lane++) {
+        const int y = lane * 32;
+        snprintf(s, sizeof s, "%d fps", lane ? fpsMost / 2 : (int)fpsMost);
+        oled.text(0, y, s);
+        const float at = fmodf((lane ? demoHeld : t) * 120, 228);   // 120 pixels a second, there and back
+        oled.box((int)lroundf(at < 114 ? at : 228 - at), y + 11, 14, 14);
+        oled.box(0, y + 28, 128, 1);
+      }
+      return;
+    }
+    snprintf(s, sizeof s, "%.0f", fps);
+    oled.text(0, 0, s, 2);
+    oled.text(0, 18, "fps");
+    const float a = t * 1.3f, b = t * 0.9f;
+    int px[8], py[8];
+    for (int i = 0; i < 8; i++) {
+      const float x = i & 1 ? 1 : -1, y = i & 2 ? 1 : -1, z = i & 4 ? 1 : -1;
+      const float x1 = x * cosf(a) + z * sinf(a), z1 = z * cosf(a) - x * sinf(a);
+      const float y2 = y * cosf(b) - z1 * sinf(b), z2 = z1 * cosf(b) + y * sinf(b);
+      const float k = 66 / (z2 + 4);
+      px[i] = (int)lroundf(76 + x1 * k);
+      py[i] = (int)lroundf(32 + y2 * k);
+    }
+    for (int i = 0; i < 8; i++)
+      for (int bit = 1; bit < 8; bit <<= 1) if (!(i & bit)) line(px[i], py[i], px[i | bit], py[i | bit]);
+  }
+  void line(int x0, int y0, int x1, int y1) {
+    const int n = max(max(abs(x1 - x0), abs(y1 - y0)), 1);
+    for (int i = 0; i <= n; i++) oled.set(x0 + (int)lroundf((x1 - x0) * i / (float)n), y0 + (int)lroundf((y1 - y0) * i / (float)n));
+  }
+
+  void draw(int source, float dt) {
+    oled.clear();
+    // Top line: the address for a while after it is known, else tempo and what is shown.
+    char t[24];
+    if (esp_timer_get_time() < addressUntil) snprintf(t, sizeof t, "%.21s", address);
+    else {
+      char what[8] = "Mix";
+      if (source >= 0) snprintf(what, sizeof what, "Ch %d", source + 1);
+      snprintf(t, sizeof t, "%d BPM  %s  %s", (int)(param(P_tempo) + 0.5f), what, d->playing ? "Play" : "");
+    }
+    oled.text(0, 0, t);
+    // The waveform, rows 10 to 36, held still on a rising zero crossing; quiet sounds drawn larger.
+    int start = 0, peak = 1;
+    for (int i = 1; i + 128 < VizData::SCOPE; i++) if (d->scope[i - 1] < 0 && d->scope[i] >= 0) { start = i; break; }
+    for (int i = 0; i < VizData::SCOPE; i++) if (abs(d->scope[i]) > peak) peak = abs(d->scope[i]);
+    const float aim = fminf(16, 0.95f * 32768 / peak);
+    gain += (aim - gain) * (1 - expf(-dt / (aim < gain ? 0.03f : 0.6f)));
+    int prev = -1;
+    for (int x = 0; x < 128; x++) {
+      const int y = constrain((int)lroundf(23 - d->scope[start + x] / 32768.0f * gain * 13), 10, 36);
+      oled.vline(x, prev < 0 ? y : prev, y);
+      prev = y;
+    }
+    // The spectrum, rows 40 to 63, 32 bars; then a level a channel.
+    for (int b = 0; b < VizData::BANDS; b++) {
+      bar[b] = fmaxf(d->band[b], bar[b] - dt * 1.5f);
+      const int h = constrain((int)(bar[b] * 24), 1, 24);
+      oled.box(b * 3, 64 - h, 2, h);
+    }
+    for (int ch = 0; ch < 8; ch++) {
+      level[ch] = fmaxf(d->chLevel[ch] / 255.0f, level[ch] - dt * 1.5f);
+      const int h = constrain((int)(level[ch] * 24), 1, 24);
+      oled.box(98 + ch * 4, 64 - h, 2, h);
+    }
+  }
+
+  Ssd1309 oled;
+  Analyzer *analyzer = nullptr;
+  VizData *d = nullptr;
+  int16_t *samples = nullptr;
+  bool lit = true;
+  int64_t testUntil = 0, checked = 0, last = 0, lastSound = 0, addressUntil = 0, countFrom = 0;
+  float gain = 1, bar[VizData::BANDS] = {}, level[8] = {}, fps = 0;
+  int frames = 0;
+  char address[40] = "";
+  volatile bool demoAsked = false;
+  volatile int fpsMost = 60, khzAsked = 0;
+  int64_t demoFrom = 0;
+  int demoFrame = 0;
+  float demoHeld = 0, busyPct = 0;
+  uint32_t ranBefore = 0;
+};
+
 static MatrixOutput matrix;
+static OledOutput oled;
 static SegOutput segs;
 static Output *const OUTPUTS[] = {&matrix, &segs};
 
 String displayStateText() { return matrix.state(); }
+String displayOledStateText() { return oled.state(); }
+void displayOledDemo() { oled.demo(); }
+void displayOledKhz(int khz) { oled.setKhz(khz); }
+void displayOledFps(int fps) { oled.setFps(fps); }
 String displaySegStateText() { return segs.state(); }
 
 static void displayTask(void *) {
@@ -439,6 +651,7 @@ static void displayTask(void *) {
       snprintf(msg, sizeof msg, "%s  synth.local",
                WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "ESP32-Synth 192.168.4.1");
       for (Output *o : OUTPUTS) o->scroll(msg);
+      oled.scroll(msg);
     }
     const int64_t now = esp_timer_get_time();
     for (Output *o : OUTPUTS) o->tick(now);
@@ -448,6 +661,7 @@ static void displayTask(void *) {
 void displayStart() {
   for (Output *o : OUTPUTS) o->begin();
   audioTap(true);
+  oled.start();
   // Core 1 below the audio and MIDI tasks: it takes what they leave.
   xTaskCreatePinnedToCore(displayTask, "display", 6144, nullptr, 1, nullptr, 1);
 }

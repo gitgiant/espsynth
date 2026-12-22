@@ -1,4 +1,5 @@
 #include "pins.h"
+#include "display.h"
 #include "web.h"
 #include <Arduino.h>
 #include <WebServer.h>
@@ -783,6 +784,15 @@ void webStart() {
   http.on("/update", HTTP_POST, onUpdateDone, onUpdateChunk);
 #endif
   http.on("/pins", [] { http.sendHeader("Cache-Control", "no-cache"); http.send(200, "application/json", pinsJson()); });
+  // The OLED: /oled?demo=1 plays the smoothness demo, /oled?fps=30 and
+  // /oled?khz=400 set its frame rate and bus speed until a restart.
+  http.on("/oled", [] {
+    if (http.hasArg("demo")) displayOledDemo();
+    if (http.hasArg("khz")) displayOledKhz(http.arg("khz").toInt());
+    if (http.hasArg("fps")) displayOledFps(http.arg("fps").toInt());
+    http.sendHeader("Cache-Control", "no-cache");
+    http.send(200, "text/plain", "OLED: " + displayOledStateText() + "\n");
+  });
   webFilesStart(http);
   samplesStart(http);
   http.begin();

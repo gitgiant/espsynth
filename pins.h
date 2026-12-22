@@ -12,6 +12,8 @@ const int PIN_AMP_BCLK = 41, PIN_AMP_LRC = 40, PIN_AMP_DIN = 39;
 // The MAX7219 4-in-1 dot matrix (32 x 8). VCC to 3V3, not 5V: at 5 V the chips do not read the
 // ESP's 3.3 V clock cleanly (only the chip nearest DIN showed the right picture). GND to GND.
 const int PIN_MATRIX_DIN = 13, PIN_MATRIX_CS = 14, PIN_MATRIX_CLK = 21;
+// The 2.42" SSD1309 OLED (128 x 64, I2C, 4 pins). VCC to 3V3, GND to GND.
+const int PIN_OLED_SDA = 8, PIN_OLED_SCL = 6;
 
 // Knobs: red, blue (wiper), yellow. Red goes to 3V3 and yellow to GND on shared wires (-1 here);
 // a GPIO number there instead makes the firmware power that leg, for a plug sat straight on the
