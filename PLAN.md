@@ -545,6 +545,7 @@ Panel dashboard first, then the e-ink board hosts the web dashboard. Decided wit
 
 ## Speaker and amp in the case (2026-12-22)
 - **Kit:** NULLLAB "NS4168 I2S Audio Amplifier & 3W Speaker", two sets owned, one placed. Docs: github.com/nulllaborg/i2s_audio_amplifier_module.
-- **Places:** speaker on the face, middle 38, 48 from the bottom left, between the DAC and the ESP32; amp on the back panel at 82, 60, in the 19 mm behind the K0's bars. No overlap in the model with the K0's bars, DAC, USB socket or the wire room at the ESP32's pins. A second speaker does not fit there without giving up that wire room.
+- **Test enclosure first (the user, 2026-12-22):** `speaker_box()`, the same mounts in a closed box; `SPK_IN_CASE` stays False until it fits.
+- **Places in the case (off for now):** speaker on the face, middle 38, 48 from the bottom left, between the DAC and the ESP32; amp on the back panel at 82, 60, in the 19 mm behind the K0's bars. No overlap in the model with the K0's bars, DAC, USB socket or the wire room at the ESP32's pins. A second speaker does not fit there without giving up that wire room.
 - **Fixing:** M3 x 8 into heat-set inserts (`INSERT`), holes 7 deep, 1.0 of skin left. The speaker's posts stop 0.3 short of its ears, so the screws pull its front onto a raised seat. The amp's holes are 4.7: M3 needs washers.
 - **Electrical:** CTRL is a 2.2k / 1k divider from VCC: about 1.03 V at 3.3 V = left channel only, about 1.56 V at 5 V = right only. Logic high is 0.7 x VCC, so 3.3 V signals are out of spec at 5 V. Plan: 3.3 V from its own converter, mono mix in the firmware (not built).
