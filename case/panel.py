@@ -576,8 +576,12 @@ EP = dict(
     # The power socket (2026-12-21): the user's panel-mount USB-C extension ("USB C 3.2 Panel Mount",
     # 30 cm; listing: flange 25 x 8, 33 long, screws about 11 long, holes threaded in the flange). It
     # stands on end (only 24 mm between the left wall and the DAC), its flange inside against the
-    # bottom wall, the screws in from outside. From outside the wall is thinned to a skin round the
-    # socket so a plug's grip lets it go fully in. Screw holes slotted until the spacing is measured.
+    # bottom wall. From outside the wall is thinned to a skin round the socket so a plug's grip lets it
+    # go fully in. No screws from outside (first test print, 2026-12-21: their heads kept plugs from
+    # seating) and the flange's own threaded holes are not used: blocks round the flange place it, and
+    # a keeper behind it (usb_in_keeper()) presses on its two ends, held by two M3 x 10 from inside
+    # into heat-set inserts in the blocks. Flange thickness not measured: feet and block leave room
+    # for 2 to 4.5. The socket's body behind the flange is about 11 (12 allowed for) along z.
     # The back panel screws on (asked for on 2026-12-21): M3 heat-set inserts (INSERT) in posts in the
     # corners and halfway up each side wall, the posts only the back 12 deep (a 45-degree cone under
     # each, to print) so they miss everything on the face; countersunk M3 from outside.
@@ -587,7 +591,9 @@ EP = dict(
     # 16 above the desk (32 behind the face), between the Technic rows; y_down clear of their bosses.
     join=dict(y_down=(36.0, 136.0, 200.0), z=32.0, boss=8.0, deep=10.0),
     usb_in=dict(x=16.0, z=17.0, flange=(8.0, 25.0), hole=(4.4, 10.2, 1.8), grip=(8.6, 13.6, 2.5),
-                skin=1.0, screw=3.4, spacing=(15.0, 20.0)),
+                skin=1.0, screw=3.4, fit=0.4, block=4.5, right=26.9, top=32.0,
+                screws=((7.6, 20.0), (23.65, 19.0)),      # (x, z): clear of the Technic boss, an iron clear of the DAC holder
+                body=12.6, plate=3.5, feet=3.0, slit=5.2),
 )
 
 def layout_ep():
@@ -790,16 +796,46 @@ def wall_cut(w, h, cx, cz, r, y0, y1):
     return rect(w, h, cx, cz, r).extrude(y1 - y0).rotate([90, 0, 0]).translate([0, y1, 0])
 
 def usb_in_cuts():
-    """The power socket: its mouth, the pocket for a plug's grip (leaving a skin), two screw slots."""
+    """The power socket: its mouth, the pocket for a plug's grip (leaving a skin), the insert holes."""
     u = EP["usb_in"]
     x, z = u["x"], u["z"]
-    s0, s1 = u["spacing"]
     out = [wall_cut(*u["hole"][:2], x, z, u["hole"][2], -1.0, BOX_WALL + 1.0),
            wall_cut(*u["grip"][:2], x, z, u["grip"][2], -1.0, BOX_WALL - u["skin"])]
-    for side in (-1, 1):
-        out.append(wall_cut(u["screw"], (s1 - s0) / 2 + u["screw"], x, z + side * (s0 + s1) / 4,
-                            u["screw"] / 2 - 0.05, -1.0, BOX_WALL + 1.0))
+    top = BOX_WALL + u["block"]
+    for sx, sz in u["screws"]:
+        out.append(wall_cut(INSERT[0], INSERT[0], sx, sz, INSERT[0] / 2 - 0.01, top - INSERT[1] - 0.4, top + 1.0))
     return out
+
+def usb_in_blocks():
+    """Round the socket's flange, up from the face: they place it and hold the keeper's inserts."""
+    u = EP["usb_in"]
+    fw, fh = u["flange"][0] / 2 + u["fit"], u["flange"][1] / 2 + u["fit"]
+    y0, y1 = BOX_WALL - 0.01, BOX_WALL + u["block"]
+    body = box3(BOX_WALL - 0.01, u["right"], y0, y1, T - 0.01, u["top"])
+    return body - box3(u["x"] - fw, u["x"] + fw, y0 - 1, y1 + 1, u["z"] - fh, u["z"] + fh)
+
+def usb_in_keeper(flange_t=3.0):
+    """The plate behind the flange, in the case's coordinates (unmirrored) on a flange flange_t thick:
+    a foot on each end of the flange, a hole for the socket's body, a slit to slip it over the cable."""
+    u = EP["usb_in"]
+    x, z = u["x"], u["z"]
+    fw, fh = u["flange"][0] / 2, u["flange"][1] / 2
+    y0 = BOX_WALL + flange_t
+    y1, y2 = y0 + u["feet"], y0 + u["feet"] + u["plate"]
+    z0, z1, hb = z - fh, z + fh, u["body"] / 2
+    k = box3(8.6, u["right"], y1, y2, z0, z1) + box3(BOX_WALL + 0.4, 9.0, y1, y2, 13.0, z1)   # past the Technic boss
+    k += box3(x - fw, x + fw, y0, y1 + 0.01, z0, z1)
+    k -= box3(x - fw - u["fit"], x + fw + u["fit"], y0 - 1, y2 + 1, z - hb, z + hb)
+    k -= box3(0, x, y0 - 1, y2 + 1, z - hb, z - hb + u["slit"])
+    for sx, sz in u["screws"]:
+        k -= wall_cut(u["screw"], u["screw"], sx, sz, u["screw"] / 2 - 0.01, y0 - 1, y2 + 1)
+    return k
+
+def usb_in_keeper_print():
+    """The keeper as printed: mirrored as the case is, its plate on the bed, feet up."""
+    k = usb_in_keeper().mirror([1, 0, 0]).rotate([-90, 0, 0])
+    x0, y0, z0, x1, y1, z1 = k.bounding_box()
+    return k.translate([-(x0 + x1) / 2, -(y0 + y1) / 2, -z0])
 
 def technic(w, h, zs, skip=lambda side, zi, y: False):
     """LEGO Technic holes through both side walls of a w x h box (face on z = 0, z going back) at the
@@ -865,6 +901,7 @@ def ep_case():
     bosses, cuts = technic(w, h, zs, skip=lambda side, zi, y: side == 1 and zi == 0 and ey0 - boss < y < ey1 + boss)
     body += bosses                                   # skip: the right wall's front hole by the e-ink slot
     body += dac_holder()
+    body += usb_in_blocks()
     cuts += dac_cuts() + usb_in_cuts()
     posts, holes = back_posts(H)
     body += posts
@@ -1495,17 +1532,21 @@ def main():
     save(body, "case_EP")
     usb = usb_in_test(body)
     save(usb, "test_usb_in")
+    keeper = usb_in_keeper_print()
+    save(keeper, "usb_in_keeper")
     ek = eink_k0_test(body)
     save(ek, "test_eink_k0")
     k = EINK_K0_TEST
     save_3mf([("test_eink_k0", ek, 128.0 + EP["size"][0] / 2, 128.0 - (k["y0"] + k["y1"]) / 2)], "test_eink_k0")
-    save_3mf([("test_usb_in", usb, 128.0 + USB_IN_TEST["x"] / 2, 128.0 - USB_IN_TEST["y"] / 2)], "test_usb_in")
+    save_3mf([("test_usb_in", usb, 128.0 + USB_IN_TEST["x"] / 2, 128.0 - USB_IN_TEST["y"] / 2),
+              ("usb_in_keeper", keeper, 160.0, 128.0)], "test_usb_in")
     key = dac_key()
     save(key, "case_EP_dac_key")
     kx0, ky0_, _, kx1, ky1_, _ = key.bounding_box()
     # the case against the bed's right edge, the DAC key in the 78 mm left of it
     save_3mf([("case_EP", body, 254.0, 8.0),
-              ("case_EP_dac_key", key, 38.0 - (kx0 + kx1) / 2, 128.0 - (ky0_ + ky1_) / 2)], "case_EP")
+              ("case_EP_dac_key", key, 38.0 - (kx0 + kx1) / 2, 128.0 - (ky0_ + ky1_) / 2),
+              ("usb_in_keeper", keeper, 38.0, 60.0)], "case_EP")
     (OUT / "layout_EP.svg").write_text(draw_ep(lay, bad))
     print("Risers for the EP-133 and the Sidekick, and the rig:")
     riser = ep_riser(cheek=True)
