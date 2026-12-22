@@ -579,12 +579,13 @@ EP = dict(
     # bottom wall. From outside the wall is thinned to a skin round the socket so a plug's grip lets it
     # go fully in. No screws from outside (first test print, 2026-12-21: their heads kept plugs from
     # seating) and the flange's own threaded holes are not used: blocks round the flange place it, and
-    # a keeper behind it (usb_in_keeper()) presses on its two ends, held by two M3 x 10 from inside
-    # into heat-set inserts in the blocks. Flange thickness not measured: feet and block leave room
-    # for 2 to 4.5. Second test print (2026-12-21): the flange is 10 thick across, not the listing's 8,
+    # a keeper behind it (usb_in_keeper()) presses on its two ends, held by two M3 x 8 from inside
+    # into heat-set inserts in the blocks. Second test print (2026-12-21): the flange is 10 thick across, not the listing's 8,
     # and the body behind it about 12 x 10 (both as measured by the user), so the socket did not go in
     # and the keeper did not go over it. The inserts went above and below the flange (z): beside it
     # there is no room for a full wall round them. The socket sits half way up the 48 for that.
+    # Third print: it fits; the flange is about 5 thick (read off a photo of the gap, not measured), so it
+    # stands about 0.5 out of the 4.5 blocks and a flat keeper clamps it (it had 3 mm feet before).
     # The back panel screws on (asked for on 2026-12-21): M3 heat-set inserts (INSERT) in posts in the
     # corners and halfway up each side wall, the posts only the back 12 deep (a 45-degree cone under
     # each, to print) so they miss everything on the face; countersunk M3 from outside.
@@ -596,8 +597,8 @@ EP = dict(
     usb_in=dict(x=16.0, z=24.0, flange=(10.0, 25.0), hole=(4.4, 10.2, 1.8), grip=(8.6, 13.6, 2.5),
                 skin=1.0, screw=3.4, fit=0.4, block=4.5, right=26.5, top=44.6,
                 screws=((16.0, 7.1), (16.0, 40.9)),       # (x, z): 2 of wall to the flange's pocket, 1.7 or more elsewhere
-                body=(11.2, 13.2), keeper=(8.4, 26.2, 3.8, 44.4),    # keeper: x0, x1, z0, z1
-                plate=3.5, feet=3.0, slit=5.2),
+                body=(11.2, 13.2), keeper=(11.7, 26.2, 3.8, 44.4),    # keeper: x0, x1, z0, z1
+                plate=3.5),
 )
 
 def layout_ep():
@@ -820,27 +821,23 @@ def usb_in_blocks():
     body = box3(BOX_WALL - 0.01, u["right"], y0, y1, T - 0.01, u["top"])
     return body - box3(u["x"] - fw, u["x"] + fw, y0 - 1, y1 + 1, u["z"] - fh, u["z"] + fh)
 
-def usb_in_keeper(flange_t=3.0):
-    """The plate behind the flange, in the case's coordinates (unmirrored) on a flange flange_t thick:
-    a foot on each end of the flange, a hole for the socket's body, a slit to slip it over the cable."""
+def usb_in_keeper(flange_t=5.0):
+    """The flat plate behind the flange, in the case's coordinates (unmirrored) on a flange flange_t
+    thick: a U round the socket's body, open towards the left wall (so it goes on from the side and
+    clears the back panel's corner post), the same either face up."""
     u = EP["usb_in"]
     x, z = u["x"], u["z"]
-    fw, fh = u["flange"][0] / 2, u["flange"][1] / 2
     y0 = BOX_WALL + flange_t
-    y1, y2 = y0 + u["feet"], y0 + u["feet"] + u["plate"]
-    bw, hb = u["body"][0] / 2, u["body"][1] / 2
+    y1 = y0 + u["plate"]
     kx0, kx1, kz0, kz1 = u["keeper"]
-    k = box3(kx0, kx1, y1, y2, kz0, kz1)
-    k += box3(x - fw, x + fw, y0, y1 + 0.01, z - fh, z + fh)
-    k -= box3(x - bw, x + bw, y0 - 1, y2 + 1, z - hb, z + hb)
-    k -= box3(0, 11.7, y0 - 1, y2 + 1, 32.0, kz1 + 1)      # past the back panel's corner post
-    k -= box3(0, x, y0 - 1, y2 + 1, z - u["slit"] / 2, z + u["slit"] / 2)
+    k = box3(kx0, kx1, y0, y1, kz0, kz1)
+    k -= box3(0, x + u["body"][0] / 2, y0 - 1, y1 + 1, z - u["body"][1] / 2, z + u["body"][1] / 2)
     for sx, sz in u["screws"]:
-        k -= wall_cut(u["screw"], u["screw"], sx, sz, u["screw"] / 2 - 0.01, y0 - 1, y2 + 1)
+        k -= wall_cut(u["screw"], u["screw"], sx, sz, u["screw"] / 2 - 0.01, y0 - 1, y1 + 1)
     return k
 
 def usb_in_keeper_print():
-    """The keeper as printed: mirrored as the case is, its plate on the bed, feet up."""
+    """The keeper as printed: mirrored as the case is, flat on the bed."""
     k = usb_in_keeper().mirror([1, 0, 0]).rotate([-90, 0, 0])
     x0, y0, z0, x1, y1, z1 = k.bounding_box()
     return k.translate([-(x0 + x1) / 2, -(y0 + y1) / 2, -z0])
@@ -1543,6 +1540,7 @@ def main():
     save(usb, "test_usb_in")
     keeper = usb_in_keeper_print()
     save(keeper, "usb_in_keeper")
+    save_3mf([("usb_in_keeper", keeper, 128.0, 128.0)], "usb_in_keeper")
     ek = eink_k0_test(body)
     save(ek, "test_eink_k0")
     k = EINK_K0_TEST
