@@ -611,12 +611,10 @@ def layout_ep():
     # turned half round with its port out of the bottom wall; turned back so no cable leaves the box).
     # 8.9 clear from its top edge to the e-ink's bottom rail, for a 90-degree FPC USB-C head.
     k0 = (k0_right - k0w / 2, t + k0h / 2)
-    # the matrix at the top of the strip, its lip against the top wall (moved up on 2026-12-21 from the
-    # e-ink's top rail, for room to run wires from the e-ink's header)
-    mat = h - t - WALL - PARTS["matrix"]["win"][1] / 2
-    p = [("matrix", w / 2, mat)]
+    # no matrix (taken out on 2026-12-22: it left the e-ink header's plugs no room to bend). The strip above
+    # the e-ink holds the speaker, top right (SPK); its left is still to be decided.
     # no knobs (the last two were taken out on 2026-12-21: the ESP32 is where they were)
-    p += [("k0", *k0)]
+    p = [("k0", *k0)]
     return dict(key="EP", title="EP-133 size", size=(w, h), parts=p, spare=[])
 
 def eink_place():
@@ -868,16 +866,16 @@ def technic(w, h, zs, skip=lambda side, zi, y: False):
 
 # ---------------------------------------------------------------- the speaker and its amp
 # One set of the "2-Pack NS4168 I2S Audio Amplifier & 3W Speaker Kit" (NULLLAB), 2026-12-22. The speaker
-# goes on the face left of the K0, between the DAC and the ESP32; the amp on the back panel behind the K0
-# (about 19 clear there), its speaker plug down, its I2S plug up. Both on M3 screws into heat-set
+# goes on the face at the top right, above the e-ink (asked for on 2026-12-22, like the EP-133; before, left
+# of the K0); the amp on the back panel behind the e-ink, below it, its speaker plug down, its I2S plug up. Both on M3 screws into heat-set
 # inserts (INSERT) in round posts.
 # Speaker: the seller gives no sizes. These are ESTIMATES scaled from the product photo (the amp's
 # holes, 16 apart, give the scale; good to about 1.5): measure before printing. ear_z (its front to the
 # front of its ears), ear_t and deep are guesses, not visible in the photo.
 # Amp: 38.4 x 22.4, holes 4.7, 16 apart and 15.2 from the I2S end (the maker's drawing); its holes are wide
 # for M3, so each screw needs a washer.
-SPK_IN_CASE = False    # True puts both into case_EP; first the test enclosure has to fit (the user, 2026-12-22)
-SPK = dict(at=(38.0, 48.0),           # the middle, from the front, in case x, y; the wire leaves upwards
+SPK_IN_CASE = True     # both are in case_EP. Do not print the case until the test enclosure fits (SPK is estimates)
+SPK = dict(at=(144.0, 212.0),          # the middle, from the front, in case x, y; the wire leaves upwards
            body=(29.0, 32.2), deep=15.0, ears=44.0, ear_pitch=37.4, ear_z=3.0, ear_t=2.5,
            cone=27.5,                 # the seat's opening: clear of the moving cone and its rim
            fit=0.8, seat_min=1.5,     # clearance round the body; the least room in front of the cone
@@ -885,7 +883,7 @@ SPK = dict(at=(38.0, 48.0),           # the middle, from the front, in case x, y
                                       # speaker's front onto its seat
            rib=1.6, rib_h=5.0, wire=12.0,     # ribs above and below the body; the gap in the upper one
            grille=(2.2, 3.2, 24.0))   # holes, their pitch, the round they fill
-AMP = dict(at=(82.0, 60.0), pcb=(22.4, 38.4, 1.6), holes=(16.0, 15.2), post=8.0, stand=5.0, tall=10.0,
+AMP = dict(at=(144.0, 160.0), pcb=(22.4, 38.4, 1.6), holes=(16.0, 15.2), post=8.0, stand=5.0, tall=10.0,
            rest=(7.2, 4.0, 5.0))      # a bare rest under the speaker end: x from the middle, y from the end, d
 INSERT_DEEP = INSERT[1] + 1.0         # M3 x 8 in both
 
