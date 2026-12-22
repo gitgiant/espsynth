@@ -960,37 +960,43 @@ def amp_solid(at=None, inside=None):
 # on the same mounts as the case will get. The back screws on with four countersunk M3 x 8 or 10 into
 # heat-set inserts in corner posts. The amp's five wires leave through a slot in the top wall.
 SPK_BOX = dict(size=(82.4, 74.4), walls=26.0, spk=(27.0, 37.2), amp=(65.0, 37.2), slot=(14.0, 13.0))
+# The amp alone (asked for on 2026-12-22; its sizes are the maker's, so it need not wait for the
+# speaker's): the same back mount, and a second slot in the bottom wall for the speaker's wire.
+AMP_BOX = dict(size=(40.0, 74.4), walls=22.0, spk=None, amp=(20.0, 37.2), slot=(14.0, 13.0))
 
-def spk_box_posts():
-    (w, h), q = SPK_BOX["size"], BOX_WALL + EP["back_posts"]["d"] / 2 - 1.0
+def spk_box_posts(b):
+    (w, h), q = b["size"], BOX_WALL + EP["back_posts"]["d"] / 2 - 1.0
     return [(x, y) for x in (q, w - q) for y in (q, h - q)]
 
-def spk_box_front():
+def spk_box_front(b=SPK_BOX):
     """Unmirrored, as seen from the front."""
-    b = SPK_BOX
     (w, h), H, t = b["size"], b["walls"], BOX_WALL
     outline = rect(w, h, w / 2, h / 2, CORNER)
     body = outline.extrude(T) + (outline - rect(w - 2 * t, h - 2 * t, w / 2, h / 2, 1.0)).extrude(H)
-    mount, cuts = spk_mount(b["spk"])
-    body += mount
-    for x, y in spk_box_posts():
+    cuts = []
+    if b["spk"]:
+        mount, cuts = spk_mount(b["spk"])
+        body += mount
+    for x, y in spk_box_posts(b):
         body += circle(EP["back_posts"]["d"], x, y).extrude(H) ^ outline.extrude(H)
         cuts.append(circle(INSERT[0], x, y).extrude(INSERT_DEEP + 1.1).translate([0, 0, H - INSERT_DEEP - 1.0]))
     sw, sd = b["slot"]
     cuts.append(box3(b["amp"][0] - sw / 2, b["amp"][0] + sw / 2, h - t - 0.1, h + 1, H - sd, H + 1))
+    if not b["spk"]:
+        cuts.append(box3(b["amp"][0] - sw / 2, b["amp"][0] + sw / 2, -1, t + 0.1, H - sd, H + 1))
     for c in cuts:
         body -= c
     return body
 
-def spk_box_back():
+def spk_box_back(b=SPK_BOX):
     """In the back panel's frame (x from the left seen from behind, z from its outer face)."""
-    b, bp = SPK_BOX, EP["back_posts"]
+    bp = EP["back_posts"]
     w, h = b["size"]
     body = rect(w, h, w / 2, h / 2, CORNER).extrude(EP["back"])
     mount, cuts = amp_mount(b["amp"], w)
     body += mount
     hd = bp["head"] / 2
-    for x, y in spk_box_posts():
+    for x, y in spk_box_posts(b):
         cuts.append(circle(bp["screw"], w - x, y).extrude(EP["back"] + 2).translate([0, 0, -1]))
         cuts.append(Manifold.cylinder(hd + 0.01, hd + 0.01, 0.0, 32).translate([w - x, y, -0.01]))
     for c in cuts:
@@ -1004,6 +1010,12 @@ def speaker_box():
     save(back_, "test_speaker_box_back")
     save_3mf([("test_speaker_box_front", front, 75.0 + w / 2, 128.0 - h / 2),
               ("test_speaker_box_back", back_, 180.0 + w / 2, 128.0 - h / 2)], "test_speaker_box")
+    w, h = AMP_BOX["size"]
+    front, back_ = spk_box_front(AMP_BOX).mirror([1, 0, 0]), spk_box_back(AMP_BOX).mirror([1, 0, 0])
+    save(front, "test_amp_box_front")
+    save(back_, "test_amp_box_back")
+    save_3mf([("test_amp_box_front", front, 100.0 + w / 2, 128.0 - h / 2),
+              ("test_amp_box_back", back_, 156.0 + w / 2, 128.0 - h / 2)], "test_amp_box")
 
 def ep_case():
     lay = layout_ep()
