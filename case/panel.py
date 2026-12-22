@@ -1346,6 +1346,121 @@ def draw_rig(case_body, back, risers, path):
     fig.savefig(path)
     plt.close(fig)
 
+# ---------------------------------------------------------------- display enclosures (test prints)
+# The OLED and the strip each in a closed box: a bezel whose window shows the picture only, a pocket
+# round the board, and a back that clicks in and presses the board forward with four springy tongues
+# (so the board's thickness need not be exact). No screws or glue. For the case: the shell's pocket
+# (display_shell) goes on the back of the face as it is, and the same back closes it.
+# Everything from the board's centre, seen from the front (x right, y up); z from the front face.
+# OLED: the 4-pin "2.42OLED-IIC VER:1.1" board: 70.1 x 48.1, from a CAD model's to-scale views, checked
+# against product photos (NOT measured: 7-pin boards are 72 x 43.5 and will not fit). Its glass is 62.3 x
+# 39 and a 1 mm hump at the bottom; the picture sits 3.05 above the board's centre.
+# Strip: the seller's drawing. Board 73.15 x 21.08, header at the left; glass module 62.5 x 17.9, 3.54
+# from the header's end; picture 55.3 x 14.8, 5.15 from it. 3.56 thick in all.
+DISPLAYS = {
+    "oled": dict(pcb=(70.2, 48.1), win=(0.0, 3.05),
+                 recess=[(-31.85, 31.95, -20.7, 21.4),                     # glass
+                         (-35.4, -30.0, -7.0, 7.0), (-7.0, 7.0, 19.0, 24.35)],   # solder tails of either header
+                 pcb_back=(5.6, 6.5),                                      # how far back the board's back can sit
+                 nubs=[(sx * 31.0, sy * 15.0) for sx in (-1, 1) for sy in (-1, 1)],
+                 tongue_w=6.0, tongue_l=18.0, clicks=[(-22.0, 14.0), (22.0, 14.0)],
+                 ports=[("left", 13.0), ("top", 13.0)]),
+    "strip": dict(pcb=(73.15, 21.08), win=(-3.78, 0.0),
+                  recess=[(-33.7, 32.4, -9.6, 9.6), (-36.875, -33.0, -10.7, 10.7)],
+                  pcb_back=(5.0, 5.7),
+                  nubs=[(-22.0, 7.3), (-22.0, -7.3), (16.4, 7.3), (16.4, -7.3)],
+                  tongue_w=4.0, tongue_l=16.0, clicks=[(-28.4, 5.0), (28.5, 12.0)], ports=[("left", 21.0)]),
+}
+DISP = dict(fit=0.3,          # clearance round the board, each side
+            bezel=1.6,        # what is left of the 3 mm face in front of the glass
+            bevel=0.8,        # the window's edge, 45 degrees
+            wall=3.0, step=1.0,        # wall; how much of it the back's seat takes
+            seat=10.0, lid=2.0, lid_gap=0.15,      # the back's inside, its thickness, clearance each side
+            click=0.5,        # height of the ridges on the back's long edges (DISPLAYS clicks: x, length)
+            tongue=1.4, slit=0.8, nub=3.0, press=0.3,
+            port=5.0)         # how far in from the wall the back is open over a header
+
+def ridge(x, y, z, r, l, side):
+    """A 45-degree ridge along x on a wall at y, pointing to side (+1 up, -1 down)."""
+    tri = CrossSection([[[-r - 0.2, 0.0], [r + 0.2, 0.0], [0.0, r + 0.2]]])   # its foot 0.2 inside the wall
+    b = tri.extrude(l).rotate([0, 90, 0]).translate([-l / 2, 0, 0])   # x along, y the height, z the width
+    if side < 0:
+        b = b.mirror([0, 1, 0])
+    return b.translate([x, y - side * 0.2, z])
+
+def box_ports(kind, inner, z0, z1, wall):
+    """The openings over the headers, from the wall's outside (wall > 0) to DISP["port"] inside."""
+    w, h = inner
+    out = Manifold()
+    for side, l in DISPLAYS[kind]["ports"]:
+        if side == "left":
+            out += box3(-w / 2 - wall, -w / 2 + DISP["port"], -l / 2, l / 2, z0, z1)
+        else:
+            out += box3(-l / 2, l / 2, h / 2 - DISP["port"], h / 2 + wall, z0, z1)
+    return out
+
+def display_shell(kind):
+    """The front: bezel and walls. Unmirrored (as solid(mirror=False))."""
+    d, g = DISPLAYS[kind], DISP
+    iw, ih = (v + 2 * g["fit"] for v in d["pcb"])
+    end = g["seat"] + g["lid"]
+    body = rect(iw + 2 * g["wall"], ih + 2 * g["wall"], 0, 0, 3.0).extrude(end)
+    body -= rect(iw, ih).extrude(end).translate([0, 0, T])
+    sw, sh = iw + 2 * g["step"], ih + 2 * g["step"]
+    body -= rect(sw, sh, 0, 0, 1.0).extrude(end).translate([0, 0, g["seat"]])
+    for x0, x1, y0, y1 in d["recess"]:
+        body -= box3(x0, x1, y0, y1, g["bezel"], T + 0.1)
+    ww, wh = PARTS[kind]["win"]
+    cx, cy = d["win"]
+    body -= rect(ww, wh, cx, cy).extrude(T + 1).translate([0, 0, -0.5])
+    b = g["bevel"]
+    body -= Manifold.hull_points([(cx + sx * (ww / 2 + e), cy + sy * (wh / 2 + e), z)
+                                  for sx in (-1, 1) for sy in (-1, 1) for e, z in ((b + 0.1, -0.1), (0.0, b))])
+    # the header's pins may point out sideways: the wall is open there from the board's front back
+    body -= box_ports(kind, (iw, ih), T, end + 1, g["wall"] + 1)
+    for x, l in d["clicks"]:
+        for sy in (-1, 1):
+            body -= ridge(x, sy * sh / 2, g["seat"] + g["lid"] / 2, g["click"] + 0.1, l + 1.0, sy)
+    return body
+
+def display_back(kind):
+    """The back, in the shell's coordinates."""
+    d, g = DISPLAYS[kind], DISP
+    iw, ih = (v + 2 * g["fit"] for v in d["pcb"])
+    sw, sh = (v + 2 * g["step"] - 2 * g["lid_gap"] for v in (iw, ih))
+    z0, z1 = g["seat"], g["seat"] + g["lid"]
+    body = rect(sw, sh, 0, 0, 1.0).extrude(g["lid"]).translate([0, 0, z0])
+    body -= box_ports(kind, (iw, ih), z0 - 1, z1 + 1, g["wall"])
+    for x, l in d["clicks"]:
+        for sy in (-1, 1):
+            body += ridge(x, sy * sh / 2, (z0 + z1) / 2, g["click"], l, sy)
+    tw, s, r = d["tongue_w"], g["slit"], g["nub"] / 2
+    for x, y in d["nubs"]:
+        out = 1 if x > d["win"][0] else -1              # the free end points away from the middle
+        a, b = sorted((x - out * d["tongue_l"], x + out * (r + 0.6)))
+        fa, fb = (a, b + s) if out > 0 else (a - s, b)
+        body -= box3(fa, fb, y - tw / 2 - s, y + tw / 2 + s, z0 - 1, z1 + 1)
+        body += box3(a - (0.5 if out > 0 else 0), b + (0.5 if out < 0 else 0), y - tw / 2, y + tw / 2,
+                     z1 - g["tongue"], z1)
+        tip = d["pcb_back"][0] - g["press"]
+        body += circle(g["nub"], x, y).extrude(z1 - g["tongue"] - tip + 0.1).translate([0, 0, tip])
+    return body
+
+def display_back_print(kind):
+    """Outside down on the bed."""
+    b = display_back(kind)
+    return b.rotate([180, 0, 0]).translate([0, 0, DISP["seat"] + DISP["lid"]]).mirror([1, 0, 0])
+
+def display_boxes():
+    placed = []
+    for kind, y in (("oled", 160.0), ("strip", 95.0)):
+        front = display_shell(kind).mirror([1, 0, 0])
+        back = display_back_print(kind)
+        save(front, f"test_{kind}_box_front")
+        save(back, f"test_{kind}_box_back")
+        placed += [(f"test_{kind}_box_front", front, 80.0, y), (f"test_{kind}_box_back", back, 176.0, y)]
+    save_3mf(placed, "test_displays")
+
 def main():
     OUT.mkdir(exist_ok=True)
     print("Test fits:")
@@ -1369,6 +1484,8 @@ def main():
     body = eink_clip()
     save(body, "test_eink_clip")
     save_3mf([("test_eink_clip", body, 128.0, 128.0)], "test_eink_clip")
+    print("Display enclosures:")
+    display_boxes()
     print("Panels (not for printing until the test fits are in):")
     for make in LAYOUTS:
         lay = make()
