@@ -19,6 +19,9 @@ _Updated 2026-12-22 02:15, giantbook. Last trimmed 2026-12-21. Full history: git
 
 ## Where things stand (newest first)
 
+**Teensy 4.1 test enclosure (2026-12-22, giantbook): ready to print, not printed.** `case/teensy.py` writes `case/out/teensy41.3mf`: base, snap-on lid (button tongue, LED window, card notch), tray over the pins. Pins down and free under the base for jumpers. Slices in Bambu Studio's CLI: 40 min, 15 g, no supports generated.
+**Ask after the print:** does the board drop in, does the lid snap (`SNAP`, `FIT`), does the button click, does the USB plug seat. Pin tails (1.5), card socket and LED place are nominal.
+
 **2.42" OLED (2026-12-21, giantbook).** SSD1309 on I2C beside the matrix: SDA 8, SCL 6, VCC 3V3 (not 5V before its pull-ups are measured). Own task, found when plugged in; test card, then tempo, waveform, spectrum, channel levels; follows the matrix's Source and Idle after. 600 kHz (falls to 400), 60 fps cap. `/oled?demo=1` smoothness demo, `/oled?khz=400`, `/oled?fps=30`. Flashed, seen by the user.
 **Open:** tearing on moving edges (panel refresh raised to its fastest: ask if better); load with notes playing not measured; the DAC's 3V3 was unplugged to power it: needs a 3V3 splice, then check the sound. Number displays read 0 of 5 found that day: ask if unplugged on purpose. Code `src/display/ssd1309.*`, `OledOutput` in `display.cpp`.
 
