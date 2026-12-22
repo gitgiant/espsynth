@@ -7,12 +7,17 @@ Three parts: a base (the headers' plastic strips sit in two slots, flush with th
 pins stay free for jumpers or a breadboard), a snap-on lid (reset button, LEDs, card), and a tray
 that covers the pins when nothing is plugged on them.
 
+Into a case: four ears on the base take M3 heat-set inserts, at MOUNT (57 x 29 apart). Their holes go
+right through, so the screws can come from either side: from the lid's side (behind a panel, the lid in
+a cutout of it) or from below (on posts, taller than the pins and their plugs). Press the insert in
+from the face away from the screw's head, so that the screw cannot pull it out.
+
 mm. x from the board's USB edge, y from the edge with pins 0-12, z = 0 on the board's top face.
 Board sizes: pjrc.com/teensy/dimensions_teensy41.png. NOMINAL (not in it): pin tails 1.5 above the
 board, pins 6 below the plastic, the card socket's width and the LEDs' place (from PJRC's pictures).
 """
 from manifold3d import Manifold, CrossSection
-from panel import rect, save, save_3mf
+from panel import INSERT, circle, rect, save, save_3mf
 
 L, W, PCB = 60.96, 17.78, 1.57       # the width is +-0.6
 MID = W / 2
@@ -27,6 +32,17 @@ BUTTON, BUTTON_TOP = (42.93, MID), 2.5
 PIN = 6.0                            # pins below the plastic
 BOT = -PCB - FLOOR                   # the base's underside
 X0, X1, Y0, Y1 = -GX - WALL, L + GX + WALL, -GY - WALL, W + GY + WALL
+
+MOUNT = [(x, MID + s * 14.5) for x in (2.0, 59.0) for s in (-1, 1)]   # the inserts' middles
+EAR = INSERT[0] + 4.4                # across an ear: 2.2 of wall round the insert
+
+def ears(z0, z1, grow=0.0):
+    """The ears' outline, joined to the base's side walls."""
+    out = CrossSection()
+    for x, y in MOUNT:
+        wall = Y0 + 1 if y < MID else Y1 - 1
+        out += circle(EAR + 2 * grow, x, y) + rect(EAR + 2 * grow, abs(wall - y), x, (wall + y) / 2)
+    return out.extrude(z1 - z0).translate([0, 0, z0])
 
 def box(x0, x1, y0, y1, z0, z1):
     return Manifold.cube([x1 - x0, y1 - y0, z1 - z0]).translate([x0, y0, z0])
@@ -45,7 +61,7 @@ def ridge(x0, x1, y, side, size, z=SNAP_Z):
     return tri.extrude(x1 - x0).rotate([90, 0, 90]).translate([x0, y, z])
 
 def base():
-    b = shell(BOT, UP) - box(-GX, L + GX, -GY, W + GY, -PCB, UP + 1)
+    b = shell(BOT, UP) + ears(BOT, UP) - box(-GX, L + GX, -GY, W + GY, -PCB, UP + 1)
     for y0, y1 in ((-GY, STRIP + 0.3), (W - STRIP - 0.3, W + GY)):
         b -= box(-GX, L + GX, y0, y1, BOT - 1, 0)
     b -= box(3, 47, MID - 4, MID + 4, -PCB - 0.8, 0)          # solder under the board
@@ -55,6 +71,8 @@ def base():
     b -= card ^ box(0, 99, -99, 99, -PCB, 99)
     b -= box(X0 - 1, 0, MID - 4.5, MID + 4.5, -0.3, UP + 1)   # USB, open upwards: the board drops in
     b -= box(L, X1 + 1, MID - 6.75, MID + 6.75, -0.2, UP + 1)
+    for x, y in MOUNT:
+        b -= circle(INSERT[0], x, y).extrude(UP - BOT + 2).translate([0, 0, BOT - 1])
     for x0, x1 in SNAP_X:
         b -= ridge(x0 - 0.4, x1 + 0.4, -GY, -1, SNAP + 0.05)
         b -= ridge(x0 - 0.4, x1 + 0.4, W + GY, 1, SNAP + 0.05)
@@ -88,6 +106,7 @@ def tray():
     top, low = BOT + 3.0, BOT - PIN - 1.5
     t = shell(low - 1.6, top, 0.3 + 1.6) - shell(BOT, top + 1, 0.3)
     t -= box(-GX, L + GX, -GY, W + GY, low, BOT + 1)
+    t -= ears(BOT, top + 1, 0.4)
     return t - box(X0 - 9, X0 + 0.5, MID - 6.75, MID + 6.75, -PCB - 1.1, 9)
 
 def board():
@@ -110,6 +129,7 @@ def main():
         for n in names[i + 1:]:
             v = (parts[m] ^ parts[n]).volume()
             assert v < 0.01, f"{m} and {n} overlap by {v:.2f} mm3"
+    assert UP - BOT > INSERT[1] + 1, "the ears are too short for the inserts"
     assert (a.translate([0, 0, 1.0]) ^ b).volume() > 0.5, "the lid does not snap"
     print("No overlaps; the lid's ridges hold.")
     flat = dict(base=b.translate([0, 0, -BOT]),
