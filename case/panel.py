@@ -581,7 +581,10 @@ EP = dict(
     # seating) and the flange's own threaded holes are not used: blocks round the flange place it, and
     # a keeper behind it (usb_in_keeper()) presses on its two ends, held by two M3 x 10 from inside
     # into heat-set inserts in the blocks. Flange thickness not measured: feet and block leave room
-    # for 2 to 4.5. The socket's body behind the flange is about 11 (12 allowed for) along z.
+    # for 2 to 4.5. Second test print (2026-12-21): the flange is 10 thick across, not the listing's 8,
+    # and the body behind it about 12 x 10 (both as measured by the user), so the socket did not go in
+    # and the keeper did not go over it. The inserts went above and below the flange (z): beside it
+    # there is no room for a full wall round them. The socket sits half way up the 48 for that.
     # The back panel screws on (asked for on 2026-12-21): M3 heat-set inserts (INSERT) in posts in the
     # corners and halfway up each side wall, the posts only the back 12 deep (a 45-degree cone under
     # each, to print) so they miss everything on the face; countersunk M3 from outside.
@@ -590,10 +593,11 @@ EP = dict(
     # clearance hole in the left wall into a heat-set insert in the right wall of the box on the left.
     # 16 above the desk (32 behind the face), between the Technic rows; y_down clear of their bosses.
     join=dict(y_down=(36.0, 136.0, 200.0), z=32.0, boss=8.0, deep=10.0),
-    usb_in=dict(x=16.0, z=17.0, flange=(8.0, 25.0), hole=(4.4, 10.2, 1.8), grip=(8.6, 13.6, 2.5),
-                skin=1.0, screw=3.4, fit=0.4, block=4.5, right=26.9, top=32.0,
-                screws=((7.6, 20.0), (23.65, 19.0)),      # (x, z): clear of the Technic boss, an iron clear of the DAC holder
-                body=12.6, plate=3.5, feet=3.0, slit=5.2),
+    usb_in=dict(x=16.0, z=24.0, flange=(10.0, 25.0), hole=(4.4, 10.2, 1.8), grip=(8.6, 13.6, 2.5),
+                skin=1.0, screw=3.4, fit=0.4, block=4.5, right=26.5, top=44.6,
+                screws=((16.0, 7.1), (16.0, 40.9)),       # (x, z): 2 of wall to the flange's pocket, 1.7 or more elsewhere
+                body=(11.2, 13.2), keeper=(8.4, 26.2, 3.8, 44.4),    # keeper: x0, x1, z0, z1
+                plate=3.5, feet=3.0, slit=5.2),
 )
 
 def layout_ep():
@@ -802,6 +806,8 @@ def usb_in_cuts():
     out = [wall_cut(*u["hole"][:2], x, z, u["hole"][2], -1.0, BOX_WALL + 1.0),
            wall_cut(*u["grip"][:2], x, z, u["grip"][2], -1.0, BOX_WALL - u["skin"])]
     top = BOX_WALL + u["block"]
+    fw, fh = u["flange"][0] / 2 + u["fit"], u["flange"][1] / 2 + u["fit"]
+    out.append(box3(x - fw, x + fw, BOX_WALL, 13.0, z - fh, z + fh))   # the corner post's edge out of the flange's way in
     for sx, sz in u["screws"]:
         out.append(wall_cut(INSERT[0], INSERT[0], sx, sz, INSERT[0] / 2 - 0.01, top - INSERT[1] - 0.4, top + 1.0))
     return out
@@ -822,11 +828,13 @@ def usb_in_keeper(flange_t=3.0):
     fw, fh = u["flange"][0] / 2, u["flange"][1] / 2
     y0 = BOX_WALL + flange_t
     y1, y2 = y0 + u["feet"], y0 + u["feet"] + u["plate"]
-    z0, z1, hb = z - fh, z + fh, u["body"] / 2
-    k = box3(8.6, u["right"], y1, y2, z0, z1) + box3(BOX_WALL + 0.4, 9.0, y1, y2, 13.0, z1)   # past the Technic boss
-    k += box3(x - fw, x + fw, y0, y1 + 0.01, z0, z1)
-    k -= box3(x - fw - u["fit"], x + fw + u["fit"], y0 - 1, y2 + 1, z - hb, z + hb)
-    k -= box3(0, x, y0 - 1, y2 + 1, z - hb, z - hb + u["slit"])
+    bw, hb = u["body"][0] / 2, u["body"][1] / 2
+    kx0, kx1, kz0, kz1 = u["keeper"]
+    k = box3(kx0, kx1, y1, y2, kz0, kz1)
+    k += box3(x - fw, x + fw, y0, y1 + 0.01, z - fh, z + fh)
+    k -= box3(x - bw, x + bw, y0 - 1, y2 + 1, z - hb, z + hb)
+    k -= box3(0, 11.7, y0 - 1, y2 + 1, 32.0, kz1 + 1)      # past the back panel's corner post
+    k -= box3(0, x, y0 - 1, y2 + 1, z - u["slit"] / 2, z + u["slit"] / 2)
     for sx, sz in u["screws"]:
         k -= wall_cut(u["screw"], u["screw"], sx, sz, u["screw"] / 2 - 0.01, y0 - 1, y2 + 1)
     return k
@@ -977,8 +985,9 @@ def back_panel():
 
 # A test print of the power socket's mount (asked for on 2026-12-21, before deciding how to hold it):
 # the bottom-left corner of case_EP, the bottom wall up to just past the flange, a strip of the face
-# and the left wall's end, cut short of the Technic bosses and the DAC holder.
-USB_IN_TEST = dict(x=26.0, y=11.0, z=32.0)
+# and the left wall's end, cut short of the Technic bosses and the DAC holder. Full depth, and wide
+# enough to take the blocks whole (at 26 x 32 it cut into the wall of an insert's hole).
+USB_IN_TEST = dict(x=26.8, y=11.0, z=45.0)
 
 def usb_in_test(body):
     """case_EP's print body (mirrored) cut down to the power socket's corner."""
