@@ -866,6 +866,104 @@ def technic(w, h, zs, skip=lambda side, zi, y: False):
                              cbore.rotate([0, -90, 0]).translate([w + 0.1, y, z])]
     return Manifold.batch_boolean(bosses, OpType.Add) if bosses else Manifold(), cuts
 
+# ---------------------------------------------------------------- the speaker and its amp
+# One set of the "2-Pack NS4168 I2S Audio Amplifier & 3W Speaker Kit" (NULLLAB), 2026-12-22. The speaker
+# goes on the face left of the K0, between the DAC and the ESP32; the amp on the back panel behind the K0
+# (about 19 clear there), its speaker plug down, its I2S plug up. Both on M3 screws into heat-set
+# inserts (INSERT) in round posts.
+# Speaker: the seller gives no sizes. These are ESTIMATES scaled from the product photo (the amp's
+# holes, 16 apart, give the scale; good to about 1.5): measure before printing. ear_z (its front to the
+# front of its ears), ear_t and deep are guesses, not visible in the photo.
+# Amp: 38.4 x 22.4, holes 4.7, 16 apart and 15.2 from the I2S end (the maker's drawing); its holes are wide
+# for M3, so each screw needs a washer.
+SPK = dict(at=(38.0, 48.0),           # the middle, from the front, in case x, y; the wire leaves upwards
+           body=(29.0, 32.2), deep=15.0, ears=44.0, ear_pitch=37.4, ear_z=3.0, ear_t=2.5,
+           cone=27.5,                 # the seat's opening: clear of the moving cone and its rim
+           fit=0.4, seat_min=1.5,     # clearance round the body; the least room in front of the cone
+           post=8.0, post_gap=0.3,    # the posts end this much short of the ears, so the screws pull the
+                                      # speaker's front onto its seat
+           rib=1.6, rib_h=5.0, wire=12.0,     # ribs above and below the body; the gap in the upper one
+           grille=(2.2, 3.2, 24.0))   # holes, their pitch, the round they fill
+AMP = dict(at=(82.0, 60.0), pcb=(22.4, 38.4, 1.6), holes=(16.0, 15.2), post=8.0, stand=5.0, tall=10.0,
+           rest=(7.2, 4.0, 5.0))      # a bare rest under the speaker end: x from the middle, y from the end, d
+INSERT_DEEP = INSERT[1] + 1.0         # M3 x 8 in both
+
+def spk_z():
+    """The speaker's front, and its posts' ends, from the face's front. The seat is raised until an
+    insert's hole under the ears leaves 1.0 of the face."""
+    s = SPK
+    front = T + max(s["seat_min"], 1.0 + INSERT_DEEP + s["post_gap"] - s["ear_z"] - T)
+    return front, front + s["ear_z"] - s["post_gap"]
+
+def spk_mount():
+    """Seat, ribs and posts on the face, and the cuts (unmirrored, case coordinates)."""
+    s = SPK
+    x, y = s["at"]
+    bw, bh = (v + 2 * s["fit"] for v in s["body"])
+    front, top = spk_z()
+    rb = s["rib"]
+    body = box3(x - bw / 2, x + bw / 2, y - bh / 2 - rb, y + bh / 2 + rb, T - 0.01, front)
+    for sy in (-1, 1):
+        e = y + sy * (bh + rb) / 2
+        body += box3(x - bw / 2, x + bw / 2, e - rb / 2, e + rb / 2, T - 0.01, front + s["rib_h"])
+    body -= box3(x - s["wire"] / 2, x + s["wire"] / 2, y + bh / 2, y + bh / 2 + rb + 1, front, front + s["rib_h"] + 1)
+    cuts = [circle(s["cone"], x, y).extrude(front).translate([0, 0, T])]
+    for sx in (-1, 1):
+        px = x + sx * s["ear_pitch"] / 2
+        post = circle(s["post"], px, y).extrude(top - T + 0.01).translate([0, 0, T - 0.01])
+        body += post - box3(x - bw / 2, x + bw / 2, y - bh, y + bh, front, top + 1)    # out of the body's way
+        cuts.append(circle(INSERT[0], px, y).extrude(INSERT_DEEP + 0.1).translate([0, 0, top - INSERT_DEEP]))
+    d, pitch, round_ = s["grille"]
+    n = int(round_ / pitch) + 1
+    for j in range(-n, n + 1):
+        for i in range(-n, n + 1):
+            gx, gy = (i + (j % 2) / 2) * pitch, j * pitch * math.sqrt(3) / 2
+            if math.hypot(gx, gy) + d / 2 <= round_ / 2:
+                cuts.append(Manifold.cylinder(T + 1, d / 2, d / 2, 24).translate([x + gx, y + gy, -0.5]))
+    return body, cuts
+
+def spk_solid():
+    """The speaker itself, for checking room (case coordinates)."""
+    s = SPK
+    x, y = s["at"]
+    (bw, bh), z = s["body"], spk_z()[0]
+    return (box3(x - bw / 2, x + bw / 2, y - bh / 2, y + bh / 2, z, z + s["deep"])
+            + box3(x - s["ears"] / 2, x + s["ears"] / 2, y - 4, y + 4, z + s["ear_z"], z + s["ear_z"] + s["ear_t"]))
+
+def amp_mount():
+    """The amp's two posts and its rest on the back panel, and the insert holes (the back panel's frame)."""
+    a, w = AMP, EP["size"][0]
+    x, y = w - a["at"][0], a["at"][1]
+    pitch, end = a["holes"]
+    z0, z1 = EP["back"], EP["back"] + a["stand"]
+    hy = y + a["pcb"][1] / 2 - end                    # the I2S end is up
+    # the parts face the front, I2S end up: the screw terminal (its pins come through) is then at low x
+    # here, and the rest goes on the other side, under the plug, where the back should be bare
+    rx, ry, rd = a["rest"]
+    body = circle(rd, x + rx, y - a["pcb"][1] / 2 + ry).extrude(z1 - z0 + 0.01).translate([0, 0, z0 - 0.01])
+    cuts = []
+    for sx in (-1, 1):
+        px = x + sx * pitch / 2
+        body += circle(a["post"], px, hy).extrude(z1 - z0 + 0.01).translate([0, 0, z0 - 0.01])
+        cuts.append(circle(INSERT[0], px, hy).extrude(INSERT_DEEP + 0.1).translate([0, 0, z1 - INSERT_DEEP]))
+    return body, cuts
+
+def amp_solid():
+    """The amp with its tallest part's height all over, for checking room (case coordinates)."""
+    a = AMP
+    (x, y), (w, l, t) = a["at"], a["pcb"]
+    z = EP["depth"] - EP["back"] - a["stand"]
+    return box3(x - w / 2, x + w / 2, y - l / 2 - 3, y + l / 2 + 3, z - t - a["tall"], z)
+
+def speaker_tests(body, bk):
+    """Test prints: the speaker's piece of case_EP's face, the amp's piece of its back panel."""
+    x, y = SPK["at"]
+    hw, hh = SPK["ears"] / 2 + 3, SPK["body"][1] / 2 + 3.5
+    face = body ^ box3(-x - hw, -x + hw, y - hh, y + hh, -1.0, 20.0)
+    ax, ay = EP["size"][0] - AMP["at"][0], AMP["at"][1]
+    hw, hh = AMP["pcb"][0] / 2 + 3, AMP["pcb"][1] / 2 + 3
+    return face, bk ^ box3(-ax - hw, -ax + hw, ay - hh, ay + hh, -1.0, 20.0)
+
 def ep_case():
     lay = layout_ep()
     w, h = lay["size"]
@@ -906,6 +1004,9 @@ def ep_case():
     bosses, cuts = technic(w, h, zs, skip=lambda side, zi, y: side == 1 and zi == 0 and ey0 - boss < y < ey1 + boss)
     body += bosses                                   # skip: the right wall's front hole by the e-ink slot
     body += dac_holder()
+    spk, spk_cut = spk_mount()
+    body += spk
+    cuts += spk_cut
     body += usb_in_blocks()
     cuts += dac_cuts() + usb_in_cuts()
     posts, holes = back_posts(H)
@@ -977,6 +1078,10 @@ def back_panel():
         body -= Manifold.cylinder(bt + 2, bp["screw"] / 2, bp["screw"] / 2, 32).translate([xb, y, -1])
         hd = bp["head"] / 2
         body -= Manifold.cylinder(hd + 0.01, hd + 0.01, 0.0, 32).translate([xb, y, -0.01])   # 90-degree countersink
+    amp, amp_cut = amp_mount()
+    body += amp
+    for c in amp_cut:
+        body -= c
     body += esp_holder("lid")
     return body.mirror([1, 0, 0])
 
@@ -1045,6 +1150,16 @@ def draw_ep(lay, bad):
     jx = ox - f["jx"]
     o.append(f'<circle cx="{jx:.2f}" cy="{h + 1.5}" r="{DAC["plug_d"] / 2}" fill="none" stroke="#7a4fb8" stroke-width="0.5"/>')
     o.append(t_(jx + 8, h + 5.5, "headphones", 3.0, "#7a4fb8", "start"))
+    (x, y), (bw, bh) = SPK["at"], SPK["body"]           # the speaker on the face, the amp on the back panel
+    dash = 'stroke="#2f8f5b" stroke-width="0.4" stroke-dasharray="1.5 1"'
+    o.append(r_(x - SPK["ears"] / 2, h - y - 4, SPK["ears"], 8, "none", 3, dash))
+    o.append(r_(x - bw / 2, h - y - bh / 2, bw, bh, "none", 1, dash))
+    o.append(f'<circle cx="{x}" cy="{h - y}" r="{SPK["grille"][2] / 2}" fill="#77776f" fill-opacity="0.5"/>')
+    o.append(t_(x, h - y + 1, "speaker", 3.2, "#fff"))
+    (x, y), (bw, bh, _) = AMP["at"], AMP["pcb"]
+    o.append(r_(x - bw / 2, h - y - bh / 2, bw, bh, "#eaf6ef", 1, 'fill-opacity="0.85" ' + dash))
+    o.append(t_(x, h - y, "amp", 3.0, "#2f8f5b"))
+    o.append(t_(x, h - y + 4, "on the back", 2.4, "#2f8f5b"))
     for gx in range(1, int(w // EP["grid"])):          # the 8 mm grid, faint
         o.append(f'<line x1="{gx * 8}" y1="0" x2="{gx * 8}" y2="{h}" stroke="#4466cc" stroke-opacity="0.12" stroke-width="0.25"/>')
     for gy in range(1, int(h // EP["grid"])):
@@ -1563,6 +1678,11 @@ def main():
     save_3mf([("riser_EP", rp, 128.0 - (x0 + x1) / 2, 128.0 - (y0 + y1) / 2)], "riser_EP")
     bk = back_panel()
     save(bk, "case_EP_back")
+    face, plate_ = speaker_tests(body, bk)
+    save(face, "test_speaker")
+    save(plate_, "test_amp")
+    (sx, sy), (ax, ay) = SPK["at"], (EP["size"][0] - AMP["at"][0], AMP["at"][1])
+    save_3mf([("test_speaker", face, 100.0 + sx, 128.0 - sy), ("test_amp", plate_, 155.0 + ax, 128.0 - ay)], "test_speaker_amp")
     save_3mf([("case_EP_back", bk, 128.0 + EP["size"][0] / 2, 128.0 - EP["size"][1] / 2)], "case_EP_back")
     rsk = ep_riser(SIDEKICK_W)
     rp = riser_print(rsk)

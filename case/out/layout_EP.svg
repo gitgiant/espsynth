@@ -331,6 +331,13 @@
 <text x="45.20" y="218.20" font-size="2.8" fill="#7a4fb8" text-anchor="middle" font-family="'IBM Plex Mono', monospace" >PCM5102 behind</text>
 <circle cx="34.30" cy="241.5" r="5.5" fill="none" stroke="#7a4fb8" stroke-width="0.5"/>
 <text x="42.30" y="245.50" font-size="3.0" fill="#7a4fb8" text-anchor="start" font-family="'IBM Plex Mono', monospace" >headphones</text>
+<rect x="16.00" y="188.00" width="44.00" height="8.00" rx="3" fill="none" stroke="#2f8f5b" stroke-width="0.4" stroke-dasharray="1.5 1"/>
+<rect x="23.50" y="175.90" width="29.00" height="32.20" rx="1" fill="none" stroke="#2f8f5b" stroke-width="0.4" stroke-dasharray="1.5 1"/>
+<circle cx="38.0" cy="192.0" r="12.0" fill="#77776f" fill-opacity="0.5"/>
+<text x="38.00" y="193.00" font-size="3.2" fill="#fff" text-anchor="middle" font-family="'IBM Plex Mono', monospace" >speaker</text>
+<rect x="70.80" y="160.80" width="22.40" height="38.40" rx="1" fill="#eaf6ef" fill-opacity="0.85" stroke="#2f8f5b" stroke-width="0.4" stroke-dasharray="1.5 1"/>
+<text x="82.00" y="180.00" font-size="3.0" fill="#2f8f5b" text-anchor="middle" font-family="'IBM Plex Mono', monospace" >amp</text>
+<text x="82.00" y="184.00" font-size="2.4" fill="#2f8f5b" text-anchor="middle" font-family="'IBM Plex Mono', monospace" >on the back</text>
 <line x1="8" y1="0" x2="8" y2="240.0" stroke="#4466cc" stroke-opacity="0.12" stroke-width="0.25"/>
 <line x1="16" y1="0" x2="16" y2="240.0" stroke="#4466cc" stroke-opacity="0.12" stroke-width="0.25"/>
 <line x1="24" y1="0" x2="24" y2="240.0" stroke="#4466cc" stroke-opacity="0.12" stroke-width="0.25"/>
