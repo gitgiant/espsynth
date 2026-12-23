@@ -54,7 +54,9 @@ A standalone desktop synth in the Teenage Engineering / cassette-futurism style,
 | ELEGOO breadboard power module (MB102 type) | 1 | Separate 3.3 V rail | About 700 mA |
 | Jumper wires, male to male | A bundle, 50 or more (estimate) | Wiring | |
 | Male pin header strips, 2.54 mm | 2 loose, about 6 or more bagged (estimate) | Wiring | |
-| Green perfboards, several sizes, with screw terminals | 1 box, not counted | Knob wiring | |
+| Green double-sided perfboard, several sizes | At least 6 (approximate) | Shared knob wiring; a small one is enough | Sizes not readable in the photo |
+| Screw terminals, green and blue, 2-pin and 3-pin | About 14 (approximate) | Wiring | Pin pitch not measured: check they fit the perfboard |
+| Jumper caps, mixed colours | A small bag, not counted | Bridging header pins | Look like jumper caps, unconfirmed |
 
 Small parts seen in the tray photos, not counted: resistors on tape (100K, and a strip whose label starts "10", unconfirmed as 10K), 5 mm LEDs in mixed colours, push buttons, ceramic capacitors, electrolytic capacitors, 2 buzzers, 1 blue trimmer potentiometer, 1 DIP chip and 1 white DIP part (types unknown), IR remote, finned SMA attenuator or dummy load, SMA leads, crocodile clip lead, what looks like desoldering braid.
 
