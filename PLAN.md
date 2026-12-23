@@ -551,6 +551,14 @@ Panel dashboard first, then the e-ink board hosts the web dashboard. Decided wit
 - **Fixing:** M3 x 8 into heat-set inserts (`INSERT`), holes 7 deep, 1.0 of skin left. The speaker's posts stop 0.3 short of its ears, so the screws pull its front onto a raised seat. The amp's holes are 4.7: M3 needs washers.
 - **Electrical:** CTRL is a 2.2k / 1k divider from VCC: about 1.03 V at 3.3 V = left channel only, about 1.56 V at 5 V = right only. Logic high is 0.7 x VCC, so 3.3 V signals are out of spec at 5 V. Plan: 3.3 V from its own converter, mono mix in the firmware (not built).
 
+## One-board case: speaker and headphones (2026-12-23, planned, not modelled)
+- **The user's plan:** speaker and headphones, automatic by default (plug in: headphones, out: speaker), with a manual setting too. Waits for a working DAC (they think theirs is faulty).
+- **Speaker:** fits the 182 mm case upright (30.4 across, 44 over the ears) at the bottom of the left column, grille in the face, across from the headphone jack. The lower two knobs go up about 5 mm. The corner post's cone needs a small trim. Checked with blocks from `SPK`, several of whose sizes are estimates.
+- **Amp:** on the back panel in the same column above the speaker (about 14 to 31 behind the front, over the knob bodies), or behind the e-ink if the speaker's wire reaches.
+- **Jack:** a panel-mount 3.5 mm stereo jack with a plug-detect switch at the bottom right, wired to the DAC's line out; the DAC board then needs only a plain mount, and `dac_holder` goes. The present DAC corner test piece is therefore on hold.
+- **Pins (proposal for the firmware):** amp shares 15, 16, 17 with the DAC; 21 plug detect, 38 to the amp's CTRL (low = off; it also picks the channel, see above). The speaker needs the mono mix.
+- **Measure first:** speaker depth, front of the speaker to the front of its ears, ear thickness, width over the ears, hole spacing; amp height with its plugs in; speaker wire length; then the jack and DAC once bought.
+
 ## Layout H: power, battery, Bluetooth (2026-12-23)
 Board facts are from Elecrow's schematic V1.2 (their GitHub, `Eagle_SCH&PCB`; the parts below match in V1.0 and V1.3). Only what says "tested" was tried on hardware.
 - **Chosen by the user:** e-ink with its ports to the top wall, its USB-C the only power input (none at the bottom), a battery inside, the numpad on its own battery over Bluetooth and lifting out of the front, numpad centred, 2 knobs a side, DAC bottom right with its jack out of the bottom. SD opening: still open (suggested: yes).
