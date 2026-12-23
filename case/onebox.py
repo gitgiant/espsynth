@@ -45,19 +45,16 @@ BAT_Z, BAT_HOLE = SKIN + 4.4, (8.0, 6.0)     # the battery's plug (SH1.0, 2 pins
 SNAPS = (160.0, 190.0)     # fingers of the back that click into the right wall: no room for a screw there
 DIAL_ROOM = 18.0           # half height kept free at the e-ink's left end for its dial and two buttons. They are
                            # shut in: the numpad does their job (the user, 2026-12-23)
-PUSH = (118.0, 32.0, 16.0)  # a finger's hole in the back (x, y, diameter): the numpad is pushed out from behind.
-                           # It replaced a thumb notch in the bottom edge (the user, 2026-12-23)
+# The back is open behind the numpad (the user, 2026-12-23): it is pushed out from there, and lies in its pocket by its
+# own weight, no magnets. A hook-and-loop strap can go behind the middle bar (y 59 to 64), its ends on two patches under
+# the numpad. Beside the opening a strip stays, for the amp and the wires: x0, y0, x1, y1, corner.
+WINDOW = (75.0, 14.0, 133.0, 112.0, 5.0)
 # The speaker's amp, on the back behind the numpad (the user, 2026-12-23), upright between two of its bars, its
 # terminal and speaker plug down, where the numpad is thinnest. Place: board's middle x, lower edge y. Heights: the
 # blue terminal 8.8 (LCSC C474892, by its look and 3.5 pitch), the white plugs about 6, board 1.6.
 AMP_AT, AMP_STAND = (60.0, 15.2), 1.5
 AMP_TERM, AMP_PLUG = 8.8, 6.0
 AMP_INSERT = 4.0      # hole for an M3 x 3 insert; M3 x 6 screws with a washer
-# A magnet pair holds the numpad (the user, 2026-12-23: one pair of the big ones): its bottom is ABS, so one is glued
-# under it and the other sits in a post on the back. All of the user's are 2 thick; the big ones are 10 or 20 across,
-# not measured. 20 is strong, so the pair is kept MAG_GAP apart: less gap, more pull (0.4 for a pair of 10).
-MAGNET, MAG_FIT, MAG_GAP = (20.0, 2.0), 0.3, 1.5     # (diameter, thickness), glue fit in the cup, left between the pair
-MAG_AT = [(0.0, 77.0)]                               # from the case's middle; just above the bed's middle bar
 SPK_Y = WALL + P.SPK["ear_pitch"] / 2 + P.SPK["post"] / 2 + 0.6      # the speaker's middle
 POST = P.EP["back_posts"]
 
@@ -211,15 +208,6 @@ def amp():
             + box3(x - bw / 2 + 8.0, x + bw / 2, y - 1.0, y + 8.0, z - AMP_PLUG, z)
             + box3(x - 8.0, x + 8.0, y + bl - 8.0, y + bl + 5.0, z - AMP_PLUG, z))
 
-def magnets(lay, on_pad):
-    """The ones on the numpad or the ones in the back's posts, upright: x, y, front face's z."""
-    d, t = MAGNET
-    out = []
-    for dx, y in MAG_AT:
-        z = P.k0_depth(y - WALL + d / 2)      # its deepest edge
-        out.append((lay["size"][0] / 2 + dx, y, z if on_pad else z + t + MAG_GAP))
-    return out
-
 def back(lay):
     w, h = lay["size"]
     z1 = BACK_IN + BACK_T
@@ -231,10 +219,6 @@ def back(lay):
     x0, _, x1, y1 = envelope(lay)
     body += box3(x0 + 1.0, x1 - 4.0, y1 - 2.0, y1, lz, BACK_IN + 0.1)
     if not lay["displays"]:
-        d, t = MAGNET
-        for x, y, z in magnets(lay, False):         # the cup is flush with its magnet
-            body += Manifold.cylinder(BACK_IN - z + 0.1, d / 2 + 2.0, d / 2 + 1.6, 48).translate([x, y, z])
-            body -= Manifold.cylinder(t + 0.1, (d + MAG_FIT) / 2, (d + MAG_FIT) / 2, 48).translate([x, y, z - 0.1])
         for x, y in amp_holes():
             body += Manifold.cylinder(AMP_STAND + 0.1, 4.0, 4.0, 48).translate([x, y, BACK_IN - AMP_STAND])
         ax, ay = AMP_AT                             # bare rest under the speaker's end, clear of the terminal's pins
@@ -246,9 +230,8 @@ def back(lay):
         body += box3(fx - 1.2, fx, y - 7, y + 7, SNAP_Z - 2.5, BACK_IN + 0.1)
         body += ridge(fx, y, 14.0, 0.6)
     if not lay["displays"]:
-        px, py, pd = PUSH
-        body -= Manifold.cylinder(BACK_T + 2, pd / 2, pd / 2, 64).translate([px, py, BACK_IN - 1])
-        body -= Manifold.cylinder(1.01, pd / 2, pd / 2 + 1.0, 64).translate([px, py, z1 - 1.0])
+        x0, y0, x1, y1, c = WINDOW
+        body -= rect(x1 - x0, y1 - y0, (x0 + x1) / 2, (y0 + y1) / 2, c).extrude(BACK_T + 2).translate([0, 0, BACK_IN - 1])
     for x, y, kind in back_screws(lay):
         body += pad(x, y, kind).extrude(PAD + 0.1).translate([0, 0, POST_TOP])
         body -= Manifold.cylinder(20, POST["screw"] / 2, POST["screw"] / 2, 32).translate([x, y, z1 - 10])
@@ -283,10 +266,6 @@ def stand_ins(lay):
             out[f"display {n} pins"] = rect(2.6, 11.0, x + 19.0, y).extrude(16.0).translate([0, 0, FACE + 3.01])
     if not lay["displays"]:
         out["amp"] = amp()
-        d, t = MAGNET
-        for on in (True, False):
-            for i, (x, y, z) in enumerate(magnets(lay, on)):
-                out[f"magnet {'on numpad' if on else 'in post'} {i + 1}"] = Manifold.cylinder(t - 0.02, d / 2, d / 2, 32).translate([x, y, z + 0.01])
         out["speaker"] = spk_turned(speaker(), lay)
         for i, dx in enumerate((-1, 1)):            # M3 x 8 through the ears, heads on them
             px, z = dx * P.SPK["ear_pitch"] / 2, P.spk_z()[0] + P.SPK["ear_z"] + P.SPK["ear_t"]
@@ -467,11 +446,8 @@ def draw(lay, inside):
             (ax, ay), (bw, bl, _) = AMP_AT, P.AMP["pcb"]
             r(ax - bw / 2, ay, ax + bw / 2, ay + bl, "#fbe3c8", "#a5641f")
             t(ax, ay + bl / 2 - 1.2, "amp", 3.6)
-            for x, y, _ in magnets(lay, False):
-                c(x, y, MAGNET[0] / 2, "#c9ccd1", "#444")
-            c(PUSH[0], PUSH[1], PUSH[2] / 2, "#fff", "#444")
-            t(PUSH[0], PUSH[1] - 13, "push out", 3.4, "#444")
-            t(w / 2, 62.0, "magnet", 3.4, "#444")
+            r(*WINDOW[:4], "none", "#444")
+            t((WINDOW[0] + WINDOW[2]) / 2, 60.0, "open back", 3.4, "#444")
         bb = stand_ins(lay)["DAC board"].bounding_box()
         r(bb[0] - 0.5, WALL, w - WALL, WALL + 23.6, "#d3ead0", "#3a7d34")
         t((bb[0] + bb[3]) / 2, 14.5, "DAC", 3.6)
