@@ -1,30 +1,65 @@
-# ESP synth — hardware PRD
+# ESP synth: PRD
 
-Status: parts ordered, v1 bench build next (Dec 18 2026). Repo: [gitgiant/espsynth](https://github.com/gitgiant/espsynth). Mock-ups: [front panel canvas](https://claude.ai/artifact/QGqQtm2qWSG2HmbA1gfE6K) (layouts A–D; D is current).
+Updated 2026-12-23. Repo: [gitgiant/espsynth](https://github.com/gitgiant/espsynth). What it should be and where each part stands; design detail is in `PLAN.md`, day-to-day state in `HANDOFF.md`.
+
+**Built** = running on hardware; anything still unproven is said. **Planned** = decided, not built. **Idea** = wanted, not decided or designed.
 
 ## Goal
-A standalone desktop synth in the Teenage Engineering / cassette-futurism style, "basically a KO II with a screen". Generic, assignable controls; playable from a numpad, pressure pads and external controllers.
+A standalone desktop synth in the Teenage Engineering / cassette-futurism style, "basically a KO II with a screen", in one slim case. Played from a wireless numpad, with four assignable knobs, later pressure pads and external controllers.
 
 ## Roadmap
-| Version | Scope |
-|---|---|
-| v1 | No case. Breadboard / plug everything together. Numpad as scale-locked note grid. |
-| v2 | Miniaturized 3D-printed case on the Bambu A1 (bed 256 mm). Boards held snug on standoffs/clips; roomy tolerances elsewhere. |
-| v3 | Battery powered and efficient. Bare e-ink panel + SPI driver (no redundant MCU). |
+| Step | Scope | State |
+|---|---|---|
+| 1. Bench | The whole synth on the e-ink panel's own chip, played by the numpad over Bluetooth, heard on the speaker | Built, on branches `one-board` and `ble-numpad`, not merged |
+| 2. Case | Slim 182 mm case, four knobs, speaker, headphones | Top test piece ready to print; knobs and headphones planned |
+| 3. Portable | Battery power | Planned, for later |
 
 ## Architecture
-- **Teensy 4.1 (with pins)** = sound engine. 600 MHz M7 + FPU, Teensy Audio Library, micro SD (samples, wavetables, presets), optional PSRAM pads. Two USB: device port (USB MIDI to laptop) + host port (numpad / PS5 controller).
-- **PCM5102 I2S DAC** = audio out (no audio shield). Teensy 4.1: BCLK 21, LRCLK 20, DATA 7; tie DAC SCK to GND. Output only.
-- **ESP32-S3** (DevKitC clone, or the CYD's own ESP32) = wireless + UI brain: BLE MIDI (SMK-37), screen, touch. Talks to the Teensy over UART.
-- Daisy Seed was the first choice for DSP; out of stock (RAM shortage). Revisit if it returns.
+- **One board (built):** the Elecrow CrowPanel 5.79" e-ink's own ESP32-S3 (8 MB flash, 8 MB PSRAM) runs the engine, web page, menus and screen. 24 notes with the numpad and the page connected: no dropouts.
+- **Engine (built):** 8 channels sharing 24 voices; subtractive, FM, wavetable, pluck, sampler and drum kit; effects, sequencer, song mode and presets. Much of it still waits for the user's ears (`HANDOFF.md`).
+- **Web page (built):** full editor over Wi-Fi, at `eink-synth.local` or on the synth's own network.
+- **Older two-board setup (built, kept):** a separate ESP32-S3 DevKitC-1 with the LED matrix, OLED and a cabled numpad. `main` builds for it.
+- **Separate project:** [teensysynth](https://github.com/gitgiant/teensysynth) runs this engine on a Teensy 4.1. It is not part of this synth.
 
 ## Inputs
-- **4 generic knobs**, assignable by page (filter cutoff/res, filter env, amp env, …), MIDI-learn style. Currently pots → pickup/soft-takeover; moving to EC11 encoders (same 7 mm bushing, panel holes ~7.2 mm). Spacing ≥28 mm (large hands).
-- **Keychron K0 Max** (QMK, BT 5.3 / 2.4 GHz / USB-C, encoder top-left), kept intact, docked in a case pocket. Wired USB to Teensy host for v1 (lowest latency; QMK can expose USB MIDI). BT = keyboard reports only (closed radio firmware). Knob alone can stand in for the 4 knobs in v1/v2: keys select param, knob edits. Printed cap to match other knobs (measure shaft; print a tolerance test ring).
-- **4 thin-film FSRs** (0.4 mm, 20 g–2 kg): velocity (peak in first ms after threshold) + aftertouch. Divider: 3.3 V → FSR → pin, 10k to GND. Response curve in software; foam/TPU caps.
-- **SMK-37** (custom firmware, BT host or device) over BLE MIDI via the S3.
-- **PS5 controller** via Teensy USB host: sticks/triggers/touchpad/IMU as mod sources.
-- Later/optional: capacitive touch pads/strips through the case (S3 GPIO1–14, or MPR121), SoftPot ribbon (100 mm, pull-down on wiper), Trill Bar/Square, MPU-6050 tilt, VL53L0X distance, thumbstick.
+| Input | State |
+|---|---|
+| Keychron K0 Max over Bluetooth LE: notes, knob, M1-M4 (play / stop, record, channel down / up) | Built |
+| Numpad works the e-ink's menus (Tab, knob, Enter, Esc) | Built and loaded; the user has not confirmed it yet |
+| Chord mode over Bluetooth, with scale, chord type, root and octave in the menu | Built and loaded; not confirmed with the numpad yet |
+| Wired MIDI controllers and the numpad on a cable (USB host) | Built on the older board; the one-board build has no USB host |
+| 4 knobs, assignable, B10K pots | Planned. Firmware has three (pins 3, 8, 9), none wired; the fourth needs a 74HC4051 |
+| 4 pressure pads (thin-film FSR): velocity and aftertouch | Idea. Sensors are here; no firmware, pins or place in the slim case |
+| SMK-37 keyboard over Bluetooth MIDI | Idea. Test code on branch `ble-midi`, not in the synth |
+| PS5 controller as a mod source | Idea. The ESP32-S3 has no classic Bluetooth, so it would need USB or another board |
+| Tilt (MPU-6050), touch strips or pads, ribbon, distance sensor, thumbstick | Idea |
+
+## Screen
+- **5.79" e-ink, 272×792 (built):** home screen, menus, what the numpad plays. Knob values will show here too (planned).
+- **Not in the slim case:** number displays (dropped by the user, 2026-12-23), LED matrix, 2.42" OLED, 2.25" colour strip. The matrix and OLED run on the older board; the strip is untested.
+
+## Sound out
+- **Speaker (built):** NS4168 amp and 3 W speaker, mono, heard through the e-ink board.
+- **Headphones (planned):** a stereo jack. Needs a working DAC; the PCM5102 is suspected faulty.
+- **Switching (planned):** automatic by default (plugged in = headphones only), with a manual Speaker / Headphones setting.
+- **Browser as an output (built):** its own switch.
+
+## Case and ports
+Layout H, version A: 182 × 206 × 34 mm, printed on the Bambu A1. Modelled; only test pieces are to be printed so far.
+- E-ink on top. Its USB-C comes out of the top edge and is the only power input; SD card opening beside it. Its dial and side buttons are closed in, so the numpad must do everything.
+- Numpad centred, lifts out of the front and charges on its own cable.
+- Two knobs a side. Speaker bottom left, headphone jack bottom right (planned, not modelled).
+- Room for a battery up to 60 × 50 × 8 mm behind the numpad. Back held by seven M3 × 8 screws into heat-set inserts.
+
+## Open questions
+- Battery inside, or the power bank outside? Some USB-C chargers reportedly will not start with a battery attached.
+- Which DAC and headphone amp, and which switched jack?
+- Knobs: stay with pots, or move to EC11 encoders as once planned?
+- Where could the pressure pads go: a wider case, or a separate box?
+- Magnets to hold the numpad in? A pinhole over the reset button, for a frozen synth on battery?
+- When do `one-board` and `ble-numpad` go into `main`, and does the older board stay supported?
+- Is the old idea of a bare e-ink panel with its own driver still wanted, now that the panel's chip runs everything?
+- Key-to-sound delay over Bluetooth has not been measured. Is it good enough to play?
 
 ## Parts inventory (updated 2026-12-23)
 **Have** = seen working, test-fitted or said by the user. **Unconfirmed** = ordered or only implied by the notes. Quantities marked "?" need a count. Move a line when a part arrives or is bought.
@@ -83,23 +118,3 @@ Tools and gear: multimeter, LDK adjustable soldering iron (110 V, label looks li
 | JST-XH 2.54 mm 3-pin male headers, one a knob (5) | Knobs without cutting their plugs | Optional: try the plug on the plain 2.54 mm header strips first (it should push on, without a latch; not tried). Perfboard is here |
 
 Considered, not bought: NeoTrellis 4×4 lit pad grid (elastomer order cancelled; needs driver PCB too), 2.8" 320×240 ST7789/ILI9341 (+XPT2046 touch), Hall-effect key build (sensor per key + CD74HC4067 mux), Raspberry Pi / Bela as next compute step, charger board with 5 V output (Adafruit 6106; dropped with the wireless numpad), second MAX98357A for stereo.
-
-## Display options
-1. **5× 4-digit 7-segment (TM1637)** — bought. 1 page name + 1 value above each knob. Shared CLK, separate DIO (~6 pins). Power at 3.3 V (Teensy pins not 5 V tolerant).
-2. **CYD 2.8"** — screen + touch XY pad + its own ESP32; touch too poor for menu navigation.
-3. **Elecrow CrowPanel 5.79" e-ink** (has its own S3) — label/status only, no live graphics; keep for other projects. v3 uses bare panel + driver.
-- Optional: MAX7219 8×8 LED grid, LED rings.
-
-## Connectivity / ports
-Right: USB-C device (laptop MIDI/power), USB host (numpad/PS5). Left: phones. Top: micro SD. Right-angle cables or FPC USB-C extensions inside; nothing loose.
-
-## Enclosure (v2)
-- Current layout D: portrait ~200 × 253 mm — page display top, 4 value displays over 4 knobs, 2×2 FSR pads, K0 Max pocket with cable notch (pops out for laptop use).
-- Print the front panel first to check fit; then the box. Removable back panel. Exposed screws, flat slab, flush panel.
-
-## Open questions
-- Exact sizes: K0 Max, TM1637 boards, pots/encoders, FSR active area, Teensy/DAC mounting.
-- K0 Max BLE vs classic BT, and USB port position (pocket notch side).
-- Teensy↔S3 protocol (MIDI over UART is simplest).
-- Note input mapping: scale/key lock, mode key for notes vs navigation.
-- Power budget for v3.
