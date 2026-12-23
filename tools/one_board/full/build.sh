@@ -40,6 +40,9 @@ if [ -n "$BLEPAD" ]; then
   cp $H/blepad.cpp $H/blepad.h $S/
   echo 'void midiInject(uint8_t a, uint8_t b, uint8_t c) { queueMidi(a, b, c); }' >> $S/midi.cpp
   edit one_board_full.ino 's/WiFi.setSleep(false)/WiFi.setSleep(true)/; s/#include "web.h"/&\n#include "blepad.h"/; s/^  webStart();/&\n  blepadStart();/' 'blepadStart();'
+  # The numpad does what the panel's dial and buttons do, which the case hides.
+  echo 'bool terminalHome() { return openId == home; }' >> $S/terminal.cpp
+  edit terminal.cpp 's/"Dial: channel      Press: play \/ stop      Menu: all settings"/"Tab: menu      M1: play \/ stop      M2: record      M3, M4: channel"/' '"Tab: menu '
   # What the numpad plays, on the panel's home screen and in the menus' title bar (looked at every 0.3 s, sent when it changed).
   edit terminal.cpp 's/^#include "terminal.h"/&\n#include "blepad.h"/; s/: "Ch " + String(cur + 1) + "   "/: blepadText() + "    Ch " + String(cur + 1) + "   "/; s/^  cardLoop();/  blepadLoop();\n  static uint32_t padAt; static String padWas;\n  if (out \&\& millis() - padAt > 300) { padAt = millis(); const String t = blepadText(); if (t != padWas) { padWas = t; { Batch b; b.line(hPad, t); } sendBar(); } }\n&/' 'padWas = t;'
   edit terminal.cpp 's/^int home, hSong,/int hPad, home, hSong,/; s/^  hTempo = textNode(.*/&\n  hPad = textNode(16, 206, 2);/; s/^    b.line(hTempo, tempo);/&\n    b.line(hPad, blepadText());/' 'hPad = textNode('
