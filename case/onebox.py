@@ -45,12 +45,12 @@ BATTERY = (60.0, 50.0, 8.0)   # largest: x, y, thickness
 BAT_Y = 84.0
 POST = P.EP["back_posts"]
 
-def layout(displays=False):
+def layout(displays=False, low=54.0):
     w = 200.0 if displays else 182.0
     k0 = (w / 2, WALL + PARTS["k0"]["win"][1] / 2)
     side = PARTS["k0"]["win"][0] / 2 + PARTS["k0"]["wall"]
     col = (w / 2 + side + w - WALL) / 2             # middle of the free column right of the numpad
-    ys = (98.0, 44.0) if displays else (104.0, 54.0)
+    ys = (98.0, 44.0) if displays else (104.0, low)
     parts = [("k0", *k0)]
     for x in (w - col, col):
         for y in ys:
@@ -113,6 +113,12 @@ def shell(lay, dac=True, screws=True):
     window = rect(*P.EINK_CLIP["win"], w / 2, EY)
     body = P.solid(outline - window, lay["parts"], mirror=False)
     body += (outline - rect(w - 2 * WALL, h - 2 * WALL, w / 2, h / 2, 1.0)).extrude(BACK_IN)
+    # panel.py's numpad pocket is open in the middle of its top for a USB-C plug. Here the numpad is wireless,
+    # so that wall is closed again, all but the mode switch's place: the wires run right behind it
+    kt, gap, ky = PARTS["k0"]["wall"], PARTS["k0"]["notch"], WALL + PARTS["k0"]["win"][1]
+    guard = rect(gap + 2, kt, w / 2, ky + kt / 2).extrude(PARTS["k0"]["lip"]).translate([0, 0, FACE])
+    guard -= box3(w / 2 + P.K0_SWITCH - 7, w / 2 + P.K0_SWITCH + 7, ky - 0.1, ky + kt - 0.8, 0, 11.0)
+    body += guard
     # the e-ink's bay: rails above and below, the hollow for the dial at the left
     t, rz = RAIL
     rails = rect(x1 - x0 + 2 * t, t, (x0 + x1) / 2, y1 + t / 2) + rect(x1 - x0 + 2 * t, t, (x0 + x1) / 2, y0 - t / 2)
@@ -269,6 +275,37 @@ def at(b, x, y):
     x0, y0, z0, x1, y1, _ = b.bounding_box()
     return b.translate([x - (x0 + x1) / 2, y - (y0 + y1) / 2, -z0])
 
+def test_front():
+    """The e-ink's bay, the numpad's pocket and the knobs in one shallow piece, to lay the wires in and see
+    how they pass the numpad. The bottom corners are left plain: the headphone jack and the speaker are
+    not settled. The lower knobs are where the speaker would put them."""
+    lay = layout(low=59.0)
+    return lay, shell(lay, dac=False, screws=False) ^ box3(-1, lay["size"][0] + 1, -1, H + 1, -1, 21.0)
+
+# Wires, as paths from the header round the numpad: name, colour, radius (the bundle), points
+def wires(lay):
+    w = lay["size"][0]
+    hx, hy, hz = lay["ex"], EY - CASE_H / 2, SKIN + 6.6     # the header's plugs come out downwards
+    side = lay["k0_side"]
+    cr, cl = w / 2 + side + 3.2, w / 2 - side - 3.2         # just outside the numpad's walls
+    ch = hy - 13.0                                          # the channel between e-ink and numpad
+    pots = [p for p in lay["parts"] if p[0].startswith("pot")]
+    lx, rx, hi, lo = pots[0][1], pots[2][1], pots[0][2], pots[1][2]
+    bx = lay["ex"] + BAT_X
+    return [
+        ("sound to headphones", "#2e8b3d", 1.8, [(hx + 9, hy - 8, hz), (hx + 9, ch, hz + 3), (cr, ch, 13), (cr, 40, 13), (cr + 9, 30, 13)]),
+        ("sound to speaker amp", "#d9822b", 1.6, [(hx - 9, hy - 8, hz), (hx - 9, ch, hz + 3), (cl, ch, 13), (cl, 82, 16)]),
+        ("knobs right", "#2f6fc4", 1.2, [(hx + 4, hy - 8, hz), (hx + 4, ch - 1.5, hz + 8), (rx + 5, ch - 1.5, 18), (rx + 5, lo + 12, 18), (rx, lo + 9, 11)]),
+        ("knobs left", "#2f6fc4", 1.2, [(hx - 4, hy - 8, hz), (hx - 4, ch - 1.5, hz + 8), (lx - 5, ch - 1.5, 18), (lx - 5, lo + 12, 18), (lx, lo + 9, 11)]),
+        ("battery", "#7a3fb0", 1.2, [(w / 2 + 22, BAT_Y + 27, 26), (w / 2 + 22, 132, 26), (bx, 134, 24), (bx, hy + CASE_H - 6, 24), (bx, hy + CASE_H + 3, 14), (bx, hy + CASE_H + 3, SKIN + 6)]),
+    ]
+
+def tube(pts, r):
+    out = Manifold()
+    for a, b in zip(pts, pts[1:]):
+        out += Manifold.batch_hull([Manifold.sphere(r, 16).translate(list(a)), Manifold.sphere(r, 16).translate(list(b))])
+    return out
+
 def test_pieces(lay, sh):
     """Cut out of the case itself, so what fits here fits there."""
     w = lay["size"][0]
@@ -423,6 +460,13 @@ def main():
         P.save_3mf([("dac_knob", at(t["dac_knob"], 118, 128), 0, 0), ("dac_key", at(k, 160, 128), 0, 0)], "onebox_test_1_dac_knob")
         P.save_3mf([("eink", at(t["eink"], 128, 128), 0, 0)], "onebox_test_2_eink")
         P.save_3mf([("numpad", at(t["numpad"], 128, 128), 0, 0)], "onebox_test_3_numpad")
+        fl, front = test_front()
+        for n, _, rad, pts in wires(fl):
+            v = tube(pts, rad)
+            hits = {m: round((v ^ q).volume()) for m, q in {"case": front, "back": back(fl), **stand_ins(fl)}.items()}
+            print(f"  wires, {n}: {sum(math.dist(a, b) for a, b in zip(pts, pts[1:])):.0f} mm,", {m: q for m, q in hits.items() if q > 0} or "clear")
+        P.save(front_down(front), "onebox_test_front")
+        P.save_3mf([("front", at(front_down(front), 128, 128), 0, 0)], "onebox_test_front")
         P.save_3mf([("eink", at(t["eink"], 128, 212), 0, 0), ("numpad", at(t["numpad"], 76, 106), 0, 0),
                     ("dac_knob", at(t["dac_knob"], 170, 106), 0, 0), ("dac_key", at(k, 170, 50), 0, 0)], "onebox_test_all")
 
