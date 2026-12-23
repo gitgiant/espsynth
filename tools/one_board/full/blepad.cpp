@@ -36,8 +36,17 @@ String blepadText() {
   return String(t) + " knob " + wheel;
 }
 
+static volatile bool heard;                    // a key has come since the numpad was switched on
+int blepadHelp() {
+  if (!linked) return HELP_NO_NUMPAD;
+  if (!heard) return HELP_SILENT;
+  xSemaphoreTake(lock, portMAX_DELAY); const bool chords = padGet(PAD_CHORDS); xSemaphoreGive(lock);
+  return chords ? HELP_CHORDS : HELP_NOTES;
+}
+
 static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
   reports = reports + 1;
+  heard = true;
   if (n == 8) {
     const uint8_t *now = d + 2;
     xSemaphoreTake(lock, portMAX_DELAY); padKeys(now, channel, atHome, millis()); xSemaphoreGive(lock);
@@ -70,7 +79,7 @@ static class : public NimBLEScanCallbacks {
 
 static class : public NimBLEClientCallbacks {
   void onDisconnect(NimBLEClient *, int why) override {
-    linked = false; drops = drops + 1;
+    linked = heard = false; drops = drops + 1;
     memset(held, 0, sizeof held);
     xSemaphoreTake(lock, portMAX_DELAY); padRelease(); xSemaphoreGive(lock);   // no hung notes
     Serial.printf("BLE numpad gone, reason %d\n", why);

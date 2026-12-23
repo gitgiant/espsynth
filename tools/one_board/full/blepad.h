@@ -5,3 +5,5 @@ void blepadStart();
 String blepadText();   // for the title bar
 void blepadLoop();       // from loop(): does what M1-M4 asked for
 void blepadLock(bool on);   // around every call of padplay.h
+enum : int { HELP_NOTES, HELP_CHORDS, HELP_NO_NUMPAD, HELP_SILENT /* joined, but no key has come yet */ };
+int blepadHelp();         // which keys the panel should explain now

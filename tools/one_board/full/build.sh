@@ -50,10 +50,13 @@ if [ -n "$BLEPAD" ]; then
   edit one_board_full.ino 's/WiFi.setSleep(false)/WiFi.setSleep(true)/; s/#include "web.h"/&\n#include "blepad.h"/; s/^  webStart();/&\n  blepadStart();/' 'blepadStart();'
   # The numpad does what the panel's dial and buttons do, which the case hides.
   echo 'bool terminalHome() { return openId == home; }' >> $S/terminal.cpp
-  edit terminal.cpp 's/"Dial: channel      Press: play \/ stop      Menu: all settings"/"Tab: menu      M1: play \/ stop      M2: record      M3, M4: channel      Hold +: notes \/ chords"/' '"Tab: menu '
+  # What each button does, on the screen (hints.inc).
+  cp $H/hints.inc $S/
+  edit terminal.cpp 's/^void sendTree() {/#include "hints.inc"\n\n&/; s/^  textNode(16, 256, 0, "Dial: .*/  hintHome();/; s/^  nChannel = valueNode(menu, "Channel".*/&\n  hintMenus();/' 'hintMenus();'
+  grep -q '^  hintHome();' $S/terminal.cpp || { echo "terminal.cpp has changed: no hintHome" >&2; exit 1; }
   # What the numpad plays, on the panel's home screen and in the menus' title bar (looked at every 0.3 s, sent when it changed).
-  edit terminal.cpp 's/^#include "terminal.h"/&\n#include "blepad.h"/; s/: "Ch " + String(cur + 1) + "   "/: blepadText() + "    Ch " + String(cur + 1) + "   "/; s/^  cardLoop();/  blepadLoop();\n  static uint32_t padAt; static String padWas;\n  if (out \&\& millis() - padAt > 300) { padAt = millis(); const String t = blepadText(); if (t != padWas) { padWas = t; { Batch b; b.line(hPad, t); } sendBar(); } }\n&/' 'padWas = t;'
-  edit terminal.cpp 's/^int home, hSong,/int hPad, home, hSong,/; s/^  hTempo = textNode(.*/&\n  hPad = textNode(16, 206, 2);/; s/^    b.line(hTempo, tempo);/&\n    b.line(hPad, blepadText());/' 'hPad = textNode('
+  edit terminal.cpp 's/^#include "terminal.h"/&\n#include "blepad.h"/; s/: "Ch " + String(cur + 1) + "   "/: blepadText() + "    Ch " + String(cur + 1) + "   "/; s/^  cardLoop();/  blepadLoop();\n  static uint32_t padAt; static String padWas;\n  if (out \&\& millis() - padAt > 300) { padAt = millis(); const String t = blepadText(); if (t != padWas) { padWas = t; { Batch b; b.line(hPad, t); } sendBar(); } hintLoop(); }\n&/' 'hintLoop();'
+  edit terminal.cpp 's/^int home, hSong,/int hPad, home, hSong,/; s/^  hTempo = textNode(.*/&\n  hPad = textNode(16, 184, 1);/; s/^    b.line(hTempo, tempo);/&\n    b.line(hPad, blepadText());/' 'hPad = textNode('
   # Bluetooth takes about 65 KB of internal RAM, so what need not be there goes to PSRAM: mallocs over 256
   # bytes and the panel link's buffers. The USB host (nothing is on its pins here) is not started.
   edit one_board_full.ino 's/^  Serial.begin(115200);/&\n  heap_caps_malloc_extmem_enable(256);/' 'heap_caps_malloc_extmem_enable(256);'
