@@ -51,6 +51,8 @@ A standalone desktop synth in the Teenage Engineering / cassette-futurism style,
 | Power bank ("phone battery"), PWB363, 10,000 mAh | 1 | Portable power, use to be decided later | 68 wide × 141 tall × 17-18 thick mm. USB-C in: 5V/3A, 9V/2A, 12V/1.5A. USB-C in/out: the same. USB-A out: 4.5V/5A, 5V/4.5A, 5V/3A, 9V/2A, 12V/1.5A. Wireless out up to 15 W. May switch off at low load: untested. Too thick for layout H's 8 mm battery space |
 | Kadrick heat-set insert kit, 520 pcs | 1 kit | Screw-together cases | Label counts, by length. M2: 2 mm ×80, 3 mm ×60, 4 mm ×60. M3: 3 mm ×50, 4 mm ×50, 5 mm ×50, 6 mm ×40, 8 mm ×40. M4: 8 mm ×30, 10 mm ×25. M5: 10 mm ×20, 12 mm ×15. Outer / lead-in diameter, mm: M2 3.0 / 2.7, M3 4.5 / 3.9, M4 5.5 / 5.0, M5 7.0 / 6.1. The case's M3 holes (4.0 × 6) suit the 3.9 lead-in on paper, for lengths up to 6; not tried in a print |
 | Zuorery hex socket cap screw kit, 1230 pcs, 12.9 steel | 1 kit | Screw-together cases | Label counts, by length. M2: 4, 8, 12, 16 mm ×30 each; nuts ×140; washers ×150. M3: 6, 8, 12, 16 mm ×30 each; nuts ×140; washers ×150. M4: 8 mm ×20, 12 mm ×20, 16 mm ×15, 20 mm ×15; nuts ×80; washers ×90. M5: 8 mm ×15, 12 mm ×15, 16 mm ×10, 20 mm ×10; nuts ×55; washers ×65. Cap heads only, no countersunk; no M2.5 |
+| Disc magnets, small, several diameters | Well over 100 (estimate) | Could hold the numpad in the case, undecided | Box of stacks. Diameters and thicknesses not measured |
+| Disc magnets, large | At least 2 | None yet | Not measured |
 | Breadboard, half size (30 rows) | 1 | Power rails for knobs and displays | |
 | ELEGOO breadboard power module (MB102 type) | 1 | Separate 3.3 V rail | About 700 mA |
 | Jumper wires, male to male | A bundle, 50 or more (estimate) | Wiring | |
