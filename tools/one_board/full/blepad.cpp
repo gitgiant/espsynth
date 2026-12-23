@@ -1,8 +1,9 @@
 // The Keychron K0 Max as a Bluetooth Low Energy keyboard (its switch on BT, in number pad mode:
-// Fn + minus; pairing: Fn + Esc for 4 s, once). A test: pads 1-9 play a C major scale on channel 1, the knob
-// is the mod wheel, its press puts it to 0. Found by name, or by its address once paired (NVS).
+// Fn + minus; pairing: Fn + Esc for 4 s, once). A test: pads 1-9 play a C major scale on the panel's channel, the knob
+// is the mod wheel, its press puts it to 0. M1-M4 (F13-F16) are play / stop, record, channel down and up. Found by name, or by its address once paired (NVS).
 #include <Arduino.h>
 #include "blepad.h"
+#include "terminal.h"
 #include <NimBLEDevice.h>
 
 void midiInject(uint8_t a, uint8_t b, uint8_t c);   // from midi.cpp (a line build.sh adds to its copy)
@@ -11,6 +12,8 @@ static NimBLEAddress target;
 static volatile bool found, linked;
 static volatile uint32_t reports, drops;
 static uint8_t held[6], wheel;
+static volatile uint8_t channel, pressed;     // the panel's channel; M1-M4 pressed, a bit each, until loop() has done them
+static uint8_t playedOn[128];                  // the channel each note was started on
 static unsigned ramBefore, ramAfter;
 
 static unsigned ram() { return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); }
@@ -21,6 +24,8 @@ static int noteOf(uint8_t k) {          // keypad 1-9 (0x59-0x61), 0 (0x62)
 }
 static bool in(const uint8_t *list, uint8_t k) { for (int i = 0; i < 6; i++) if (list[i] == k) return true; return false; }
 
+static void noteOn(int n) { if (n >= 0) midiInject(0x90 | (playedOn[n] = channel), n, 100); }
+static void noteOff(int n) { if (n >= 0) midiInject(0x80 | playedOn[n], n, 0); }
 static void nameKeys(const uint8_t *now) {
   static const char *names[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
   char t[sizeof keysText] = "";
@@ -34,8 +39,11 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
   reports = reports + 1;
   if (n == 8) {
     const uint8_t *now = d + 2;
-    for (int i = 0; i < 6; i++) if (held[i] && !in(now, held[i]) && noteOf(held[i]) >= 0) midiInject(0x80, noteOf(held[i]), 0);
-    for (int i = 0; i < 6; i++) if (now[i] && !in(held, now[i]) && noteOf(now[i]) >= 0) midiInject(0x90, noteOf(now[i]), 100);
+    for (int i = 0; i < 6; i++) if (held[i] && !in(now, held[i])) noteOff(noteOf(held[i]));
+    for (int i = 0; i < 6; i++) if (now[i] && !in(held, now[i])) {
+      noteOn(noteOf(now[i]));
+      if (now[i] >= 0x68 && now[i] <= 0x6B) __atomic_fetch_or(&pressed, 1 << (now[i] - 0x68), __ATOMIC_RELAXED);
+    }
     memcpy(held, now, 6);
     nameKeys(now);
   } else if (n == 2) {
@@ -44,7 +52,7 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
     else if (use == 0xEA) wheel = max(0, wheel - 4);
     else if (use == 0xE2) wheel = 0;
     else return;
-    midiInject(0xB0, 1, wheel);
+    midiInject(0xB0 | channel, 1, wheel);
   }
 }
 
@@ -57,7 +65,7 @@ static class : public NimBLEScanCallbacks {
 static class : public NimBLEClientCallbacks {
   void onDisconnect(NimBLEClient *, int why) override {
     linked = false; drops = drops + 1;
-    for (uint8_t &k : held) { if (noteOf(k) >= 0) midiInject(0x80, noteOf(k), 0); k = 0; }   // no hung notes
+    for (uint8_t &k : held) { noteOff(noteOf(k)); k = 0; }   // no hung notes
     Serial.printf("BLE numpad gone, reason %d\n", why);
   }
 } clientEvents;
@@ -70,6 +78,15 @@ static bool join(NimBLEClient *c) {
   for (NimBLERemoteCharacteristic *r : h->getCharacteristics(true))
     if (r->getUUID() == NimBLEUUID((uint16_t)0x2A4D) && r->canNotify() && r->subscribe(true, onReport)) n++;
   return n > 0;
+}
+
+void blepadLoop() {
+  const uint8_t todo = __atomic_exchange_n(&pressed, 0, __ATOMIC_RELAXED);
+  if (todo & 1) terminalPlayStop();
+  if (todo & 2) terminalRecord();
+  if (todo & 4 && terminalChannel() > 0) terminalSetChannel(terminalChannel() - 1);
+  if (todo & 8 && terminalChannel() < 7) terminalSetChannel(terminalChannel() + 1);
+  channel = terminalChannel();
 }
 
 static void blepadTask(void *) {

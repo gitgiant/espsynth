@@ -3,3 +3,4 @@
 #include <Arduino.h>
 void blepadStart();
 String blepadText();   // for the title bar
+void blepadLoop();       // from loop(): does what M1-M4 asked for
