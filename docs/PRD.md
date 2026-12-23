@@ -46,7 +46,7 @@ A standalone desktop synth in the Teenage Engineering / cassette-futurism style,
 | AITRIP 2.42" SSD1309 128×64 OLED, I2C | 1 of 2 | Fast mono info/visuals | One seen working; the second is unconfirmed |
 | AITRIP 2.25" ST7789 76×284 SPI strip | 1 | Fast colour info strip | Test-fitted in its box, never powered; needs column offset |
 | Panel-mount USB-C extension, 30 cm | 2-pack | Power socket (case_EP) | One test-fitted. Layout H does not need it |
-| Power bank ("phone battery") | 1 | Possible portable power | 68 wide × 41 tall × 17-18 thick, taken as mm. USB-C in, USB-C in/out, USB-A out. Capacity and output ratings to be confirmed (photo to come). Too thick for layout H's 8 mm battery space |
+| Power bank ("phone battery"), PWB363, 10,000 mAh | 1 | Portable power, use to be decided later | 68 wide × about 141 tall × 17-18 thick mm (heard as "41"; the photo's proportions give about 141, check with a ruler). USB-C in: 5V/3A, 9V/2A, 12V/1.5A. USB-C in/out: the same. USB-A out: 4.5V/5A, 5V/4.5A, 5V/3A, 9V/2A, 12V/1.5A. Wireless out up to 15 W. May switch off at low load: untested. Too thick for layout H's 8 mm battery space |
 | Breadboard, 14 × 30 | 1 | Power rails for knobs and displays | |
 | ELEGOO breadboard power module (MB102 type) | 1 | Separate 3.3 V rail | About 700 mA |
 | Dupont jumper wires | ? | Wiring | |
