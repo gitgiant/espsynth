@@ -65,6 +65,15 @@ public:
   }
 
   void tick(int64_t nowUs) override {
+    // How steadily ticks come (fake grey depends on it): the count a second, the longest gap, and
+    // how many gaps were over 3 ms (the aim is one every 2 ms).
+    if (lastTick) {
+      const int64_t gap = nowUs - lastTick;
+      if (gap > gapMaxUs) gapMaxUs = gap;
+      if (gap > 3000) gapsLong++;
+    }
+    lastTick = nowUs;
+    ticks++;
     static const int FPS[] = {15, 30, 60};
     const int fps = FPS[(int)param(P_dspMatrixFps) % 3];
     const int shades = (int)param(P_dspMatrixShades) % 4;
@@ -162,7 +171,8 @@ public:
     if (!mode) return "Off";
     return String("On: ") + NAMES[mode] + (tourMode ? " (shuffle)" : "") + " of " + (source ? "channel " + String(source) : String("the mix")) + ", " +
            FPS[(int)param(P_dspMatrixFps) % 3] + " fps" + SHADES[(int)param(P_dspMatrixShades) % 4] + ", " +
-           String(frameMs, 1) + " ms a frame, " + String(busyPct, 1) + "% of a core";
+           String(frameMs, 1) + " ms a frame, " + String(busyPct, 1) + "% of a core, " +
+           String(tickRate) + " ticks a second (longest gap " + String(gapShownUs / 1000.0f, 1) + " ms, " + String(longShown) + " over 3 ms)";
   }
   void scroll(const char *t) override { text.start(t, c.w); }
 
@@ -340,9 +350,16 @@ private:
   void account(int64_t nowUs) {
     if (nowUs - busyFrom < 1000000) return;
     busyPct = busyUs * 100.0f / (nowUs - busyFrom);
+    tickRate = (int)(ticks * 1000000LL / (nowUs - busyFrom));
+    gapShownUs = gapMaxUs;
+    longShown = gapsLong;
+    ticks = gapsLong = 0;
+    gapMaxUs = 0;
     busyUs = 0;
     busyFrom = nowUs;
   }
+  int64_t lastTick = 0, gapMaxUs = 0, gapShownUs = 0;
+  int ticks = 0, gapsLong = 0, tickRate = 0, longShown = 0;
   Idle idler;
   Scroller text;
   int64_t last = 0, nextFrame = 0, busyUs = 0, busyFrom = 0;
