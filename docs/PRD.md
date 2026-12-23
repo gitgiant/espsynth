@@ -40,7 +40,7 @@ A standalone desktop synth in the Teenage Engineering / cassette-futurism style,
 | PCM5102(A) I2S DAC | 1 | Audio out | espsynth and teensysynth both want one |
 | NULLLAB NS4168 I2S amp + 3 W speaker | 2 sets | Built-in speaker | One set planned for the case |
 | MAX98357A I2S amp | 1 | Older mono amp | No SD pin; not wired now |
-| WH148 potentiometer, B10K, 6 mm knurled shaft, with silver metal cap | 5 | Knobs | Wires soldered on with heat-shrink, in order red, blue, yellow, into a white 3-pin plug that looks like JST-XH 2.54 mm (pitch not measured). Blue is on the middle leg = signal; red 3V3, yellow GND. Check each one before power. Cap diameter not measured (the case drawings assume 20 mm) |
+| WH148 potentiometer, B10K, 6 mm knurled shaft, with silver metal cap | 5 | Knobs | One photographed; the other four assumed the same, cap and plug included. Wires soldered on with heat-shrink, in order red, blue, yellow, into a white 3-pin plug that looks like JST-XH 2.54 mm (pitch not measured). Blue is on the middle leg = signal; red 3V3, yellow GND. Check each one before power. Cap diameter not measured (the case drawings assume 20 mm) |
 | WWZMDiB 4-digit 7-segment (TM1637) | 5 | Page + knob values | 3.3 V; pins on the right; dot or colon kind unknown |
 | HiLetgo MAX7219 4-in-1 dot matrix (32×8) | 1 | Envelope / step display | Run at 3.3 V: at 5 V it misreads the ESP32's signals |
 | AITRIP 2.42" SSD1309 128×64 OLED, I2C | 1 of 2 | Fast mono info/visuals | One seen working; the second is unconfirmed |
