@@ -2,3 +2,5 @@
 #pragma once
 #include <Arduino.h>
 Stream &panelHereStart();   // starts the terminal's task; returns the host's end of the link
+bool panelFlipped();         // the picture is turned by 180 degrees, for a panel mounted the other way up
+void panelFlip(bool on);     // kept over a restart

@@ -10,6 +10,7 @@
 #include "display.h"
 #include "led.h"
 #include "terminal.h"
+#include <Preferences.h>
 
 // One end of the link. One task reads and one writes each buffer, as a stream buffer needs.
 class Pipe : public Stream {
@@ -62,7 +63,27 @@ static void panelTask(void *) {
   for (;;) { pump(); ui.tick(); files.tick(); }
 }
 
+// ---- which way up ("Flip screen" in the Display menu, put there by build.sh) ----
+static bool flipSaved;
+static uint32_t flipAt, soundAt;
+static void setFlip(bool on) { panel.flip(on); keys.flip(on); }
+bool panelFlipped() { return panel.flipped(); }
+void panelFlip(bool on) { setFlip(on); flipAt = millis(); }
+static void flipLoop() {   // written as store.cpp writes: 3 s after the change, and only after 3 s of silence
+  const uint32_t now = millis();
+  if (!engine.quiet() || engine.playing()) soundAt = now;
+  if (panel.flipped() == flipSaved || now - flipAt < 3000 || now - soundAt < 3000) return;
+  flipSaved = panel.flipped();
+  Preferences p;
+  if (p.begin("panel", false)) p.putBool("flip", flipSaved);
+  p.end();
+}
+
 Stream &panelHereStart() {
+  Preferences p;
+  if (p.begin("panel", true)) flipSaved = p.getBool("flip", false);
+  p.end();
+  setFlip(flipSaved);
   host.in = term.out = xStreamBufferCreateWithCaps(8192, 1, MALLOC_CAP_SPIRAM);
   host.out = term.in = xStreamBufferCreateWithCaps(32768, 1, MALLOC_CAP_SPIRAM);   // the whole menu tree comes at once
   xTaskCreatePinnedToCore(panelTask, "panel", 8192, nullptr, 1, nullptr, 0);
@@ -102,6 +123,7 @@ void ledLoop() {                    // called from loop()
   static uint32_t last, i0, i1;
   static int64_t from;
   tests();
+  flipLoop();
   if (millis() - last < 5000) return;
   last = millis();
   const uint32_t a = ulTaskGetIdleRunTimeCounterForCore(0), b = ulTaskGetIdleRunTimeCounterForCore(1);

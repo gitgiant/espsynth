@@ -18,6 +18,9 @@ cp $H/pins.h $H/panel_here.h $H/panel_here.cpp tools/one_board/partitions.csv $S
 # edit FILE 'sed command' 'text that must be there afterwards'
 edit() { sed -i "$2" $S/$1; grep -qF "$3" $S/$1 || { echo "$1 has changed: '$3' not put in" >&2; exit 1; }; }
 edit terminal.cpp '/Serial1.setRxBufferSize/d; /Serial1.begin(/d; /gpio_pullup_en((gpio_num_t)PIN_TERM_RX)/d; s/cable\.s = &Serial1;/cable.s = \&panelHereStart();/; s/#include "terminal.h"/&\n#include "panel_here.h"/' 'cable.s = &panelHereStart();'
+# "Flip screen", first in the Display menu.
+edit terminal.cpp 's/^int nK0Menu,/int nFlip, nK0Menu,/; s/^  groupMenus(menuNode(menu, "Display"), 0,/  const int display = menuNode(menu, "Display");\n  nFlip = node(display, String(",\\"k\\":\\"v\\",\\"n\\":\\"Flip screen\\",\\"max\\":1,") + (panelFlipped() ? "\\"v\\":1,\\"x\\":\\"On\\"" : "\\"v\\":0,\\"x\\":\\"Off\\""));\n  groupMenus(display, 0,/' 'nFlip = node(display'
+edit terminal.cpp 's/^    } else if (id == nPlays) {/    } else if (id == nFlip) {\n      panelFlip(v != 0);\n      Batch b;\n      b.line(id, v ? "On" : "Off");\n&/' 'panelFlip(v != 0);'
 edit web.cpp 's/^static void sendMeter() {/void panelMeter(const Meter \&m);\n&/; s/^  if (!audioMeter(m) || !(ws/  if (!audioMeter(m)) return;\n  panelMeter(m);\n  if (!(ws/' 'panelMeter(m);'
 edit midi.cpp 's/^static void readSerialMidi() {/void panelTest(uint8_t b);\n&/; s/^    if (b >= 0xF8) {/    if (b == 0xF9 || b == 0xFD) panelTest(b);\n&/' 'panelTest(b);'
 # Its own name on the network: synth.local is the other board.
