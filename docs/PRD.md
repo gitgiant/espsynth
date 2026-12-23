@@ -40,13 +40,14 @@ A standalone desktop synth in the Teenage Engineering / cassette-futurism style,
 | PCM5102(A) I2S DAC | 1 | Audio out | espsynth and teensysynth both want one |
 | NULLLAB NS4168 I2S amp + 3 W speaker | 2 sets | Built-in speaker | Both amps and one speaker seen in the tray photos. One set planned for the case |
 | MAX98357A I2S amp | 1 | Older mono amp | No SD pin; not wired now |
-| WH148 potentiometer, B10K, 6 mm knurled shaft, with silver metal cap | 5 | Knobs | One photographed; the other four assumed the same, cap and plug included. Wires soldered on with heat-shrink, in order red, blue, yellow, into a white 3-pin plug that looks like JST-XH 2.54 mm (pitch not measured). Blue is on the middle leg = signal; red 3V3, yellow GND. Check each one before power. Cap diameter not measured (the case drawings assume 20 mm) |
+| WH148 potentiometer, B10K, 6 mm knurled shaft, with silver metal cap | 5 | Knobs | One photographed; the other four assumed the same, cap and plug included. Wires soldered on with heat-shrink, in order red, blue, yellow, into a white 3-pin plug that looks like JST-XH 2.54 mm (pitch not measured). Blue is on the middle leg = signal; yellow 3V3, red GND, so values rise clockwise (swap the two if they run backwards). Check each one before power. Cap diameter not measured (the case drawings assume 20 mm) |
 | WWZMDiB 4-digit 7-segment (TM1637) | 5 | Page + knob values | Four in the tray photo, the fifth not seen. Colon kind (":" in the middle; display marked 3642BS-1). 3.3 V; pins on the right |
 | HiLetgo MAX7219 4-in-1 dot matrix (32×8) | 1 | Envelope / step display | Run at 3.3 V: at 5 V it misreads the ESP32's signals |
 | AITRIP 2.42" SSD1309 128×64 OLED, I2C | 2 (second probable) | Fast mono info/visuals | One seen working. The tray photo shows one with its film on and no header pins fitted, so probably the other |
 | Thin-film FSR (box: "Film Pressure Sensor, 4PCS") | 4 | Velocity/pressure pads | Ordered as 0.4 mm, 20 g–2 kg. Each needs a 10k resistor |
 | AITRIP 2.25" ST7789 76×284 SPI strip | 1 | Fast colour info strip | Test-fitted in its box, never powered; needs column offset |
 | Panel-mount USB-C extension, 30 cm, black | 2 | Power socket (case_EP) | Socket on a flange with two threaded holes, USB-C plug on the other end. Flange 25 × 10 mm, about 5 thick. One test-fitted. Layout H does not need them |
+| Flat USB ribbon (FPC) cable | 1 | Numpad cable inside case_EP | About 15 cm (user's estimate). Plug types not noted. Not needed while the numpad stays wireless |
 | Power bank ("phone battery"), PWB363, 10,000 mAh | 1 | Portable power, use to be decided later | 68 wide × 141 tall × 17-18 thick mm. USB-C in: 5V/3A, 9V/2A, 12V/1.5A. USB-C in/out: the same. USB-A out: 4.5V/5A, 5V/4.5A, 5V/3A, 9V/2A, 12V/1.5A. Wireless out up to 15 W. May switch off at low load: untested. Too thick for layout H's 8 mm battery space |
 | Kadrick heat-set insert kit, 520 pcs | 1 kit | Screw-together cases | Label counts, by length. M2: 2 mm ×80, 3 mm ×60, 4 mm ×60. M3: 3 mm ×50, 4 mm ×50, 5 mm ×50, 6 mm ×40, 8 mm ×40. M4: 8 mm ×30, 10 mm ×25. M5: 10 mm ×20, 12 mm ×15. Outer / lead-in diameter, mm: M2 3.0 / 2.7, M3 4.5 / 3.9, M4 5.5 / 5.0, M5 7.0 / 6.1. The case's M3 holes (4.0 × 6) suit the 3.9 lead-in on paper, for lengths up to 6; not tried in a print |
 | Zuorery hex socket cap screw kit, 1230 pcs, 12.9 steel | 1 kit | Screw-together cases | Label counts, by length. M2: 4, 8, 12, 16 mm ×30 each; nuts ×140; washers ×150. M3: 6, 8, 12, 16 mm ×30 each; nuts ×140; washers ×150. M4: 8 mm ×20, 12 mm ×20, 16 mm ×15, 20 mm ×15; nuts ×80; washers ×90. M5: 8 mm ×15, 12 mm ×15, 16 mm ×10, 20 mm ×10; nuts ×55; washers ×65. Cap heads only, no countersunk; no M2.5 |
@@ -67,7 +68,6 @@ Tools and gear: multimeter, LDK adjustable soldering iron (110 V, label looks li
 |---|---|---|
 | Two small boards with 7-pin headers | 2 | In the tray photo, not identified: could be amps, DACs or sensors |
 | ST7789 240×240 LCD | 1 | teensysynth's `pins.h` assumes one; it may be the 2.25" strip instead |
-| Flat FPC USB-C cables | ? | case_EP needs them, the user was to buy them. Not needed if the numpad stays wireless |
 | Countersunk M3 screws | ? | case_EP's back panel is drawn for them; the screw kit has cap heads only |
 | PS5 controller | 1 | Listed under Inputs only |
 
