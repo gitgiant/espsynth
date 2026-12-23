@@ -494,7 +494,7 @@ GROOVE = 1.4       # how far the groove goes into a wall (leaves 1.8)
 BACK_T = 2.0       # back panel thickness
 BACK_GAP = 0.4     # groove height = BACK_T + BACK_GAP
 LAND = 2.0         # wall above the groove
-INSERT = (4.0, 6.0)     # M3 heat-set insert: hole diameter, depth
+INSERT = (4.0, 6.0)     # M3 heat-set insert: hole diameter, depth (the user's Kadrick M3 x 6: 4.5 outside, 3.9 lead-in)
 POST = 9.0         # corner post diameter
 POST_H = 12.0
 SLOT = (40.0, 12.0)     # cable slot at the top edge of the back
