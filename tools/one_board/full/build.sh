@@ -22,9 +22,12 @@ edit web.cpp 's/^static void sendMeter() {/void panelMeter(const Meter \&m);\n&/
 edit midi.cpp 's/^static void readSerialMidi() {/void panelTest(uint8_t b);\n&/; s/^    if (b >= 0xF8) {/    if (b == 0xF9 || b == 0xFD) panelTest(b);\n&/' 'panelTest(b);'
 # Its own name on the network: synth.local is the other board.
 edit one_board_full.ino 's/synth\.local/eink-synth.local/g; s/WiFi.setHostname("synth")/WiFi.setHostname("eink-synth")/; s/MDNS.begin("synth")/MDNS.begin("eink-synth")/' 'MDNS.begin("eink-synth")'
+# After a restart the router refuses this board for a while (reason 2). The driver answers each refusal with a new
+# try at once, 25 a second, which took 56 s and cost sound: one try every 2 s instead.
+edit one_board_full.ino 's/^  WiFi.setHostname(.*/&\n  WiFi.setAutoReconnect(false);\n  static volatile bool refused;/; s/^    Serial.printf("\\nWi-Fi disconnected, reason %d\\n"/    wifiRefused = true;\n&/; s/^void keepWifiUp() {/static volatile bool wifiRefused;\n&/; s/^  static volatile bool refused;//; s/^\(  for (int attempt = 0; attempt < \)2 /\115 /; s/^    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);$/    wifiRefused = false;\n&/; s/^    for (int i = 0; i < 60 \&\& /    for (int i = 0; i < 60 \&\& !(wifiRefused \&\& i > 7) \&\& /; s/^    WiFi.setSleep(.*Wi-Fi power saving.*/&\n    WiFi.setAutoReconnect(true);/' '!(wifiRefused && i > 7)'
 if [ ! -f secrets.h ]; then
   printf '#pragma once\n#define WIFI_SSID ""\n#define WIFI_PASSWORD ""\n' > $S/secrets.h
-  edit one_board_full.ino 's/attempt < 2 \&\&/attempt < 0 \&\&/; s/if (millis() - lastTry > every)/if (WIFI_SSID[0] \&\& millis() - lastTry > every)/' 'WIFI_SSID[0] &&'
+  edit one_board_full.ino 's/attempt < 15 \&\&/attempt < 0 \&\&/; s/if (millis() - lastTry > every)/if (WIFI_SSID[0] \&\& millis() - lastTry > every)/' 'WIFI_SSID[0] &&'
 fi
 # SPEAKER=1: an amp that plays one side only (NS4168 at 3.3 V: the left) on the DAC's pins gets both sides mixed.
 if [ -n "$SPEAKER" ]; then
