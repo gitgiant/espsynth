@@ -24,6 +24,10 @@ if [ ! -f secrets.h ]; then
   printf '#pragma once\n#define WIFI_SSID ""\n#define WIFI_PASSWORD ""\n' > $S/secrets.h
   edit one_board_full.ino 's/attempt < 2 \&\&/attempt < 0 \&\&/; s/if (millis() - lastTry > every)/if (WIFI_SSID[0] \&\& millis() - lastTry > every)/' 'WIFI_SSID[0] &&'
 fi
+# SPEAKER=1: an amp that plays one side only (NS4168 at 3.3 V: the left) on the DAC's pins gets both sides mixed.
+if [ -n "$SPEAKER" ]; then
+  edit audio.cpp 's/^    i2s_channel_write(txLine, line,/    for (int i = 0; i < FRAMES; i++) line[2 * i] = line[2 * i + 1] = (int16_t)(((int)line[2 * i] + line[2 * i + 1]) >> 1);\n&/' 'line[2 * i] = line[2 * i + 1]'
+fi
 # BLEPAD=1: the numpad over Bluetooth (blepad.cpp), its stack's own memory in PSRAM.
 # Wi-Fi may then not be kept awake all the time: the two share the radio.
 X=

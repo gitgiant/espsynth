@@ -70,6 +70,17 @@ static class : public NimBLEClientCallbacks {
   }
 } clientEvents;
 
+// The numpad's own battery level, by the standard service: -1 if it has not said.
+static volatile int battery = -1;
+static void readBattery(NimBLEClient *c) {
+  NimBLERemoteService *b = c->getService("180F");
+  NimBLERemoteCharacteristic *l = b ? b->getCharacteristic("2A19") : nullptr;
+  if (!l) { Serial.println("BLE battery: not offered"); return; }
+  const NimBLEAttValue v = l->readValue();
+  if (v.size()) battery = v.data()[0];
+  Serial.printf("BLE battery %d%% (%u bytes, notifies %d)\n", battery, (unsigned)v.size(), l->canNotify());
+}
+
 static bool join(NimBLEClient *c) {
   if (!c->connect(target) || !c->secureConnection()) return false;
   NimBLERemoteService *h = c->getService("1812");
@@ -108,10 +119,13 @@ static void blepadTask(void *) {
       s->stop();
       linked = join(c);
       Serial.printf("BLE numpad %s, interval %.2f ms, internal RAM %u\n", linked ? "ready" : "not joined", c->getConnInfo().getConnInterval() * 1.25, ram());
-      if (!linked) { c->disconnect(); vTaskDelay(pdMS_TO_TICKS(2000)); }
+      if (linked) readBattery(c);
+      else { c->disconnect(); vTaskDelay(pdMS_TO_TICKS(2000)); }
       found = false;
     }
     if (!linked && !found && !s->isScanning()) s->start(0);
+    static uint32_t batteryAt;
+    if (linked && millis() - batteryAt > 60000) { if (batteryAt) readBattery(c); batteryAt = millis(); }
     if (millis() - last > 5000) { last = millis(); Serial.printf("BLE linked %d ram %u to %u reports %lu drops %lu\n", linked, ramBefore, ramAfter, (unsigned long)reports, (unsigned long)drops); }
   }
 }
