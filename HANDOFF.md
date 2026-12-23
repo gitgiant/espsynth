@@ -19,6 +19,11 @@ _Updated 2026-12-22 23:09, giantbook. Last trimmed 2026-12-21. Full history: git
 
 ## Where things stand (newest first)
 
+**One board: synth on the CrowPanel's own ESP32-S3 (2026-12-23, VM, branch `one-board`): works, no DAC wired, nobody has heard it.** The test firmware (`tools/one_board/`: real engine and `audio.cpp`, real panel driver, no page, MIDI or files) is on the panel (MAC 7c:4f:ad:28:b8:b4, 8 MB). 24 three-saw voices, 0 late buffers with the screen idle, partial or full, Wi-Fi off or on, and in 3 minutes of changing chords with the screen never at rest. Audio core 43% + 31% on the other, the same as on the synth; the screen adds about 30 points to core 0, none to the audio core. With all audio on one core: 71%, heavy patches lose voices. Table: PLAN.md "One board".
+**DAC on the 2x10 header:** BCK 15, LCK 16, DIN 17, XSMT 18, VIN 3V3, SCK and GND to GND. Left: 3, 8, 9 knobs, 19, 20 USB host, 14, 21, 38 free (no room for the matrix, OLED and number displays together).
+**Restore the panel's old firmware** (backup verified): `esptool --port /dev/ttyUSB0 --baud 230400 write-flash 0 ~/esp-backups/crowpanel-7c4fad28b8b4-20261222-full8M.bin`
+**Next:** wire the DAC and listen; then the full synth on it (compiles to 1.5 MB, fits the 3 MB slot; files shrink from 9.9 to 1.9 MB), with the page open.
+
 **Teensy 4.1 test enclosure (2026-12-22, giantbook): ready to print, not printed.** `case/teensy.py` writes `case/out/teensy41.3mf`: base, snap-on lid (button tongue, LED window, card notch), tray over the pins. Pins down and free under the base for jumpers. Four ears for M3 heat-set inserts (`MOUNT`, 57 x 29 mm apart, holes right through) to screw it into a case from either side. Slices in Bambu Studio's CLI: 45 min, 17 g, no supports generated.
 **Ask after the print:** does the board drop in, does the lid snap (`SNAP`, `FIT`), does the button click, does the USB plug seat. Pin tails (1.5), card socket and LED place are nominal.
 

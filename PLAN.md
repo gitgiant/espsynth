@@ -550,3 +550,27 @@ Panel dashboard first, then the e-ink board hosts the web dashboard. Decided wit
 - **The rest of the top strip:** 46.1 tall inside, x 8 to 121 free, undecided. Checked: the ST7789 strip fits, up to four pots at 27 pitch fit, the 2.42" OLED does not (its board is 48.1 tall).
 - **Fixing:** M3 x 8 into heat-set inserts (`INSERT`), holes 7 deep, 1.0 of skin left. The speaker's posts stop 0.3 short of its ears, so the screws pull its front onto a raised seat. The amp's holes are 4.7: M3 needs washers.
 - **Electrical:** CTRL is a 2.2k / 1k divider from VCC: about 1.03 V at 3.3 V = left channel only, about 1.56 V at 5 V = right only. Logic high is 0.7 x VCC, so 3.3 V signals are out of spec at 5 V. Plan: 3.3 V from its own converter, mono mix in the firmware (not built).
+
+## One board: the synth on the CrowPanel's own ESP32-S3 (2026-12-23)
+Question: can the e-ink panel's chip (N8R8, MAC 7c:4f:ad:28:b8:b4) replace the separate synth board? Measured with `tools/one_board/` (`build.sh PORT`, then `b`, `B`, `s` over serial); % of one core; "core 0" is everything on it (the helper, the screen, Wi-Fi). 0 late buffers in every row; a forced 40 ms stall counted 11, so the counter works.
+
+| 24 notes asked | Sounding | Audio core | Core 0: screen idle / partial / full | Same, Wi-Fi on |
+|---|---|---|---|---|
+| **Shared (as the synth does it)** | | | | |
+| 3 x saw | 24 | 43% | 35 / 66 / 52% | 36 / 66 / 54% |
+| 3 x saw, 8 matrix slots, echo, Space reverb | 24 | 50% | 41 / 69 / 58% | 42 / 69 / 59% |
+| FM, 4 operators | 16 (the voice budget, as on the synth) | 58% | 48 / 74 / 65% | 49 / 76 / 65% |
+| Wavetable, 8 tables sweeping | 20 | 52% (Wi-Fi 59%) | 43 / 70 / 60% | 51 / 78 / 68% |
+| **Own (all audio on core 1)** | | | | |
+| 3 x saw | 24 | 71% | 2 / 38 / 19% | 3 / 40 / 21% |
+| 3 x saw, matrix, reverb | 20 to 22 (CPU limit) | 73 to 79% | 1 / 38 / 19% | 3 / 40 / 21% |
+| FM, 4 operators | 11 (CPU limit) | 75% | 1 / 38 / 19% | 3 / 40 / 21% |
+| Wavetable | 12 to 16 (CPU limit) | 60 to 67% | 1 / 38 / 19% | 3 / 39 / 20% |
+
+- Three saws by voices, shared: 0: 4%, 8: 22 + 10%, 16: 32 + 21%, 24: 43 + 31%. Own: 4, 30, 50, 71%.
+- **Choice: shared.** The screen task sits below the helper, so it only gets what is left; it slows down instead (whole-page partial 0.74 to 1.0 s, full 2.1 to 2.5 s).
+- The synth's phase 1d figure for 24 three-saw voices was 45.5% + 31%, so this chip does the same. The 70.5% in `device_test.py` (which case is not recorded) was not run here; the screen adds nothing to the audio core.
+- 3 minute soak, shared: 24 voices, new chords every 4 s, partial updates without a break and three full ones a minute: 50% + 37%, core 0 72%, worst single block 137%, 0 late buffers.
+- Memory free (test firmware): internal 201 KB, Wi-Fi on 154 KB (largest block 112 KB); PSRAM 5.8 MB. The panel's two 27 KB buffers are in PSRAM. The full synth's globals are 45 KB more, before the web server and MIDI.
+- Wi-Fi on meant its own network plus scanning without a break, with nobody connected (no `secrets.h` on this VM). A page streaming is **not** measured.
+- The busy hook must sleep (`vTaskDelay(1)`): the terminal's `pump` would spin and take all of core 0's spare time.
