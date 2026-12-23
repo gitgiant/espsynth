@@ -87,6 +87,7 @@ void blepadLoop() {
   if (todo & 4 && terminalChannel() > 0) terminalSetChannel(terminalChannel() - 1);
   if (todo & 8 && terminalChannel() < 7) terminalSetChannel(terminalChannel() + 1);
   channel = terminalChannel();
+  if (todo) Serial.printf("BLE M keys %x: channel %d, record %d\n", todo, channel + 1, terminalRecordOn());
 }
 
 static void blepadTask(void *) {
