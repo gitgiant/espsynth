@@ -45,7 +45,8 @@ BAT_Z, BAT_HOLE = SKIN + 4.4, (8.0, 6.0)     # the battery's plug (SH1.0, 2 pins
 SNAPS = (160.0, 190.0)     # fingers of the back that click into the right wall: no room for a screw there
 DIAL_ROOM = 18.0           # half height kept free at the e-ink's left end for its dial and two buttons. They are
                            # shut in: the numpad does their job (the user, 2026-12-23)
-SCOOP = (20.0, 14.5)       # thumb notch under the numpad: width, z (its underside is 11.3 behind the front)
+PUSH = (118.0, 32.0, 16.0)  # a finger's hole in the back (x, y, diameter): the numpad is pushed out from behind.
+                           # It replaced a thumb notch in the bottom edge (the user, 2026-12-23)
 # The speaker's amp, on the back behind the numpad (the user, 2026-12-23), upright between two of its bars, its
 # terminal and speaker plug down, where the numpad is thinnest. Place: board's middle x, lower edge y. Heights: the
 # blue terminal 8.8 (LCSC C474892, by its look and 3.5 pitch), the white plugs about 6, board 1.6.
@@ -167,10 +168,6 @@ def shell(lay, dac=True, screws=True, spk=True):
     # grooves for the back's snaps
     for y in SNAPS:
         body -= ridge(w - WALL, y, 15.0, 0.8)
-    # the thumb notch under the numpad
-    sw, sz = SCOOP
-    notch = rect(sw, 2 * sz, w / 2, 0, 5.0).extrude(WALL + 1.01).rotate([90, 0, 0]).translate([0, WALL + 0.01, 0])
-    body -= notch
     if spk and not lay["displays"]:
         mount, cuts = P.spk_mount((0.0, 0.0))
         bh, rb, wire = P.SPK["opening"][1], P.SPK["rib"], P.SPK["wire"]
@@ -248,6 +245,10 @@ def back(lay):
         fx = w - WALL - 0.2
         body += box3(fx - 1.2, fx, y - 7, y + 7, SNAP_Z - 2.5, BACK_IN + 0.1)
         body += ridge(fx, y, 14.0, 0.6)
+    if not lay["displays"]:
+        px, py, pd = PUSH
+        body -= Manifold.cylinder(BACK_T + 2, pd / 2, pd / 2, 64).translate([px, py, BACK_IN - 1])
+        body -= Manifold.cylinder(1.01, pd / 2, pd / 2 + 1.0, 64).translate([px, py, z1 - 1.0])
     for x, y, kind in back_screws(lay):
         body += pad(x, y, kind).extrude(PAD + 0.1).translate([0, 0, POST_TOP])
         body -= Manifold.cylinder(20, POST["screw"] / 2, POST["screw"] / 2, 32).translate([x, y, z1 - 10])
@@ -435,7 +436,6 @@ def draw(lay, inside):
                     gx, gy = (i + (j % 2) / 2) * gp, j * gp * math.sqrt(3) / 2
                     if math.hypot(gx, gy) + gd / 2 <= gr / 2:
                         c((WALL + w / 2 - lay["k0_side"]) / 2 - gy, SPK_Y + gx, gd / 2, "#111")
-        r(w / 2 - SCOOP[0] / 2, -0.3, w / 2 + SCOOP[0] / 2, WALL + 0.4, "#e4e5e0", "none", 0.6)
         u = 18.0
         gx, gy = k0x - 2.625 * u, k0y + 3.125 * u
         for i, (ka, kb, kkw, kkh) in enumerate(P.K0_KEYS):
@@ -469,6 +469,8 @@ def draw(lay, inside):
             t(ax, ay + bl / 2 - 1.2, "amp", 3.6)
             for x, y, _ in magnets(lay, False):
                 c(x, y, MAGNET[0] / 2, "#c9ccd1", "#444")
+            c(PUSH[0], PUSH[1], PUSH[2] / 2, "#fff", "#444")
+            t(PUSH[0], PUSH[1] - 13, "push out", 3.4, "#444")
             t(w / 2, 62.0, "magnet", 3.4, "#444")
         bb = stand_ins(lay)["DAC board"].bounding_box()
         r(bb[0] - 0.5, WALL, w - WALL, WALL + 23.6, "#d3ead0", "#3a7d34")
