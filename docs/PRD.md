@@ -40,7 +40,7 @@ A standalone desktop synth in the Teenage Engineering / cassette-futurism style,
 | PCM5102(A) I2S DAC | 1 | Audio out | espsynth and teensysynth both want one |
 | NULLLAB NS4168 I2S amp + 3 W speaker | 2 sets | Built-in speaker | One set planned for the case |
 | MAX98357A I2S amp | 1 | Older mono amp | No SD pin; not wired now |
-| WH148 potentiometer, B10K, 6 mm knurled shaft | ? | Knobs | Wires red, blue, yellow into one 3-pin plug (type unknown). Blue is on the middle leg = signal; red 3V3, yellow GND. Check each one before power |
+| WH148 potentiometer, B10K, 6 mm knurled shaft, with silver metal cap | 5 | Knobs | Wires soldered on with heat-shrink, in order red, blue, yellow, into a white 3-pin plug that looks like JST-XH 2.54 mm (pitch not measured). Blue is on the middle leg = signal; red 3V3, yellow GND. Check each one before power. Cap diameter not measured (the case drawings assume 20 mm) |
 | WWZMDiB 4-digit 7-segment (TM1637) | 5 | Page + knob values | 3.3 V; pins on the right; dot or colon kind unknown |
 | HiLetgo MAX7219 4-in-1 dot matrix (32×8) | 1 | Envelope / step display | Run at 3.3 V: at 5 V it misreads the ESP32's signals |
 | AITRIP 2.42" SSD1309 128×64 OLED, I2C | 1 of 2 | Fast mono info/visuals | One seen working; the second is unconfirmed |
@@ -63,7 +63,6 @@ Tools and gear: multimeter, LDK adjustable soldering iron (110 V, label looks li
 | ST7789 240×240 LCD | 1 | teensysynth's `pins.h` assumes one; it may be the 2.25" strip instead |
 | Flat FPC USB-C cables | ? | case_EP needs them, the user was to buy them. Not needed if the numpad stays wireless |
 | Countersunk M3 screws | ? | case_EP's back panel is drawn for them; the screw kit has cap heads only |
-| Knob caps | ? | Drawn at 20 mm, for spacing only |
 | PS5 controller | 1 | Listed under Inputs only |
 
 ### To buy
@@ -71,7 +70,7 @@ Tools and gear: multimeter, LDK adjustable soldering iron (110 V, label looks li
 |---|---|---|
 | 3.7 V LiPo with protection, SH1.0 2-pin, up to 60 × 50 × 8 mm | Battery in layout H | Wait for the Bluetooth test in the full synth; check polarity before plugging in |
 | 74HC4051 (or an ADS1115) | Fourth knob in layout H | Not decided |
-| Perfboard and 3-pin headers | Knobs without cutting their plugs | Suggested; identify the plug first |
+| JST-XH 2.54 mm 3-pin male headers, one a knob (5), and perfboard | Knobs without cutting their plugs | Suggested. Measure the plug first: 5.08 mm between its two outer pins if it is XH |
 
 Considered, not bought: NeoTrellis 4×4 lit pad grid (elastomer order cancelled; needs driver PCB too), 2.8" 320×240 ST7789/ILI9341 (+XPT2046 touch), Hall-effect key build (sensor per key + CD74HC4067 mux), Raspberry Pi / Bela as next compute step, charger board with 5 V output (Adafruit 6106; dropped with the wireless numpad), second MAX98357A for stereo.
 
