@@ -1,6 +1,6 @@
 # ESP32 web synth (espsynth): Handoff
 
-_Updated 2026-12-23 03:04, devvm. Last trimmed 2026-12-21. Full history: git log of this file (before commit "Handoff trimmed"), PLAN.md._
+_Updated 2026-12-23 11:45 UTC, cloud thread. Last trimmed 2026-12-21. Full history: git log of this file (before commit "Handoff trimmed"), PLAN.md._
 
 ## Rules for this file
 - **Keep it under about 150 lines / 20 KB.** It is read at the start of every session.
@@ -25,9 +25,10 @@ _Updated 2026-12-23 03:04, devvm. Last trimmed 2026-12-21. Full history: git log
 **2.42" OLED (2026-12-21, giantbook).** SSD1309 on I2C beside the matrix: SDA 8, SCL 6, VCC 3V3 (not 5V before its pull-ups are measured). Own task, found when plugged in; test card, then tempo, waveform, spectrum, channel levels; follows the matrix's Source and Idle after. 600 kHz (falls to 400), 60 fps cap. `/oled?demo=1` smoothness demo, `/oled?khz=400`, `/oled?fps=30`. Flashed, seen by the user.
 **Open:** tearing on moving edges (panel refresh raised to its fastest: ask if better); load with notes playing not measured; the DAC's 3V3 was unplugged to power it: needs a 3V3 splice, then check the sound. Number displays read 0 of 5 found that day: ask if unplugged on purpose. Code `src/display/ssd1309.*`, `OledOutput` in `display.cpp`.
 
-**Case layout H, one-board (2026-12-23, VM): choices made, replaces the A-G pick below.** E-ink on top with its ports up and its USB-C the only power input, synth on the e-ink's own chip, battery inside, numpad centred, wireless and lifting out, 2 knobs a side, DAC bottom right, jack out of the bottom. The case thread owns mockup, CAD and prints.
-**Works on hardware:** the e-ink board pairs with the numpad over Bluetooth LE and gets its number keys and knob; M1-M4 need real keys in the numpad firmware. **In progress:** the same in the full synth, branch `ble-numpad`, for memory and dropouts; no battery to buy before that.
-**Open:** SD opening; a pin for the fourth knob; the USB-C charger start-up fix. Facts and measures: PLAN.md "Layout H: power, battery, Bluetooth".
+**One-board case, layout H (2026-12-23, cloud thread): test pieces ready, not printed; replaces the A-G pick below.** `case/onebox.py` writes `case/out/onebox_*`: mockup (A: 182 x 206 x 34, 4 knobs; B: 200 wide, a TM1637 above each knob, mockup and overlap check only), test pieces, case, back, DAC key. E-ink USB-C up (its dial then on the LEFT, in a hollow in the edge), numpad centred and lifted out by a thumb notch, DAC bottom right on the shared wall, battery up to 60 x 50 x 8 behind the numpad.
+**Print first:** `onebox_test_1_dac_knob`, then `_2_eink`, `_3_numpad` (or `_test_all`, one plate). **Ask:** A or B; does the dial turn, do USB-C, SD card and battery plug go in; numpad flush and easy to lift; DAC and knob fit. Do not print `onebox_case` before that. Checked with stand-in blocks and sliced in PrusaSlicer, not Bambu Studio. Inserts M3, hole 4.0 x 6 still assumed.
+**Firmware needed:** screen and dial turned 180 degrees (the panel's own up is USB-C down). Fourth knob: its only free analog pin (14) is ADC2, unreliable with Wi-Fi; a 74HC4051 solves it, and B needs one (3 + 5 pins = all 8 left, numpad wireless). **If the numpad goes back to a cable:** about 5 mm more height, 5 V boost inside.
+**Works on hardware:** the e-ink board pairs with the numpad over Bluetooth LE and gets its number keys and knob; M1-M4 need real keys in the numpad firmware. **In progress:** the same in the full synth, branch `ble-numpad`, for memory and dropouts; no battery to buy before that. **Open:** the USB-C charger start-up fix. PLAN.md "Layout H: power, battery, Bluetooth".
 
 **Smaller proof-of-concept case (2026-12-22, giantbook): waiting on the user's pick.** The `case_EP` layout is not working for the user: they want just the ESP32, numpad, 2.42" OLED and what knobs / number displays fit, no longer EP-133 size. So the e-ink, speaker, amp and strip are out of this case, and the top strip question is dropped.
 **Mockups:** https://claude.ai/artifact/EYaCWtVwYcnFdEYjP9o3d3 (front and inside). A 112 x 192, 2 knobs; B 128 x 216, 4 knobs, 2 numbers; C 184 x 136, 4 knobs (recommended); D 192 x 144, 3 knobs, 3 numbers. All 48 deep. Only a flat overlap check was done, depth not modelled.

@@ -641,7 +641,8 @@ DAC = dict(board=(32.0, 17.0, 1.6), jack_h=5.0, jack_d=5.0, jack_from_end=5.2,
            fit=0.4, hole=5.4, plug_d=11.0, plug_deep=1.6, lift=2.0, fl=2.0, iy=14.1, ix=31.7,
            gap=3.0)                        # from the power opening to the holder's left edge
 
-def dac_frame():
+def dac_frame(off=None):
+    """off: where the holder goes, tub to case (None: case_EP's place)."""
     d = DAC
     bl, bw, bt = d["board"]
     ix, iy, fl = d["ix"], d["iy"], d["fl"]
@@ -657,15 +658,15 @@ def dac_frame():
     px, pw = EP["power"][:2]
     left = px + pw / 2 + d["gap"]                   # the holder's left edge: just right of the power opening
     right = left + ix + bx1 + 4.0
-    off = (right - ix - 2.0, BOX_WALL + iy, T)      # tub coordinates to the case's: case = off - (x, y), z + off
+    off = off or (right - ix - 2.0, BOX_WALL + iy, T)      # tub coordinates to the case's: case = off - (x, y), z + off
     return dict(bx1=bx1, bx=bx, by0=by0, by1=by1, pz=pz, pt=pt, jx=jx, jz=jz, ky0=ky0, ky1=ky1, off=off)
 
 def box3(x0, x1, y0, y1, z0, z1):
     return Manifold.cube([x1 - x0, y1 - y0, z1 - z0]).translate([x0, y0, z0])
 
-def dac_holder():
+def dac_holder(off=None):
     """The shelf, supports, stops and the jack's hole, in the case's coordinates (unmirrored)."""
-    d, f = DAC, dac_frame()
+    d, f = DAC, dac_frame(off)
     ix, iy, fl = d["ix"], d["iy"], d["fl"]
     bx, by0, pz, pt = f["bx"], f["by0"], f["pz"], f["pt"]
     y0 = f["ky0"] - 2.15
@@ -678,22 +679,22 @@ def dac_holder():
     body += box3(-ix - 0.1, f["bx1"] + 2, y0, f["ky0"] - 0.15, fl - 0.1, pt + 1.5)             # backs the key
     return body.rotate([0, 0, 180]).translate(list(f["off"]))
 
-def dac_cuts():
+def dac_cuts(off=None):
     """The jack's hole through the bottom wall and the recess round it for the plug's grip."""
-    d, f = DAC, dac_frame()
+    d, f = DAC, dac_frame(off)
     ox, _, oz = f["off"]
     x, z = ox - f["jx"], f["jz"] + oz
     hole = Manifold.cylinder(BOX_WALL + 2, d["hole"] / 2, d["hole"] / 2, 48).rotate([90, 0, 0])
     grip = Manifold.cylinder(d["plug_deep"] + 1, d["plug_d"] / 2, d["plug_d"] / 2, 64).rotate([90, 0, 0])
     return [hole.translate([x, BOX_WALL + 1, z]), grip.translate([x, d["plug_deep"], z])]
 
-def dac_key():
+def dac_key(off=None, back=None):
     """The key, as printed: lying on its back face. Its pillars reach the open back's edge, where a
     back panel will press on them; until then it holds by friction."""
-    d, f = DAC, dac_frame()
+    d, f = DAC, dac_frame(off)
     ix, fl = d["ix"], d["fl"]
     bx, pt, ky0, ky1 = f["bx"], f["pt"], f["ky0"], f["ky1"]
-    top = EP["depth"] - EP["back"] - 0.2 - f["off"][2]
+    top = (back or EP["depth"] - EP["back"]) - 0.2 - f["off"][2]
     x0, x1 = -ix + 0.25, f["bx1"] - 0.25
     body = box3(x0, x1, ky0, ky1, fl + 0.1, pt)
     for a, b in ((bx - 28.1, bx - 25.3), (bx - 1.8, bx - 0.1)):
