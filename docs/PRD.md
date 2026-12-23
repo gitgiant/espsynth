@@ -26,21 +26,55 @@ A standalone desktop synth in the Teenage Engineering / cassette-futurism style,
 - **PS5 controller** via Teensy USB host: sticks/triggers/touchpad/IMU as mod sources.
 - Later/optional: capacitive touch pads/strips through the case (S3 GPIO1–14, or MPR121), SoftPot ribbon (100 mm, pull-down on wiper), Trill Bar/Square, MPU-6050 tilt, VL53L0X distance, thumbstick.
 
-## Parts ordered (Dec 18 2026)
-| Part | Role | Notes |
-|---|---|---|
-| Teensy 4.1 (with pins) | Sound engine | |
-| ESP32-S3 N16R8 DevKitC-1 (2 pcs) | BLE MIDI / UI / spare | |
-| Keychron K0 Max (Retro, silent red, hot-swap) | Note grid + menu keys + encoder | USB to Teensy host |
-| 4× thin-film FSR, 0.4 mm, 20 g–2 kg | Velocity/pressure pads | |
-| 5× WWZMDiB 4-digit 7-segment (TM1637) | Page + knob values | 3.3 V |
-| HiLetgo MAX7219 4-in-1 dot matrix (32×8) | Envelope / step display | 5 V power; 3.3 V logic marginal → 74HCT125 if glitchy |
-| AITRIP 2.25" ST7789 76×284 SPI strip | Fast colour info strip | Needs column offset; SPI on pins 11/13 |
-| 2× AITRIP 2.42" SSD1309 128×64 OLED, I2C | Fast mono info/visuals | |
-| Elecrow CrowPanel 5.79" e-ink (272×792, own ESP32-S3) | Calm status display; other projects | |
-| PCM5102 I2S DAC | Audio out | Already owned |
+## Parts inventory (updated 2026-12-23)
+**Have** = seen working, test-fitted or said by the user. **Unconfirmed** = ordered or only implied by the notes. Quantities marked "?" need a count. Move a line when a part arrives or is bought.
 
-Candidates, not bought: NeoTrellis 4×4 lit pad grid (elastomer order cancelled; needs driver PCB too), 2.8" 320×240 ST7789/ILI9341 (+XPT2046 touch), Hall-effect key build (sensor per key + CD74HC4067 mux), Raspberry Pi / Bela as next compute step.
+### Have
+| Part | Qty | Role | Notes |
+|---|---|---|---|
+| ESP32-S3 N16R8 DevKitC-1 | 2 | Synth board, spare | Two different boards seen in use; 2 were ordered Dec 18, so there may be more |
+| Elecrow CrowPanel 5.79" e-ink (272×792, own ESP32-S3) | 1 | Screen; in case layout H also runs the synth | Battery socket SH1.0 2-pin |
+| microSD card | 1 | Samples, in the e-ink's slot | Size not noted |
+| Teensy 4.1 (with pins) | 1 | teensysynth | No PSRAM chip fitted |
+| Keychron K0 Max (Retro, silent red, hot-swap) | 1 | Note grid, menu keys, encoder | Own 750 mAh battery; USB or Bluetooth LE |
+| PCM5102(A) I2S DAC | 1 | Audio out | espsynth and teensysynth both want one |
+| NULLLAB NS4168 I2S amp + 3 W speaker | 2 sets | Built-in speaker | One set planned for the case |
+| MAX98357A I2S amp | 1 | Older mono amp | No SD pin; not wired now |
+| WH148 potentiometer, B10K, 6 mm knurled shaft | ? | Knobs | Wires red, blue, yellow into one 3-pin plug (type unknown). Blue is on the middle leg = signal; red 3V3, yellow GND. Check each one before power |
+| WWZMDiB 4-digit 7-segment (TM1637) | 5 | Page + knob values | 3.3 V; pins on the right; dot or colon kind unknown |
+| HiLetgo MAX7219 4-in-1 dot matrix (32×8) | 1 | Envelope / step display | Run at 3.3 V: at 5 V it misreads the ESP32's signals |
+| AITRIP 2.42" SSD1309 128×64 OLED, I2C | 1 of 2 | Fast mono info/visuals | One seen working; the second is unconfirmed |
+| AITRIP 2.25" ST7789 76×284 SPI strip | 1 | Fast colour info strip | Test-fitted in its box, never powered; needs column offset |
+| Panel-mount USB-C extension, 30 cm | 2-pack | Power socket (case_EP) | One test-fitted. Layout H does not need it |
+| Power bank ("phone battery") | 1 | Possible portable power | 68 wide × 41 tall × 17-18 thick, taken as mm. USB-C in, USB-C in/out, USB-A out. Capacity and output ratings to be confirmed (photo to come). Too thick for layout H's 8 mm battery space |
+| Breadboard, 14 × 30 | 1 | Power rails for knobs and displays | |
+| ELEGOO breadboard power module (MB102 type) | 1 | Separate 3.3 V rail | About 700 mA |
+| Dupont jumper wires | ? | Wiring | |
+
+Tools and gear: multimeter, Bambu Lab A1 printer, SMK-37 keyboard, EP-133 K.O. II, EP-136 Sidekick, M-VAVE FM-1.
+
+### Unconfirmed: ordered or implied, not known to be here
+| Part | Qty | Why it is listed |
+|---|---|---|
+| Thin-film FSR, 0.4 mm, 20 g–2 kg | 4 | Ordered Dec 18, no later mention |
+| Second 2.42" SSD1309 OLED | 1 | Ordered Dec 18, only one seen |
+| ST7789 240×240 LCD | 1 | teensysynth's `pins.h` assumes one; it may be the 2.25" strip instead |
+| Flat FPC USB-C cables | ? | case_EP needs them, the user was to buy them. Not needed if the numpad stays wireless |
+| M3 screws | ? | The case designs use M3 × 8 and countersunk M3 |
+| Knob caps | ? | Drawn at 20 mm, for spacing only |
+| Soldering iron | 1 | Pads have been soldered |
+| PS5 controller | 1 | Listed under Inputs only |
+
+### To buy
+| Part | For | State |
+|---|---|---|
+| M3 heat-set inserts (hole assumed 4.0 × 6) | Every case and test box that screws together | None yet (user, 2026-12-22). Measure them before printing the case |
+| M3 washers | NS4168 amp holes (4.7) | Only if the speaker goes in |
+| 3.7 V LiPo with protection, SH1.0 2-pin, up to 60 × 50 × 8 mm | Battery in layout H | Wait for the Bluetooth test in the full synth; check polarity before plugging in |
+| 74HC4051 (or an ADS1115) | Fourth knob in layout H | Not decided |
+| Perfboard and 3-pin headers | Knobs without cutting their plugs | Suggested; identify the plug first |
+
+Considered, not bought: NeoTrellis 4×4 lit pad grid (elastomer order cancelled; needs driver PCB too), 2.8" 320×240 ST7789/ILI9341 (+XPT2046 touch), Hall-effect key build (sensor per key + CD74HC4067 mux), Raspberry Pi / Bela as next compute step, charger board with 5 V output (Adafruit 6106; dropped with the wireless numpad), second MAX98357A for stereo.
 
 ## Display options
 1. **5× 4-digit 7-segment (TM1637)** — bought. 1 page name + 1 value above each knob. Shared CLK, separate DIO (~6 pins). Power at 3.3 V (Teensy pins not 5 V tolerant).
