@@ -17,7 +17,8 @@ from panel import rect, circle, box3, PARTS
 
 FACE, WALL = P.T, P.BOX_WALL
 H = 206.0
-BACK_IN = 23.0        # the back panel's inside: the numpad's bed ends at 20. No battery (the user, 2026-12-23:
+BACK_IN = 25.0        # the back panel's inside: the numpad's bed ends at 20, the speaker's amp behind it takes
+                      # 2 more (23 is enough without its blue screw terminal). No battery (the user, 2026-12-23:
                       # USB power, or an outside power bank); one inside took 8 more
 BACK_T = 3.0
 # The back's screws: the user's M3 x 8 cap heads (5.5 wide, 3.0 tall), sunk flush. The back is too thin for
@@ -45,6 +46,12 @@ SNAPS = (160.0, 190.0)     # fingers of the back that click into the right wall:
 DIAL_ROOM = 18.0           # half height kept free at the e-ink's left end for its dial and two buttons. They are
                            # shut in: the numpad does their job (the user, 2026-12-23)
 SCOOP = (20.0, 14.5)       # thumb notch under the numpad: width, z (its underside is 11.3 behind the front)
+# The speaker's amp, on the back behind the numpad (the user, 2026-12-23), upright between two of its bars, its
+# terminal and speaker plug down, where the numpad is thinnest. Place: board's middle x, lower edge y. Heights: the
+# blue terminal 8.8 (LCSC C474892, by its look and 3.5 pitch), the white plugs about 6, board 1.6.
+AMP_AT, AMP_STAND = (60.0, 15.2), 1.5
+AMP_TERM, AMP_PLUG = 8.8, 6.0
+AMP_INSERT = 4.0      # hole for an M3 x 3 insert; M3 x 6 screws with a washer
 SPK_Y = WALL + P.SPK["ear_pitch"] / 2 + P.SPK["post"] / 2 + 0.6      # the speaker's middle
 POST = P.EP["back_posts"]
 
@@ -187,6 +194,21 @@ def pillars(lay):
     """Where the back panel presses on the e-ink's back cover."""
     return [(lay["ex"] + sx * 70.0, EY + sy * 17.0) for sx in (-1, 1) for sy in (-1, 1)]
 
+def amp_holes():
+    x, y = AMP_AT
+    pitch, end = P.AMP["holes"]
+    return [(x + d * pitch / 2, y + P.AMP["pcb"][1] - end) for d in (-1, 1)]
+
+def amp():
+    """The amp in its place: board, terminal (left, seen from the front, as its face looks forward), plugs."""
+    x, y = AMP_AT
+    bw, bl, bt = P.AMP["pcb"]
+    z = BACK_IN - AMP_STAND - bt
+    return (box3(x - bw / 2, x + bw / 2, y, y + bl, z, z + bt)
+            + box3(x - bw / 2, x - bw / 2 + 8.0, y, y + 8.0, z - AMP_TERM, z)
+            + box3(x - bw / 2 + 8.0, x + bw / 2, y - 1.0, y + 8.0, z - AMP_PLUG, z)
+            + box3(x - 8.0, x + 8.0, y + bl - 8.0, y + bl + 5.0, z - AMP_PLUG, z))
+
 def back(lay):
     w, h = lay["size"]
     z1 = BACK_IN + BACK_T
@@ -197,6 +219,13 @@ def back(lay):
     lz = SKIN + EINK_T + 2.0                        # a ledge behind the e-ink that stiffens the thin top wall
     x0, _, x1, y1 = envelope(lay)
     body += box3(x0 + 1.0, x1 - 4.0, y1 - 2.0, y1, lz, BACK_IN + 0.1)
+    if not lay["displays"]:
+        for x, y in amp_holes():
+            body += Manifold.cylinder(AMP_STAND + 0.1, 4.0, 4.0, 48).translate([x, y, BACK_IN - AMP_STAND])
+        ax, ay = AMP_AT                             # bare rest under the speaker's end, clear of the terminal's pins
+        body += box3(ax - 3.0, ax - 0.5, ay + 9.0, ay + 13.0, BACK_IN - AMP_STAND, BACK_IN + 0.1)
+        for x, y in amp_holes():
+            body -= Manifold.cylinder(AMP_INSERT + 0.1, P.INSERT[0] / 2, P.INSERT[0] / 2, 32).translate([x, y, BACK_IN - AMP_STAND - 0.1])
     for y in SNAPS:                                 # fingers that click into the right wall
         fx = w - WALL - 0.2
         body += box3(fx - 1.2, fx, y - 7, y + 7, SNAP_Z - 2.5, BACK_IN + 0.1)
@@ -234,6 +263,7 @@ def stand_ins(lay):
             out[f"display {n}"] = rect(42.0, 24.0, x, y).extrude(1.6).translate([0, 0, FACE + 3.01])
             out[f"display {n} pins"] = rect(2.6, 11.0, x + 19.0, y).extrude(16.0).translate([0, 0, FACE + 3.01])
     if not lay["displays"]:
+        out["amp"] = amp()
         out["speaker"] = spk_turned(speaker(), lay)
         for i, dx in enumerate((-1, 1)):            # M3 x 8 through the ears, heads on them
             px, z = dx * P.SPK["ear_pitch"] / 2, P.spk_z()[0] + P.SPK["ear_z"] + P.SPK["ear_t"]
@@ -399,7 +429,7 @@ def draw(lay, inside):
         r(x0, y0, x1, y1, "none", "#777", 0.5, 0.4, "2 1.4")
         t(x0 + 26, y0 + 7, "e-ink (in front)", 3.4, "#666")
         r(k0x - 49.5, 3.8, k0x + 49.5, 119.8, "none", "#777", 2, 0.4, "2 1.4")
-        t(k0x, 20, "numpad (in front)", 3.4, "#666")
+        t(k0x + 15, 90, "numpad (in front)", 3.4, "#666")
         for a, b, lab in ((sx - 8.2, sx + 8.2, "SD card"), (ux - 4.5, ux + 4.5, "USB-C"), (bx - 2, bx + 2, "battery plug")):
             r(a, y1 - 7, b, y1, "#f6cdc5", "#a5331f")
             t((a + b) / 2 + (11 if lab == "battery plug" else -2 if lab == "USB-C" else 0), y1 - 11.5, lab, 3.4)
@@ -412,6 +442,9 @@ def draw(lay, inside):
             r((sb[0] + sb[3]) / 2 - 4, sb[1], (sb[0] + sb[3]) / 2 + 4, sb[4], "#fbe3c8", "#a5641f")
             r(sb[0], SPK_Y - P.SPK["opening"][0] / 2, sb[3], SPK_Y + P.SPK["opening"][0] / 2, "#fbe3c8", "#a5641f")
             t((sb[0] + sb[3]) / 2, SPK_Y - 1.2, "speaker", 3.6)
+            (ax, ay), (bw, bl, _) = AMP_AT, P.AMP["pcb"]
+            r(ax - bw / 2, ay, ax + bw / 2, ay + bl, "#fbe3c8", "#a5641f")
+            t(ax, ay + bl / 2 - 1.2, "amp", 3.6)
         bb = stand_ins(lay)["DAC board"].bounding_box()
         r(bb[0] - 0.5, WALL, w - WALL, WALL + 23.6, "#d3ead0", "#3a7d34")
         t((bb[0] + bb[3]) / 2, 14.5, "DAC", 3.6)
