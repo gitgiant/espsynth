@@ -265,12 +265,12 @@ def at(b, x, y):
     x0, y0, z0, x1, y1, _ = b.bounding_box()
     return b.translate([x - (x0 + x1) / 2, y - (y0 + y1) / 2, -z0])
 
-def test_front():
-    """The e-ink's bay, the numpad's pocket and the knobs in one shallow piece, to lay the wires in and see
-    how they pass the numpad. The bottom corners are left plain: the headphone jack and the speaker are
-    not settled. The lower knobs are where the speaker would put them."""
+def test_top():
+    """The top of the case, shallow: the e-ink's bay, the wiring gap, the top of the numpad's pocket and the
+    upper knobs, to fit the e-ink and see whether the header's plugs and wires get past the numpad (the
+    user, 2026-12-23: not the whole front). The lower knobs are where the speaker would put them."""
     lay = layout(low=59.0)
-    return lay, shell(lay, dac=False, screws=False) ^ box3(-1, lay["size"][0] + 1, -1, H + 1, -1, 21.0)
+    return lay, shell(lay, dac=False, screws=False) ^ box3(-1, lay["size"][0] + 1, 92.0, H + 1, -1, 21.0)
 
 # Wires, as paths from the header round the numpad: name, colour, radius (the bundle), points
 def wires(lay):
@@ -448,13 +448,14 @@ def main():
         P.save_3mf([("dac_knob", at(t["dac_knob"], 118, 128), 0, 0), ("dac_key", at(k, 160, 128), 0, 0)], "onebox_test_1_dac_knob")
         P.save_3mf([("eink", at(t["eink"], 128, 128), 0, 0)], "onebox_test_2_eink")
         P.save_3mf([("numpad", at(t["numpad"], 128, 128), 0, 0)], "onebox_test_3_numpad")
-        fl, front = test_front()
+        fl, top = test_top()
+        whole = shell(fl, dac=False)
         for n, _, rad, pts in wires(fl):
             v = tube(pts, rad)
-            hits = {m: round((v ^ q).volume()) for m, q in {"case": front, "back": back(fl), **stand_ins(fl)}.items()}
+            hits = {m: round((v ^ q).volume()) for m, q in {"case": whole, "back": back(fl), **stand_ins(fl)}.items()}
             print(f"  wires, {n}: {sum(math.dist(a, b) for a, b in zip(pts, pts[1:])):.0f} mm,", {m: q for m, q in hits.items() if q > 0} or "clear")
-        P.save(front_down(front), "onebox_test_front")
-        P.save_3mf([("front", at(front_down(front), 128, 128), 0, 0)], "onebox_test_front")
+        P.save(front_down(top), "onebox_test_top")
+        P.save_3mf([("top", at(front_down(top), 128, 128), 0, 0)], "onebox_test_top")
         P.save_3mf([("eink", at(t["eink"], 128, 212), 0, 0), ("numpad", at(t["numpad"], 76, 106), 0, 0),
                     ("dac_knob", at(t["dac_knob"], 170, 106), 0, 0), ("dac_key", at(k, 170, 50), 0, 0)], "onebox_test_all")
 
