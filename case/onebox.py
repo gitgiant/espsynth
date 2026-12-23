@@ -49,14 +49,14 @@ SCOOP = (20.0, 14.5)       # thumb notch under the numpad: width, z (its undersi
 # The speaker's amp, on the back behind the numpad (the user, 2026-12-23), upright between two of its bars, its
 # terminal and speaker plug down, where the numpad is thinnest. Place: board's middle x, lower edge y. Heights: the
 # blue terminal 8.8 (LCSC C474892, by its look and 3.5 pitch), the white plugs about 6, board 1.6.
-AMP_AT, AMP_STAND = (78.0, 15.2), 1.5
+AMP_AT, AMP_STAND = (60.0, 15.2), 1.5
 AMP_TERM, AMP_PLUG = 8.8, 6.0
 AMP_INSERT = 4.0      # hole for an M3 x 3 insert; M3 x 6 screws with a washer
-# Magnets hold the numpad (the user, 2026-12-23): its bottom is ABS, so one of each pair is glued under it and the
-# other sits in a post on the back. 2 thick by the user; THE DIAMETER IS A GUESS until measured.
-MAGNET, MAG_FIT, MAG_GAP = (6.0, 2.0), 0.2, 0.4      # (diameter, thickness), glue fit in the cup, left between a pair
-MAG_AT = [(dx, y) for dx in (-34.0, 34.0) for y in (24.0, 100.0)]   # from the case's middle: between the bars and
-                                                     # in from the corners, where rubber feet may be (not known)
+# Magnets hold the numpad (the user, 2026-12-23: two pairs, left and right): its bottom is ABS, so one of each pair is
+# glued under it and the other sits in a post on the back. All of the user's are 2 thick, in several diameters;
+# two pairs of 8 pull about as hard as four of 6.
+MAGNET, MAG_FIT, MAG_GAP = (8.0, 2.0), 0.2, 0.4      # (diameter, thickness), glue fit in the cup, left between a pair
+MAG_AT = [(dx, 71.5) for dx in (-40.0, 40.0)]        # from the case's middle; just above the bed's middle bar
 SPK_Y = WALL + P.SPK["ear_pitch"] / 2 + P.SPK["post"] / 2 + 0.6      # the speaker's middle
 POST = P.EP["back_posts"]
 
@@ -215,7 +215,7 @@ def amp():
             + box3(x - 8.0, x + 8.0, y + bl - 8.0, y + bl + 5.0, z - AMP_PLUG, z))
 
 def magnets(lay, on_pad):
-    """The four on the numpad or the four in the back's posts, upright: x, y, front face's z."""
+    """The two on the numpad or the two in the back's posts, upright: x, y, front face's z."""
     d, t = MAGNET
     out = []
     for dx, y in MAG_AT:
@@ -469,7 +469,7 @@ def draw(lay, inside):
             t(ax, ay + bl / 2 - 1.2, "amp", 3.6)
             for x, y, _ in magnets(lay, False):
                 c(x, y, MAGNET[0] / 2, "#c9ccd1", "#444")
-            t(w / 2, 99.0, "magnets", 3.4, "#444")
+            t(w / 2, 70.3, "magnets", 3.4, "#444")
         bb = stand_ins(lay)["DAC board"].bounding_box()
         r(bb[0] - 0.5, WALL, w - WALL, WALL + 23.6, "#d3ead0", "#3a7d34")
         t((bb[0] + bb[3]) / 2, 14.5, "DAC", 3.6)
