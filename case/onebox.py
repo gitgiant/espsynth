@@ -219,7 +219,7 @@ def magnets(lay, on_pad):
     d, t = MAGNET
     out = []
     for dx, y in MAG_AT:
-        z = P.k0_depth(y - WALL + d / 2 * math.tan(math.radians(P.K0_ANGLE)))      # its deepest edge
+        z = P.k0_depth(y - WALL + d / 2)      # its deepest edge
         out.append((lay["size"][0] / 2 + dx, y, z if on_pad else z + t + MAG_GAP))
     return out
 
