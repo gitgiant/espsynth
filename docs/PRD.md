@@ -37,8 +37,8 @@ A standalone desktop synth in the Teenage Engineering / cassette-futurism style,
 | microSD card | 1 | Samples, in the e-ink's slot | Size not noted |
 | Teensy 4.1 (with pins) | 1 | teensysynth | No PSRAM chip fitted |
 | Keychron K0 Max (Retro, silent red, hot-swap) | 1 | Note grid, menu keys, encoder | Own 750 mAh battery; USB or Bluetooth LE |
-| PCM5102(A) I2S DAC | 1 | Audio out | espsynth and teensysynth both want one |
-| NULLLAB NS4168 I2S amp + 3 W speaker | 2 sets | Built-in speaker | Both amps and one speaker seen in the tray photos. One set planned for the case |
+| PCM5102(A) I2S DAC | 1 | Audio out | Suspected faulty (user, 2026-12-23), cause not found. espsynth and teensysynth both want one |
+| NULLLAB NS4168 I2S amp + 3 W speaker | 2 sets | Built-in speaker | Both amps and one speaker seen in the tray photos. One set played through the e-ink board on 2026-12-23. One set planned for the case |
 | MAX98357A I2S amp | 1 | Older mono amp | No SD pin; not wired now |
 | WH148 potentiometer, B10K, 6 mm knurled shaft, with silver metal cap | 5 | Knobs | One photographed; the other four assumed the same, cap and plug included. Wires soldered on with heat-shrink, in order red, blue, yellow, into a white 3-pin plug that looks like JST-XH 2.54 mm (pitch not measured). Blue is on the middle leg = signal; yellow 3V3, red GND, so values rise clockwise (swap the two if they run backwards). Check each one before power. Cap diameter not measured (the case drawings assume 20 mm) |
 | WWZMDiB 4-digit 7-segment (TM1637) | 5 | Page + knob values | Four in the tray photo, the fifth not seen. Colon kind (":" in the middle; display marked 3642BS-1). 3.3 V; pins on the right |
@@ -76,7 +76,9 @@ Tools and gear: multimeter, LDK adjustable soldering iron (110 V, label looks li
 ### To buy
 | Part | For | State |
 |---|---|---|
-| 3.7 V LiPo with protection, SH1.0 2-pin, up to 60 × 50 × 8 mm | Battery in layout H | Wait for the Bluetooth test in the full synth; check polarity before plugging in |
+| I2S DAC with a headphone amp, or a plain DAC plus a small headphone amp | Headphones; replaces the PCM5102 | Still needed, not bought. A plain PCM5102A is a line output, too weak for headphones by its rating |
+| Panel-mount 3.5 mm stereo jack with a switch separate from the sound contacts | Automatic speaker / headphones | Still needed, not bought. An ordinary "normalled" jack will not do: PLAN.md "Automatic, Speaker, Headphones" |
+| 3.7 V LiPo with protection, SH1.0 2-pin, up to 60 × 50 × 8 mm | Battery in layout H | Not bought. The Bluetooth test it waited for has passed; the power bank may do instead (undecided). Check polarity before plugging in |
 | 74HC4051 (or an ADS1115) | Fourth knob in layout H | Not decided |
 | JST-XH 2.54 mm 3-pin male headers, one a knob (5) | Knobs without cutting their plugs | Optional: try the plug on the plain 2.54 mm header strips first (it should push on, without a latch; not tried). Perfboard is here |
 
