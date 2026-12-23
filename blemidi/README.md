@@ -3,8 +3,8 @@
 A small Arduino library: the board is a BLE MIDI peripheral, and a keyboard acting as Bluetooth host (the SMK-37 in HOST mode) connects to it. Not in the synth yet; the synth's build does not see this folder.
 
 - `src/ble_midi_parser.h`: packets to messages, timestamps to our clock, held notes. Plain C++; `test/run.sh` tests it on a PC (g++).
-- `src/ble_midi.*`: the service, pairing and advertising, on NimBLE-Arduino.
-- `examples/BleMidiTest`: test sketch for a bare ESP32-S3. Prints events at 115200 baud, blinks the LED, reports memory and CPU every 5 s. Hold BOOT 2 s to forget the paired keyboard.
+- `src/ble_midi.*`: the service, advertising and who may connect, on NimBLE-Arduino.
+- `examples/BleMidiTest`: test sketch for a bare ESP32-S3. Prints events at 115200 baud, blinks the LED, reports memory and CPU every 5 s. Hold BOOT 2 s to forget the remembered keyboard.
 
 ## Build and flash the test
 
@@ -13,9 +13,9 @@ Needs the `esp32:esp32` core (built with 4.0.0) and NimBLE-Arduino (2.6.1), from
     arduino-cli compile --fqbn esp32:esp32:esp32s3:PSRAM=opi,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB --library . examples/BleMidiTest
     arduino-cli upload  --fqbn (the same) -p PORT examples/BleMidiTest
 
-## Pairing
+## Who may connect
 
-Just Works with bonding: neither side has a way to show us a code and type it. The first device to pair is kept; after that any other is dropped before its MIDI counts. So pair the keyboard first, before leaving the board on. Not covered: someone who fakes the keyboard's address and pairs again (see `ble_midi.h`).
+No pairing and no encryption: the SMK-37's Baud Girl firmware (103) does neither as host. The first device to connect and subscribe is remembered in flash, and any other address is dropped as it connects. Holding BOOT forgets it. An address can be faked, and the notes can be overheard.
 
 ## Into the synth
 

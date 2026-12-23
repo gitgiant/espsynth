@@ -1,6 +1,6 @@
 // BLE MIDI test for a bare ESP32-S3: advertises as "ESP Synth", prints every MIDI event and the
 // time since the one before it at 115200 baud, blinks the LED while notes sound, and reports free
-// memory and CPU load every 5 s. Hold BOOT for 2 s to forget the paired keyboard.
+// memory and CPU load every 5 s. Hold BOOT for 2 s to forget the remembered keyboard.
 // Build and flash: see blemidi/README.md.
 #include <ble_midi.h>
 
@@ -52,12 +52,12 @@ static void report(const char *state) {
   }
   when = now;
   Serial.printf("[%s] internal RAM free %u KB (lowest %u, largest block %u), PSRAM free %u KB, CPU core0 %.1f%% core1 %.1f%%, "
-                "events %lu, lost %lu, malformed %lu, paired %d\n", state,
+                "events %lu, lost %lu, malformed %lu, remembered %d\n", state,
                 (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024),
                 (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024),
                 (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024),
                 (unsigned)(ESP.getFreePsram() / 1024), load[0], load[1], (unsigned long)count, (unsigned long)lost,
-                (unsigned long)bleMidiMalformed(), bleMidiBonds());
+                (unsigned long)bleMidiMalformed(), bleMidiOwned());
   count = 0;
 }
 
@@ -72,7 +72,7 @@ void setup() {
   report("before");                          // starts the CPU count
   delay(2000);
   report("Bluetooth off");
-  if (bleMidiStart("ESP Synth", onMidi)) Serial.printf("Advertising as \"ESP Synth\", %s\n", bleMidiBonds() ? "paired: only that device may connect" : "not paired: the first device to pair is kept");
+  if (bleMidiStart("ESP Synth", onMidi)) Serial.printf("Advertising as \"ESP Synth\", %s\n", bleMidiOwned() ? "only the remembered device may connect" : "the first device to subscribe is remembered");
   else Serial.println("BLUETOOTH DID NOT START");
 }
 
@@ -96,12 +96,12 @@ void loop() {
 
   if (digitalRead(BOOT) == LOW) {
     if (!pressed) pressed = now | 1;
-    else if (pressed != 1 && now - pressed > 2000) { pressed = 1; bleMidiForget(); Serial.println("Forgot the paired device: open to pair"); }
+    else if (pressed != 1 && now - pressed > 2000) { pressed = 1; bleMidiForget(); Serial.println("Forgot the remembered device: open to the next one"); }
   } else pressed = 0;
 
   if (now - reported >= 5000) {
     reported = now;
-    static const char *STATES[] = {"off", "advertising", "connected, not encrypted", "connected"};
+    static const char *STATES[] = {"off", "advertising", "connected, not subscribed", "subscribed"};
     char s[40];
     snprintf(s, sizeof s, "%s%s", STATES[bleMidiState()], count ? ", busy" : ", idle");
     report(s);
