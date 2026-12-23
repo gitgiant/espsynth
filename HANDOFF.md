@@ -1,6 +1,6 @@
 # ESP32 web synth (espsynth): Handoff
 
-_Updated 2026-12-22 23:46, giantbook. Last trimmed 2026-12-21. Full history: git log of this file (before commit "Handoff trimmed"), PLAN.md._
+_Updated 2026-12-23 03:04, devvm. Last trimmed 2026-12-21. Full history: git log of this file (before commit "Handoff trimmed"), PLAN.md._
 
 ## Rules for this file
 - **Keep it under about 150 lines / 20 KB.** It is read at the start of every session.
@@ -24,6 +24,10 @@ _Updated 2026-12-22 23:46, giantbook. Last trimmed 2026-12-21. Full history: git
 
 **2.42" OLED (2026-12-21, giantbook).** SSD1309 on I2C beside the matrix: SDA 8, SCL 6, VCC 3V3 (not 5V before its pull-ups are measured). Own task, found when plugged in; test card, then tempo, waveform, spectrum, channel levels; follows the matrix's Source and Idle after. 600 kHz (falls to 400), 60 fps cap. `/oled?demo=1` smoothness demo, `/oled?khz=400`, `/oled?fps=30`. Flashed, seen by the user.
 **Open:** tearing on moving edges (panel refresh raised to its fastest: ask if better); load with notes playing not measured; the DAC's 3V3 was unplugged to power it: needs a 3V3 splice, then check the sound. Number displays read 0 of 5 found that day: ask if unplugged on purpose. Code `src/display/ssd1309.*`, `OledOutput` in `display.cpp`.
+
+**Case layout H, one-board (2026-12-23, VM, project thread): waiting on the user; replaces the A-G pick below. No CAD yet.** The user chose H (e-ink on top, synth on the e-ink's own chip, branch `one-board`), then: numpad centred, 2 knobs a side, DAC bottom right with its jack out of the bottom. Mockups H2 (not flipped, 182 x 210) and H3 (e-ink flipped, 182 x 212) are on the page linked below.
+**Ask:** e-ink flipped or not (not flipped recommended); numpad on its cable in a lift-out pocket (recommended) or Bluetooth. The battery and its plug depend on that: nothing to buy yet.
+**Before CAD:** bench-test the numpad on header pins 19/20 with outside 5 V, and the 5 V board's start-up. The fourth knob has no analog pin yet. Findings: PLAN.md "Layout H: power, battery, Bluetooth".
 
 **Smaller proof-of-concept case (2026-12-22, giantbook): waiting on the user's pick.** The `case_EP` layout is not working for the user: they want just the ESP32, numpad, 2.42" OLED and what knobs / number displays fit, no longer EP-133 size. So the e-ink, speaker, amp and strip are out of this case, and the top strip question is dropped.
 **Mockups:** https://claude.ai/artifact/EYaCWtVwYcnFdEYjP9o3d3 (front and inside). A 112 x 192, 2 knobs; B 128 x 216, 4 knobs, 2 numbers; C 184 x 136, 4 knobs (recommended); D 192 x 144, 3 knobs, 3 numbers. All 48 deep. Only a flat overlap check was done, depth not modelled.
