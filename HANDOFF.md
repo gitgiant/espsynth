@@ -56,7 +56,7 @@ _Updated 2026-12-23 11:45 UTC, cloud thread. Last trimmed 2026-12-21. Full histo
 
 **E-ink terminal (2026-12-19).** The synth (`terminal.cpp`) describes its menus to the panel; presets load from the panel. The cable is not wired: development runs through the relay (below). **Ask:** press each key on the panel; wire the three data wires, then drop the relay. PLAN.md "E-ink terminal".
 
-**Displays (2026-12-19).** MAX7219 matrix: 17 modes, Shuffle, fake grey (Shades), Peek. Its status line on `/pins` shows tick timing: about 500 a second but uneven (gaps to 4.5 ms, aim 2). **Ask:** build a precise hardware-timer version to even it out? Not started. **On hold:** first ask whether fake grey reads as grey (Sweep, 4 and 8 shades), then the new modes. Five TM1637 number displays and knobs: firmware done, nothing wired, dropped from the case. **Ask:** TM1637 dot kind or colon kind. PLAN.md "Displays".
+**Displays (2026-12-19).** MAX7219 matrix: 17 modes, Shuffle, fake grey (Shades), Peek. Its status line on `/pins` shows tick timing: about 500 a second but uneven (gaps to 4.5 ms, aim 2). **Ask:** build a precise hardware-timer version to even it out? Not started. **On hold:** first ask whether fake grey reads as grey (Sweep, 4 and 8 shades), then the new modes. Five TM1637 number displays and knobs: firmware done, nothing wired, dropped from the case. They are the colon kind (photo, 2026-12-23). PLAN.md "Displays".
 
 **Older, waiting on the user's ears:** Browser output (Mixer, Output, Browser On), reverb types, MIDI learn with a real controller, the 55 presets, DAC sound since the pads were soldered, Sampler, Song tab, automation, recording, piano roll 4b-4d by hand.
 
