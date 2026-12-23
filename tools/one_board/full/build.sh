@@ -24,5 +24,44 @@ if [ ! -f secrets.h ]; then
   printf '#pragma once\n#define WIFI_SSID ""\n#define WIFI_PASSWORD ""\n' > $S/secrets.h
   edit one_board_full.ino 's/attempt < 2 \&\&/attempt < 0 \&\&/; s/if (millis() - lastTry > every)/if (WIFI_SSID[0] \&\& millis() - lastTry > every)/' 'WIFI_SSID[0] &&'
 fi
-arduino-cli compile --fqbn $F --library eink --build-path $B $S
+# BLEPAD=1: the numpad over Bluetooth (blepad.cpp), its stack's own memory in PSRAM.
+# Wi-Fi may then not be kept awake all the time: the two share the radio.
+X=
+if [ -n "$BLEPAD" ]; then
+  cp $H/blepad.cpp $H/blepad.h $S/
+  echo 'void midiInject(uint8_t a, uint8_t b, uint8_t c) { queueMidi(a, b, c); }' >> $S/midi.cpp
+  edit one_board_full.ino 's/WiFi.setSleep(false)/WiFi.setSleep(true)/; s/#include "web.h"/&\n#include "blepad.h"/; s/^  webStart();/&\n  blepadStart();/' 'blepadStart();'
+  # Bluetooth takes about 65 KB of internal RAM, so what need not be there goes to PSRAM: mallocs over 256
+  # bytes and the panel link's buffers. The USB host (nothing is on its pins here) is not started.
+  edit one_board_full.ino 's/^  Serial.begin(115200);/&\n  heap_caps_malloc_extmem_enable(256);/' 'heap_caps_malloc_extmem_enable(256);'
+  edit midi.cpp 's/^  usbMidiHostStart(queueMidi);.*//' 'void midiStart'
+  edit terminal.cpp 's/^Line cable, dev;.*/Line \&cable = *new (heap_caps_calloc(1, sizeof(Line), MALLOC_CAP_SPIRAM)) Line(), \&dev = *new (heap_caps_calloc(1, sizeof(Line), MALLOC_CAP_SPIRAM)) Line();/; s/static uint8_t out\[SEND_MAX + 7\];/static uint8_t *const out = (uint8_t *)heap_caps_malloc(SEND_MAX + 7, MALLOC_CAP_SPIRAM);/' 'Line &cable'
+  edit card.cpp 's/^uint8_t req\[4096\];/uint8_t *const req = (uint8_t *)heap_caps_calloc(1, 4096, MALLOC_CAP_SPIRAM);/' '*const req'
+  edit panel_here.cpp 's/^static eink::Link link_;/static eink::Link \&link_ = *new (heap_caps_calloc(1, sizeof(eink::Link), MALLOC_CAP_SPIRAM)) eink::Link();/' '&link_ = *new'
+  # The core's sdkconfig.h wins over -D flags, so NimBLE is built from a copy with its limits set after it:
+  # one connection, central only, the host's memory in PSRAM.
+  N=tools/out/NimBLE-Arduino
+  [ $N/src/numpad_only.h -nt $H/build.sh ] || {   # a new copy only when this script changed: it takes 2 minutes to compile
+  rm -rf $N && cp -r ~/Arduino/libraries/NimBLE-Arduino $N
+  sed -i '0,/#include "sdkconfig.h"/s||&\n#include "numpad_only.h"|' $N/src/nimconfig.h
+  grep -q numpad_only $N/src/nimconfig.h || { echo "nimconfig.h changed"; exit 1; }
+  cat > $N/src/numpad_only.h <<'EOF'
+#undef CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_INTERNAL
+#define CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL 1
+#undef CONFIG_BT_NIMBLE_MAX_CONNECTIONS
+#undef CONFIG_NIMBLE_MAX_CONNECTIONS
+#define CONFIG_BT_NIMBLE_MAX_CONNECTIONS 1
+#undef CONFIG_BT_NIMBLE_ROLE_PERIPHERAL
+#undef CONFIG_NIMBLE_ROLE_PERIPHERAL
+#undef CONFIG_BT_NIMBLE_ROLE_BROADCASTER
+#undef CONFIG_NIMBLE_ROLE_BROADCASTER
+#define CONFIG_BT_NIMBLE_ROLE_PERIPHERAL 0
+#define CONFIG_BT_NIMBLE_ROLE_BROADCASTER 0
+#undef CONFIG_BT_NIMBLE_TRANSPORT_ACL_FROM_LL_COUNT
+#define CONFIG_BT_NIMBLE_TRANSPORT_ACL_FROM_LL_COUNT 8
+EOF
+  }
+  X="--library $N"
+fi
+arduino-cli compile -j 0 --fqbn $F --library eink $X --build-path $B $S
 [ -z "$1" ] || arduino-cli upload --fqbn $F --input-dir $B -p "$1" $S
