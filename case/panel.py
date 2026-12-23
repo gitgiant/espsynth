@@ -870,18 +870,20 @@ def technic(w, h, zs, skip=lambda side, zi, y: False):
 # of the K0); the amp on the back panel behind the e-ink, below it, its speaker plug down, its I2S plug up. Both on M3 screws into heat-set
 # inserts (INSERT) in round posts.
 # Speaker: the seller gives no sizes. These are ESTIMATES scaled from the product photo (the amp's
-# holes, 16 apart, give the scale; good to about 1.5): measure before printing. ear_z (its front to the
+# holes, 16 apart, give the scale; good to about 1.5), except opening, a test fit (2026-12-22, "fits great":
+# case/speaker_fit.py): the final hole, nothing to add; which sides the ears are on is not confirmed. ear_z (its front to the
 # front of its ears), ear_t and deep are guesses, not visible in the photo.
 # Amp: 38.4 x 22.4, holes 4.7, 16 apart and 15.2 from the I2S end (the maker's drawing); its holes are wide
 # for M3, so each screw needs a washer.
 SPK_IN_CASE = True     # both are in case_EP. Do not print the case until the test enclosure fits (SPK is estimates)
 SPK = dict(at=(144.0, 212.0),          # the middle, from the front, in case x, y; the wire leaves upwards
-           body=(29.0, 32.2), deep=15.0, ears=44.0, ear_pitch=37.4, ear_z=3.0, ear_t=2.5,
+           opening=(28.3, 30.4), deep=15.0, ears=44.0, ear_pitch=37.4, ear_z=3.0, ear_t=2.5,
            cone=27.5,                 # the seat's opening: clear of the moving cone and its rim
-           fit=0.8, seat_min=1.5,     # clearance round the body; the least room in front of the cone
+           seat_min=1.5,              # the least room in front of the cone
            post=8.0, post_gap=0.3,    # the posts end this much short of the ears, so the screws pull the
                                       # speaker's front onto its seat
            rib=1.6, rib_h=5.0, wire=12.0,     # ribs above and below the body; the gap in the upper one
+           ear_gap=14.0, relief=1.0,  # the side walls' opening for the ears; a notch in each inner corner
            grille=(2.2, 3.2, 24.0))   # holes, their pitch, the round they fill
 AMP = dict(at=(144.0, 160.0), pcb=(22.4, 38.4, 1.6), holes=(16.0, 15.2), post=8.0, stand=5.0, tall=10.0,
            rest=(7.2, 4.0, 5.0))      # a bare rest under the speaker end: x from the middle, y from the end, d
@@ -895,16 +897,19 @@ def spk_z():
     return front, front + s["ear_z"] - s["post_gap"]
 
 def spk_mount(at=None):
-    """Seat, ribs and posts on the face, and the cuts (unmirrored, case coordinates)."""
+    """Seat, ribs, corner walls and posts on the face, and the cuts (unmirrored, case coordinates)."""
     s = SPK
     x, y = at or s["at"]
-    bw, bh = (v + 2 * s["fit"] for v in s["body"])
+    bw, bh = s["opening"]
     front, top = spk_z()
     rb = s["rib"]
-    body = box3(x - bw / 2, x + bw / 2, y - bh / 2 - rb, y + bh / 2 + rb, T - 0.01, front)
-    for sy in (-1, 1):
-        e = y + sy * (bh + rb) / 2
-        body += box3(x - bw / 2, x + bw / 2, e - rb / 2, e + rb / 2, T - 0.01, front + s["rib_h"])
+    outer = rect(bw + 2 * rb, bh + 2 * rb, x, y)      # the seat reaches under the side walls and joins the posts
+    walls = outer - rect(bw, bh, x, y) - rect(bw + 2 * rb + 1, s["ear_gap"], x, y)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            walls -= circle(s["relief"], x + sx * bw / 2, y + sy * bh / 2)
+    body = outer.extrude(front - T + 0.01).translate([0, 0, T - 0.01])
+    body += walls.extrude(s["rib_h"] + 0.01).translate([0, 0, front - 0.01])
     body -= box3(x - s["wire"] / 2, x + s["wire"] / 2, y + bh / 2, y + bh / 2 + rb + 1, front, front + s["rib_h"] + 1)
     cuts = [circle(s["cone"], x, y).extrude(front).translate([0, 0, T])]
     for sx in (-1, 1):
@@ -925,7 +930,7 @@ def spk_solid(at=None):
     """The speaker itself, for checking room (case coordinates)."""
     s = SPK
     x, y = at or s["at"]
-    (bw, bh), z = s["body"], spk_z()[0]
+    (bw, bh), z = s["opening"], spk_z()[0]
     return (box3(x - bw / 2, x + bw / 2, y - bh / 2, y + bh / 2, z, z + s["deep"])
             + box3(x - s["ears"] / 2, x + s["ears"] / 2, y - 4, y + 4, z + s["ear_z"], z + s["ear_z"] + s["ear_t"]))
 
@@ -1008,6 +1013,8 @@ def speaker_box():
     save(back_, "test_speaker_box_back")
     save_3mf([("test_speaker_box_front", front, 75.0 + w / 2, 128.0 - h / 2),
               ("test_speaker_box_back", back_, 180.0 + w / 2, 128.0 - h / 2)], "test_speaker_box")
+
+def amp_box():
     w, h = AMP_BOX["size"]
     front, back_ = spk_box_front(AMP_BOX).mirror([1, 0, 0]), spk_box_back(AMP_BOX).mirror([1, 0, 0])
     save(front, "test_amp_box_front")
@@ -1204,7 +1211,7 @@ def draw_ep(lay, bad):
     o.append(f'<circle cx="{jx:.2f}" cy="{h + 1.5}" r="{DAC["plug_d"] / 2}" fill="none" stroke="#7a4fb8" stroke-width="0.5"/>')
     o.append(t_(jx + 8, h + 5.5, "headphones", 3.0, "#7a4fb8", "start"))
     if SPK_IN_CASE:
-        (x, y), (bw, bh) = SPK["at"], SPK["body"]           # the speaker on the face, the amp on the back panel
+        (x, y), (bw, bh) = SPK["at"], SPK["opening"]           # the speaker on the face, the amp on the back panel
         dash = 'stroke="#2f8f5b" stroke-width="0.4" stroke-dasharray="1.5 1"'
         o.append(r_(x - SPK["ears"] / 2, h - y - 4, SPK["ears"], 8, "none", 3, dash))
         o.append(r_(x - bw / 2, h - y - bh / 2, bw, bh, "none", 1, dash))
@@ -1691,6 +1698,7 @@ def main():
     display_boxes()
     print("Speaker and amp test enclosure:")
     speaker_box()
+    amp_box()
     print("Panels (not for printing until the test fits are in):")
     for make in LAYOUTS:
         lay = make()

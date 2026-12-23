@@ -3,16 +3,16 @@
 
     tools/out/cadvenv/bin/python case/speaker_fit.py    # writes case/out/test_speaker_fit*.3mf
 
-The user's rough sizes (2026-12-22) are 30 by 27 to 30; SPK's body, an estimate from a photo, is
-29.0 x 32.2 with 0.8 clear all round, and its box came out a little too big. Each piece is one size with
+The user's rough sizes (2026-12-22) are 30 by 27 to 30; SPK's body, an estimate from a photo,
+was 29.0 x 32.2 with 0.8 clear all round, and its box came out a little too big. Each piece is one size with
 one gap (the clearance on EACH side), both on its label: first number along the label, second across it.
 The wall stands at the corners only: the ears and the wire pass through the open middles whichever way
 round the speaker goes in, so no posts are needed.
 
 Result of the first plate (2026-12-22): 30 x 28.5 gap 0.2 (opening 30.4 x 28.9) sits firmly, 30.4 right, a
 small gap on the short side; 30 x 27 gap 0.5 (31 x 28) almost perfect, slightly loose, likely on the 31.
-The second plate (OPENINGS) is labelled with the openings themselves, nothing added. When one fits, put it
-in SPK as body + 2 x fit.
+The second plate (OPENINGS) is labelled with the openings themselves, nothing added. Result: 30.4 x 28.3
+"fits great"; it is SPK's opening now.
 """
 from panel import OUT, SPK, box3, circle, mesh_of, rect, save_3mf, text
 
