@@ -35,12 +35,12 @@ RAIL = (1.6, 8.0)     # locating rails round the e-ink: thickness, z
 EY = H - WALL - TOP_GAP - CASE_H / 2                # the e-ink's centre
 # from the e-ink's centre, turned half round; checked against Elecrow's STEP 2026-12-23
 USB_X, SD_X, BAT_X = 35.99, -37.69, 51.96
-USB_Z, DIAL_Z = SKIN + 4.2, SKIN + 3.9
+USB_Z = SKIN + 4.2
 USB_HOLE = (14.0, 8.4)     # a plug's grip goes through the wall
 SD_NOTCH = 27.0            # open to the front, so the card can be pinched
-DIAL_H = 40.0              # the dial's and two buttons' hollow in the left edge
-DIAL_WAY = [(7.6, 2.9), (17.2, 1.4)]   # half height, reach out from the e-ink's end: dial, buttons
-SCOOP = (30.0, 16.0)       # thumb notch under the numpad: width, z
+DIAL_ROOM = 18.0           # half height kept free at the e-ink's left end for its dial and two buttons. They are
+                           # shut in: the numpad does their job (the user, 2026-12-23)
+SCOOP = (20.0, 14.5)       # thumb notch under the numpad: width, z (its underside is 11.3 behind the front)
 BATTERY = (60.0, 50.0, 8.0)   # largest: x, y, thickness
 BAT_Y = 84.0
 POST = P.EP["back_posts"]
@@ -119,26 +119,15 @@ def shell(lay, dac=True, screws=True):
     guard = rect(gap + 2, kt, w / 2, ky + kt / 2).extrude(PARTS["k0"]["lip"]).translate([0, 0, FACE])
     guard -= box3(w / 2 + P.K0_SWITCH - 7, w / 2 + P.K0_SWITCH + 7, ky - 0.1, ky + kt - 0.8, 0, 11.0)
     body += guard
-    # the e-ink's bay: rails above and below, the hollow for the dial at the left
+    # the e-ink's bay: rails above and below, short ones at its ends
     t, rz = RAIL
     rails = rect(x1 - x0 + 2 * t, t, (x0 + x1) / 2, y1 + t / 2) + rect(x1 - x0 + 2 * t, t, (x0 + x1) / 2, y0 - t / 2)
     rails += rect(t, y1 - y0 + 2 * t, x0 - t / 2, EY)
+    rails -= rect(t + 2, 2 * DIAL_ROOM, x0 - t / 2, EY)               # the dial and buttons turn free inside
     rails -= rect(P.EP["header_gap"], t + 1, ex, y0 - t / 2)          # header plugs, below
     rails -= rect(14.0, t + 1, ex + BAT_X, y1 + t / 2)                # battery plug, above
     body += (rails ^ outline).extrude(rz)
     body -= box3(x0, x1, y0, y1, SKIN, BACK_IN + 1)
-    # the dial's hollow: a slope from the case's edge down to behind the dial
-    d0, d1 = EY - DIAL_H / 2, EY + DIAL_H / 2
-    deep = SKIN + EINK_T + 0.4
-    def wedge(a, b, grow):
-        pts = [(xx, yy, zz) for yy in (a, b)
-               for xx, zz in ((-1.0, -1.0), (-1.0, 1.5 + grow), (x0, deep + grow), (x0, -1.0))]
-        return Manifold.hull_points(pts)
-    body += wedge(d0 - t, d1 + t, 2.2) ^ outline.extrude(BACK_IN)
-    body -= wedge(d0, d1, 0.0)
-    body -= box3(x0 - 0.01, x0 + CLEAR + 0.5, d0, d1, -1, deep)       # open to the e-ink's end
-    for half, out in DIAL_WAY:                                        # the dial and buttons pass on the way in
-        body -= box3(x0 + CLEAR - out, x0 + 1, EY - half, EY + half, 0, BACK_IN + 1)
     # the SD card's notch, open to the front, with a floor behind it
     sx = ex + SD_X
     body += box3(sx - SD_NOTCH / 2 - t, sx + SD_NOTCH / 2 + t, y1, h - 0.5, 0, 12.0)
@@ -150,7 +139,8 @@ def shell(lay, dac=True, screws=True):
     body -= box3(ex + BAT_X - 6, ex + BAT_X + 6, y1 - 1, h - WALL, 1.8, 10.0)
     # the thumb notch under the numpad
     sw, sz = SCOOP
-    body -= box3(w / 2 - sw / 2, w / 2 + sw / 2, -1, WALL + 0.01, -1, sz)
+    notch = rect(sw, 2 * sz, w / 2, 0, 5.0).extrude(WALL + 1.01).rotate([90, 0, 0]).translate([0, WALL + 0.01, 0])
+    body -= notch
     if dac:
         off = dac_off(lay)
         body += P.dac_holder(off) ^ outline.extrude(BACK_IN)
@@ -341,8 +331,6 @@ def draw(lay, inside):
         r(0, 0, w, h, "#3b3b3e", ink, 4)
         r(sx - SD_NOTCH / 2, y1 - 1, sx + SD_NOTCH / 2, h + 0.3, "#e4e5e0", "none", 0.6)
         r(sx - 5.5, y1 - 1, sx + 5.5, y1 + 2, "#8a4b2a", "none", 0.3)
-        r(-0.3, EY - DIAL_H / 2, x0, EY + DIAL_H / 2, "#1f1f21", "none", 1)
-        r(x0 - 2.35, EY - 6.6, x0, EY + 6.6, "#b9b9b3", "none", 0.8)
         ww, wh = P.EINK_CLIP["win"]
         a, b = w / 2 - ww / 2, EY - wh / 2
         r(a, b, a + ww, b + wh, "#d8d7cf", ink, 0.6, 0.7)
