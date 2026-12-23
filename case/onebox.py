@@ -19,6 +19,13 @@ FACE, WALL = P.T, P.BOX_WALL
 H = 206.0
 BACK_IN = 31.0        # the back panel's inside: K0 bed 20 + battery 8 + room to swell and for wires
 BACK_T = 3.0
+# The back's screws: the user's M3 x 8 cap heads (5.5 wide, 3.0 tall), sunk flush. The back is too thin for
+# that alone, so it is thicker by PAD round each screw, and the posts stop that much short of its inside:
+# 1.8 under the head, then the whole of an M3 x 6 insert.
+HEAD = (6.2, 3.2)     # counterbore: diameter, depth
+PAD = 2.0
+PAD_R, PAD_FIT = 4.2, 0.3
+POST_TOP = BACK_IN - PAD
 CLEAR = 0.5
 SKIN = 1.2            # face in front of the e-ink
 CASE_W, CASE_H = P.EINK["case"]
@@ -70,23 +77,31 @@ def envelope(lay, c=CLEAR):
     ex = lay["ex"]
     return ex - CASE_W / 2 - c, EY - CASE_H / 2 - c, ex + CASE_W / 2 + c, EY + CASE_H / 2 + c
 
+def pad(x, y, kind, grow=0.0):
+    """The back's thicker spot at a screw (grow: the room for it in the case), as a shape."""
+    if kind == "post":
+        return circle(2 * (PAD_R + grow), x, y)
+    y0, y1 = y - 3.9 - 4 * grow, y + 2.4 + grow      # along the top edge: clear of the outer face
+    return rect(2 * (PAD_R + grow), y1 - y0, x, (y0 + y1) / 2)
+
 def posts(lay):
     d, deep = P.INSERT
     ph, r = POST["h"], POST["d"] / 2
     solids, holes = [], []
     for x, y, kind in back_screws(lay):
         if kind == "post":
-            p = Manifold.cylinder(ph - r, r, r, 48).translate([0, 0, BACK_IN - ph + r])
-            p += Manifold.cylinder(r, 0.6, r, 48).translate([0, 0, BACK_IN - ph])
+            p = Manifold.cylinder(ph - r, r, r, 48).translate([0, 0, POST_TOP - ph + r])
+            p += Manifold.cylinder(r, 0.6, r, 48).translate([0, 0, POST_TOP - ph])
             p = p.translate([x, y, 0])
         else:                                       # a block on the top wall, its underside at 45 degrees
             y0, y1 = y - 3.9, H - 1.0
-            pts = [(xx, yy, BACK_IN) for xx in (x - 4.5, x + 4.5) for yy in (y0, y1)]
-            pts += [(xx, y0, BACK_IN - 8.5) for xx in (x - 4.5, x + 4.5)]
-            pts += [(xx, y1, BACK_IN - 8.5 - (y1 - y0)) for xx in (x - 4.5, x + 4.5)]
+            pts = [(xx, yy, POST_TOP) for xx in (x - 4.5, x + 4.5) for yy in (y0, y1)]
+            pts += [(xx, y0, POST_TOP - 8.5) for xx in (x - 4.5, x + 4.5)]
+            pts += [(xx, y1, POST_TOP - 8.5 - (y1 - y0)) for xx in (x - 4.5, x + 4.5)]
             p = Manifold.hull_points(pts)
         solids.append(p)
-        holes.append(Manifold.cylinder(deep + 1.0, d / 2, d / 2, 32).translate([x, y, BACK_IN - deep - 1.0 + 0.01]))
+        holes.append(Manifold.cylinder(deep + 1.0, d / 2, d / 2, 32).translate([x, y, POST_TOP - deep - 1.0 + 0.01]))
+        holes.append(pad(x, y, kind, PAD_FIT).extrude(PAD + 1).translate([0, 0, POST_TOP]))
     return Manifold.batch_boolean(solids, OpType.Add), holes
 
 def shell(lay, dac=True, screws=True):
@@ -162,10 +177,10 @@ def back(lay):
     ring -= rect(12.0, 10.0, w / 2 + bx / 2 - 8.0, BAT_Y + by / 2 + c)                  # its wires, up and right
     ring -= rect(16.0, by + 20, w / 2 - 6.0, BAT_Y)                                     # the strap
     body += ring.extrude(tall + 0.1).translate([0, 0, BACK_IN - tall])
-    for x, y, _ in back_screws(lay):
+    for x, y, kind in back_screws(lay):
+        body += pad(x, y, kind).extrude(PAD + 0.1).translate([0, 0, POST_TOP])
         body -= Manifold.cylinder(20, POST["screw"] / 2, POST["screw"] / 2, 32).translate([x, y, z1 - 10])
-        hd = POST["head"] / 2
-        body -= Manifold.cylinder(hd + 0.01, 0.0, hd + 0.01, 32).translate([x, y, z1 - hd])
+        body -= Manifold.cylinder(HEAD[1] + 0.1, HEAD[0] / 2, HEAD[0] / 2, 48).translate([x, y, z1 - HEAD[1]])
     return body
 
 def key(lay):
@@ -234,6 +249,12 @@ def check(lay, sh, bk):
     for n, v in way_in(lay).items():
         hit(v, sh, n)
     hit(sh, bk, "case / back")
+    z1 = BACK_IN + BACK_T                           # each screw meets nothing but its insert's hole
+    for x, y, _ in back_screws(lay):
+        shaft = Manifold.cylinder(8.0, 1.5, 1.5, 32).translate([x, y, z1 - HEAD[1] - 8.0])
+        head = Manifold.cylinder(3.0, 2.75, 2.75, 32).translate([x, y, z1 - HEAD[1]])
+        hit(shaft + head, sh, f"screw at {x:.0f},{y:.0f} / case")
+        hit(shaft + head, bk, f"screw at {x:.0f},{y:.0f} / back")
     return bad
 
 # ---------------------------------------------------------------- printing
