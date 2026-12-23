@@ -586,3 +586,28 @@ Board facts are from Elecrow's schematic V1.2 (their GitHub, `Eagle_SCH&PCB`; th
 - **Height:** 205 was 5 mm more than needed without the numpad's cable over the header; with no cable, 5 mm less may do. Not drawn yet.
 - **DAC holder:** 36.4 wide; 34.4 with the side wall shared, in a gap of 36.1.
 - **Numpad pocket:** open to the front already; add finger scoops at both sides.
+
+## One board: the synth on the CrowPanel's own ESP32-S3 (2026-12-23)
+Question: can the e-ink panel's chip (N8R8, MAC 7c:4f:ad:28:b8:b4) replace the separate synth board? Measured with `tools/one_board/` (`build.sh PORT`, then `b`, `B`, `s` over serial); % of one core; "core 0" is everything on it (the helper, the screen, Wi-Fi). 0 late buffers in every row; a forced 40 ms stall counted 11, so the counter works.
+
+| 24 notes asked | Sounding | Audio core | Core 0: screen idle / partial / full | Same, Wi-Fi on |
+|---|---|---|---|---|
+| **Shared (as the synth does it)** | | | | |
+| 3 x saw | 24 | 43% | 35 / 66 / 52% | 36 / 66 / 54% |
+| 3 x saw, 8 matrix slots, echo, Space reverb | 24 | 50% | 41 / 69 / 58% | 42 / 69 / 59% |
+| FM, 4 operators | 16 (the voice budget, as on the synth) | 58% | 48 / 74 / 65% | 49 / 76 / 65% |
+| Wavetable, 8 tables sweeping | 20 | 52% (Wi-Fi 59%) | 43 / 70 / 60% | 51 / 78 / 68% |
+| **Own (all audio on core 1)** | | | | |
+| 3 x saw | 24 | 71% | 2 / 38 / 19% | 3 / 40 / 21% |
+| 3 x saw, matrix, reverb | 20 to 22 (CPU limit) | 73 to 79% | 1 / 38 / 19% | 3 / 40 / 21% |
+| FM, 4 operators | 11 (CPU limit) | 75% | 1 / 38 / 19% | 3 / 40 / 21% |
+| Wavetable | 12 to 16 (CPU limit) | 60 to 67% | 1 / 38 / 19% | 3 / 39 / 20% |
+
+- Three saws by voices, shared: 0: 4%, 8: 22 + 10%, 16: 32 + 21%, 24: 43 + 31%. Own: 4, 30, 50, 71%.
+- **Choice: shared.** The screen task sits below the helper, so it only gets what is left; it slows down instead (whole-page partial 0.74 to 1.0 s, full 2.1 to 2.5 s).
+- The synth's phase 1d figure for 24 three-saw voices was 45.5% + 31%, so this chip does the same. The 70.5% in `device_test.py` (which case is not recorded) was not run here; the screen adds nothing to the audio core.
+- 3 minute soak, shared: 24 voices, new chords every 4 s, partial updates without a break and three full ones a minute: 50% + 37%, core 0 72%, worst single block 137%, 0 late buffers.
+- Memory free (test firmware): internal 201 KB, Wi-Fi on 154 KB (largest block 112 KB); PSRAM 5.8 MB. The panel's two 27 KB buffers are in PSRAM. The full synth's globals are 45 KB more, before the web server and MIDI.
+- Wi-Fi on meant its own network plus scanning without a break, with nobody connected (no `secrets.h` on this VM). A page streaming is **not** measured.
+- The busy hook must sleep (`vTaskDelay(1)`): the terminal's `pump` would spin and take all of core 0's spare time.
+- **Full synth (`tools/one_board/full/`):** 1.60 MB of the 3 MB slot. The synth's own files from a copy, with other pins and the terminal app as a task on core 0, its link two memory buffers. No LED (GPIO 48 is the panel's BUSY), no matrix, OLED or number displays. 24 notes of the start-up patch, screen at rest, own Wi-Fi network on with nobody on it: audio 42% + 27%, core 0 36%, core 1 62%, worst block 102%, 0 late buffers in 25 s. Internal RAM free 72 KB (largest block 32 KB, lowest 69 KB), PSRAM 5.9 MB. **Not measured:** menus redrawing while it plays (the first try's key presses were lost in the restart), a page open.
