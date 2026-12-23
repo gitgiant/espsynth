@@ -555,8 +555,9 @@ Panel dashboard first, then the e-ink board hosts the web dashboard. Decided wit
 - **The user's plan:** speaker and headphones, automatic by default (plug in: headphones, out: speaker), with a manual setting too. Waits for a working DAC (they think theirs is faulty).
 - **Speaker:** fits the 182 mm case upright (30.4 across, 44 over the ears) at the bottom of the left column, grille in the face, across from the headphone jack. The lower two knobs go up about 5 mm. The corner post's cone needs a small trim. Checked with blocks from `SPK`, several of whose sizes are estimates.
 - **Amp:** on the back panel in the same column above the speaker (about 14 to 31 behind the front, over the knob bodies), or behind the e-ink if the speaker's wire reaches.
-- **Jack:** a panel-mount 3.5 mm stereo jack with a plug-detect switch at the bottom right, wired to the DAC's line out; the DAC board then needs only a plain mount, and `dac_holder` goes. The present DAC corner test piece is therefore on hold.
-- **Pins (proposal for the firmware):** amp shares 15, 16, 17 with the DAC; 21 plug detect, 38 to the amp's CTRL (low = off; it also picks the channel, see above). The speaker needs the mono mix.
+- **Jack:** a panel-mount 3.5 mm stereo jack at the bottom right, its plug-detect switch separate from the sound contacts, fed by the headphone amp; the DAC board then needs only a plain mount, and `dac_holder` goes. The present DAC corner test piece is therefore on hold.
+- **Electrical side, pins and settings:** the next section wins (amp data 38, plug detect 21).
+- **Headphone amp:** the PCM5102 is a line output only, so keep room for a small headphone amp, or a DAC board with one: the bottom right corner behind the jack (about 36 x 35, 28 deep, once `dac_holder` goes) or behind the e-ink (18 deep, right of the header). Sizes wait for the parts.
 - **Measure first:** speaker depth, front of the speaker to the front of its ears, ear thickness, width over the ears, hole spacing; amp height with its plugs in; speaker wire length; then the jack and DAC once bought.
 
 ## Automatic, Speaker, Headphones: electrical and firmware plan (2026-12-23, planned only, nothing built)
