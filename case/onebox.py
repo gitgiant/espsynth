@@ -17,7 +17,8 @@ from panel import rect, circle, box3, PARTS
 
 FACE, WALL = P.T, P.BOX_WALL
 H = 206.0
-BACK_IN = 31.0        # the back panel's inside: K0 bed 20 + battery 8 + room to swell and for wires
+BACK_IN = 23.0        # the back panel's inside: the numpad's bed ends at 20. No battery (the user, 2026-12-23:
+                      # USB power, or an outside power bank); one inside took 8 more
 BACK_T = 3.0
 # The back's screws: the user's M3 x 8 cap heads (5.5 wide, 3.0 tall), sunk flush. The back is too thin for
 # that alone, so it is thicker by PAD round each screw, and the posts stop that much short of its inside:
@@ -44,8 +45,6 @@ SNAPS = (160.0, 190.0)     # fingers of the back that click into the right wall:
 DIAL_ROOM = 18.0           # half height kept free at the e-ink's left end for its dial and two buttons. They are
                            # shut in: the numpad does their job (the user, 2026-12-23)
 SCOOP = (20.0, 14.5)       # thumb notch under the numpad: width, z (its underside is 11.3 behind the front)
-BATTERY = (60.0, 50.0, 8.0)   # largest: x, y, thickness
-BAT_Y = 84.0
 POST = P.EP["back_posts"]
 
 def layout(displays=False, low=54.0):
@@ -99,11 +98,17 @@ def posts(lay):
         holes.append(pad(x, y, kind, PAD_FIT).extrude(PAD + 1).translate([0, 0, POST_TOP]))
     return Manifold.batch_boolean(solids, OpType.Add), holes
 
-SNAP_Z = 20.0
+SNAP_Z = 15.5
 def ridge(x, y, wide, out):
     """A ridge along y on the plane x, standing out to the right, 45 degrees both ways."""
     return Manifold.hull_points([(x + dx, yy, SNAP_Z + dz) for yy in (y - wide / 2, y + wide / 2)
                                  for dx, dz in ((-0.4, -out - 0.4), (-0.4, out + 0.4), (out, 0.0))])
+
+def numpad(lay, below=-0.05):
+    """The K0 Max as a wedge; below: how far its underside reaches past nominal."""
+    x, y = lay["size"][0] / 2, WALL + 0.6
+    return Manifold.hull_points([(x + dx, y + dy, z) for dx in (-49.5, 49.5) for dy in (0, 116)
+                                 for z in (0, P.k0_depth(dy + 0.6) + below)])
 
 def shell(lay, dac=True, screws=True):
     """Face and walls, one piece."""
@@ -148,7 +153,7 @@ def shell(lay, dac=True, screws=True):
             body -= c
     if screws:
         s, holes = posts(lay)
-        body += s
+        body += s - numpad(lay, 0.4)                # one post stands behind the numpad
         for c in holes:
             body -= c
     return body
@@ -164,19 +169,13 @@ def back(lay):
     top = SKIN + EINK_T + 1.0                       # 1 mm of foam between pillar and e-ink
     for x, y in pillars(lay):
         body += Manifold.cylinder(BACK_IN - top + 0.1, 4.0, 5.0, 32).translate([x, y, top])
-    bx, by, bt = BATTERY                            # tray: battery on foam tape, a strap through the slots
-    c, t, tall = 1.0, 1.6, 6.0
-    ring = rect(bx + 2 * (c + t), by + 2 * (c + t), w / 2, BAT_Y) - rect(bx + 2 * c, by + 2 * c, w / 2, BAT_Y)
-    ring -= rect(12.0, 10.0, w / 2 + bx / 2 - 8.0, BAT_Y + by / 2 + c)                  # its wires, up and right
-    ring -= rect(16.0, by + 20, w / 2 - 6.0, BAT_Y)                                     # the strap
-    body += ring.extrude(tall + 0.1).translate([0, 0, BACK_IN - tall])
     lz = SKIN + EINK_T + 2.0                        # a ledge behind the e-ink that stiffens the thin top wall
     x0, _, x1, y1 = envelope(lay)
     body += box3(x0 + 1.0, x1 - 4.0, y1 - 2.0, y1, lz, BACK_IN + 0.1)
     for y in SNAPS:                                 # fingers that click into the right wall
         fx = w - WALL - 0.2
-        body += box3(fx - 1.8, fx, y - 7, y + 7, SNAP_Z - 4.0, BACK_IN + 0.1)
-        body += ridge(fx, y, 14.0, 0.7)
+        body += box3(fx - 1.2, fx, y - 7, y + 7, SNAP_Z - 2.5, BACK_IN + 0.1)
+        body += ridge(fx, y, 14.0, 0.6)
     for x, y, kind in back_screws(lay):
         body += pad(x, y, kind).extrude(PAD + 0.1).translate([0, 0, POST_TOP])
         body -= Manifold.cylinder(20, POST["screw"] / 2, POST["screw"] / 2, 32).translate([x, y, z1 - 10])
@@ -197,13 +196,8 @@ def stand_ins(lay):
            "USB-C plug": box3(ex + USB_X - 6.25, ex + USB_X + 6.25, y1 + 0.3, h + 20, USB_Z - 3.4, USB_Z + 3.4),
            "SD card": box3(ex + SD_X - 5.5, ex + SD_X + 5.5, y1, y1 + 2.0, SKIN + 2.9, SKIN + 4.5),
            "battery plug": box3(ex + BAT_X - 2.5, ex + BAT_X + 2.5, y1, h + 8, BAT_Z - 1.9, BAT_Z + 1.9),
-           "header plugs": box3(ex - 12.9, ex + 12.9, y0 - 8.0, y0, SKIN + 4.0, SKIN + 9.3),
-           "battery": box3(w / 2 - BATTERY[0] / 2, w / 2 + BATTERY[0] / 2, BAT_Y - BATTERY[1] / 2, BAT_Y + BATTERY[1] / 2,
-                           BACK_IN - BATTERY[2] - 0.5, BACK_IN - 0.01)}
-    k0y = WALL + 0.6
-    pts = [(xx, k0y, zz) for xx in (w / 2 - 49.5, w / 2 + 49.5) for zz in (0, P.k0_depth(0.6) - 0.05)]
-    pts += [(xx, k0y + 116, zz) for xx in (w / 2 - 49.5, w / 2 + 49.5) for zz in (0, P.k0_depth(116.6) - 0.05)]
-    out["numpad"] = Manifold.hull_points(pts)
+           "header plugs": box3(ex - 12.9, ex + 12.9, y0 - 8.0, y0, SKIN + 4.0, SKIN + 9.3)}
+    out["numpad"] = numpad(lay)
     n = 0
     for k, x, y in lay["parts"]:
         n += 1
@@ -362,16 +356,13 @@ def draw(lay, inside):
         t(x0 + 26, y0 + 7, "e-ink (in front)", 3.4, "#666")
         r(k0x - 49.5, 3.8, k0x + 49.5, 119.8, "none", "#777", 2, 0.4, "2 1.4")
         t(k0x, 20, "numpad (in front)", 3.4, "#666")
-        for a, b, lab in ((sx - 8.2, sx + 8.2, "SD card"), (ux - 4.5, ux + 4.5, "USB-C"), (bx - 2, bx + 2, "battery")):
+        for a, b, lab in ((sx - 8.2, sx + 8.2, "SD card"), (ux - 4.5, ux + 4.5, "USB-C"), (bx - 2, bx + 2, "battery plug")):
             r(a, y1 - 7, b, y1, "#f6cdc5", "#a5331f")
-            t((a + b) / 2 + (11 if lab == "battery" else -2 if lab == "USB-C" else 0), y1 - 11.5, lab, 3.4)
+            t((a + b) / 2 + (11 if lab == "battery plug" else -2 if lab == "USB-C" else 0), y1 - 11.5, lab, 3.4)
         r(ux - 6.2, y1 + 0.5, ux + 6.2, h + 5, "#cfdff5", "#1d4f91")
-        t(ux, h + 7, "power and charging", 3.4, "#1d4f91")
+        t(ux, h + 7, "power", 3.4, "#1d4f91")
         r(ex - 12.8, y0 - 8, ex + 12.8, y0 + 16, "#f3de8a", "#7a5c00")
         t(ex, y0 + 7, "header", 3.4)
-        r(w / 2 - 30, BAT_Y - 25, w / 2 + 30, BAT_Y + 25, "#e2d5f3", "#5b3a97")
-        t(w / 2, BAT_Y + 1, "battery, up to", 3.6)
-        t(w / 2, BAT_Y - 4.5, "60 x 50 x 8", 3.6)
         bb = stand_ins(lay)["DAC board"].bounding_box()
         r(bb[0] - 0.5, WALL, w - WALL, WALL + 23.6, "#d3ead0", "#3a7d34")
         t((bb[0] + bb[3]) / 2, 14.5, "DAC", 3.6)
@@ -405,9 +396,9 @@ def draw(lay, inside):
     return o
 
 def mockup(path):
-    """Both versions, front and inside, one SVG."""
+    """Front and inside, one SVG."""
     gap, top, row = 26.0, 34.0, H + 52.0
-    lays = [layout(), layout(True)]
+    lays = [layout()]              # layout(True), with displays, was dropped
     o = []
     for n, lay in enumerate(lays):
         x = 14.0
@@ -417,13 +408,13 @@ def mockup(path):
             if inside:
                 head, sub = "Inside", ("Seen from the front, through the face" if not lay["displays"] else "Displays leave about 1.5 mm each side; pins bent back")
             else:
-                head, sub = (("A. Four knobs", "182 x 206 mm") if not lay["displays"] else ("B. A number display above each knob", "200 x 206 mm"))
+                head, sub = (("A. Four knobs", f"182 x 206 mm, {BACK_IN + BACK_T:g} deep") if not lay["displays"] else ("B. A number display above each knob", "200 x 206 mm"))
             o.append(f'<text x="{x}" y="14" font-size="8" font-weight="700" fill="#161616" {SANS}>{head}</text>')
             o.append(f'<text x="{x}" y="21.5" font-size="4.4" fill="#555" {SANS}>{sub}</text>')
             o.append(f'<g transform="translate({x},{top})">' + "".join(draw(lay, inside)) + "</g>")
             x += w + gap
         o.append("</g>")
-    W, HH = x - gap + 14, 2 * row - 2
+    W, HH = x - gap + 14, len(lays) * row - 2
     path.write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {HH}" width="{W * 2:.0f}" height="{HH * 2:.0f}"><rect width="100%" height="100%" fill="#e4e5e0"/>' + "\n".join(o) + "</svg>")
 
 def main():
