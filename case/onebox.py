@@ -496,9 +496,7 @@ def main():
             print(f"  wires, {n}: {sum(math.dist(a, b) for a, b in zip(pts, pts[1:])):.0f} mm,", {m: q for m, q in hits.items() if q > 0} or "clear")
         bottom = front_down(test_bottom()[1])
         P.save(bottom, "onebox_test_bottom")
-        # no key: the user glues the DAC board in (hot glue, 2026-12-23); the glue goes where the key would,
-        # against the holder's back wall, so that a plug pushes on plastic
-        P.save_3mf([("bottom", at(bottom, 128, 128), 0, 0)], "onebox_test_bottom")
+        P.save_3mf([("bottom", at(bottom, 128, 128), 0, 0), ("dac_key", at(k, 128, 185), 0, 0)], "onebox_test_bottom")
         P.save(front_down(top), "onebox_test_top")
         P.save_3mf([("top", at(front_down(top), 128, 128), 0, 0)], "onebox_test_top")
         P.save_3mf([("eink", at(t["eink"], 128, 212), 0, 0), ("numpad", at(t["numpad"], 76, 106), 0, 0),
