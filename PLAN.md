@@ -551,7 +551,7 @@ Panel dashboard first, then the e-ink board hosts the web dashboard. Decided wit
 - **Fixing:** M3 x 8 into heat-set inserts (`INSERT`), holes 7 deep, 1.0 of skin left. The speaker's posts stop 0.3 short of its ears, so the screws pull its front onto a raised seat. The amp's holes are 4.7: M3 needs washers.
 - **Electrical:** CTRL is a 2.2k / 1k divider from VCC: about 1.03 V at 3.3 V = left channel only, about 1.56 V at 5 V = right only. Logic high is 0.7 x VCC, so 3.3 V signals are out of spec at 5 V. Plan: 3.3 V from its own converter, mono mix in the firmware (not built).
 
-## One-board case: speaker and headphones (2026-12-23, planned, not modelled)
+## One-board case: speaker and headphones (2026-12-23; the speaker is modelled in `case/onebox.py`, the rest planned)
 - **The user's plan:** speaker and headphones, automatic by default (plug in: headphones, out: speaker), with a manual setting too. Waits for a working DAC (they think theirs is faulty).
 - **Speaker:** fits the 182 mm case upright (30.4 across, 44 over the ears) at the bottom of the left column, grille in the face, across from the headphone jack. The lower two knobs go up about 5 mm. The corner post's cone needs a small trim. Checked with blocks from `SPK`, several of whose sizes are estimates.
 - **Amp:** on the back panel in the same column above the speaker (about 14 to 31 behind the front, over the knob bodies), or behind the e-ink if the speaker's wire reaches.

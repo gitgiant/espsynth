@@ -45,9 +45,11 @@ SNAPS = (160.0, 190.0)     # fingers of the back that click into the right wall:
 DIAL_ROOM = 18.0           # half height kept free at the e-ink's left end for its dial and two buttons. They are
                            # shut in: the numpad does their job (the user, 2026-12-23)
 SCOOP = (20.0, 14.5)       # thumb notch under the numpad: width, z (its underside is 11.3 behind the front)
+SPK_Y = WALL + P.SPK["ear_pitch"] / 2 + P.SPK["post"] / 2 + 0.6      # the speaker's middle
 POST = P.EP["back_posts"]
 
-def layout(displays=False, low=54.0):
+def layout(displays=False, low=59.0):
+    """low: the lower knobs, clear of the speaker's upper ear with their pins turned up."""
     w = 200.0 if displays else 182.0
     k0 = (w / 2, WALL + PARTS["k0"]["win"][1] / 2)
     side = PARTS["k0"]["win"][0] / 2 + PARTS["k0"]["wall"]
@@ -66,6 +68,12 @@ def dac_off(lay):
     """The DAC holder's far end wall is the case's right wall."""
     w = lay["size"][0]
     return (w - WALL - P.DAC["ix"], WALL + P.DAC["iy"], FACE)
+
+def spk_turned(b, lay):
+    """From the speaker's own place at 0, 0 (ears left and right) to the case: bottom left, ears up and down,
+    so that its 30.4 lies across the column left of the numpad."""
+    x = (WALL + lay["size"][0] / 2 - lay["k0_side"]) / 2
+    return b.rotate([0, 0, 90]).translate([x, SPK_Y, 0])
 
 def back_screws(lay):
     """(x, y, kind): round posts; "slim" is the one left of the e-ink, in the top corner."""
@@ -110,7 +118,15 @@ def numpad(lay, below=-0.05):
     return Manifold.hull_points([(x + dx, y + dy, z) for dx in (-49.5, 49.5) for dy in (0, 116)
                                  for z in (0, P.k0_depth(dy + 0.6) + below)])
 
-def shell(lay, dac=True, screws=True):
+def speaker(grow=0.0):
+    """The speaker at 0, 0, for checking, or grown on its sides to cut its room out of a post."""
+    s, z = P.SPK, P.spk_z()[0]
+    bw, bh = s["opening"]
+    e = s["ears"] / 2 + grow
+    return (rect(bw + 2 * grow, bh + 2 * grow, 0, 0).extrude(s["deep"] + grow).translate([0, 0, z])
+            + box3(-e, e, -4 - grow, 4 + grow, z + s["ear_z"], z + s["ear_z"] + s["ear_t"]))
+
+def shell(lay, dac=True, screws=True, spk=True):
     """Face and walls, one piece."""
     w, h = lay["size"]
     x0, y0, x1, y1 = envelope(lay)
@@ -143,6 +159,14 @@ def shell(lay, dac=True, screws=True):
     sw, sz = SCOOP
     notch = rect(sw, 2 * sz, w / 2, 0, 5.0).extrude(WALL + 1.01).rotate([90, 0, 0]).translate([0, WALL + 0.01, 0])
     body -= notch
+    if spk and not lay["displays"]:
+        mount, cuts = P.spk_mount((0.0, 0.0))
+        bh, rb, wire = P.SPK["opening"][1], P.SPK["rib"], P.SPK["wire"]
+        z = P.spk_z()[0]                            # a gap for the wire on both sides, whichever way it goes in
+        mount -= box3(-wire / 2, wire / 2, -bh / 2 - rb - 1, -bh / 2, z, z + P.SPK["rib_h"] + 1)
+        body += spk_turned(mount, lay)
+        for c in cuts:
+            body -= spk_turned(c, lay)
     if dac:
         off = dac_off(lay)
         body += P.dac_holder(off) ^ outline.extrude(BACK_IN)
@@ -154,6 +178,7 @@ def shell(lay, dac=True, screws=True):
     if screws:
         s, holes = posts(lay)
         body += s - numpad(lay, 0.4)                # one post stands behind the numpad
+        body -= spk_turned(speaker(0.4), lay) if spk and not lay["displays"] else Manifold()
         for c in holes:
             body -= c
     return body
@@ -203,11 +228,16 @@ def stand_ins(lay):
         n += 1
         if k.startswith("pot"):
             body = circle(P.POT_BODY, x, y).extrude(10.0).translate([0, 0, FACE + 0.01])
-            lug = rect(8.0, 14.0, x, y - 14.0) if k == "pot" else rect(14.0, 8.0, x + (14.0 if x < w / 2 else -14.0), y)
+            lug = rect(8.0, 14.0, x, y + (14.0 if y < 80 else -14.0)) if k == "pot" else rect(14.0, 8.0, x + (14.0 if x < w / 2 else -14.0), y)
             out[f"knob {n}"] = body + lug.extrude(2.0).translate([0, 0, FACE + 6.0])
         if k == "seg":
             out[f"display {n}"] = rect(42.0, 24.0, x, y).extrude(1.6).translate([0, 0, FACE + 3.01])
             out[f"display {n} pins"] = rect(2.6, 11.0, x + 19.0, y).extrude(16.0).translate([0, 0, FACE + 3.01])
+    if not lay["displays"]:
+        out["speaker"] = spk_turned(speaker(), lay)
+        for i, dx in enumerate((-1, 1)):            # M3 x 8 through the ears, heads on them
+            px, z = dx * P.SPK["ear_pitch"] / 2, P.spk_z()[0] + P.SPK["ear_z"] + P.SPK["ear_t"]
+            out[f"speaker screw {i + 1}"] = spk_turned(Manifold.cylinder(3.0, 2.75, 2.75, 32).translate([px, 0, z]), lay)
     f, off = P.dac_frame(dac_off(lay)), dac_off(lay)
     bl, bw, bt = P.DAC["board"]
     b = box3(f["bx"] - bl, f["bx"], f["by0"], f["by1"], f["pz"] + 0.01, f["pt"] - 0.01)
@@ -263,11 +293,18 @@ def at(b, x, y):
     x0, y0, z0, x1, y1, _ = b.bounding_box()
     return b.translate([x - (x0 + x1) / 2, y - (y0 + y1) / 2, -z0])
 
+def test_bottom():
+    """The bottom third at its full depth, with everything that goes there: the lower half of the numpad's
+    pocket (two of its three bars), the speaker, the DAC with its jack, the lower knobs, four of the back's posts
+    (the user, 2026-12-23)."""
+    lay = layout()
+    return lay, shell(lay) ^ box3(-1, lay["size"][0] + 1, -1, 70.0, -1, BACK_IN + 1)
+
 def test_top():
     """The e-ink's bay with its three ports and the wiring gap down to the numpad's top wall. The first one
     (y from 92, with the upper knobs) was printed 2026-12-23: its ports sat 9 deep."""
-    lay = layout(low=59.0)
-    return lay, shell(lay, dac=False, screws=False) ^ (
+    lay = layout()
+    return lay, shell(lay, dac=False, screws=False, spk=False) ^ (
         box3(-1, lay["size"][0] + 1, 116.0, H + 1, -1, 14.0) + box3(-1, lay["size"][0] + 1, 116.0, 143.0, -1, 21.0))
 
 # Wires, as paths from the header round the numpad: name, colour, radius (the bundle), points
@@ -297,7 +334,7 @@ def test_pieces(lay, sh):
     w = lay["size"][0]
     side = lay["k0_side"]
     eink = sh ^ box3(-1, w + 1, 144.0, H + 1, -1, 14.0)
-    pad = shell(lay, dac=False, screws=False) ^ box3(w / 2 - side - 2, w / 2 + side + 2, -1, 124.0, -1, 21.0)
+    pad = shell(lay, dac=False, screws=False, spk=False) ^ box3(w / 2 - side - 2, w / 2 + side + 2, -1, 124.0, -1, 21.0)
     dac = sh ^ box3(w / 2 + side - 1.5, w + 1, -1, 68.0, -1, 40)
     return dict(eink=eink, numpad=pad, dac_knob=dac)
 
@@ -339,6 +376,13 @@ def draw(lay, inside):
             r(a + 97, yy - 1.3, a + 137, yy + 1.3, "none", ink, 0, 0.3)
             r(a + 97, yy - 1.3, a + 97 + 40 * v, yy + 1.3, ink, "none", 0)
         r(k0x - kw / 2, 3.2, k0x + kw / 2, 3.2 + kh, "#29292b", ink, 3)
+        if not lay["displays"]:
+            gd, gp, gr = P.SPK["grille"]
+            for j in range(-8, 9):
+                for i in range(-8, 9):
+                    gx, gy = (i + (j % 2) / 2) * gp, j * gp * math.sqrt(3) / 2
+                    if math.hypot(gx, gy) + gd / 2 <= gr / 2:
+                        c((WALL + w / 2 - lay["k0_side"]) / 2 - gy, SPK_Y + gx, gd / 2, "#111")
         r(w / 2 - SCOOP[0] / 2, -0.3, w / 2 + SCOOP[0] / 2, WALL + 0.4, "#e4e5e0", "none", 0.6)
         u = 18.0
         gx, gy = k0x - 2.625 * u, k0y + 3.125 * u
@@ -363,6 +407,11 @@ def draw(lay, inside):
         t(ux, h + 7, "power", 3.4, "#1d4f91")
         r(ex - 12.8, y0 - 8, ex + 12.8, y0 + 16, "#f3de8a", "#7a5c00")
         t(ex, y0 + 7, "header", 3.4)
+        if not lay["displays"]:
+            sb = spk_turned(speaker(), lay).bounding_box()
+            r((sb[0] + sb[3]) / 2 - 4, sb[1], (sb[0] + sb[3]) / 2 + 4, sb[4], "#fbe3c8", "#a5641f")
+            r(sb[0], SPK_Y - P.SPK["opening"][0] / 2, sb[3], SPK_Y + P.SPK["opening"][0] / 2, "#fbe3c8", "#a5641f")
+            t((sb[0] + sb[3]) / 2, SPK_Y - 1.2, "speaker", 3.6)
         bb = stand_ins(lay)["DAC board"].bounding_box()
         r(bb[0] - 0.5, WALL, w - WALL, WALL + 23.6, "#d3ead0", "#3a7d34")
         t((bb[0] + bb[3]) / 2, 14.5, "DAC", 3.6)
@@ -445,6 +494,11 @@ def main():
             v = tube(pts, rad)
             hits = {m: round((v ^ q).volume()) for m, q in {"case": whole, "back": back(fl), **stand_ins(fl)}.items()}
             print(f"  wires, {n}: {sum(math.dist(a, b) for a, b in zip(pts, pts[1:])):.0f} mm,", {m: q for m, q in hits.items() if q > 0} or "clear")
+        bottom = front_down(test_bottom()[1])
+        P.save(bottom, "onebox_test_bottom")
+        # no key: the user glues the DAC board in (hot glue, 2026-12-23); the glue goes where the key would,
+        # against the holder's back wall, so that a plug pushes on plastic
+        P.save_3mf([("bottom", at(bottom, 128, 128), 0, 0)], "onebox_test_bottom")
         P.save(front_down(top), "onebox_test_top")
         P.save_3mf([("top", at(front_down(top), 128, 128), 0, 0)], "onebox_test_top")
         P.save_3mf([("eink", at(t["eink"], 128, 212), 0, 0), ("numpad", at(t["numpad"], 76, 106), 0, 0),
