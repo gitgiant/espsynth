@@ -64,7 +64,7 @@ static void panelTask(void *) {
 }
 
 // ---- which way up ("Flip screen" in the Display menu, put there by build.sh) ----
-static bool flipSaved;
+static bool flipSaved = true;   // turned unless the user says otherwise: the case has the USB-C at the top
 static uint32_t flipAt, soundAt;
 static void setFlip(bool on) { panel.flip(on); keys.flip(on); }
 bool panelFlipped() { return panel.flipped(); }
@@ -81,7 +81,7 @@ static void flipLoop() {   // written as store.cpp writes: 3 s after the change,
 
 Stream &panelHereStart() {
   Preferences p;
-  if (p.begin("panel", true)) flipSaved = p.getBool("flip", false);
+  if (p.begin("panel", true)) flipSaved = p.getBool("flip", true);
   p.end();
   setFlip(flipSaved);
   host.in = term.out = xStreamBufferCreateWithCaps(8192, 1, MALLOC_CAP_SPIRAM);
