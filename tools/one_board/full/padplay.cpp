@@ -39,8 +39,12 @@ static uint8_t slotOf(uint8_t k) {
 }
 
 static void singleOn(int i, uint8_t channel) {
-  static const uint8_t scale[] = {60, 62, 64, 65, 67, 69, 71, 72, 74, 59};
-  single[i] = {(uint8_t)(scale[i] + k0_profile()->root), channel, true};
+  // 1-9 are the scale's first nine notes, 0 the one below the first.
+  uint8_t steps[12]; int n = 0;
+  for (int s = 0; s < 12; s++) if (k0_scale_masks[k0_profile()->scale] & 1 << s) steps[n++] = s;
+  const int at = i == 9 ? n - 1 : i, note = 12 * (k0_profile()->octave + 2) + k0_profile()->root + (i == 9 ? -12 : 12 * (at / n)) + steps[at % n];
+  if (note < 0 || note > 127) return;
+  single[i] = {(uint8_t)note, channel, true};
   last[0] = single[i].note; lastCount = 1;
   padSend(0x90 | channel, single[i].note, VELOCITY);
 }
@@ -51,7 +55,7 @@ static void singleOff(int i) {
   padSend(0x80 | single[i].channel, single[i].note, 0);
 }
 
-static void silence() {
+void padSilence() {
   for (int i = 0; i < 10; i++) singleOff(i);
   k0_release_all();
 }
@@ -97,19 +101,46 @@ void padKeys(const uint8_t *now, uint8_t channel, bool home, uint32_t ms) {
 void padTick(uint32_t ms) {
   if (!plusDown || plusDone || (int32_t)(ms - plusAt) < (int32_t)HOLD_MS) return;   // a press can be later than ms: another task's clock
   plusDone = true;
-  silence();
-  chords = !chords;
-  lastCount = 0;
+  padSet(PAD_CHORDS, !chords);
 }
 
 void padRelease() {
-  silence();
+  padSilence();
   for (uint8_t slot = 0; slot < K0_KEYS; slot++) k0_key(slot, false, 0);   // no release will come: be ready for the next press
   memset(down, 0, sizeof down);
   plusDown = false;
 }
 
-bool padChords() { return chords; }
+int padGet(int what) {
+  const k0_profile_t *p = k0_profile();
+  const uint16_t on = k0_chord_mods();
+  switch (what) {
+    case PAD_SCALE: return p->scale;
+    case PAD_ROOT: return p->root;
+    case PAD_OCTAVE: return p->octave + 1;
+    case PAD_CHORD: return p->chord;
+    case PAD_CHORDS: return chords;
+    case PAD_QUALITY: return on & 1 << CM_MAJOR ? 1 : on & 1 << CM_MINOR ? 2 : on & 1 << CM_DIM ? 5 : !(on & 1 << CM_SUS) ? 0 : on & K0_MOD_SUS2 ? 4 : 3;
+  }
+  return what >= PAD_7 && what <= PAD_BASS ? on >> (CM_SEVENTH + what - PAD_7) & 1 : 0;
+}
+
+void padSet(int what, int value) {
+  static const uint8_t most[] = {K0_SCALES - 1, 11, 9, K0_CHORDS - 1, 1, 5, 1, 1, 1, 1, 1, 1};
+  if (what < 0 || what > PAD_BASS || value < 0 || value > most[what]) return;
+  k0_profile_t *p = k0_profile();
+  switch (what) {
+    case PAD_SCALE: p->scale = value; return;
+    case PAD_ROOT: p->root = value; return;
+    case PAD_OCTAVE: p->octave = value - 1; return;
+    case PAD_CHORD: p->chord = value; return;
+    case PAD_CHORDS: if (chords != (value == 1)) { padSilence(); chords = value; lastCount = 0; } return;
+  }
+  // The engine only knows taps of the shaping keys (sus: sus4, sus2, off). A key held down wins: give up then.
+  static const uint8_t keys[] = {0, CM_MAJOR, CM_MINOR, CM_SUS, CM_SUS, CM_DIM};
+  for (int i = 0; i < 3 && padGet(what) != value; i++)
+    k0_run({ACT_CHORD_MOD, 0, what == PAD_QUALITY ? keys[value ? value : padGet(what)] : (uint8_t)(CM_SEVENTH + what - PAD_7), 0});
+}
 
 void padText(char *to, int size) {
   int n = snprintf(to, size, "%s %s ", chords ? "Chords" : "Notes", NAMES[k0_profile()->root]);

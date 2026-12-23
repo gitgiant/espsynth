@@ -66,12 +66,29 @@ int main() {
   keys({K1}); keys({}); is("notes follow the root", "+62 -62 ");
   keys({PLUS}, 600); keys({}); keys({K1, K2, K3}); padRelease(); silent("the numpad gone"); got = "";
   keys({}); keys({K1}); keys({1, 1, 1, 1, 1, 1}); keys({K1}); keys({}); is("too many keys", "+50 +54 +57 -50 -54 -57 ");
+  channel = 0; home = true; got = "";
+  padSet(PAD_ROOT, 0); padSet(PAD_CHORDS, 1);
+  padSet(PAD_SCALE, 1);
+  keys({K1}); keys({}); is("minor scale: i", "+48 +51 +55 -48 -51 -55 ");
+  padSet(PAD_CHORD, 1); keys({K5}); is("sevenths: v7", "+55 +58 +62 +65 "); keys({}); got = "";
+  padSet(PAD_CHORD, 13); keys({K4}); is("dominant 7th on 4", "+53 +57 +60 +63 "); keys({}); got = "";
+  keys({K1}); padSet(PAD_SCALE, 5); padSet(PAD_CHORD, 0); padSet(PAD_OCTAVE, 7); keys({}); silent("settings changed under a chord"); got = "";
+  padSet(PAD_OCTAVE, 4); padSet(PAD_SCALE, 9); padSet(PAD_CHORDS, 0);
+  for (uint8_t k : {K1, K5, K6, K9, K0}) { keys({k}); keys({}); }
+  is("major pentatonic as notes", "+60 -60 +69 -69 +72 -72 +79 -79 +57 -57 ");
+  for (int w = PAD_SCALE; w <= PAD_BASS; w++) for (int pass = 0; pass < 2; pass++) for (int v = 0; v < 21; v++) {
+    const int was = padGet(w), most[] = {20, 11, 9, 13, 1, 5, 1, 1, 1, 1, 1, 1};
+    padSet(w, pass ? v : 20 - v); checks++;
+    const int asked = pass ? v : 20 - v;
+    if (padGet(w) != (asked <= most[w] ? asked : was)) { failed++; printf("FAIL setting %d: %d gave %d\n", w, asked, padGet(w)); }
+  }
   uint8_t all[] = {ESC, BKSP, TAB, DEL, NUM, SLASH, STAR, MINUS, PLUS, ENTER, K1, K2, K3, K4, K5, K6, K7, K8, K9, K0, DOT};
   srand(1);
   for (int i = 0; i < 200000; i++) {   // anything, in any order: none left
     uint8_t r[6] = {}; int n = rand() % 7;
     for (int j = 0; j < n; j++) { uint8_t k = all[rand() % sizeof all]; bool dup = false; for (int q = 0; q < j; q++) dup |= r[q] == k; r[j] = dup ? 0 : k; }
     channel = rand() % 8; home = rand() % 2;
+    if (i % 7 == 0) padSet(rand() % 12, rand() % 21);
     padKeys(r, channel, home, t); padTick(t += rand() % 300); got = "";
     char b[96]; padText(b, sizeof b);
     if (i % 50 == 0) { uint8_t none[6] = {}; padKeys(none, channel, home, t); silent("random keys"); }

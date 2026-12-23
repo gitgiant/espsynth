@@ -38,6 +38,8 @@ fi
 X=
 if [ -n "$BLEPAD" ]; then
   cp $H/blepad.cpp $H/blepad.h $H/padplay.cpp $H/padplay.h $S/
+  cp $H/k0_ble.cpp $S/k0.cpp   # its settings: this board's, not the USB numpad's
+  edit terminal.cpp 's/{K0_PROFILE, K0_LAYOUT, K0_SCALE, K0_ROOT, K0_OCTAVE, K0_CHANNEL, K0_MODE, K0_LATCH}/{K0_SCALE, K0_CHORD, K0_ROOT, K0_OCTAVE}/; s/menuNode(nK0Menu, "Chords")/menuNode(nK0Menu, "Chord shape")/; s/{K0_LAYOUT, K0_CHORD, K0_QUALITY,/{K0_QUALITY,/; s/^  nK0Save = otherNode(.*/  nK0Save = -1;/' 'for (uint8_t what : {K0_SCALE, K0_CHORD, K0_ROOT, K0_OCTAVE})'
   K=keychron/keyboards/keychron/k0_max/keymaps/midi   # the numpad's own chords, by its firmware's engine
   [ -f $K/engine.c ] || git submodule update --init keychron
   cp $K/engine.c $K/engine.h $S/

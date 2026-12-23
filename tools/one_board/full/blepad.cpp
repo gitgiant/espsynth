@@ -25,6 +25,8 @@ static unsigned ramBefore, ramAfter;
 static unsigned ram() { return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); }
 static bool in(const uint8_t *list, uint8_t k) { for (int i = 0; i < 6; i++) if (list[i] == k) return true; return false; }
 static SemaphoreHandle_t lock;              // padplay.cpp is used by the Bluetooth task and by loop()
+void blepadLock(bool on) { if (on) xSemaphoreTake(lock, portMAX_DELAY); else xSemaphoreGive(lock); }
+void k0Restore();                           // from k0_ble.cpp
 void padSend(uint8_t a, uint8_t b, uint8_t c) { midiInject(a, b, c); }
 // For the title bar: what was played and where the knob is.
 String blepadText() {
@@ -157,4 +159,4 @@ static void blepadTask(void *) {
     if (millis() - last > 5000) { last = millis(); Serial.printf("BLE linked %d ram %u to %u reports %lu drops %lu\n", linked, ramBefore, ramAfter, (unsigned long)reports, (unsigned long)drops); }
   }
 }
-void blepadStart() { lock = xSemaphoreCreateMutex(); padBegin(); xTaskCreatePinnedToCore(blepadTask, "blepad", 5120, nullptr, 1, nullptr, 0); }
+void blepadStart() { lock = xSemaphoreCreateMutex(); padBegin(); k0Restore(); xTaskCreatePinnedToCore(blepadTask, "blepad", 5120, nullptr, 1, nullptr, 0); }

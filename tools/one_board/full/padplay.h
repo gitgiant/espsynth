@@ -10,6 +10,13 @@ void padBegin();
 void padKeys(const uint8_t *now, uint8_t channel, bool home, uint32_t ms);
 void padTick(uint32_t ms);        // often: + held switches between notes and chords
 void padRelease();                // the numpad has gone: everything off
-bool padChords();
+void padSilence();                // stops the notes; keys still down do nothing more
+
+// Settings. Scale, chord type and quality are numbered as in the numpad's engine.h (built-in ones only), the octave as
+// it is + 1; the chord's notes start in it, single notes an octave above. Values out of range are left alone.
+enum : uint8_t { PAD_SCALE, PAD_ROOT, PAD_OCTAVE, PAD_CHORD, PAD_CHORDS /* 0 notes, 1 chords */,
+                 PAD_QUALITY /* 0 the scale's own, major, minor, sus4, sus2, dim */, PAD_7, PAD_9, PAD_11, PAD_13, PAD_SUB, PAD_BASS };
+int padGet(int what);
+void padSet(int what, int value);
 void padText(char *to, int size); // for the panel: the mode, the root, what shapes the chord, the last notes
 void padSend(uint8_t a, uint8_t b, uint8_t c);   // provided by blepad.cpp (or the test): a MIDI message

@@ -1,0 +1,124 @@
+// k0.cpp's place on this board: the numpad is on Bluetooth and only sends keys, so its settings are padplay.cpp's.
+// The panel's Number pad menu and the page's number pad rows work these. Kept over a restart (NVS).
+#include "k0.h"
+#include "audio.h"
+#include "blepad.h"
+#include "padplay.h"
+#include "terminal.h"
+#include <Preferences.h>
+
+static K0State st;
+static uint32_t version = 1;
+static uint8_t saved[5];
+static uint32_t changedAt, soundAt;
+static const uint8_t KEPT[5] = {PAD_SCALE, PAD_ROOT, PAD_OCTAVE, PAD_CHORD, PAD_CHORDS};
+enum : uint8_t { LAYOUT_NOTES = 0, LAYOUT_CHORDS = 3 };   // as the numpad counts its layouts
+
+static const char *const LABELS[K0_SETTINGS] = {"Profile", "Layout", "Scale", "Root", "Octave", "MIDI channel", "Keys", "Chord type",
+                                               "Quality", "7th", "9th", "11th", "13th", "Sub bass", "Bass note", "Latch"};
+static const uint8_t MOST[K0_SETTINGS] = {0, 3, 20, 11, 9, 8, 1, 13, 5, 1, 1, 1, 1, 1, 1, 0};
+static const char *const QUALITIES[] = {"Scale's own", "Major", "Minor", "Sus4", "Sus2", "Diminished"};
+static const char *const SCALES[] = {"Major", "Minor", "Harmonic minor", "Melodic minor", "Dorian", "Phrygian", "Lydian", "Mixolydian",
+                                     "Locrian", "Major pentatonic", "Minor pentatonic", "Blues", "Whole tone", "Hirajoshi", "In", "Kumoi",
+                                     "Phrygian dominant", "Double harmonic", "Bhairav", "Hungarian minor", "Chromatic"};
+static const char *const ROOTS[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+static const char *const CHORDS[] = {"Triad", "Seventh", "Sus2", "Sus4", "Power", "Add9", "Ninth", "Major", "Minor", "Diminished",
+                                     "Augmented", "Major 7th", "Minor 7th", "Dominant 7th"};
+
+static int padWhat(uint8_t what) {   // the setting in padplay.h, or -1
+  switch (what) {
+    case K0_SCALE: return PAD_SCALE;
+    case K0_ROOT: return PAD_ROOT;
+    case K0_OCTAVE: return PAD_OCTAVE;
+    case K0_CHORD: return PAD_CHORD;
+  }
+  return what >= K0_QUALITY && what <= K0_BASS ? PAD_QUALITY + (what - K0_QUALITY) : -1;
+}
+
+const K0State &k0State() { return st; }
+uint32_t k0Version() { return version; }
+const char *k0Label(uint8_t what) { return what < K0_SETTINGS ? LABELS[what] : ""; }
+int k0Min(uint8_t what) { return what == K0_CHANNEL ? 1 : 0; }
+int k0Max(uint8_t what) { return what < K0_SETTINGS ? MOST[what] : 0; }
+String k0Text(uint8_t what, int value) {
+  if (what >= K0_SETTINGS || value < k0Min(what) || value > k0Max(what)) return "?";
+  switch (what) {
+    case K0_PROFILE: return "Bluetooth";
+    case K0_LAYOUT: return value == LAYOUT_CHORDS ? "Chord" : "Scale";
+    case K0_SCALE: return SCALES[value];
+    case K0_ROOT: return ROOTS[value];
+    case K0_OCTAVE: return String(value - 1);
+    case K0_MODE: return "Number pad";
+    case K0_CHORD: return CHORDS[value];
+    case K0_QUALITY: return QUALITIES[value];
+    case K0_CHANNEL: return String(value);
+  }
+  return value ? "On" : "Off";
+}
+
+static void look() {   // the state as padplay.cpp has it
+  uint8_t v[K0_SETTINGS] = {};
+  blepadLock(true);
+  for (int i = 0; i < K0_SETTINGS; i++) if (padWhat(i) >= 0) v[i] = padGet(padWhat(i));
+  v[K0_LAYOUT] = padGet(PAD_CHORDS) ? LAYOUT_CHORDS : LAYOUT_NOTES;
+  blepadLock(false);
+  v[K0_CHANNEL] = terminalChannel() + 1;
+  v[K0_MODE] = 1;
+  if (st.present && !memcmp(v, st.v, sizeof v)) return;
+  memcpy(st.v, v, sizeof v);
+  st.present = true;
+  strcpy(st.names[0], "Bluetooth");
+  version++;
+}
+
+void k0Set(uint8_t what, uint8_t value) {
+  if (what >= K0_SETTINGS || value < k0Min(what) || value > k0Max(what)) { version++; return; }   // the pages show what it is
+  if (what == K0_CHANNEL) { if (terminalChannel() != value - 1) terminalSetChannel(value - 1); }
+  else if (what == K0_LAYOUT && value != LAYOUT_NOTES && value != LAYOUT_CHORDS) version++;
+  else if (what == K0_LAYOUT || padWhat(what) >= 0) {
+    blepadLock(true);
+    if (what == K0_LAYOUT) padSet(PAD_CHORDS, value == LAYOUT_CHORDS); else padSet(padWhat(what), value);
+    blepadLock(false);
+  }
+  look();
+}
+void k0Save() {}   // by itself, below
+void k0Panic() {
+  blepadLock(true); padSilence(); blepadLock(false);
+  engine.allNotesOff(255);
+}
+bool k0Hosting() { return false; }
+bool k0Light(uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t) { return true; }
+
+static void kept(uint8_t *v) { blepadLock(true); for (int i = 0; i < 5; i++) v[i] = padGet(KEPT[i]); blepadLock(false); }
+
+void k0Restore() {   // from blepadStart()
+  uint8_t v[5];
+  Preferences p;
+  if (p.begin("numpad", true) && p.getBytes("set", v, 5) == 5) {
+    blepadLock(true); for (int i = 0; i < 5; i++) padSet(KEPT[i], v[i]); blepadLock(false);
+  }
+  p.end();
+  kept(saved);
+  look();
+}
+
+// Written as store.cpp writes: 3 s after the last change, and only when the synth has been silent for 3 s.
+void k0Loop() {
+  const uint32_t now = millis();
+  static uint32_t lookedAt;
+  static uint8_t was[5];
+  if (now - lookedAt < 50) return;
+  lookedAt = now;
+  look();
+  uint8_t v[5];
+  kept(v);
+  if (memcmp(v, was, 5)) { memcpy(was, v, 5); changedAt = now; }
+  if (!engine.quiet() || engine.playing()) soundAt = now;
+  if (!memcmp(v, saved, 5) || now - changedAt < 3000 || now - soundAt < 3000) return;
+  Preferences p;
+  if (p.begin("numpad", false)) p.putBytes("set", v, 5);
+  p.end();
+  memcpy(saved, v, 5);
+  Serial.println("BLE numpad settings saved");
+}
