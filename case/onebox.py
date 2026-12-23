@@ -30,14 +30,17 @@ CLEAR = 0.5
 SKIN = 1.2            # face in front of the e-ink
 CASE_W, CASE_H = P.EINK["case"]
 EINK_T = 9.1          # with its back cover on
-TOP_GAP = 6.0         # e-ink to the top wall's inside: the battery's plug (SH1.0) goes in from above
+TOP_WALL, TOP_CLEAR = 1.2, 0.3   # the top wall over the e-ink is thin, so that its ports sit about 1.7 behind the
+                      # outside (the user, 2026-12-23: flush; the gap below the e-ink gets the room instead)
 RAIL = (1.6, 8.0)     # locating rails round the e-ink: thickness, z
-EY = H - WALL - TOP_GAP - CASE_H / 2                # the e-ink's centre
+EY = H - TOP_WALL - TOP_CLEAR - CASE_H / 2              # the e-ink's centre
 # from the e-ink's centre, turned half round; checked against Elecrow's STEP 2026-12-23
 USB_X, SD_X, BAT_X = 35.99, -37.69, 51.96
 USB_Z = SKIN + 4.2
 USB_HOLE = (14.0, 8.4)     # a plug's grip goes through the wall
-SD_NOTCH = 27.0            # open to the front, so the card can be pinched
+SD_Z, SD_HOLE = SKIN + 3.9, (17.0, 7.8)      # the card and a fingernail
+BAT_Z, BAT_HOLE = SKIN + 4.4, (8.0, 6.0)     # the battery's plug (SH1.0, 2 pins), pushed in from outside
+SNAPS = (160.0, 190.0)     # fingers of the back that click into the right wall: no room for a screw there
 DIAL_ROOM = 18.0           # half height kept free at the e-ink's left end for its dial and two buttons. They are
                            # shut in: the numpad does their job (the user, 2026-12-23)
 SCOOP = (20.0, 14.5)       # thumb notch under the numpad: width, z (its underside is 11.3 behind the front)
@@ -66,43 +69,41 @@ def dac_off(lay):
     return (w - WALL - P.DAC["ix"], WALL + P.DAC["iy"], FACE)
 
 def back_screws(lay):
-    """(x, y, kind): round posts in the corners' place, small blocks along the top edge."""
+    """(x, y, kind): round posts; "slim" is the one left of the e-ink, in the top corner."""
     w = lay["size"][0]
     q = WALL + POST["d"] / 2 - 1.0
     return [(q, q, "post"), (w / 2 + 45.0, q, "post"), (w - q, 34.0, "post"),
-            (q, 134.0, "post"), (w - q, 134.0, "post"),
-            (20.0, H - 4.4, "block"), (w - 17.0, H - 4.4, "block")]
+            (q, 140.0, "post"), (w - q, 140.0, "post"), (5.0, H - 6.0, "slim")]
 
 def envelope(lay, c=CLEAR):
     ex = lay["ex"]
-    return ex - CASE_W / 2 - c, EY - CASE_H / 2 - c, ex + CASE_W / 2 + c, EY + CASE_H / 2 + c
+    return ex - CASE_W / 2 - c, EY - CASE_H / 2 - c, ex + CASE_W / 2 + c, EY + CASE_H / 2 + min(c, TOP_CLEAR)
 
 def pad(x, y, kind, grow=0.0):
     """The back's thicker spot at a screw (grow: the room for it in the case), as a shape."""
     if kind == "post":
         return circle(2 * (PAD_R + grow), x, y)
-    y0, y1 = y - 3.9 - 4 * grow, y + 2.4 + grow      # along the top edge: clear of the outer face
-    return rect(2 * (PAD_R + grow), y1 - y0, x, (y0 + y1) / 2)
+    return circle(2 * (3.6 + grow), x, y)            # leaves the outer wall about 1 thick
 
 def posts(lay):
     d, deep = P.INSERT
-    ph, r = POST["h"], POST["d"] / 2
+    ph = POST["h"]
     solids, holes = [], []
     for x, y, kind in back_screws(lay):
-        if kind == "post":
-            p = Manifold.cylinder(ph - r, r, r, 48).translate([0, 0, POST_TOP - ph + r])
-            p += Manifold.cylinder(r, 0.6, r, 48).translate([0, 0, POST_TOP - ph])
-            p = p.translate([x, y, 0])
-        else:                                       # a block on the top wall, its underside at 45 degrees
-            y0, y1 = y - 3.9, H - 1.0
-            pts = [(xx, yy, POST_TOP) for xx in (x - 4.5, x + 4.5) for yy in (y0, y1)]
-            pts += [(xx, y0, POST_TOP - 8.5) for xx in (x - 4.5, x + 4.5)]
-            pts += [(xx, y1, POST_TOP - 8.5 - (y1 - y0)) for xx in (x - 4.5, x + 4.5)]
-            p = Manifold.hull_points(pts)
+        r = POST["d"] / 2 if kind == "post" else 3.9
+        p = Manifold.cylinder(ph - r, r, r, 48).translate([0, 0, POST_TOP - ph + r])
+        p += Manifold.cylinder(r, 0.6, r, 48).translate([0, 0, POST_TOP - ph])
+        p = p.translate([x, y, 0])
         solids.append(p)
         holes.append(Manifold.cylinder(deep + 1.0, d / 2, d / 2, 32).translate([x, y, POST_TOP - deep - 1.0 + 0.01]))
         holes.append(pad(x, y, kind, PAD_FIT).extrude(PAD + 1).translate([0, 0, POST_TOP]))
     return Manifold.batch_boolean(solids, OpType.Add), holes
+
+SNAP_Z = 20.0
+def ridge(x, y, wide, out):
+    """A ridge along y on the plane x, standing out to the right, 45 degrees both ways."""
+    return Manifold.hull_points([(x + dx, yy, SNAP_Z + dz) for yy in (y - wide / 2, y + wide / 2)
+                                 for dx, dz in ((-0.4, -out - 0.4), (-0.4, out + 0.4), (out, 0.0))])
 
 def shell(lay, dac=True, screws=True):
     """Face and walls, one piece."""
@@ -119,24 +120,20 @@ def shell(lay, dac=True, screws=True):
     guard = rect(gap + 2, kt, w / 2, ky + kt / 2).extrude(PARTS["k0"]["lip"]).translate([0, 0, FACE])
     guard -= box3(w / 2 + P.K0_SWITCH - 7, w / 2 + P.K0_SWITCH + 7, ky - 0.1, ky + kt - 0.8, 0, 11.0)
     body += guard
-    # the e-ink's bay: rails above and below, short ones at its ends
+    # the e-ink's bay: a rail below, a short one at its left end; the top wall is the upper one
     t, rz = RAIL
-    rails = rect(x1 - x0 + 2 * t, t, (x0 + x1) / 2, y1 + t / 2) + rect(x1 - x0 + 2 * t, t, (x0 + x1) / 2, y0 - t / 2)
+    rails = rect(x1 - x0 + 2 * t, t, (x0 + x1) / 2, y0 - t / 2)
     rails += rect(t, y1 - y0 + 2 * t, x0 - t / 2, EY)
     rails -= rect(t + 2, 2 * DIAL_ROOM, x0 - t / 2, EY)               # the dial and buttons turn free inside
     rails -= rect(P.EP["header_gap"], t + 1, ex, y0 - t / 2)          # header plugs, below
-    rails -= rect(14.0, t + 1, ex + BAT_X, y1 + t / 2)                # battery plug, above
     body += (rails ^ outline).extrude(rz)
     body -= box3(x0, x1, y0, y1, SKIN, BACK_IN + 1)
-    # the SD card's notch, open to the front, with a floor behind it
-    sx = ex + SD_X
-    body += box3(sx - SD_NOTCH / 2 - t, sx + SD_NOTCH / 2 + t, y1, h - 0.5, 0, 12.0)
-    body -= box3(sx - SD_NOTCH / 2, sx + SD_NOTCH / 2, y1 - 1.5, h + 1, -1, 10.4)
-    # the USB-C plug, through the top wall; the face thinned behind it
-    ux, (uw, uh) = ex + USB_X, USB_HOLE
-    body -= rect(uw, uh, ux, 0, 2.0).extrude(h - y1 + 2).rotate([-90, 0, 0]).translate([0, y1 - 0.5, USB_Z])
-    # the battery's plug: the face thinned under it
-    body -= box3(ex + BAT_X - 6, ex + BAT_X + 6, y1 - 1, h - WALL, 1.8, 10.0)
+    # USB-C, SD card and battery plug, through the top wall
+    for x, z, (hw, hh), rad in ((USB_X, USB_Z, USB_HOLE, 2.0), (SD_X, SD_Z, SD_HOLE, 1.5), (BAT_X, BAT_Z, BAT_HOLE, 1.0)):
+        body -= rect(hw, hh, ex + x, 0, rad).extrude(h - y1 + 2).rotate([-90, 0, 0]).translate([0, y1 - 0.5, z])
+    # grooves for the back's snaps
+    for y in SNAPS:
+        body -= ridge(w - WALL, y, 15.0, 0.8)
     # the thumb notch under the numpad
     sw, sz = SCOOP
     notch = rect(sw, 2 * sz, w / 2, 0, 5.0).extrude(WALL + 1.01).rotate([90, 0, 0]).translate([0, WALL + 0.01, 0])
@@ -173,6 +170,13 @@ def back(lay):
     ring -= rect(12.0, 10.0, w / 2 + bx / 2 - 8.0, BAT_Y + by / 2 + c)                  # its wires, up and right
     ring -= rect(16.0, by + 20, w / 2 - 6.0, BAT_Y)                                     # the strap
     body += ring.extrude(tall + 0.1).translate([0, 0, BACK_IN - tall])
+    lz = SKIN + EINK_T + 2.0                        # a ledge behind the e-ink that stiffens the thin top wall
+    x0, _, x1, y1 = envelope(lay)
+    body += box3(x0 + 1.0, x1 - 4.0, y1 - 2.0, y1, lz, BACK_IN + 0.1)
+    for y in SNAPS:                                 # fingers that click into the right wall
+        fx = w - WALL - 0.2
+        body += box3(fx - 1.8, fx, y - 7, y + 7, SNAP_Z - 4.0, BACK_IN + 0.1)
+        body += ridge(fx, y, 14.0, 0.7)
     for x, y, kind in back_screws(lay):
         body += pad(x, y, kind).extrude(PAD + 0.1).translate([0, 0, POST_TOP])
         body -= Manifold.cylinder(20, POST["screw"] / 2, POST["screw"] / 2, 32).translate([x, y, z1 - 10])
@@ -192,7 +196,7 @@ def stand_ins(lay):
            "dial": box3(x0 - 2.35, x0, EY - 6.6, EY + 6.6, SKIN + 2.5, SKIN + 5.3),
            "USB-C plug": box3(ex + USB_X - 6.25, ex + USB_X + 6.25, y1 + 0.3, h + 20, USB_Z - 3.4, USB_Z + 3.4),
            "SD card": box3(ex + SD_X - 5.5, ex + SD_X + 5.5, y1, y1 + 2.0, SKIN + 2.9, SKIN + 4.5),
-           "battery plug and wires": box3(ex + BAT_X - 3, ex + BAT_X + 3, y1, y1 + 5.5, SKIN + 2.5, SKIN + 6.5),
+           "battery plug": box3(ex + BAT_X - 2.5, ex + BAT_X + 2.5, y1, h + 8, BAT_Z - 1.9, BAT_Z + 1.9),
            "header plugs": box3(ex - 12.9, ex + 12.9, y0 - 8.0, y0, SKIN + 4.0, SKIN + 9.3),
            "battery": box3(w / 2 - BATTERY[0] / 2, w / 2 + BATTERY[0] / 2, BAT_Y - BATTERY[1] / 2, BAT_Y + BATTERY[1] / 2,
                            BACK_IN - BATTERY[2] - 0.5, BACK_IN - 0.01)}
@@ -266,11 +270,11 @@ def at(b, x, y):
     return b.translate([x - (x0 + x1) / 2, y - (y0 + y1) / 2, -z0])
 
 def test_top():
-    """The top of the case, shallow: the e-ink's bay, the wiring gap, the top of the numpad's pocket and the
-    upper knobs, to fit the e-ink and see whether the header's plugs and wires get past the numpad (the
-    user, 2026-12-23: not the whole front). The lower knobs are where the speaker would put them."""
+    """The e-ink's bay with its three ports and the wiring gap down to the numpad's top wall. The first one
+    (y from 92, with the upper knobs) was printed 2026-12-23: its ports sat 9 deep."""
     lay = layout(low=59.0)
-    return lay, shell(lay, dac=False, screws=False) ^ box3(-1, lay["size"][0] + 1, 92.0, H + 1, -1, 21.0)
+    return lay, shell(lay, dac=False, screws=False) ^ (
+        box3(-1, lay["size"][0] + 1, 116.0, H + 1, -1, 14.0) + box3(-1, lay["size"][0] + 1, 116.0, 143.0, -1, 21.0))
 
 # Wires, as paths from the header round the numpad: name, colour, radius (the bundle), points
 def wires(lay):
@@ -281,13 +285,11 @@ def wires(lay):
     ch = hy - 13.0                                          # the channel between e-ink and numpad
     pots = [p for p in lay["parts"] if p[0].startswith("pot")]
     lx, rx, hi, lo = pots[0][1], pots[2][1], pots[0][2], pots[1][2]
-    bx = lay["ex"] + BAT_X
     return [
         ("sound to headphones", "#2e8b3d", 1.8, [(hx + 9, hy - 8, hz), (hx + 9, ch, hz + 3), (cr, ch, 13), (cr, 40, 13), (cr + 9, 30, 13)]),
         ("sound to speaker amp", "#d9822b", 1.6, [(hx - 9, hy - 8, hz), (hx - 9, ch, hz + 3), (cl, ch, 13), (cl, 82, 16)]),
         ("knobs right", "#2f6fc4", 1.2, [(hx + 4, hy - 8, hz), (hx + 4, ch - 1.5, hz + 8), (rx + 5, ch - 1.5, 18), (rx + 5, lo + 12, 18), (rx, lo + 9, 11)]),
         ("knobs left", "#2f6fc4", 1.2, [(hx - 4, hy - 8, hz), (hx - 4, ch - 1.5, hz + 8), (lx - 5, ch - 1.5, 18), (lx - 5, lo + 12, 18), (lx, lo + 9, 11)]),
-        ("battery", "#7a3fb0", 1.2, [(w / 2 + 22, BAT_Y + 27, 26), (w / 2 + 22, 132, 26), (bx, 134, 24), (bx, hy + CASE_H - 6, 24), (bx, hy + CASE_H + 3, 14), (bx, hy + CASE_H + 3, SKIN + 6)]),
     ]
 
 def tube(pts, r):
@@ -300,7 +302,7 @@ def test_pieces(lay, sh):
     """Cut out of the case itself, so what fits here fits there."""
     w = lay["size"][0]
     side = lay["k0_side"]
-    eink = sh ^ box3(-1, w + 1, 137.0, H + 1, -1, 14.0)
+    eink = sh ^ box3(-1, w + 1, 144.0, H + 1, -1, 14.0)
     pad = shell(lay, dac=False, screws=False) ^ box3(w / 2 - side - 2, w / 2 + side + 2, -1, 124.0, -1, 21.0)
     dac = sh ^ box3(w / 2 + side - 1.5, w + 1, -1, 68.0, -1, 40)
     return dict(eink=eink, numpad=pad, dac_knob=dac)
@@ -329,8 +331,7 @@ def draw(lay, inside):
     sx, ux, bx = ex + SD_X, ex + USB_X, ex + BAT_X
     if not inside:
         r(0, 0, w, h, "#3b3b3e", ink, 4)
-        r(sx - SD_NOTCH / 2, y1 - 1, sx + SD_NOTCH / 2, h + 0.3, "#e4e5e0", "none", 0.6)
-        r(sx - 5.5, y1 - 1, sx + 5.5, y1 + 2, "#8a4b2a", "none", 0.3)
+        r(sx - 5.5, h, sx + 5.5, h + 0.6, "#8a4b2a", "none", 0.3)
         ww, wh = P.EINK_CLIP["win"]
         a, b = w / 2 - ww / 2, EY - wh / 2
         r(a, b, a + ww, b + wh, "#d8d7cf", ink, 0.6, 0.7)
@@ -371,7 +372,6 @@ def draw(lay, inside):
         r(w / 2 - 30, BAT_Y - 25, w / 2 + 30, BAT_Y + 25, "#e2d5f3", "#5b3a97")
         t(w / 2, BAT_Y + 1, "battery, up to", 3.6)
         t(w / 2, BAT_Y - 4.5, "60 x 50 x 8", 3.6)
-        o.append(f'<path d="M{w / 2 + 22},{h - BAT_Y - 25} V{h - y0 + 3} H{bx} V{h - y1 - 4}" fill="none" stroke="#5b3a97" stroke-width="0.8" stroke-dasharray="2.4 1.4"/>')
         bb = stand_ins(lay)["DAC board"].bounding_box()
         r(bb[0] - 0.5, WALL, w - WALL, WALL + 23.6, "#d3ead0", "#3a7d34")
         t((bb[0] + bb[3]) / 2, 14.5, "DAC", 3.6)
