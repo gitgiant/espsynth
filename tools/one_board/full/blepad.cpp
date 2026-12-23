@@ -14,11 +14,21 @@ static uint8_t held[6], wheel;
 static unsigned ramBefore, ramAfter;
 
 static unsigned ram() { return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); }
+static char keysText[40] = "";          // the last keys pressed together, by note name
 static int noteOf(uint8_t k) {          // keypad 1-9 (0x59-0x61), 0 (0x62)
   static const uint8_t scale[] = {60, 62, 64, 65, 67, 69, 71, 72, 74, 59};
   return k >= 0x59 && k <= 0x62 ? scale[k - 0x59] : -1;
 }
 static bool in(const uint8_t *list, uint8_t k) { for (int i = 0; i < 6; i++) if (list[i] == k) return true; return false; }
+
+static void nameKeys(const uint8_t *now) {
+  static const char *names[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+  char t[sizeof keysText] = "";
+  for (int i = 0; i < 6; i++) if (int n = noteOf(now[i]); n >= 0) snprintf(t + strlen(t), sizeof t - strlen(t), "%s%d ", names[n % 12], n / 12 - 1);
+  if (*t) memcpy(keysText, t, sizeof t);   // kept after the keys are up: the panel is slow
+}
+// For the title bar: what was played and where the knob is.
+String blepadText() { return !linked ? String("No numpad") : String("Numpad  ") + keysText + " knob " + wheel; }
 
 static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
   reports = reports + 1;
@@ -27,6 +37,7 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
     for (int i = 0; i < 6; i++) if (held[i] && !in(now, held[i]) && noteOf(held[i]) >= 0) midiInject(0x80, noteOf(held[i]), 0);
     for (int i = 0; i < 6; i++) if (now[i] && !in(held, now[i]) && noteOf(now[i]) >= 0) midiInject(0x90, noteOf(now[i]), 100);
     memcpy(held, now, 6);
+    nameKeys(now);
   } else if (n == 2) {
     const uint16_t use = d[0] | d[1] << 8;
     if (use == 0xE9) wheel = min(127, wheel + 4);

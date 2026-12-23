@@ -31,6 +31,8 @@ if [ -n "$BLEPAD" ]; then
   cp $H/blepad.cpp $H/blepad.h $S/
   echo 'void midiInject(uint8_t a, uint8_t b, uint8_t c) { queueMidi(a, b, c); }' >> $S/midi.cpp
   edit one_board_full.ino 's/WiFi.setSleep(false)/WiFi.setSleep(true)/; s/#include "web.h"/&\n#include "blepad.h"/; s/^  webStart();/&\n  blepadStart();/' 'blepadStart();'
+  # What the numpad plays, in the panel's title bar (looked at every 0.3 s, sent when it changed).
+  edit terminal.cpp 's/^#include "terminal.h"/&\n#include "blepad.h"/; s/: "Ch " + String(cur + 1) + "   "/: blepadText() + "    Ch " + String(cur + 1) + "   "/; s/^  cardLoop();/  static uint32_t padAt; static String padWas;\n  if (out \&\& millis() - padAt > 300) { padAt = millis(); const String t = blepadText(); if (t != padWas) { padWas = t; sendBar(); } }\n&/' 'padWas = t;'
   # Bluetooth takes about 65 KB of internal RAM, so what need not be there goes to PSRAM: mallocs over 256
   # bytes and the panel link's buffers. The USB host (nothing is on its pins here) is not started.
   edit one_board_full.ino 's/^  Serial.begin(115200);/&\n  heap_caps_malloc_extmem_enable(256);/' 'heap_caps_malloc_extmem_enable(256);'
@@ -41,7 +43,7 @@ if [ -n "$BLEPAD" ]; then
   # The core's sdkconfig.h wins over -D flags, so NimBLE is built from a copy with its limits set after it:
   # one connection, central only, the host's memory in PSRAM.
   N=tools/out/NimBLE-Arduino
-  [ $N/src/numpad_only.h -nt $H/build.sh ] || {   # a new copy only when this script changed: it takes 2 minutes to compile
+  [ -f $N/src/numpad_only.h ] || {   # made once (it takes 2 minutes to compile): delete $N after changing this part
   rm -rf $N && cp -r ~/Arduino/libraries/NimBLE-Arduino $N
   sed -i '0,/#include "sdkconfig.h"/s||&\n#include "numpad_only.h"|' $N/src/nimconfig.h
   grep -q numpad_only $N/src/nimconfig.h || { echo "nimconfig.h changed"; exit 1; }
