@@ -1,0 +1,81 @@
+// The number keys' notes and chords, on this computer: sh tools/one_board/full/padplay_test.sh
+#include "padplay.h"
+#include <initializer_list>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <string>
+
+static std::string got;
+static int sounding[16][128], checks, failed;
+void padSend(uint8_t a, uint8_t b, uint8_t c) {
+  const bool on = (a & 0xF0) == 0x90;
+  got += (on ? "+" : "-") + std::to_string(b) + " ";
+  // Struck again while another chord holds it is right (one release ends it); a release of nothing is not.
+  int &n = sounding[a & 15][b];
+  if (!on && !n) { failed++; printf("FAIL note %d let go but not sounding\n", b); }
+  n = on;
+}
+static uint32_t t = 1000;
+static bool home = true;
+static uint8_t channel = 0;
+static void keys(std::initializer_list<uint8_t> k, int ms = 50) {
+  uint8_t r[6] = {}; int i = 0;
+  for (uint8_t x : k) r[i++] = x;
+  padKeys(r, channel, home, t);
+  for (int j = 0; j < ms; j += 10) padTick(t += 10);
+}
+static void is(const char *what, const char *want) {
+  checks++;
+  if (got != want) { failed++; printf("FAIL %s\n  want %s\n  got  %s\n", what, want, got.c_str()); }
+  got = "";
+}
+static void text(const char *want) { char b[96]; padText(b, sizeof b); got = b; is("text", want); }
+static void silent(const char *what) {
+  checks++;
+  for (auto &c : sounding) for (int n : c) if (n) { failed++; printf("FAIL %s: a note is left\n", what); return; }
+}
+enum : uint8_t { ESC = 0x29, BKSP, TAB, DEL = 0x4C, NUM = 0x53, SLASH, STAR, MINUS, PLUS, ENTER, K1, K2, K3, K4, K5, K6, K7, K8, K9, K0, DOT };
+
+int main() {
+  padBegin();
+  keys({K1}); keys({K1, K3}); keys({K3}); keys({}); is("single notes as before", "+60 +64 -60 -64 ");
+  keys({K0}); keys({}); is("0 is a note", "+59 -59 ");
+  keys({ESC}); keys({}); keys({DEL}); keys({}); is("the other keys play nothing", "");
+  keys({K1}); keys({K1, PLUS}, 600); keys({K1}); keys({}); is("holding + stops what sounds", "+60 -60 ");
+  text("Chords C ");
+  keys({K1}); is("I", "+48 +52 +55 "); keys({}); is("I off", "-48 -52 -55 ");
+  keys({K2}); keys({}); is("ii", "+50 +53 +57 -50 -53 -57 ");
+  keys({K1}); keys({K1, K3}); keys({K3}); keys({}); silent("chords sharing notes"); got = "";
+  keys({NUM, K1}); is("a 7th in the same report", "+48 +52 +55 +59 "); keys({NUM}, 300); keys({}); got = "";
+  keys({K1}); is("held 7th is gone again", "+48 +52 +55 "); keys({}); got = "";
+  keys({NUM}); keys({}); keys({K1}); is("tapped 7th stays", "+48 +52 +55 +59 "); text("Chords C 7 | C3 E3 G3 B3 ");
+  keys({}); keys({NUM}); keys({}); got = "";
+  keys({K1}); got = ""; keys({K1, DEL}, 300); is("minor while it sounds", "-52 +51 "); keys({K1}); is("and back", "-51 +52 "); keys({}); got = "";
+  keys({ESC, K2}); is("major at home", "+50 +54 +57 "); keys({ESC}, 300); keys({}); got = "";
+  keys({ENTER, K1}); is("sus4 on Enter", "+48 +53 +55 "); keys({ENTER}, 300); keys({}); got = "";
+  keys({BKSP, K1}); is("dim", "+48 +51 +54 "); keys({BKSP}, 300); keys({}); got = "";
+  home = false;
+  keys({ESC}); keys({}); keys({ENTER}); keys({}); keys({K1}); is("Esc and Enter are the menu's in a menu", "+48 +52 +55 "); keys({}); got = "";
+  keys({TAB}); keys({}); keys({0x68}); keys({}); is("Tab and M1 play nothing", "");
+  home = true;
+  keys({ESC}); home = false; keys({}); keys({K2}); is("let go in a menu: a tap all the same", "+50 +54 +57 "); keys({}); home = true; keys({ESC}); keys({}); got = "";
+  keys({K1}); channel = 3; keys({}); is("channel changed under a chord", "+48 +52 +55 -48 -52 -55 "); silent("on its own channel"); channel = 0;
+  keys({PLUS}); keys({}); keys({PLUS}); keys({}); keys({K1}); is("root D", "+50 +54 +57 "); keys({}); got = "";
+  keys({K1}); keys({K1, PLUS}, 600); keys({K1}); keys({}); silent("back to notes"); got = "";
+  keys({K1}); keys({}); is("notes follow the root", "+62 -62 ");
+  keys({PLUS}, 600); keys({}); keys({K1, K2, K3}); padRelease(); silent("the numpad gone"); got = "";
+  keys({}); keys({K1}); keys({1, 1, 1, 1, 1, 1}); keys({K1}); keys({}); is("too many keys", "+50 +54 +57 -50 -54 -57 ");
+  uint8_t all[] = {ESC, BKSP, TAB, DEL, NUM, SLASH, STAR, MINUS, PLUS, ENTER, K1, K2, K3, K4, K5, K6, K7, K8, K9, K0, DOT};
+  srand(1);
+  for (int i = 0; i < 200000; i++) {   // anything, in any order: none left
+    uint8_t r[6] = {}; int n = rand() % 7;
+    for (int j = 0; j < n; j++) { uint8_t k = all[rand() % sizeof all]; bool dup = false; for (int q = 0; q < j; q++) dup |= r[q] == k; r[j] = dup ? 0 : k; }
+    channel = rand() % 8; home = rand() % 2;
+    padKeys(r, channel, home, t); padTick(t += rand() % 300); got = "";
+    char b[96]; padText(b, sizeof b);
+    if (i % 50 == 0) { uint8_t none[6] = {}; padKeys(none, channel, home, t); silent("random keys"); }
+  }
+  printf("%d checks, %d failed\n", checks, failed);
+  return failed != 0;
+}

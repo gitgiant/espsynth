@@ -1,9 +1,11 @@
 // The Keychron K0 Max as a Bluetooth Low Energy keyboard (its switch on BT, in number pad mode:
-// Fn + minus; pairing: Fn + Esc for 4 s, once). A test: pads 1-9 play a C major scale on the panel's channel, the knob
+// Fn + minus; pairing: Fn + Esc for 4 s, once). Its number keys play notes or chords on
+// the panel's channel (padplay.cpp; + held switches, + tapped moves the root). The knob
 // is the mod wheel on the home screen, its press puts it to 0. Tab opens and closes the menu; in it the knob is the
 // panel's dial (scroll, or turn a value), its press or Enter picks, Esc goes back. M1-M4 (F13-F16) are play / stop, record, channel down and up. Found by name, or by its address once paired (NVS).
 #include <Arduino.h>
 #include "blepad.h"
+#include "padplay.h"
 #include "terminal.h"
 #include <NimBLEDevice.h>
 
@@ -18,41 +20,31 @@ static volatile uint8_t channel, pressed;     // the panel's channel; M1-M4 pres
 static volatile bool atHome = true;            // the home screen is open: the knob is the mod wheel
 static volatile int clicks;                    // knob clicks for the menus, clockwise +, until loop() has done them
 enum : uint8_t { DO_OK = 0x10, DO_BACK = 0x20, DO_MENU = 0x40 };   // more bits of `pressed`
-static uint8_t playedOn[128];                  // the channel each note was started on
 static unsigned ramBefore, ramAfter;
 
 static unsigned ram() { return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); }
-static char keysText[40] = "";          // the last keys pressed together, by note name
-static int noteOf(uint8_t k) {          // keypad 1-9 (0x59-0x61), 0 (0x62)
-  static const uint8_t scale[] = {60, 62, 64, 65, 67, 69, 71, 72, 74, 59};
-  return k >= 0x59 && k <= 0x62 ? scale[k - 0x59] : -1;
-}
 static bool in(const uint8_t *list, uint8_t k) { for (int i = 0; i < 6; i++) if (list[i] == k) return true; return false; }
-
-static void noteOn(int n) { if (n >= 0) midiInject(0x90 | (playedOn[n] = channel), n, 100); }
-static void noteOff(int n) { if (n >= 0) midiInject(0x80 | playedOn[n], n, 0); }
-static void nameKeys(const uint8_t *now) {
-  static const char *names[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-  char t[sizeof keysText] = "";
-  for (int i = 0; i < 6; i++) if (int n = noteOf(now[i]); n >= 0) snprintf(t + strlen(t), sizeof t - strlen(t), "%s%d ", names[n % 12], n / 12 - 1);
-  if (*t) memcpy(keysText, t, sizeof t);   // kept after the keys are up: the panel is slow
-}
+static SemaphoreHandle_t lock;              // padplay.cpp is used by the Bluetooth task and by loop()
+void padSend(uint8_t a, uint8_t b, uint8_t c) { midiInject(a, b, c); }
 // For the title bar: what was played and where the knob is.
-String blepadText() { return !linked ? String("No numpad") : String("Numpad  ") + keysText + " knob " + wheel; }
+String blepadText() {
+  if (!linked) return "No numpad";
+  char t[96];
+  xSemaphoreTake(lock, portMAX_DELAY); padText(t, sizeof t); xSemaphoreGive(lock);
+  return String(t) + " knob " + wheel;
+}
 
 static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
   reports = reports + 1;
   if (n == 8) {
     const uint8_t *now = d + 2;
-    for (int i = 0; i < 6; i++) if (held[i] && !in(now, held[i])) noteOff(noteOf(held[i]));
+    xSemaphoreTake(lock, portMAX_DELAY); padKeys(now, channel, atHome, millis()); xSemaphoreGive(lock);
     for (int i = 0; i < 6; i++) if (now[i] && !in(held, now[i])) {
-      noteOn(noteOf(now[i]));
       if (now[i] >= 0x68 && now[i] <= 0x6B) __atomic_fetch_or(&pressed, 1 << (now[i] - 0x68), __ATOMIC_RELAXED);
       const uint8_t menu = now[i] == 0x2B ? DO_MENU : now[i] == 0x29 ? DO_BACK : now[i] == 0x58 ? DO_OK : 0;   // Tab, Esc, Enter
       if (menu) __atomic_fetch_or(&pressed, menu, __ATOMIC_RELAXED);
     }
     memcpy(held, now, 6);
-    nameKeys(now);
   } else if (n == 2) {
     const uint16_t use = d[0] | d[1] << 8;
     if (!atHome) {
@@ -77,7 +69,8 @@ static class : public NimBLEScanCallbacks {
 static class : public NimBLEClientCallbacks {
   void onDisconnect(NimBLEClient *, int why) override {
     linked = false; drops = drops + 1;
-    for (uint8_t &k : held) { noteOff(noteOf(k)); k = 0; }   // no hung notes
+    memset(held, 0, sizeof held);
+    xSemaphoreTake(lock, portMAX_DELAY); padRelease(); xSemaphoreGive(lock);   // no hung notes
     Serial.printf("BLE numpad gone, reason %d\n", why);
   }
 } clientEvents;
@@ -123,6 +116,7 @@ void blepadLoop() {
   atHome = terminalHome();
   if (atHome) clicks = 0;
   menuKnob();
+  xSemaphoreTake(lock, portMAX_DELAY); padTick(millis()); xSemaphoreGive(lock);
   const uint8_t todo = __atomic_exchange_n(&pressed, 0, __ATOMIC_RELAXED);
   if (todo & 1) terminalPlayStop();
   if (todo & 2) terminalRecord();
@@ -163,4 +157,4 @@ static void blepadTask(void *) {
     if (millis() - last > 5000) { last = millis(); Serial.printf("BLE linked %d ram %u to %u reports %lu drops %lu\n", linked, ramBefore, ramAfter, (unsigned long)reports, (unsigned long)drops); }
   }
 }
-void blepadStart() { xTaskCreatePinnedToCore(blepadTask, "blepad", 5120, nullptr, 1, nullptr, 0); }
+void blepadStart() { lock = xSemaphoreCreateMutex(); padBegin(); xTaskCreatePinnedToCore(blepadTask, "blepad", 5120, nullptr, 1, nullptr, 0); }
