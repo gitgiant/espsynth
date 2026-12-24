@@ -75,22 +75,27 @@ def layout(displays=False, low=59.0):
     return dict(key="J" if displays else "H4", size=(w, H), parts=parts, ex=w / 2 + P.EINK_CLIP["win_x"],
                 k0_side=side, displays=displays)
 
-# The DAC board, the other way up from panel.py's holder (the user, 2026-12-24: the jack fitted but faced the wrong
-# way): its parts and jack face the open back, so its jack is at the right end. Its four bare spots are
-# panel.py's, mirrored. A clamp on two screws holds it: panel.py's key, held by friction, did not (the user, same day). In the holder's own coordinates y runs down to the jack's wall, z up from the face's inside.
+# The DAC board in the holder of the tub printed 2026-12-12, which fitted: parts and jack towards the face, the back
+# with its solder joints (or pins) towards the open back, the jack at the right end. A clamp on two screws holds it:
+# panel.py's key, held by friction, did not (the user, 2026-12-24). In the holder's own coordinates y runs to the
+# jack's wall, z up from the face's inside.
 DAC_CLAMP = dict(x=(-28.0, -12.0), y=-12.0, post=8.0, plate=3.0, pinch=0.3)      # its M3 x 8 screws (holder's x, y) go
                       # into M3 x 6 inserts; pinch: the posts end this much below the board's top, so it is pressed
-DAC_UNDER = 3.0       # under the board, for its solder joints (no pins sticking out there)
+
+# A round NFC sticker (25 or 30 mm) on the back panel's inside, to open the synth's web page (the user, 2026-12-24):
+# x, y, the recess's diameter and depth. Between the right knobs, away from their metal; 2.4 of plastic behind it.
+NFC = (169.75, 81.5, 31.0, 0.6)
 
 def dac_frame(lay):
-    """panel.py's frame with the heights for this way up; off: x and y of the holder's origin in the case."""
+    """panel.py's frame; off: x and y of the holder's origin in the case."""
     d, f = P.DAC, P.dac_frame()
-    pz = d["fl"] + DAC_UNDER
-    pt = pz + d["board"][2]
-    f.update(pz=pz, pt=pt, jz=pt + d["jack_d"] / 2, off=(lay["size"][0] - WALL - 2.0 - f["bx1"], WALL + d["iy"], FACE))
+    f.update(off=(lay["size"][0] - WALL - 2.0 - f["bx1"], WALL + d["iy"], FACE))
     return f
 
 def dac_in_case(b, f):
+    """From the tub's coordinates to the case's. The case is mirrored on its way out (front_down), so it is
+    mirrored here too: together they turn the tub's holder half round, as it was printed and fitted.
+    panel.py's own dac_holder turns it instead, so it prints as a mirror image and the board doesn't fit."""
     return b.mirror([0, 1, 0]).translate(list(f["off"]))
 
 def dac_holder(lay):
@@ -101,6 +106,7 @@ def dac_holder(lay):
     b += box3(-ix - 2.0, -ix, y0, iy + 0.5, 0, top)                             # the far end's wall
     for f0, f1, g0, g1 in ((0, 1.9, 0, 3.8), (0, 1.9, 8.5, 13), (25.3, 28.1, 0, 2.2), (26.3, 28.5, 15.7, 17)):
         b += box3(bx - f1, bx - f0, by0 + g0, by0 + g1, fl - 0.1, f["pz"])       # bare spots on the board
+    b += box3(f["jx"] - 3.0, f["jx"] + 3.0, by0 + 5.0, f["by1"], fl - 0.1, fl + d["lift"] - 0.3)     # under the jack
     b += box3(f["bx1"], f["bx1"] + 2.1, y0, iy + 0.5, 0, top)                   # end stop, on the case's wall
     c, low = DAC_CLAMP, f["pt"] - DAC_CLAMP["pinch"]
     b += box3(-ix - 0.1, f["bx1"] + 2.0, y0, f["ky0"] - 0.15, 0, low)           # backs the clamp when a plug is pushed in
@@ -138,7 +144,7 @@ def dac_board(lay):
     d, f = P.DAC, dac_frame(lay)
     b = box3(f["bx"] - d["board"][0], f["bx"], f["by0"], f["by1"], f["pz"] + 0.01, f["pt"] - 0.01)
     j = d["jack_d"] / 2
-    b += box3(f["jx"] - 3.0, f["jx"] + 3.0, f["by0"] + 4.0, f["by1"], f["pt"] - 0.02, f["pt"] + d["jack_h"])
+    b += box3(f["jx"] - 3.0, f["jx"] + 3.0, f["by0"] + 4.0, f["by1"], f["pz"] - d["jack_h"], f["pz"] + 0.02)
     b += Manifold.cylinder(2.5, j, j, 32).rotate([-90, 0, 0]).translate([f["jx"], f["by1"] - 0.1, f["jz"]])   # its nose
     return dac_in_case(b, f)
 
@@ -280,6 +286,8 @@ def back(lay):
     if not lay["displays"]:
         x0, y0, x1, y1, c = WINDOW
         body -= rect(x1 - x0, y1 - y0, (x0 + x1) / 2, (y0 + y1) / 2, c).extrude(BACK_T + 2).translate([0, 0, BACK_IN - 1])
+        x, y, d, deep = NFC
+        body -= Manifold.cylinder(deep + 1.0, d / 2, d / 2, 96).translate([x, y, BACK_IN - 1.0])
     for x, y, kind in back_screws(lay):
         body += pad(x, y, kind).extrude(PAD + 0.1).translate([0, 0, POST_TOP])
         body -= Manifold.cylinder(20, POST["screw"] / 2, POST["screw"] / 2, 32).translate([x, y, z1 - 10])
@@ -401,7 +409,7 @@ def wires(lay):
     pots = [p for p in lay["parts"] if p[0].startswith("pot")]
     lx, rx, hi, lo = pots[0][1], pots[2][1], pots[0][2], pots[1][2]
     return [
-        ("sound to headphones", "#2e8b3d", 1.8, [(hx + 9, hy - 8, hz), (hx + 9, ch, hz + 3), (cr, ch, 13), (cr, 28, 13), (cr + 6, 20, 15)]),
+        ("sound to headphones", "#2e8b3d", 1.8, [(hx + 9, hy - 8, hz), (hx + 9, ch, hz + 3), (cr, ch, 13), (cr, 40, 13), (cr, 30, 18.6), (cr + 6, 20, 18.6)]),
         ("sound to speaker amp", "#d9822b", 1.6, [(hx - 9, hy - 8, hz), (hx - 9, ch, hz + 3), (cl, ch, 13), (cl, 82, 16)]),
         ("knobs right", "#2f6fc4", 1.2, [(hx + 4, hy - 8, hz), (hx + 4, ch - 1.5, hz + 8), (rx + 5, ch - 1.5, 18), (rx + 5, lo + 12, 18), (rx, lo + 9, 11)]),
         ("knobs left", "#2f6fc4", 1.2, [(hx - 4, hy - 8, hz), (hx - 4, ch - 1.5, hz + 8), (lx - 5, ch - 1.5, 18), (lx - 5, lo + 12, 18), (lx, lo + 9, 11)]),
