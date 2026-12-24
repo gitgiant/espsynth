@@ -28,11 +28,12 @@ The effects never look at the sound itself, only at `VizData` (`src/display/viz.
 Both synths play one piece together, over the same link, MIDI-style. Asked, not answered: which split (recommended: the matrix synth plays the channels you pick). It needs a speaker on the matrix synth: the second NS4168 set.
 
 ## The case
-Just the matrix on the face, centred, no speaker or other screens (the user, 2026-12-24: it has no inputs). 156 x 80 x 54 mm, `case/matrix.py`, not printed yet.
-- `matrix_bank_test_v1.3mf` first (18 cm3): does the battery slide in, does the clip hold it, do the plugs go in? Then `matrix_synth_case_v1.3mf`: front, divider (the lid of the user's ESP32 holder built in), battery tray, holder plate. About 160 cm3 and the plate.
+The matrix alone on the face, centred, no other screens; the speaker is back for ensemble and plays out of the top (the user, 2026-12-24: "The matrix synth, with a speaker"; the top is Claude's choice, it only makes the case 5 mm deeper). 156 x 80 x 59 mm, `case/matrix.py`, not printed yet.
+- First two small tests: `matrix_bank_test_v1.3mf` (does the battery slide in, does the clip hold, do the plugs go in; 39 min) and `matrix_speaker_test_v1.3mf` (do the speaker's ears slide into the grooves, is there room for its wire). Then `matrix_synth_case_v2.3mf`: front, divider (the lid of the user's ESP32 holder and the amp's posts built in), battery tray, holder plate.
+- Speaker: ears in two grooves, foam tape under them against rattling. Amp (NS4168) on the divider: two M3 x 3 inserts, M3 x 6 with washers.
 - Screws: two M3 x 12 into M3 x 6 inserts, three M2 x 12 into M2 x 4 inserts (2.8 holes, not tried). Foam tape, about 2 mm, between the divider's pads and the matrix.
-- Room for plugs only at the ESP32's 3V3-to-GND row, so CLK moves from GPIO 21 to 12 (`pins.h`, XSMT the other way) when it goes in the case.
-- **Third synth** (mock-up only): the third ESP32-S3 with only the 2.42" OLED, about 78 x 52 x 40, USB power; the second speaker is free for it now. The strip screen is in neither.
+- Most room for plugs at the ESP32's 3V3-to-GND row. The other row is behind the matrix with 14 mm (estimate), so CLK may have to move from GPIO 21 to 12 (`pins.h`, XSMT the other way).
+- **Third synth** (mock-up only): the third ESP32-S3 with only the 2.42" OLED, about 78 x 52 x 40, USB power; no speaker is left for it. The strip screen is in neither.
 - Battery ports, on one short end (from the user's photo, about 1 mm): USB-A 15.6 from one edge, USB-C in/out in the middle (charge here), the other USB-C 16.7 from the far edge, its plastic cracked: unused. A short USB-A to C cable loops outside.
 - (estimate) The matrix's depth, 15. The OLED's window failed its first test fit.
 

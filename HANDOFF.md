@@ -9,7 +9,7 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present st
 - Design questions one at a time, a recommended answer first. Mock-ups before screens are rebuilt.
 - Every new 3MF is opened on GiantBook. Don't start prints.
 - Numpad keys by their caps: ○ △ □ ✕, M1-M5.
-- No need to ask before loading the e-ink board; say when it restarts and is back. `.local` names do not resolve on the VM: use the address.
+- No need to ask before loading the e-ink board; say when it restarts. `.local` names do not resolve on the VM: use the address.
 
 ## Now
 - **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. http://eink-synth.local. `synth.local`: the older DevKit board, same sources.

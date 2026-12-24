@@ -101,6 +101,7 @@ static void pump() {
   while (keys.poll(e)) ui.onKey(e);
   vTaskDelay(1);   // called again and again while the panel refreshes: must give the core away
 }
+static void artTask(void *) { for (;;) { wallpaper.work(); vTaskDelay(pdMS_TO_TICKS(5)); } }   // draws the wallpaper's next picture, below all else
 static void panelTask(void *) {
   keys.begin();
   files.begin();
@@ -178,6 +179,7 @@ Stream &panelHereStart() {
   host.in = term.out = xStreamBufferCreateWithCaps(8192, 1, MALLOC_CAP_SPIRAM);
   host.out = term.in = xStreamBufferCreateWithCaps(32768, 1, MALLOC_CAP_SPIRAM);   // the whole menu tree comes at once
   xTaskCreatePinnedToCore(panelTask, "panel", 8192, nullptr, 1, nullptr, 0);
+  if (xTaskCreatePinnedToCoreWithCaps(artTask, "art", 6144, nullptr, 0, nullptr, 0, MALLOC_CAP_SPIRAM) == pdPASS) wallpaper.threaded();   // its stack is not in internal RAM
   return host;
 }
 

@@ -1,6 +1,7 @@
 #include "wallpaper.h"
 #include <math.h>
 #include <new>
+#include <utility>
 #include "src/engine/platform.h"
 #include "wallpapers_gen.h"
 
@@ -25,6 +26,8 @@ bool Wallpaper::begin() {
   Buffers *b = new (m) Buffers();
   for (int i = 0; i < LINES; i++) hills(b->ridge[i], POINTS, 77 + 1000 * i);
   for (int i = 0; i < ROWS_DEEP; i++) hills(b->land[i], POINTS, 5 + 1000 * i);
+  now_ = b->one;
+  next_ = b->other;
   b_ = b;
   return true;
 }
@@ -32,17 +35,6 @@ bool Wallpaper::begin() {
 void Wallpaper::sound(const uint8_t *levels) {
   if (!b_) return;
   if (levels) for (int i = 0; i < POINTS; i++) if (levels[i]) { b_->heard[i] = max(b_->heard[i], levels[i]); any_ = true; }
-  if (!due(1) || !any_) return;
-  if (scene_ == RIDGES) {                        // one line after another, from the top down: only that one changes
-    memcpy(b_->ridge[line_], b_->heard, POINTS);
-    line_ = (line_ + 1) % LINES;
-  } else {                                       // born at the horizon, and all of it comes a row nearer
-    newest_ = (newest_ + ROWS_DEEP - 1) % ROWS_DEEP;
-    memcpy(b_->land[newest_], b_->heard, POINTS);
-  }
-  memset(b_->heard, 0, POINTS);
-  any_ = false;
-  fresh_ = true;
 }
 
 bool Wallpaper::due(int halves) {
@@ -50,36 +42,84 @@ bool Wallpaper::due(int halves) {
   const int32_t at = half_ < 0 ? -1 : half_ / halves;
   if (gone < 900) { if (at >= 0) stepped_ = at; return false; }   // the panel needs its time: none is better than one off the beat
   if (at < 0 ? gone < barMs_ * halves / 2 : at == stepped_) return false;
-  steppedAt_ = now;
   stepped_ = at;
+  if (at >= 0 && now - halfAt_ > 80) return false;                 // the panel was busy when it came: the next one
+  steppedAt_ = now;
   return true;
 }
 
+void Wallpaper::ask(int frame) {
+  job_ = {scene_, frame, y_, h_};
+  asked_ = true;
+  if (!threaded_) work();
+}
+
+void Wallpaper::work() {
+  if (!asked_) return;
+  struct Sheet : GFXcanvas1 { Sheet(uint8_t *to) : GFXcanvas1(eink::W, eink::H, false) { buffer = to; } } c(next_);
+  const Job j = job_;
+  c.fillRect(0, j.y, eink::W, j.h, DARK);
+  switch (j.scene) {
+    case MOON: picture(c, j.y, j.h, 0, j.frame); break;
+    case BEACH: beach(c, j.y, j.h, j.frame); break;
+    case FLIGHT: flight(c, j.y, j.h, j.frame); break;
+    case PLANETS: picture(c, j.y, j.h, 2, j.frame); break;
+    case SUNSET: picture(c, j.y, j.h, 1, 0); land(c, j.y); break;
+    case RIDGES: ridges(c, j.y, j.h); break;
+  }
+  asked_ = false;
+}
+
+void Wallpaper::take() {
+  std::swap(now_, next_);
+  shown_ = job_;
+  ready_ = false;
+  fresh_ = true;
+}
+
+// Called again and again while the wallpaper is on the screen: asks for the next picture early, and shows it when its time
+// has come. One that is not ready by then waits for the next beat.
 bool Wallpaper::fresh() {
-  if (!hears()) {
-    const uint32_t now = millis(), still = now - touched_;
-    const uint32_t awake = scene_ == BEACH ? DAY * barMs_ : scene_ == FLIGHT ? TRIP * barMs_ : (uint32_t)AWAKE_MS;
-    if (due(2) && still > AFTER_KEY_MS && still < awake) { frame_++; fresh_ = true; }   // not while keys are played: they come first
+  if (!b_ || h_ <= 0) return true;                // it does not know its place yet: draw() tells it
+  const uint32_t now = millis();
+  auto fits = [&](const Job &j) { return j.scene == scene_ && j.y == y_ && j.h == h_; };
+  const bool step = due(hears() ? 1 : 2);
+  if (asked_ || fresh_) return fresh_;
+  if (!ready_) {
+    if (!fits(shown_)) ask(shown_.scene == scene_ ? shown_.frame : 0);
+    else if (!hears()) ask(shown_.frame + 1);
+    else if (any_ && now - steppedAt_ + AHEAD_MS > barMs_ / 2) {
+      if (scene_ == RIDGES) {                     // one line after another, from the top down: only that one changes
+        memcpy(b_->ridge[line_], b_->heard, POINTS);
+        line_ = (line_ + 1) % LINES;
+      } else {                                    // born at the horizon, and all of it comes a row nearer
+        newest_ = (newest_ + ROWS_DEEP - 1) % ROWS_DEEP;
+        memcpy(b_->land[newest_], b_->heard, POINTS);
+      }
+      memset(b_->heard, 0, POINTS);
+      any_ = false;
+      ask(0);
+    } else return false;
+    ready_ = true;                                // once asked_ is false again
+    if (asked_) return false;
+  }
+  if (!fits(job_)) ready_ = false;                // the scene was changed meanwhile
+  else if (!fits(shown_)) take();                 // a new scene: at once
+  else if (step) {
+    const uint32_t still = now - touched_, awake = scene_ == BEACH ? DAY * barMs_ : scene_ == FLIGHT ? TRIP * barMs_ : (uint32_t)AWAKE_MS;
+    if (hears() || (still > AFTER_KEY_MS && still < awake)) { take(); steps_++; }   // not while keys are played: they come first
   }
   return fresh_;
 }
 
 void Wallpaper::draw(GFXcanvas1 &c, int y, int h) {
-  uint8_t *rows = c.getBuffer() + y * (eink::W / 8);
-  const size_t bytes = min((size_t)h * (eink::W / 8), sizeof b_->drawn);
-  if (b_ && !fresh_ && y == drawnY_ && h == drawnH_) { memcpy(rows, b_->drawn, bytes); return; }
-  if (fresh_) steps_++;
+  y_ = y;
+  h_ = min(h, eink::H - y);
+  if (!threaded_) fresh();
   fresh_ = false;
-  c.fillRect(0, y, eink::W, h, DARK);
-  switch (scene_) {
-    case MOON: picture(c, y, h, 0, frame_); break;
-    case BEACH: if (b_) beach(c, y, h); break;
-    case FLIGHT: flight(c, y, h); break;
-    case PLANETS: picture(c, y, h, 2, frame_); break;
-    case SUNSET: picture(c, y, h, 1, 0); if (b_) land(c, y); break;
-    case RIDGES: if (b_) ridges(c, y, h); break;
-  }
-  if (b_) { memcpy(b_->drawn, rows, bytes); drawnY_ = y; drawnH_ = h; }
+  if (!b_ || shown_.y != y || shown_.h != h_) { c.fillRect(0, y, eink::W, h, DARK); return; }   // it comes in a moment
+  const int from = y * (eink::W / 8);
+  memcpy(c.getBuffer() + from, now_ + from, h_ * (eink::W / 8));
 }
 
 void Wallpaper::picture(GFXcanvas1 &c, int y0, int h, int scene, int frame) {
@@ -101,9 +141,9 @@ static const Light LIGHTS[] = {
     {0.84f, 0, 0.09f, 0.02f, 0.13f, 1}, {0.91f, 0.05f, 0.40f, 0.14f, 0.30f, 0.4f}, {0.96f, 0.24f, 0.72f, 0.34f, 0.62f, 0}, {1.00f, 0.42f, 0.86f, 0.52f, 0.90f, 0}};
 static uint32_t scramble(uint32_t v) { v = (v ^ v >> 15) * 2246822519u; v = (v ^ v >> 13) * 3266489917u; return v ^ v >> 16; }
 
-void Wallpaper::beach(GFXcanvas1 &c, int y0, int h) {
+void Wallpaper::beach(GFXcanvas1 &c, int y0, int h, int step) {
   static const int SEA = WALL_HORIZON, W = eink::W;
-  const int frame = frame_ % DAY;
+  const int frame = step % DAY;
   const float t = (float)frame / DAY;
   int k = 0;
   while (LIGHTS[k + 1].at <= t) k++;
@@ -262,10 +302,10 @@ static float surface(int body, float lon, float lat) {   // how bright, 0..1; la
   }
 }
 
-void Wallpaper::flight(GFXcanvas1 &c, int y0, int h) {
+void Wallpaper::flight(GFXcanvas1 &c, int y0, int h, int step) {
   static const int W = eink::W, CX = W / 2 - 10, CY = 134;
   static const float SIZE[BODIES] = {1.5f, 0.55f, 0.85f, 0.9f, 0.65f, 1.45f, 1.15f, 0.95f, 0.95f}, TILT[BODIES] = {0, 0, 0.1f, 0.4f, 0.42f, 0.05f, 0.42f, 1.35f, 0.45f};
-  const int frame = (frame_ + 16) % TRIP;           // it starts with the Sun ahead
+  const int frame = (step + 16) % TRIP;           // it starts with the Sun ahead
   auto put = [&](int x, int y, bool on) { if (x >= 0 && x < W && y >= 0 && y < h) c.drawPixel(x, y0 + y, on ? LIT : DARK); };
   // Stars: each comes nearer three times on the way, from its own distance.
   for (int i = 0; i < 520; i++) {

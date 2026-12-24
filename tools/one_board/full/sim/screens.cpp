@@ -111,6 +111,7 @@ void panelTouched() { wallpaper.touch(); }
 void panelSetVisual(int v) {
   visual_ = v;
   wallpaper.begin();
+  wallpaper.threaded();
   if (v >= VISUAL_WALL) wallpaper.scene((Wallpaper::Scene)(v - VISUAL_WALL));
   ui.picture(v >= VISUAL_WALL ? (eink::Picture *)&wallpaper : &spectro);
 }
@@ -122,13 +123,18 @@ static void onFrame(uint8_t ch, const uint8_t *d, int n) {
   if (ch == eink::CH_UI) ui.onMessage(d, n);
 }
 
+static bool beatOn_;
+static uint32_t stepAt_, latest_;   // the wallpaper's last step, and how long after its beat the latest one came
 static void run(int ms = 400) {
   for (int t = 0; t < ms; t += 5) {
     simNow += 5;
     link_.poll();
     eink::KeyEvent e;
     while (keys_.poll(e)) ui.onKey(e);
+    if (simNow % 200 == 0) wallpaper.work();   // on the board a task of its own: a picture takes a while
+    wallpaper.beat(2000, beatOn_ ? simNow / 1000 : -1);
     ui.tick();
+    if (static uint32_t n; wallpaper.steps() != n) { n = wallpaper.steps(); stepAt_ = simNow; latest_ = max(latest_, (uint32_t)(simNow % 1000)); }
     terminalLoop();   // calls blepadLoop() itself, as on the board: do not call it here
     k0Loop();
   }
@@ -437,6 +443,7 @@ int main() {
       if (wallpaper.hears()) { for (int i = 0; i < 90; i++) play({}, 0, 1); memcpy(was, panel.canvas.getBuffer(), sizeof was); play({}, 0, 30); is(same(), "silence: it stands still"); play({60, 67}, 10, 14); is(!same(), "and goes on with a sound"); }
       else { report({}, 100); run(2600); is(!same(), "it moves"); run(s == 5 ? 164000 : s == 4 ? 122000 : 62000); memcpy(was, panel.canvas.getBuffer(), sizeof was); run(9000); is(same(), "and stops a while after the last key");
         if (s >= 4) { report({DOT}, 100); report({}, 100); for (int i = 0; i < (s == 4 ? 60 : 81); i++) { run(1600); char n[24]; snprintf(n, sizeof n, "beach/%c%02d", s == 4 ? 'b' : 'f', i); shot(n); } } }
+      { report({}, 100); beatOn_ = true; run(1500); latest_ = 0; const uint32_t n = wallpaper.steps(); if (wallpaper.hears()) play({60, 67}, 60, 80); else run(8000); is(wallpaper.steps() - n >= 3 && latest_ <= 80, "with the music: steps, all on the beat"); beatOn_ = false; }
       single(false); report({K1, STAR}, 300); shot((name + "-chords").c_str()); report({}, 100);
     }
     panel.dark(false); shot("77-beach-light");
