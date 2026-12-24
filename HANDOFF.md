@@ -36,4 +36,4 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present st
 - Internal RAM is the tight spot (lowest about 25 KB): big buffers go through `engineBig<T>()` (`platform.h`).
 - `ParamId` is one byte: 18 numbers left.
 - USB SysEx from the synth: at most 48 bytes, 16 queued. The K0 Max needs `chooseConfiguration` in `usb_midi_host.cpp`.
-- Test scripts must keep reading their WebSocket.
+- Test scripts keep reading their WebSocket.
