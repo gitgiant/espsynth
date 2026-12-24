@@ -25,6 +25,9 @@ struct VizData {
   int playStep;             // the column playing now; -1 when stopped
 };
 
+// A Fourier transform in place; n is a power of two.
+void vizFft(float *re, float *im, int n);
+
 class Analyzer {
 public:
   static const int FFT_N = 1024;   // the samples it wants each frame
@@ -37,7 +40,6 @@ private:
   float re[FFT_N], im[FFT_N];
   int bandLo[VizData::BANDS], bandHi[VizData::BANDS];
   float lastRate = 0;
-  void fft();
 };
 
 // x (0..1, linear amplitude) to 0..1 on a dB scale from -48 dB to 0 dB.

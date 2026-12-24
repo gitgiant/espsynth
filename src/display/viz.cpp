@@ -14,18 +14,18 @@ Analyzer::Analyzer() {
   for (int i = 0; i < FFT_N; i++) window[i] = 0.5f - 0.5f * cosf(2 * (float)M_PI * i / (FFT_N - 1));
 }
 
-// In place, radix 2.
-void Analyzer::fft() {
-  for (int i = 1, j = 0; i < FFT_N; i++) {
-    int bit = FFT_N >> 1;
+// Radix 2.
+void vizFft(float *re, float *im, int n) {
+  for (int i = 1, j = 0; i < n; i++) {
+    int bit = n >> 1;
     for (; j & bit; bit >>= 1) j ^= bit;
     j ^= bit;
     if (i < j) { float t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
   }
-  for (int len = 2; len <= FFT_N; len <<= 1) {
+  for (int len = 2; len <= n; len <<= 1) {
     const float a = -2 * (float)M_PI / len;
     const float wr = cosf(a), wi = sinf(a);
-    for (int i = 0; i < FFT_N; i += len) {
+    for (int i = 0; i < n; i += len) {
       float cr = 1, ci = 0;
       for (int k = 0; k < len / 2; k++) {
         const int p = i + k, q = p + len / 2;
@@ -62,7 +62,7 @@ void Analyzer::update(VizData &d, const int16_t *s, float sr) {
   memcpy(d.scope, s + FFT_N - VizData::SCOPE, sizeof d.scope);
   d.sound = peak > 60;   // about -54 dB
   if (!d.sound) { memset(d.band, 0, sizeof d.band); return; }
-  fft();
+  vizFft(re, im, FFT_N);
   // A full-scale sine through the Hann window peaks at 30000 * N / 4.
   const float full = 30000.0f * FFT_N / 4;
   for (int b = 0; b < VizData::BANDS; b++) {

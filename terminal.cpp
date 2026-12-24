@@ -215,7 +215,8 @@ uint32_t cardNoteAt = 0;
 int nDown, nSmooth;
 #endif
 #if BOARD_PANEL
-int nFlip, nDark, nTrails;
+int nFlip, nDark, nTrails, nVisual;
+const char *visualText(int v) { static const char *const T[] = {"Off", "Strip", "Whole screen"}; return T[v % VISUALS]; }
 #endif
 int nK0Menu, nK0Chords, nK0Save, nK0Panic, k0Nodes;
 struct { int id; uint8_t what; } nK0[K0_SETTINGS + 1];
@@ -714,6 +715,10 @@ void fromTerminal(Line &from, const char *json) {
       panelSetTrails(v != 0);
       Batch b;
       b.line(id, v ? "On" : "Off");
+    } else if (id == nVisual) {
+      panelSetVisual(constrain(v, 0, VISUALS - 1));
+      Batch b;
+      b.line(id, visualText(panelVisual()));
     } else if (id == nDark) {
       panelSetDark(v != 0);
       Batch b;

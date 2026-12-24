@@ -23,6 +23,18 @@ Watched watched[] = {{&hHint[0], hint0}, {&hHint[1], hint1}, {&hHint[2], hint2},
   {&hKey[0], keyText<0>}, {&hKey[1], keyText<1>}, {&hKey[2], keyText<2>}, {&hKey[3], keyText<3>}, {&hKey[4], keyText<4>}, {&hKey[5], keyText<5>}, {&hKey[6], keyText<6>}, {&hKey[7], keyText<7>}, {&hKey[8], keyText<8>}};
 String barWas;
 
+// The visualizer (spectro.h) takes the place of the hints. While a chord mode shows its keys it is never more than a
+// strip, and what helps to get the numpad going stays.
+bool visualOn() { const int h = blepadHelp(); return panelVisual() && h != HELP_NO_NUMPAD && h != HELP_SILENT; }
+int visualWas;
+void sendVisual() {
+  const int now = !visualOn() ? 0 : chordHome() ? 1 : panelVisual() == VISUAL_WHOLE ? 2 : 3;
+  static const int TOP[] = {0, 178, 36, 132};
+  if (now == visualWas) return;
+  visualWas = now;
+  say("{\"t\":\"pic\",\"id\":" + String(home) + ",\"y\":" + String(TOP[now]) + ",\"h\":" + String(now ? 236 - TOP[now] : 0) + "}");
+}
+
 const char *hintLine(int line) {
   static const char *const NONE[] = {"Switch the numpad on, with its side switch on BT.", "It has not been paired yet? Hold [M5] and [○] for 4 seconds.",
                                      "Paired, but no sound? Press [M5] and [-] together.", ""};
@@ -32,6 +44,7 @@ const char *hintLine(int line) {
   static const char *const CHORDS[] = {"", "", "while held:  [Num] major / minor   [/] sus   [*] 7th   [-] 9th   [0] sub bass     hold [+] single notes",
                                        "chord held:  [Knob] rotates, pressed: darker / brighter     [Enter] and [Knob]: type, pressed: scale"};
   static const char *const NOTES[] = {CONTROLS, "[1-9] notes of the scale     [0] the note below", "hold [+] chords     [Enter] held, [Knob] pressed and turned: scale", TABS};
+  if (visualOn() && !(chordHome() && line < 2)) return "";
   switch (blepadHelp()) {
     case HELP_NO_NUMPAD: return NONE[line];
     case HELP_CHORDS: return CHORDS[line];
@@ -108,6 +121,7 @@ void tabsLoop() {
     b.line(*w.id, w.was = t);
   }
   b.flush();
+  sendVisual();
   showMode();
   mixLoop();
   if (mixHelp() + blepadText() != barWas) sendBar();
@@ -272,7 +286,8 @@ nFavs = -1;   // no Favourites here
   nFlip = switchNode(setup, "Flip screen", panelFlipped());
   nDark = switchNode(setup, "Dark mode", panelDark());
   nTrails = switchNode(setup, "Trails", panelTrails());
-  const int system = menuAbout(setup, "System", "numpad, outputs, MIDI clock");
+  const int system = menuAbout(setup, "System", "visualizer, numpad, outputs");
+  nVisual = node(system, ",\"k\":\"v\",\"n\":\"Visualizer\",\"max\":" + String(VISUALS - 1) + ",\"v\":" + String(panelVisual()) + ",\"x\":" + quoted(visualText(panelVisual())));
   const int numpad = menuAbout(system, "Numpad", "battery, what the buttons do");
   nBattery = node(numpad, ",\"k\":\"t\",\"n\":\"Battery\"");
   explain(numpad, "Keys", "[1-9]|Notes of the scale.  Chords: 8 and 9 are 1 and 2, higher\n[0]|The note below, or a sub bass with chords\n[+]|Hold: notes or chords\n"
@@ -300,6 +315,8 @@ nFavs = -1;   // no Favourites here
   sendCardList("Reading the card...");
   for (Watched &w : watched) w.was = "\n";   // all of them again
   for (int ch = 0; ch < CHANNELS; ch++) if (!soundNames[ch].length()) soundSeen(ch);
+  visualWas = 0;
+  sendVisual();
   showMode();
   sendStatus();
   sendFavCells();

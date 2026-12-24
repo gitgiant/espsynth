@@ -37,7 +37,7 @@ static int16_t *ring;
 static volatile uint32_t ringCount;
 static volatile bool streamOn;
 
-static const uint32_t TAP = 2048;   // the displays' mono copy (audioTap)
+static const uint32_t TAP = 8192;   // the displays' mono copy (audioTap): twice what is read at once
 static int16_t *tap;
 static volatile uint32_t tapCount;
 static volatile bool tapOn;

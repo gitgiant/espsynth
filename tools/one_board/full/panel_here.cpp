@@ -7,6 +7,7 @@
 #include <freertos/stream_buffer.h>
 #include <freertos/idf_additions.h>
 #include "audio.h"
+#include "spectro.h"
 #include "display.h"
 #include "led.h"
 #include "terminal.h"
@@ -44,13 +45,29 @@ static eink::Keys keys;
 static eink::Link &link_ = *new (engineBigAlloc(sizeof(eink::Link))) eink::Link();   // its buffers: internal RAM is for Wi-Fi
 static eink::Ui ui;
 static eink::Files files;
+static volatile uint32_t sliceTop, slices;   // the visualizer: the longest time a slice took (us), how many there were
 
 static void onFrame(uint8_t channel, const uint8_t *data, int len) {
   if (channel == eink::CH_FILES) files.onMessage(link_, data, len);
   else if (channel == eink::CH_UI) ui.onMessage(data, len);
 }
+static Spectro spectro;
+static volatile int visual;
+static void visualLoop() {           // also while the panel refreshes, so that no sound is missed
+  static uint32_t last;
+  static int16_t *samples;
+  if (!visual || !ui.pictureShown() || millis() - last < Spectro::SLICE_MS) return;
+  last = millis();
+  if (!samples && !(samples = (int16_t *)engineBigAlloc(2 * Spectro::HEARD))) return;
+  audioTapRead(-1, samples, Spectro::HEARD);
+  const int64_t t = esp_timer_get_time();
+  spectro.slice(samples, AUDIO_SAMPLE_RATE);
+  slices = slices + 1;
+  sliceTop = max(sliceTop, (uint32_t)(esp_timer_get_time() - t));
+}
 static void pump() {
   link_.poll();
+  visualLoop();
   eink::KeyEvent e;
   while (keys.poll(e)) ui.onKey(e);
   vTaskDelay(1);   // called again and again while the panel refreshes: must give the core away
@@ -60,14 +77,16 @@ static void panelTask(void *) {
   files.begin();
   link_.begin(term, onFrame);
   ui.begin(panel, link_, keys);
+  ui.picture(&spectro);
   panel.begin(pump);
   for (;;) { pump(); ui.tick(); files.tick(); }
 }
 
-// ---- which way up, and white on black ("Flip screen", "Dark mode" and "Trails" in the menu) ----
+// ---- how it looks ("Flip screen", "Dark mode", "Trails" and "Visualizer" in the menu) ----
 static bool flipSaved = true;   // turned unless the user says otherwise: the case has the USB-C at the top
 static bool darkSaved = true;   // white on black unless the user says otherwise
 static bool trailsSaved;
+static int visualSaved;
 static uint32_t lookAt, soundAt;
 static void setFlip(bool on) { panel.flip(on); keys.flip(on); }
 bool panelFlipped() { return panel.flipped(); }
@@ -76,21 +95,31 @@ bool panelDark() { return panel.isDark(); }
 void panelSetDark(bool on) { panel.dark(on); lookAt = millis(); }
 bool panelTrails() { return ui.trails(); }
 void panelSetTrails(bool on) { ui.trails(on); lookAt = millis(); }
+int panelVisual() { return visual; }
+static void setVisual(int v) {
+  if (v && !spectro.begin()) v = VISUAL_OFF;
+  audioTap(v != VISUAL_OFF);
+  visual = v;
+}
+void panelSetVisual(int v) { setVisual(v); lookAt = millis(); }
 static void lookLoop() {   // written as store.cpp writes: 3 s after the change, and only after 3 s of silence
   const uint32_t now = millis();
   if (!engine.quiet() || engine.playing()) soundAt = now;
   const bool flip = panel.flipped(), dark = panel.isDark(), trails = ui.trails();
-  if ((flip == flipSaved && dark == darkSaved && trails == trailsSaved) || now - lookAt < 3000 || now - soundAt < 3000) return;
+  const int vis = visual;
+  if ((flip == flipSaved && dark == darkSaved && trails == trailsSaved && vis == visualSaved) || now - lookAt < 3000 || now - soundAt < 3000) return;
   Preferences p;
   if (p.begin("panel", false)) {
     if (flip != flipSaved) p.putBool("flip", flip);
     if (dark != darkSaved) p.putBool("dark", dark);
     if (trails != trailsSaved) p.putBool("trails", trails);
+    if (vis != visualSaved) p.putUChar("visual", vis);
   }
   p.end();
   flipSaved = flip;
   darkSaved = dark;
   trailsSaved = trails;
+  visualSaved = vis;
 }
 
 Stream &panelHereStart() {
@@ -99,11 +128,13 @@ Stream &panelHereStart() {
     flipSaved = p.getBool("flip", true);
     darkSaved = p.getBool("dark", true);
     trailsSaved = p.getBool("trails", false);
+    visualSaved = p.getUChar("visual", VISUAL_OFF) % VISUALS;
   }
   p.end();
   setFlip(flipSaved);
   panel.dark(darkSaved);
   ui.trails(trailsSaved);
+  setVisual(visualSaved);
   host.in = term.out = xStreamBufferCreateWithCaps(8192, 1, MALLOC_CAP_SPIRAM);
   host.out = term.in = xStreamBufferCreateWithCaps(32768, 1, MALLOC_CAP_SPIRAM);   // the whole menu tree comes at once
   xTaskCreatePinnedToCore(panelTask, "panel", 8192, nullptr, 1, nullptr, 0);
@@ -151,14 +182,20 @@ void ledLoop() {                    // called from loop()
   const uint32_t a = ulTaskGetIdleRunTimeCounterForCore(0), b = ulTaskGetIdleRunTimeCounterForCore(1);
   const int64_t now = esp_timer_get_time();
   const float span = now - from;
-  if (from) Serial.printf("FIG voices %d audio %.0f helper %.0f block %.0f core0 %.0f core1 %.0f late %lu ram %u low %u block %u psram %u lost %lu/%lu\n",
+  if (from) Serial.printf("FIG voices %d audio %.0f helper %.0f block %.0f core0 %.0f core1 %.0f late %lu ram %u low %u block %u psram %u slice %lu us lost %lu/%lu\n",
                 meter.stats.voices, cpuTop * 100, secondTop * 100, peakTop * 100, 100 - (uint32_t)(a - i0) / span * 100, 100 - (uint32_t)(b - i1) / span * 100,
                 (unsigned long)meter.dropouts, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
                 (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
-                (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned long)host.lost, (unsigned long)term.lost);
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned long)sliceTop, (unsigned long)host.lost, (unsigned long)term.lost);
   from = now; i0 = a; i1 = b;
   cpuTop = secondTop = peakTop = 0;
+  sliceTop = 0;
+}
+
+String panelVisualJson() {          // /visual on the web
+  return "{\"visual\":" + String(visual) + ",\"slices\":" + String((uint32_t)slices) + ",\"slice_us\":" + String((uint32_t)sliceTop) +
+         ",\"refreshes\":" + String(panel.partials()) + ",\"dropouts\":" + String((uint32_t)meter.dropouts) + ",\"cpu\":" + String(lroundf(cpuNow * 100)) + "}";
 }
 
 void displayStart() {}

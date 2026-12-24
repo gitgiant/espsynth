@@ -10,6 +10,8 @@
 #include "control.h"
 #include "protocol.h"
 #include "samples.h"
+#include "panel_here.h"
+#include "spectro.h"
 #include "store.h"
 #include "web.h"
 #include <deque>
@@ -24,6 +26,9 @@ static std::string sent;   // notes sent, and what else was asked for
 void midiInject(uint8_t a, uint8_t b, uint8_t c) { char t[24]; snprintf(t, sizeof t, "%02x:%d:%d ", a, b, c); sent += t; }
 bool panelFlipped() { return flipped_; }
 void panelFlip(bool on) { flipped_ = on; }
+static int visual_;
+int panelVisual() { return visual_; }
+void panelSetVisual(int v) { visual_ = v; }
 static int cpu_ = 23;
 static uint32_t dropouts_ = 0;
 void panelLoad(int &cpu, uint32_t &dropouts) { cpu = cpu_; dropouts = dropouts_; }
@@ -79,6 +84,7 @@ static eink::Panel panel;
 static eink::Keys keys_;
 static eink::Link link_;
 static eink::Ui ui;
+static Spectro spectro;
 static std::string foot_;   // the right of the foot, as last sent
 static int feet_;
 static void onFrame(uint8_t ch, const uint8_t *d, int n) {
@@ -122,6 +128,27 @@ static void shot(const char *name) {
   for (int i = 0; i < eink::Panel::BYTES; i++) fputc((uint8_t)(panel.isDark() ? 0 : 0xFF) ^ panel.canvas.getBuffer()[i], f);
   fclose(f);
 }
+// Sound for the visualizer, by the engine itself: plays `keys` on the channel for `on` slices of `len`.
+static int16_t mix_[Spectro::HEARD];
+static void play(std::initializer_list<int> keys, int on, int len) {
+  static int16_t part[2 * 64];
+  for (int k : keys) engine.noteOn(terminalChannel(), k, 100);
+  for (int i = 0; i < len; i++) {
+    if (i == on) for (int k : keys) engine.noteOff(terminalChannel(), k);
+    for (int n = 0; n < 4410; n += 64) {
+      engine.render(part, 64);
+      memmove(mix_, mix_ + 64, sizeof mix_ - 128);
+      for (int j = 0; j < 64; j++) mix_[Spectro::HEARD - 64 + j] = (part[2 * j] + part[2 * j + 1]) >> 1;
+    }
+    spectro.slice(mix_, 44100);
+    run(100);
+  }
+}
+static int ink(int y0, int y1) {   // black pixels in those rows
+  int n = 0;
+  for (int i = y0 * eink::W / 8; i < y1 * eink::W / 8; i++) n += 8 - __builtin_popcount(panel.canvas.getBuffer()[i]);
+  return n;
+}
 static float value(int param) { return engine.getParam(terminalChannel(), param); }
 
 enum : uint8_t { CIRCLE = 0x29, TRIANGLE = 0x4C, SQUARE = 0x2B, CROSS = 0x2A, M1 = 0x68, M2, M3, M4, M5_TAP, M5_HELD,
@@ -139,6 +166,8 @@ int main() {
   terminalStart();
   link_.begin(term, onFrame);
   ui.begin(panel, link_, keys_);
+  ui.picture(&spectro);
+  spectro.begin();
   run(3000);
   shot("00-no-numpad");
   linked = true; battery = 87;
@@ -268,8 +297,32 @@ int main() {
   tap(CROSS); shot("40-setup"); tap(M1); knob(-1); is(!flipped_, "flip screen, on the tab itself"); shot("41-screen"); knobPress();
   tap(M2); knob(1); is(panelDark(), "dark mode, on the tab itself"); shot("41b-dark"); knobPress(); tap(CROSS); shot("41c-dark-home"); tap(CROSS); tap(M2); knob(-1); is(!panelDark(), "and light again"); knobPress();
   tap(M3); knob(1); is(trails_, "trails"); knob(-1); is(!trails_, "and off"); knobPress(); tap(M4); shot("42-system");
-  tap(M1); shot("43-numpad"); tap(M2); shot("44-keys"); knob(30); shot("45-keys-end"); tap(CROSS); tap(CROSS);
+  tap(M1); knob(1); is(visual_ == VISUAL_STRIP, "the visualizer"); shot("42b-visualizer"); knobPress();
+  tap(M2); shot("43-numpad"); tap(M2); shot("44-keys"); knob(30); shot("45-keys-end"); tap(CROSS); tap(CROSS);
   tap(CROSS); tap(CROSS); is(terminalHome(), "home from Setup"); tap(DOT); report({K1}, 200); shot("50-playing"); report({}, 100);
+  // The visualizer: a strip on the home screen, then all of it.
+  { const bool chords = blepadHelp() == HELP_CHORDS;
+    auto single = [&](bool on) { if ((blepadHelp() == HELP_CHORDS) == on) { report({PLUS}, 700); report({}, 400); } is((blepadHelp() == HELP_CHORDS) != on, "notes or chords"); };
+    single(true);
+    is(visual_ == VISUAL_STRIP && ink(140, 236) == 0, "no sound yet: an empty strip, no hints");
+    static const int TUNE[] = {48, 60, 64, 67, 72, 67, 76, 72, 53, 65, 69, 72, 77, 72, 81, 77};
+    twice(CIRCLE); digits("5"); tap(ENTER); sent = "";
+    for (int k : TUNE) play({k}, 3, 5);
+    play({48, 60, 64, 67, 72}, 12, 20); play({53, 60, 65, 69, 77}, 12, 20);
+    is(ink(140, 236) > 2000, "the sound is drawn"); shot("70-visual-strip");
+    for (int i = 0; i < 80; i++) play({}, 0, 1);
+    const int still = ink(140, 236); play({}, 0, 10); is(ink(140, 236) == still, "silence: it stands still");
+    single(false);
+    report({K1, STAR}, 300); play({48, 60, 64, 67, 71}, 8, 12); shot("71-visual-chords"); report({}, 100);
+    single(true);
+    visual_ = VISUAL_WHOLE; run(700);
+    twice(CIRCLE); digits("17"); tap(ENTER);
+    for (int k : TUNE) play({k, k + 12}, 5, 7);
+    play({36, 48, 55, 64}, 20, 26); play({41, 48, 57, 65}, 20, 26); shot("72-visual-whole");
+    panel.dark(true); shot("73-visual-dark"); panel.dark(false);
+    tap(CROSS); shot("74-setup-over"); is(!terminalHome(), "a tab opens over it"); while (!terminalHome()) { run(500); tap(CROSS); }
+    linked = false; run(700); shot("75-visual-no-numpad"); is(ink(0, 236) > 500, "without the numpad: how to get it going"); linked = true;
+    visual_ = VISUAL_OFF; run(700); shot("76-visual-off"); single(!chords); sent = ""; }
   // Every setting of the synth is somewhere in the tabs, but for the displays this board does not have.
   sent = "";
   srand(1);

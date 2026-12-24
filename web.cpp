@@ -632,6 +632,8 @@ void webTerminalMessage(uint8_t *p, size_t len) { onWs(TERMINAL, WStype_BIN, p, 
 static uint8_t recFlags();
 #if BOARD_PANEL
 void panelMeter(const Meter &m);   // panel_here.cpp
+String panelVisualJson();
+void panelSetVisual(int v);
 #endif
 static void sendMeter() {
   Meter m;
@@ -790,6 +792,14 @@ void webStart() {
     http.send(200, "application/json", String("{\"name\":\"" BOARD_NAME "\",\"build\":\"" BUILD_ID "\",\"slot\":\"") + esp_ota_get_running_partition()->label +
               "\",\"up\":" + String(millis() / 1000) + ",\"free\":" + String(ESP.getFreeHeap()) + ",\"lowest\":" + String(ESP.getMinFreeHeap()) + "}");
   });
+#if BOARD_PANEL
+  // The visualizer on the panel: /visual tells what it costs, /visual?show=0, 1 or 2 sets it (off, strip, whole).
+  http.on("/visual", [] {
+    if (http.hasArg("show")) panelSetVisual(constrain(http.arg("show").toInt(), 0, 2));
+    http.sendHeader("Cache-Control", "no-cache");
+    http.send(200, "application/json", panelVisualJson());
+  });
+#endif
   http.on("/pins", [] { http.sendHeader("Cache-Control", "no-cache"); http.send(200, "application/json", pinsJson()); });
   // The OLED: /oled?demo=1 plays the smoothness demo, /oled?fps=30 and
   // /oled?khz=400 set its frame rate and bus speed until a restart.
