@@ -16,8 +16,8 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present st
 - **Claude tab** (`web/claude.js`): asks the Claude API from the browser (key kept there). Checks: `node tools/claude_check.js`, `node tools/windows_check.js`. `tools/ask.js`: same from the VM, no key.
 - **Simulator** (`tools/simulator/`): the e-ink firmware as a web page, and a window of the synth's page. Rerun `build.sh web` after changes.
 - **Sample loops in time** (`loopfind.cpp`, `sampler.cpp`).
-- **Takes on the beat, undo (□ + ✕), Keep (□ + M5):** `rec.cpp`, `history.cpp`; `docs/STATUS.md`, top. Not heard yet.
-- **New sounds** (Formant, Modal, Granular, Fold): not heard yet.
+- **Takes on the beat, undo (□ + ✕), Keep (□ + M5):** `rec.cpp`, `history.cpp`; `docs/STATUS.md`, top. Not heard.
+- **New sounds** (Formant, Modal, Granular, Fold): not heard.
 - **Web page**: windows, FL Studio style (`web/windows.js`, `rack.js`). Settings only the e-ink board has: one list, `extras.cpp`, feeds its menus and the page.
 - **Case:** layout H, mock-up A (194 mm). Speaker corner and DAC holder fit; next prints `onebox_case` and `onebox_back`.
 - **Ensemble** (two synths, one song): on both boards, off, not heard: waits for the speaker. `docs/MATRIX.md`.
