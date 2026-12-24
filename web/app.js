@@ -1,6 +1,6 @@
 // The synth's page. PARAMS (the parameter table) is put in front of this file by
 // tools/build.py, straight from src/engine/param_list.h. Messages mirror protocol.h.
-// The page's script is this file, then the piano roll (roll.js, roll_tools.js, roll_view.js, roll_pointer.js), the playlist (playlist.js, playlist_view.js, auto.js), the Song tab (midifile.js, files.js), the Sampler box (sampler.js), the drum kit (kit.js), the Favourites row (favs.js), the MIDI mappings (midimap.js), the browser output (listen.js), the Pins tab (pins.js), the number pad row (k0.js), then start.js (the order is in tools/build.py).
+// The page's script is this file, then the piano roll (roll.js, roll_tools.js, roll_view.js, roll_pointer.js), the playlist (playlist.js, playlist_view.js, auto.js), the Song tab (midifile.js, files.js), the Sampler box (sampler.js), the drum kit (kit.js), the Favourites row (favs.js), the MIDI mappings (midimap.js), the browser output (listen.js), the Pins tab (pins.js), the number pad row (k0.js), the Claude tab (claude.js), then start.js (the order is in tools/build.py).
 const PROTOCOL = 19;
 const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, LISTEN:8, AUDIO:0x97, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12, SONG_SAVE:0x13, SONG_LOAD:0x14, SONG_DELETE:0x15, SONG_NEW:0x16, AUTO:0x25,
              SEQ_EDIT:0x20, SEQ_LENGTH:0x21, TRANSPORT:0x22, PL_EDIT:0x23, PL_MUTE:0x24, RECORD:0x26, PING:0x27, PONG:0x93, REC_NOTES:0x94, MIDI_MAP:0x28, MIDI_LEARN:0x29, MIDI_HEARD:0x95, MIDI_ACTION:0x96, K0:0x2A,
@@ -674,9 +674,9 @@ function selectChannel(ch) {
   showPicker();
   rollDraw();
 }
-// Tabs: Synth, Piano roll, Playlist, Mixer, Song, Display (the displays' settings), Pins (pins.js). The piano roll and the playlist take the keyboard's place
+// Tabs: Synth, Piano roll, Playlist, Mixer, Song, Claude (claude.js), Display (the displays' settings), Pins (pins.js). The piano roll and the playlist take the keyboard's place
 // on the screen; opening one of them while stopped makes Play play its pattern or the song.
-const TABS = ["Synth", "Roll", "Playlist", "Mixer", "Song", "Display", "Pins"];
+const TABS = ["Synth", "Roll", "Playlist", "Mixer", "Song", "Claude", "Display", "Pins"];
 let tab = "Synth";
 function selectTab(name) {
   tab = name;
@@ -697,7 +697,7 @@ for (let ch = 0; ch < STRIPS; ch++) PARAMS.forEach((p, id) => refresh(ch, id));
 const NOT_IN_PATCH = ["level", "pan", "mute", "solo", "send1", "send2", "modWheel"];
 const PATCH_IDS = PARAMS.map((p, id) => id).filter(id => PARAMS[id].scope === "P" || (PARAMS[id].scope === "M" && !NOT_IN_PATCH.includes(PARAMS[id].name)));
 const inPatch = new Set(PATCH_IDS);
-// What each channel was last set from, on this page only: {name, saved, snap}, snap being the
+// What each channel was last set from, on this page only: {name, saved, made, snap} (made: by the Claude tab), snap being the
 // values it set (null while a saved patch is on its way). The picker shows "name *" once they differ.
 const source = Array(CHANNELS).fill(null);
 const loading = {};                            // channel -> a saved patch asked for, until its settings arrive
@@ -705,7 +705,7 @@ let savedNames = [];
 const picker = $("presetList"), placeholder = new Option("", "");
 placeholder.hidden = true;
 const snapshot = ch => PATCH_IDS.map(id => state[ch][id]);
-const entryOf = s => (s.saved ? "s:" : "p:") + s.name;
+const entryOf = s => (s.saved ? "s:" : s.made ? "m:" : "p:") + s.name;
 function edited(ch) {
   const s = source[ch];
   return !!(s && s.snap) && PATCH_IDS.some((id, i) => Math.abs(state[ch][id] - s.snap[i]) > 1e-6);
@@ -727,9 +727,9 @@ function buildPicker() {
 function showPicker() {
   const s = source[CH], changed = edited(CH);
   picker.value = s && !changed ? entryOf(s) : "";
-  if (picker.value === "") { placeholder.text = s ? s.name + " *" : "(choose a preset)"; picker.value = ""; }
+  if (picker.value === "") { placeholder.text = s ? s.name + (changed ? " *" : "") : "(choose a preset)"; picker.value = ""; }
   $("patchDelete").disabled = !(s && s.saved);
-  $("presetHint").textContent = s ? (s.saved ? "Saved on the synth" : PRESETS[s.name].hint) + (changed ? " (edited)" : "") : "";
+  $("presetHint").textContent = s ? (s.saved ? "Saved on the synth" : s.made ? "Made by Claude" : PRESETS[s.name].hint) + (changed ? " (edited)" : "") : "";
 }
 function pick(value) {
   const name = value.slice(2);
@@ -771,7 +771,7 @@ function showPatchList(names) {
 showPatchList([]);
 $("patchSave").onclick = () => {
   const s = source[CH];
-  let name = s?.saved ? s.name : "";
+  let name = s?.saved || s?.made ? s.name : "";
   for (let n = 1; !name || (savedNames.includes(name) && !s?.saved); n++) name = `${s ? s.name : "Patch"} ${n + (s ? 1 : 0)}`;
   name = prompt(`Save channel ${CH + 1}'s sound on the synth as:`, name)?.trim();
   if (!name) return;

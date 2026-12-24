@@ -145,15 +145,15 @@ function sendOps(p, ops) {                     // in messages of at most 200 cha
 const UNDO_STEPS = 200;
 const history = Array.from({length: PATTERNS}, () => ({undo: [], redo: []}));
 const sameNote = (a, b) => a === b || (a && b && ["start", "len", "ch", "key", "vel", "flags", "pan", "fine"].every(k => (a[k] || 0) === (b[k] || 0)));
-function edit(ops, record = true) {
+function edit(ops, record = true, p = PAT) {
   if (!ops.length) return;
-  const notes = patterns[PAT].notes, before = new Map();
+  const notes = patterns[p].notes, before = new Map();
   for (const {n} of ops) { const s = spot(n); if (!before.has(s)) before.set(s, notes.get(s) || null); }
-  applyOps(PAT, ops);
-  sendOps(PAT, ops);
+  applyOps(p, ops);
+  sendOps(p, ops);
   if (record) {
     const step = [...before].map(([s, b]) => [b, notes.get(s) || null]).filter(([b, a]) => !sameNote(b, a));
-    const h = history[PAT];
+    const h = history[p];
     if (step.length) { h.undo.push(step); if (h.undo.length > UNDO_STEPS) h.undo.shift(); h.redo.length = 0; }
   }
   showUndo();

@@ -27,7 +27,7 @@
 <nav>
   <span class="label">Channel</span><span id="chans" class="row"></span>
   <div class="spacer"></div>
-  <button id="tabSynth" class="sel">Synth</button><button id="tabRoll">Piano roll</button><button id="tabPlaylist">Playlist</button><button id="tabMixer">Mixer</button><button id="tabSong">Song</button><button id="tabDisplay">Display</button><button id="tabPins">Pins</button>
+  <button id="tabSynth" class="sel">Synth</button><button id="tabRoll">Piano roll</button><button id="tabPlaylist">Playlist</button><button id="tabMixer">Mixer</button><button id="tabSong">Song</button><button id="tabClaude">Claude</button><button id="tabDisplay">Display</button><button id="tabPins">Pins</button>
 </nav>
 <main>
   <section id="viewSynth">
@@ -122,6 +122,22 @@
     <div class="row" id="chain"></div>
     <div class="groups" id="inserts"></div>
     <div class="groups" id="globals"></div>
+  </section>
+  <section id="viewClaude" hidden>
+    <div class="stack" id="clSetup">
+      <div>Ask for sounds and patterns in your own words. This needs a Claude API key, made at <a href="https://platform.claude.com/keys" target="_blank" rel="noopener">platform.claude.com/keys</a>. It stays in this browser and is not stored on the synth.</div>
+      <div class="row"><input id="clKey" type="password" placeholder="API key" autocomplete="off"><button id="clKeySave">Save</button></div>
+    </div>
+    <div class="stack" id="clAsk" hidden>
+      <textarea id="clText" rows="2" placeholder="What should change? For example: a warm pad, or a bass line"></textarea>
+      <div class="row"><button id="clSend" class="sel">Ask</button><span id="clStatus"></span><div class="spacer"></div><button id="clForget" title="Remove the API key from this browser">Remove key</button></div>
+      <fieldset id="clAnswer" hidden>
+        <legend id="clName"></legend>
+        <div class="stack"><div id="clAbout"></div>
+          <div class="row"><button id="clApply" class="sel"></button><button id="clUndo">Undo</button></div>
+          <details><summary id="clCount"></summary><div id="clChanges"></div></details></div>
+      </fieldset>
+    </div>
   </section>
   <section id="viewDisplay" hidden>
     <div class="groups" id="displays"></div>
