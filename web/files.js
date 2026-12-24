@@ -13,8 +13,10 @@ function filesOnSongList(d) {
   for (const n of names) list.add(new Option(n, n));
   list.value = names.includes(was) ? was : names.includes(songName) ? songName : list.options[0].value;
   $("songLoad").disabled = $("songDelete").disabled = $("songDown").disabled = !names.length;
-  $("songNow").textContent = songName ? `Now: "${songName}"` : "Now: a new song";
+  $("songNow").textContent = songName ? songName : "A new song";
   if (songName && !$("songName").value) $("songName").value = songName;
+  songNames = names;
+  browserDraw();
 }
 // MSG_HELLO: the board is about to send everything again (connect, or a song was loaded). Automations
 // it does not send are empty, and undo steps belong to the old song.
@@ -24,6 +26,7 @@ function filesOnHello() {
   history.forEach(h => { h.undo.length = 0; h.redo.length = 0; });
   plHistory.undo.length = 0; plHistory.redo.length = 0;
   showUndo(); plShowUndo();
+  rollShown.done = plShown.done = false;       // show the new song from its start
 }
 function filesShowPatches(names) {
   const list = $("patchFileList");
@@ -59,7 +62,8 @@ async function upload(url, file) {
   if (!r.ok) throw Error(await r.text());
 }
 
-$("songLoad").onclick = () => { const n = $("songList").value; if (n && replaceOk(`Loading "${n}"`)) songMsg(MSG.SONG_LOAD, n); };
+function songOpen(n) { if (n && replaceOk(`Loading "${n}"`)) songMsg(MSG.SONG_LOAD, n); }
+$("songLoad").onclick = () => songOpen($("songList").value);
 $("songDelete").onclick = () => { const n = $("songList").value; if (n && confirm(`Delete the song "${n}" from the synth?`)) songMsg(MSG.SONG_DELETE, n); };
 $("songNew").onclick = () => { if (replaceOk("A new song")) { $("songName").value = ""; songMsg(MSG.SONG_NEW); } };
 $("songSave").onclick = () => {
@@ -79,7 +83,7 @@ $("songUp").onclick = () => pickFile(".sng", async f => {
 $("patchDown").onclick = () => { const n = $("patchFileList").value; if (n) download(`/patch.txt?name=${encodeURIComponent(n)}`, n + ".txt"); };
 $("patchUp").onclick = () => pickFile(".txt", async f => {
   const n = nameFrom(f.name);
-  try { await upload("/patch.txt?name=" + encodeURIComponent(n), f); notice(`Patch "${n}" is on the synth: load it into a channel on the Synth tab`); }
+  try { await upload("/patch.txt?name=" + encodeURIComponent(n), f); notice(`Patch "${n}" is on the synth: pick it under My sounds`); }
   catch (e) { notice(e.message, true); }
 });
 $("midiIn").onclick = () => pickFile(".mid,.midi", async f => {

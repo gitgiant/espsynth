@@ -43,7 +43,7 @@ function plOnList(d) {                         // the playlist, in parts (on con
   if (d.getUint8(1) & 1) { clips.clear(); plSel.clear(); }
   trackMute = d.getUint16(2, true);
   for (let o = 4; o + 12 <= d.byteLength; o += 12) { const c = readClip(d, o); clips.set(cspot(c), c); }
-  plDraw();
+  if (d.getUint8(1) & 2 && !plShown.done && isOpen("Playlist")) plShown(); else plDraw();
 }
 function plApply(ops) {
   for (const {add, c} of ops) {

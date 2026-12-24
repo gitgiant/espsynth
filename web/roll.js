@@ -65,6 +65,7 @@ function rollOnPattern(d) {                    // a pattern, in parts (on connec
   if (flags & 1) { pat.notes.clear(); if (p === PAT) selected.clear(); }
   for (let o = 5; o + 10 <= d.byteLength; o += 10) { const n = readNote(d, o); pat.notes.set(spot(n), n); }
   if (p === PAT) { showBars(); rollDraw(); }
+  if (p === PATTERNS - 1 && flags & 2 && !rollShown.done && isOpen("Roll")) rollShown();   // all have come: show where the notes are
 }
 function applyOps(p, ops) {                    // ops: [{add, n}], as the board applies them
   const notes = patterns[p].notes;
@@ -125,8 +126,9 @@ function rollOnPlayhead(d) {
   $("play").classList.toggle("sel", play.on);
   if (play.on && play.song !== songMode) setSongMode(play.song);   // another page started it
   if (play.pattern !== PAT && performance.now() - patPickedAt > 1000) showPattern(play.pattern);
-  if (play.on && tab === "Roll") animate();
-  if (play.on && tab === "Playlist") plAnimate();
+  if (play.on && isOpen("Rack")) rackFollow();
+  if (play.on && isOpen("Roll")) animate();
+  if (play.on && isOpen("Playlist")) plAnimate();
 }
 
 // ---- sending ----
@@ -222,17 +224,16 @@ learnable($("play"), 1, [0]);
 function recordToggle() { send(Uint8Array.of(MSG.RECORD, 0, play.rec & 1 ? 0 : 1)); }
 $("rec").onclick = recordToggle;
 learnable($("rec"), 1, [1]);
-// Pattern or Song: what Play plays. Opening the piano roll or the playlist picks the one that goes
-// with it (while stopped).
+// Pattern or Song: what Play plays.
 function setSongMode(on) {
   songMode = on;
-  $("mode").textContent = on ? "Song" : "Pattern";
-  $("mode").classList.toggle("sel", on);
+  [...$("mode").children].forEach((b, i) => b.classList.toggle("sel", !!i === !!on));
 }
-$("mode").onclick = () => {                    // while playing, play on in the other mode
-  setSongMode(!songMode);
+[...$("mode").children].forEach((b, i) => b.onclick = () => {   // while playing, play on in the other mode
+  if (songMode === !!i) return;
+  setSongMode(!!i);
   if (play.on) { if (songMode) playSong(songStart); else transport(1, PAT, startTick); }
-};
+});
 
 // ---- header and tool bar ----
 for (let p = 0; p < PATTERNS; p++) $("patSel").add(new Option("Pattern " + (p + 1), p));
@@ -312,32 +313,40 @@ $("undo").onclick = () => undo(true);
 $("redo").onclick = () => undo(false);
 $("ghosts").onclick = () => { ghosts = !ghosts; $("ghosts").classList.toggle("sel", ghosts); rollDraw(); };
 let ghosts = true;                             // other channels' notes shown faintly
-// Scale highlight and lock (this page only; kept in the browser).
-const SCALES = [["No scale", null], ["Major", [0, 2, 4, 5, 7, 9, 11]], ["Minor", [0, 2, 3, 5, 7, 8, 10]],
-  ["Harmonic minor", [0, 2, 3, 5, 7, 8, 11]], ["Melodic minor", [0, 2, 3, 5, 7, 9, 11]], ["Dorian", [0, 2, 3, 5, 7, 9, 10]],
-  ["Phrygian", [0, 1, 3, 5, 7, 8, 10]], ["Lydian", [0, 2, 4, 6, 7, 9, 11]], ["Mixolydian", [0, 2, 4, 5, 7, 9, 10]],
-  ["Locrian", [0, 1, 3, 5, 6, 8, 10]], ["Major pentatonic", [0, 2, 4, 7, 9]], ["Minor pentatonic", [0, 3, 5, 7, 10]],
-  ["Blues", [0, 3, 5, 6, 7, 10]], ["Whole tone", [0, 2, 4, 6, 8, 10]]];
-let scaleRoot = 0, scale = null, scaleLock = false;
+// The scale: its rows are the light ones, and Lock keeps notes to it. With a numpad it is the numpad's, on the synth
+// (k0.js), so the page, the numpad and the e-ink agree; without one it is this page's own, kept in the browser.
+// The names are in the numpad's order (k0_names.h), their keys as in its firmware (engine.c, k0_scale_masks).
+const K0_SCALES = ["Major", "Minor", "Harmonic minor", "Melodic minor", "Dorian", "Phrygian", "Lydian", "Mixolydian", "Locrian",
+  "Major pentatonic", "Minor pentatonic", "Blues", "Whole tone", "Hirajoshi", "In", "Kumoi", "Phrygian dominant", "Double harmonic",
+  "Bhairav", "Hungarian minor", "Chromatic"];
+const SCALE_KEYS = [[0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 10], [0, 2, 3, 5, 7, 8, 11], [0, 2, 3, 5, 7, 9, 11], [0, 2, 3, 5, 7, 9, 10],
+  [0, 1, 3, 5, 7, 8, 10], [0, 2, 4, 6, 7, 9, 11], [0, 2, 4, 5, 7, 9, 10], [0, 1, 3, 5, 6, 8, 10], [0, 2, 4, 7, 9], [0, 3, 5, 7, 10],
+  [0, 3, 5, 6, 7, 10], [0, 2, 4, 6, 8, 10], [0, 2, 3, 7, 8], [0, 1, 5, 7, 8], [0, 2, 3, 7, 9], [0, 1, 4, 5, 7, 8, 10], [0, 1, 4, 5, 7, 8, 11],
+  [0, 1, 4, 5, 7, 8, 11], [0, 2, 3, 6, 7, 8, 11], null];
+let scaleRoot = 0, scaleAt = K0_SCALES.length - 1, scale = null, scaleLock = false;
 const inScale = k => !scale || scale.includes(((k - scaleRoot) % 12 + 12) % 12);
 function scaleKey(k) {                         // with Lock: the nearest key in the scale (the lower of two as near)
   if (!scale || !scaleLock) return k;
   for (let d = 0; d < 12; d++) for (const c of [k - d, k + d]) if (c >= 0 && c <= 127 && inScale(c)) return c;
   return k;
 }
-function showScale(draw = true) {
-  $("scaleRoot").value = scaleRoot; $("scale").value = SCALES.findIndex(s => s[1] === scale);
-  $("scaleLock").classList.toggle("sel", scaleLock); $("scaleLock").disabled = !scale;
-  try { localStorage.setItem("rollScale", JSON.stringify([scaleRoot, $("scale").value, scaleLock])); } catch (e) {}
-  if (draw) rollDraw();
+function setScale(root, at) {                  // at: in K0_SCALES; one of the numpad's own custom scales shades nothing
+  if (root === scaleRoot && at === scaleAt) return;
+  scaleRoot = root; scaleAt = at; scale = SCALE_KEYS[at] || null;
+  showScale();
+}
+function showScale() {
+  $("scaleRoot").value = scaleRoot; $("scale").value = scaleAt;
+  $("scaleLock").classList.toggle("sel", scaleLock && !!scale); $("scaleLock").disabled = !scale;
+  try { localStorage.setItem("scale", JSON.stringify([scaleRoot, scaleAt, scaleLock])); } catch (e) {}
+  rollDraw();
 }
 NAMES.forEach((n, i) => $("scaleRoot").add(new Option(n, i)));
-SCALES.forEach(([name], i) => $("scale").add(new Option(name, i)));
-$("scaleRoot").onchange = () => { scaleRoot = +$("scaleRoot").value; showScale(); };
-$("scale").onchange = () => { scale = SCALES[+$("scale").value][1]; if (!scale) scaleLock = false; showScale(); };
-$("scaleLock").onclick = () => { scaleLock = !scaleLock && !!scale; showScale(); };
-try { const [r, s, l] = JSON.parse(localStorage.getItem("rollScale")) || []; if (SCALES[s]) { scaleRoot = r | 0; scale = SCALES[s][1]; scaleLock = !!l && !!scale; } } catch (e) {}
-showScale(false);
+K0_SCALES.forEach((name, i) => $("scale").add(new Option(name, i)));
+$("scaleRoot").onchange = () => { if (!k0Put("root", +$("scaleRoot").value)) setScale(+$("scaleRoot").value, scaleAt); };
+$("scale").onchange = () => { if (!k0Put("scale", +$("scale").value)) setScale(scaleRoot, +$("scale").value); };
+$("scaleLock").onclick = () => { scaleLock = !scaleLock; showScale(); };
+try { const [r, s, l] = JSON.parse(localStorage.getItem("scale")) || []; if (s in SCALE_KEYS) { scaleRoot = r | 0; scaleAt = s; scale = SCALE_KEYS[s]; scaleLock = !!l; } } catch (e) {}
 // Mute or unmute notes: one undo step.
 function setMuted(notes, on) {
   const ch = notes.filter(n => !!(n.flags & 2) !== on);

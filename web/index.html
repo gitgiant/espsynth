@@ -11,61 +11,42 @@
 </head>
 <body>
 <header>
-  <div id="dot" title="Connection"></div><h1>ESP32 Synth</h1>
+  <div id="dot" title="Connection"></div>
+  <button id="play" title="Play / stop (Space)">Play</button>
+  <button id="rec" title="Record (R): Play then counts in a bar, and what you play goes into the pattern (in Song mode, a new pattern on the playlist). Knob moves become automation.">Rec</button>
+  <span class="seg" id="mode" title="What Play plays: the pattern, or the song (the playlist)"><button>Pattern</button><button>Song</button></span>
+  <select id="patSel" title="Pattern"></select>
+  <label id="tempoBox" title="Tempo"><input id="tempo" type="number" min="20" max="300" step="1"><span>bpm</span></label>
+  <span id="chans"></span>
   <div class="spacer"></div>
-  <span id="transport" class="row">
-    <button id="play" title="Play / stop (Space)">Play</button>
-    <button id="rec" title="Record (R): Play then counts in a bar, and what you play goes into the pattern (in Song mode, a new pattern on the playlist). Knob moves become automation.">Rec</button>
-    <button id="mode" title="What Play plays: the pattern, or the song (the playlist)">Pattern</button>
-    <select id="patSel" title="Pattern"></select>
-    <label id="tempoBox" title="Tempo"><input id="tempo" type="number" min="20" max="300" step="1"><span>bpm</span></label>
-  </span>
-  <button id="octDown">&minus;</button><div id="oct">Oct 4</div><button id="octUp">+</button>
+  <select id="arrange" title="Put the windows in order"><option value="">Arrange</option><option value="write">Write a song</option><option value="sound">Make a sound</option><option value="mix">Mix</option><option value="tile">Tile what is open</option></select>
+  <button id="cpu" title="How busy the synth is. Click for the figures">CPU</button>
   <button id="panic" title="Stop every note and the sequencer">Panic</button>
 </header>
-<div id="meter">Not connected</div>
-<nav>
-  <span class="label">Channel</span><span id="chans" class="row"></span>
-  <div class="spacer"></div>
-  <button id="tabSynth" class="sel">Synth</button><button id="tabRoll">Piano roll</button><button id="tabPlaylist">Playlist</button><button id="tabMixer">Mixer</button><button id="tabSong">Song</button><button id="tabClaude">Claude</button><button id="tabDisplay">Display</button><button id="tabPins">Pins</button>
-</nav>
-<main>
-  <section id="viewSynth">
-    <div class="row"><span id="pageTabs" class="row"></span><div class="spacer"></div>
-      <span class="label">Wheel</span><input id="wheel" type="range" title="Mod wheel"><output id="wheelOut"></output></div>
-    <div id="pagePatch" class="stack">
-    <div class="row"><span class="label">Preset</span>
-      <select id="presetList" title="Built-in presets, and the patches saved on the synth"></select><button id="presetPrev" title="Previous preset">&#9664;</button><button id="presetNext" title="Next preset">&#9654;</button>
-      <button id="patchSave" title="Save this channel's sound on the synth">Save</button><button id="patchDelete" title="Delete this saved patch from the synth">Delete</button></div>
-    <div id="presetHint"></div>
-    <div class="row" id="favRow"><span class="label" title="The number pad's Control mode (Fn + knob press): pads 1-9 pick these and its knob turns them. Right click any control to put it on a pad">Favourites</span>
-      <span id="favBox"></span></div>
-    <div class="row"><span class="label">MIDI</span><span id="midiLed"></span><button id="midiBtn">Connect MIDI</button>
-      <select id="midiChan"><option value="-1">All channels</option></select><span id="midiStatus"></span>
-      <button id="mmList" title="Every MIDI mapping: which knob, fader or pad moves what. Right click a control (or hold it) to learn one">Mappings</button></div>
-    <div id="midiHelp"></div>
-    <div class="row" id="k0Row"><span class="label">Numpad</span><span id="k0Status">Not plugged in (the K0 Max, in the board's USB port)</span>
-      <span id="k0Box" class="row" hidden><button id="k0Panic" title="The numpad lets go of every note it holds, and the synth stops every note">All notes off</button><button id="k0Save" title="Store the profile on the numpad as it is now. Until then a change lasts until the numpad loses power or changes profile">Save</button></span></div>
-    <div class="row" id="k0ChordRow" hidden><span class="label">Chords</span>
-      <span id="k0Chords" class="row"><span id="k0ChordNote"></span></span></div>
-    </div>
-    <div id="pages"></div>
+<div id="body">
+<aside id="side"><nav id="tabs"></nav><div id="browser"></div></aside>
+<main id="desk">
+  <section id="viewRack">
+    <div id="rackRows"></div>
+    <div class="row" id="rackFoot"><button id="rackPrev" title="The bar before">&#9664;</button><span id="rackBar"></span><button id="rackNext" title="The next bar">&#9654;</button></div>
   </section>
-  <section id="viewRoll" hidden>
+  <section id="viewSynth">
+    <div class="row" id="presetRow"><button id="presetPrev" title="Previous preset">&#9664;</button>
+      <select id="presetList" title="Built-in presets, and the patches saved on the synth"></select><button id="presetNext" title="Next preset">&#9654;</button>
+      <button id="patchSave" title="Save this channel's sound on the synth">Save</button><button id="patchDelete" title="Delete this saved patch from the synth">Delete</button>
+      <span id="presetHint"></span></div>
+    <div id="sound"></div>
+  </section>
+  <section id="viewRoll">
     <div class="row" id="rollBar">
       <span class="seg" id="tools"><button data-tool="draw" class="sel" title="Draw: click to add a note, drag to move or stretch it">Draw</button><button data-tool="select" title="Select: drag a box round notes, then move them together">Select</button><button data-tool="erase" title="Erase: click or drag over notes">Erase</button><button data-tool="paint" title="Paint (B): drag to lay a note on every grid step (Shift + drag does it with any tool)">Paint</button><button data-tool="slice" title="Slice (C): drag a line across notes to cut them where it crosses; a click cuts the note under it">Slice</button><button data-tool="mute" title="Mute: click a note to mute it (or unmute it), drag over notes to do the same to each. A muted note is drawn grey and does not play. Alt + M mutes the selection, Alt + Shift + M unmutes it">Mute</button></span>
-      <button id="slide" title="Slide: new notes are slide notes. A slide note plays nothing itself: it bends the notes sounding on its channel to its pitch, arriving at its end. With notes selected, this turns them into slide notes (or back)">Slide</button>
-      <span class="label">Chord</span><select id="chord" title="Chord stamp: a click (or paint) places the whole chord, the clicked key as its root"></select>
-      <span class="label">Snap</span><select id="snap" title="Snap"></select>
-      <span class="label">Length</span><select id="bars" title="Pattern length"></select>
-      <span class="label">Lane</span><select id="lane" title="What the lane under the notes shows and edits"><option value="vel">Velocity</option><option value="pan">Pan</option><option value="fine">Fine pitch</option></select>
-      <button id="rollClear" title="Delete this channel's notes in this pattern">Clear</button>
+      <select id="snap" title="Snap"></select>
+      <select id="bars" title="Pattern length"></select>
+      <select id="chord" title="Chord stamp: a click (or paint) places the whole chord, the clicked key as its root"></select>
       <button id="undo" title="Undo (Ctrl+Z)" disabled>Undo</button><button id="redo" title="Redo (Ctrl+Y)" disabled>Redo</button>
-      <button id="toolsBtn" title="Quantize, humanize, swing, chop, arpeggiate, strum, randomize; copy and paste">Tools</button>
-      <button id="ghosts" class="sel" title="Show other channels' notes faintly, in their channel's colour. Double right-click one to go to its channel">Ghosts</button>
-      <span class="label">Scale</span><select id="scaleRoot" title="The scale's root"></select><select id="scale" title="Scale: rows outside it are shaded"></select><button id="scaleLock" title="Lock to scale: new, painted and dragged notes go to the nearest key in the scale">Lock</button>
+      <button id="toolsBtn" title="Slide notes, the lane, scale lock, quantize, humanize, swing, chop, strum; copy and paste">More</button>
       <div class="spacer"></div>
-      <span id="rollInfo"></span>
+      <select id="scaleRoot" title="The key"></select><select id="scale" title="Scale: rows outside it are shaded"></select>
     </div>
     <div id="noteBox" hidden>
       <div class="row"><b>Note</b><span id="noteBoxWhat"></span></div>
@@ -82,6 +63,11 @@
       <div class="row"><span id="nbErr"></span><div class="spacer"></div><button id="nbCancel">Cancel</button><button id="nbOk" class="sel">OK</button></div>
     </div>
     <div id="toolPanel" hidden>
+      <div class="row"><button id="slide" title="Slide: new notes are slide notes. A slide note plays nothing itself: it bends the notes sounding on its channel to its pitch, arriving at its end. With notes selected, this turns them into slide notes (or back)">Slide</button>
+        <button id="ghosts" class="sel" title="Show other channels' notes faintly, in their channel's colour. Double right-click one to go to its channel">Ghosts</button>
+        <button id="scaleLock" title="Lock to scale: new, painted and dragged notes go to the nearest key in the scale">Lock to scale</button>
+        <span class="label">Lane</span><select id="lane" title="What the lane under the notes shows and edits"><option value="vel">Velocity</option><option value="pan">Pan</option><option value="fine">Fine pitch</option></select>
+        <button id="rollClear" title="Delete this channel's notes in this pattern">Clear</button><span id="rollInfo"></span></div>
       <div class="row"><span class="seg" id="toolPick"></span></div>
       <div class="row"><span id="toolOpts" class="row"></span><button id="toolApply" title="On the selected notes, or all of the channel's notes if none are selected (Ctrl+Q quantizes)">Apply</button>
         <span id="toolHelp"></span></div>
@@ -90,10 +76,10 @@
     </div>
     <div id="roll"><canvas id="rollCanvas"></canvas></div>
   </section>
-  <section id="viewPlaylist" hidden>
+  <section id="viewPlaylist">
     <div class="row" id="plBar">
       <span class="seg" id="plTools"><button data-tool="draw" class="sel" title="Draw: click to put the pattern picked above there, drag to move or stretch a clip">Draw</button><button data-tool="select" title="Select: drag a box round clips, then move them together">Select</button><button data-tool="erase" title="Erase: click or drag over clips">Erase</button></span>
-      <span class="label">Snap</span><select id="plSnap" title="Snap"></select>
+      <select id="plSnap" title="Snap"></select>
       <button id="plUndo" title="Undo (Ctrl+Z)" disabled>Undo</button><button id="plRedo" title="Redo (Ctrl+Y)" disabled>Redo</button>
       <button id="plDelete" title="Delete the selected clips (Delete)">Delete</button>
       <button id="plClear" title="Delete every clip">Clear</button>
@@ -116,14 +102,46 @@
       <div id="autoWrap"><canvas id="autoCanvas"></canvas></div>
     </div>
   </section>
-  <section id="viewMixer" hidden>
+  <section id="viewMixer">
     <div id="strips"></div>
-    <div class="row"><span id="insertsTitle" class="label wide"></span></div>
-    <div class="row" id="chain"></div>
-    <div class="groups" id="inserts"></div>
-    <div class="groups" id="globals"></div>
+    <div id="rackFx"><h3 id="insertsTitle"></h3><div id="inserts"></div><select id="fxAdd" title="Add an effect at the end of the chain"></select></div>
   </section>
-  <section id="viewClaude" hidden>
+  <section id="viewScale">
+    <div class="cards">
+      <div class="card" id="scaleCard"><h3>Scale</h3></div>
+      <div class="card" id="chordCard"><h3>Chords</h3></div>
+      <div class="card" id="padCard" hidden><h3>On the numpad</h3><div id="padNames"></div></div>
+    </div>
+    <div id="k0None" class="dimText">No numpad is plugged in. The piano roll has its own scale.</div>
+  </section>
+  <section id="viewSong">
+    <div class="cards">
+    <div class="card"><h3 id="songNow">Song</h3>
+      <div class="row"><input id="songName" type="text" maxlength="24" placeholder="Name" autocomplete="off" spellcheck="false"><button id="songSave" title="Save the patterns, playlist, automations, tempo and every channel's patch and mixer on the synth">Save</button>
+        <button id="songNew" title="Empty the patterns, playlist and automations (the channels keep their sounds)">New</button></div>
+      <div class="row"><button id="songDownNow" title="Download the song that is open now (.sng)">Download</button><button id="songUp" title="Send a .sng file to the synth: it is saved there under its file name and loaded">Upload</button></div></div>
+    <div class="card"><h3>Saved songs</h3>
+      <div class="row"><select id="songList" title="Songs saved on the synth"></select><button id="songLoad" title="Replace the song and every channel's sound with this one">Load</button><button id="songDelete">Delete</button>
+        <button id="songDown" title="Download this saved song to the computer">Download</button></div></div>
+    <div class="card"><h3>Saved sounds</h3>
+      <div class="row"><select id="patchFileList" title="Patches saved on the synth"></select><button id="patchDown">Download</button><button id="patchUp" title="Send a patch file (.txt) to the synth">Upload</button></div></div>
+    <div class="card"><h3>MIDI files</h3>
+      <div class="row"><button id="midiIn" title="Read a .mid file into empty patterns (and, for a long file, clips on an empty playlist track)">Import</button>
+        <button id="midiOutPat" title="The pattern picked at the top, as a .mid file">Export pattern</button><button id="midiOutSong" title="What the playlist plays, as a .mid file">Export song</button></div></div>
+    </div>
+  </section>
+  <section id="viewSetup">
+    <div class="cards" id="setup">
+      <div class="card"><h3>Numpad</h3><div id="k0Status" class="dimText">Not plugged in</div>
+        <div id="k0Box" hidden><div class="row"><button id="k0Panic" title="The numpad lets go of every note it holds, and the synth stops every note">All notes off</button><button id="k0Save" title="Store the profile on the numpad as it is now. Until then a change lasts until the numpad loses power or changes profile">Save</button></div></div></div>
+      <div class="card" id="midiCard"><h3>MIDI <span id="midiLed"></span></h3>
+        <div class="row"><button id="midiBtn">Connect a keyboard</button><select id="midiChan"><option value="-1">All channels</option></select>
+          <button id="mmList" title="Every MIDI mapping: which knob, fader or pad moves what. Right click a control (or hold it) to learn one">Mappings</button></div>
+        <div id="midiStatus" class="dimText"></div><div id="midiHelp"></div></div>
+      <div class="card" id="cpuCard"><h3>Processor</h3><div id="meter">Not connected</div><button id="openPins" title="What is wired to every pin of the board">Pins and wiring</button></div>
+    </div>
+  </section>
+  <section id="viewClaude">
     <div class="stack" id="clSetup">
       <div>Ask for sounds, patterns and whole songs in your own words. This needs a Claude API key, made at <a href="https://platform.claude.com/keys" target="_blank" rel="noopener">platform.claude.com/keys</a>. It stays in this browser and is not stored on the synth.</div>
       <div class="row"><input id="clKey" type="password" placeholder="API key" autocomplete="off"><button id="clKeySave">Save</button></div>
@@ -139,35 +157,19 @@
       </fieldset>
     </div>
   </section>
-  <section id="viewDisplay" hidden>
-    <div class="groups" id="displays"></div>
-  </section>
-  <section id="viewPins" hidden>
+  <section id="viewPins">
     <div class="row"><span class="label">Part</span><span id="pinParts" class="row"></span></div>
     <div id="pinsWrap"><div id="pinBoard"></div><div id="pinPart"></div></div>
     <table id="pinTable"></table>
   </section>
-  <section id="viewSong" hidden>
-    <div class="stack">
-    <div class="row"><span class="label">Song</span><span id="songNow"></span></div>
-    <div class="row"><span class="label">Saved</span>
-      <select id="songList" title="Songs saved on the synth"></select><button id="songLoad" title="Replace the song and every channel's sound with this one">Load</button><button id="songDelete">Delete</button>
-      <button id="songDown" title="Download this saved song to the computer">Download</button></div>
-    <div class="row"><span class="label">Save as</span>
-      <input id="songName" type="text" maxlength="24" placeholder="Name" autocomplete="off" spellcheck="false"><button id="songSave" title="Save the patterns, playlist, automations, tempo and every channel's patch and mixer on the synth">Save</button>
-      <button id="songNew" title="Empty the patterns, playlist and automations (the channels keep their sounds)">New</button></div>
-    <div class="row"><span class="label">Files</span>
-      <button id="songDownNow" title="Download the song that is open now (.sng)">Download song</button><button id="songUp" title="Send a .sng file to the synth: it is saved there under its file name and loaded">Upload song</button></div>
-    <div class="row"><span class="label">Patches</span>
-      <select id="patchFileList" title="Patches saved on the synth"></select><button id="patchDown">Download</button><button id="patchUp" title="Send a patch file (.txt) to the synth">Upload</button></div>
-    <div class="row"><span class="label">MIDI</span>
-      <button id="midiIn" title="Read a .mid file into empty patterns (and, for a long file, clips on an empty playlist track)">Import MIDI file</button>
-      <button id="midiOutPat" title="The pattern picked in the header, as a .mid file">Export pattern</button><button id="midiOutSong" title="What the playlist plays, as a .mid file">Export song</button></div>
-    </div>
+  <section id="viewKeys">
+    <div class="row" id="keysBar"><button id="octDown" title="An octave down (Z)">&minus;</button><div id="oct">Oct 4</div><button id="octUp" title="An octave up (X)">+</button>
+      <span id="wheelBox"><span>Wheel</span><input id="wheel" type="range" title="Mod wheel"><output id="wheelOut"></output></span></div>
+    <div id="keys"></div>
   </section>
 </main>
+</div>
 <div id="notice"></div>
-<div id="keys"></div>
 <script>
 /*SCRIPT*/
 </script>

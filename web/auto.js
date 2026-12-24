@@ -216,4 +216,4 @@ $("autoBars").onchange = () => {
 $("autoClear").onclick = () => { if (autoSel >= 0) { autos[autoSel].pts = []; autoSend(autoSel, true); autoPaint(); plDraw(); } };
 $("autoClose").onclick = () => autoOpen(-1);
 $("autoNew").onclick = autoNew;
-addEventListener("resize", autoFit);
+new ResizeObserver(autoFit).observe($("autoWrap"));

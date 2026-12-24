@@ -132,7 +132,7 @@ void tabsLoop() {
     if (t == w.was) continue;
     b.line(*w.id, w.was = t);
   }
-  if (const int to = partnerGet(); to != partnerWas) b.add(nPartner, partnerWas = to, partnerText(to));   // another scale has its own
+  for (int i = 0; i < extraCount(); i++) if (const int v = extraGet(i); v != extraWas[i]) b.add(nExtra[i], extraWas[i] = v, extraText(i, v));   // set on the page, or the partner of another scale
   b.flush();
   sendVisual();
   showMode();
@@ -246,8 +246,13 @@ void soundMenus(int sound) {
 }
 
 String shortGroup(int g) { const String name = PRESET_GROUPS[g]; const int at = name.indexOf(" & "); return at < 0 ? name : name.substring(0, at); }
-int switchNode(int parent, const char *name, bool on) {
-  return node(parent, ",\"k\":\"v\",\"n\":" + quoted(name) + ",\"max\":1," + (on ? "\"v\":1,\"x\":\"On\"" : "\"v\":0,\"x\":\"Off\""));
+int extraNode(int parent, int i) {   // a setting of extras.h
+  extraWas[i] = extraGet(i);
+  return nExtra[i] = node(parent, ",\"k\":\"v\",\"n\":" + quoted(extraName(i)) + ",\"max\":" + String(extraMost(i)) + ",\"v\":" + String(extraWas[i]) + ",\"x\":" + quoted(extraText(i, extraWas[i])));
+}
+int extraOf(int id) {
+  for (int i = 0; i < extraCount(); i++) if (nExtra[i] == id) return i;
+  return -1;
 }
 void sendTree() {
   nextId = 1;
@@ -295,28 +300,18 @@ nFavs = -1;   // no Favourites here
   nK0Menu = nScale = menuNode(song, "Scale");
   k0Nodes = 0;
   for (uint8_t what : {K0_ROOT, K0_SCALE}) k0Node(nK0Menu, what);   // the octave is on M1 and M2 at home
-  partnerWas = partnerGet();
-  nPartner = node(nK0Menu, ",\"k\":\"v\",\"n\":\"Partner for +\",\"max\":" + String(downMax()) + ",\"v\":" + String(partnerGet()) + ",\"x\":" + quoted(partnerText(partnerGet())));
-  nKeyChange = node(nK0Menu, ",\"k\":\"v\",\"n\":\"Key change by\",\"max\":3,\"v\":" + String(keyChangeGet()) + ",\"x\":" + quoted(keyChangeText(keyChangeGet())));
-  nDown = node(nK0Menu, ",\"k\":\"v\",\"n\":\"Going down\",\"max\":" + String(downMax()) + ",\"v\":" + String(downGet()) + ",\"x\":" + quoted(downText(downGet())));
+  for (int i : {EXTRA_PARTNER, EXTRA_KEY_CHANGE, EXTRA_DOWN}) extraNode(nK0Menu, i);
   nK0Chords = menuAbout(song, "Chords", "type, smooth, 7th, bass");
   k0Node(nK0Chords, K0_CHORD);
-  nSmooth = switchNode(nK0Chords, "Smooth chords", smoothGet());
-  nSlide = node(nK0Chords, ",\"k\":\"v\",\"n\":\"Bass slide\",\"max\":" + String(SLIDE_MOST) + ",\"v\":" + String(slideGet()) + ",\"x\":" + quoted(slideText(slideGet())));
+  for (int i : {EXTRA_SMOOTH, EXTRA_SLIDE}) extraNode(nK0Chords, i);
   for (uint8_t what : {K0_QUALITY, K0_SEVENTH, K0_NINTH, K0_ELEVENTH, K0_THIRTEENTH, K0_SUB, K0_BASS}) k0Node(nK0Chords, what);
   nSongs = otherNode(song, 'l', "Load song");
 
   const int setup = menuNode(0, "✕ Setup");
   const int display = menuAbout(setup, "Display", "key lights, visualizer, dark mode");
   const int keyLights = menuAbout(display, "Key lights", "notes, chords, M1, modifiers");
-  for (int i = 0; i < LIGHT_ROWS; i++) {
-    const int id = node(keyLights, ",\"k\":\"v\",\"n\":" + quoted(lightName(i)) + ",\"max\":" + String(LIGHT_EFFECTS - 1) + ",\"v\":" + String(lightGet(i)) + ",\"x\":" + quoted(lightText(lightGet(i))));
-    if (!i) nLights = id;
-  }
-  nVisual = node(display, ",\"k\":\"v\",\"n\":\"Visualizer\",\"max\":" + String(VISUALS - 1) + ",\"v\":" + String(panelVisual()) + ",\"x\":" + quoted(visualText(panelVisual())));
-  nDark = switchNode(display, "Dark mode", panelDark());
-  nTrails = switchNode(display, "Trails", panelTrails());
-  nFlip = switchNode(display, "Flip screen", panelFlipped());
+  for (int i = EXTRA_LIGHTS; i < extraCount(); i++) extraNode(keyLights, i);
+  for (int i : {EXTRA_VISUAL, EXTRA_DARK, EXTRA_TRAILS, EXTRA_FLIP}) extraNode(display, i);
   const int numpad = menuAbout(setup, "Numpad", "battery, what the buttons do");
   nBattery = node(numpad, ",\"k\":\"t\",\"n\":\"Battery\"");
   explain(numpad, "Keys", "[1-9]|Notes of the scale.  Chords: 8 and 9 are 1 and 2, higher\n[0]|The note below, or a sub bass with chords\n[0] and [Knob]|Hold and turn: the bass walks along the scale.  Pressed: it slides\n[-]|With a chord held: a lead note above it.  [Knob] walks it\n[-] and [Knob]|Pressed and turned: the lead jumps along the chord\n[0] and [-]|Both: [Knob] walks the last one, pressed the other\n[+]|While held: the partner scale.  Song, Scale sets it\n[+] and [Knob]|Hold and turn: right to brighter scales, left to darker\n[+] and [Knob]|Pressed and turned: another key, by Song, Scale, Key change\n[.]|Hold: notes or chords\n"

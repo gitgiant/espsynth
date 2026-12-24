@@ -30,7 +30,7 @@ function rollShown() {
   }
   rollDraw();
 }
-addEventListener("resize", () => { if (tab === "Roll") { fit(); rollDraw(); } });
+new ResizeObserver(() => { if (isOpen("Roll")) { fit(); rollDraw(); } }).observe($("roll"));
 
 const tickX = t => KEYS_W + (t - view.x) * view.ppt;
 const keyY = k => RULER_H + (view.top - k) * view.rowH;
@@ -48,7 +48,8 @@ function clampView() {
 
 let drawQueued = false;
 function rollDraw() {
-  if (tab !== "Roll" || drawQueued) return;
+  rackDraw();
+  if (!isOpen("Roll") || drawQueued) return;
   drawQueued = true;
   requestAnimationFrame(() => { drawQueued = false; paint(); });
 }
@@ -64,7 +65,7 @@ function animate() {
   if (animating) return;
   animating = true;
   const step = () => {
-    if (!play.on || tab !== "Roll") { animating = false; rollDraw(); return; }
+    if (!play.on || !isOpen("Roll")) { animating = false; rollDraw(); return; }
     paint();
     requestAnimationFrame(step);
   };

@@ -1,0 +1,18 @@
+// The settings that only the e-ink board has: how the numpad's chords and scales behave, its key lights, and the
+// panel's looks. One list, which the panel's menus (tabs.inc) and the web page (MSG_EXTRAS) both work from. They are
+// kept over a restart by whoever has them (k0_ble.cpp, panel_here.cpp). Empty on the other board. For loop() only.
+#pragma once
+#include <Arduino.h>
+
+enum : uint8_t { EXTRA_PARTNER, EXTRA_KEY_CHANGE, EXTRA_DOWN, EXTRA_SMOOTH, EXTRA_SLIDE, EXTRA_VISUAL, EXTRA_DARK, EXTRA_TRAILS, EXTRA_FLIP,
+                 EXTRA_LIGHTS /* and one for each row of lights */ };
+int extraCount();
+const char *extraGroup(int i);   // where the page puts it: Scale, Chords, Screen or Key lights
+String extraName(int i);
+int extraMost(int i);            // its values are 0..this
+int extraGet(int i);
+void extraSet(int i, int v);
+String extraText(int i, int v);
+String extraNames();             // for the page: a line each, "group\tname\tchoice|choice..."
+const int EXTRA_MESSAGE = 256;
+size_t extraState(uint8_t *to);  // MSG_EXTRAS after its first byte, under EXTRA_MESSAGE: the battery, the count, the values, the chords' names

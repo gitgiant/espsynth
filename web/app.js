@@ -1,8 +1,11 @@
 // The synth's page. PARAMS (the parameter table) is put in front of this file by
 // tools/build.py, straight from src/engine/param_list.h. Messages mirror protocol.h.
-// The page's script is this file, then the piano roll (roll.js, roll_tools.js, roll_view.js, roll_pointer.js), the playlist (playlist.js, playlist_view.js, auto.js), the Song tab (midifile.js, files.js), the Sampler box (sampler.js), the drum kit (kit.js), the Favourites row (favs.js), the MIDI mappings (midimap.js), the browser output (listen.js), the Pins tab (pins.js), the number pad row (k0.js), the Claude tab (claude.js), then start.js (the order is in tools/build.py).
-const PROTOCOL = 20;
-const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, LISTEN:8, AUDIO:0x97, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12, SONG_SAVE:0x13, SONG_LOAD:0x14, SONG_DELETE:0x15, SONG_NEW:0x16, AUTO:0x25,
+// The page's script is this file, then the others in web/ in the order that tools/build.py lists: windows.js (the windows
+// and the side list), the piano roll (roll*.js), the playlist (playlist*.js, auto.js), files, sampler, drum kit, MIDI mappings,
+// browser output, pins, k0.js and extras.js (the numpad, scales, chords, the e-ink board), rack.js (the channels and the
+// sound browser), claude.js, then start.js. Function declarations are shared by all of them from the start; consts are not.
+const PROTOCOL = 21;
+const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, LISTEN:8, AUDIO:0x97, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12, SONG_SAVE:0x13, SONG_LOAD:0x14, SONG_DELETE:0x15, SONG_NEW:0x16, AUTO:0x25, EXTRAS:0x2D, EXTRA_NAMES:0x89,
              SEQ_EDIT:0x20, SEQ_LENGTH:0x21, TRANSPORT:0x22, PL_EDIT:0x23, PL_MUTE:0x24, RECORD:0x26, PING:0x27, PONG:0x93, REC_NOTES:0x94, MIDI_MAP:0x28, MIDI_LEARN:0x29, MIDI_HEARD:0x95, MIDI_ACTION:0x96, K0:0x2A,
              HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, PATTERN:0x84, PLAYLIST:0x85, SONG_LIST:0x86, SAMPLE_LIST:0x87, KIT:0x2B, FAVS:0x2C, TABLE_LIST:0x88, METER:0x90, SCOPE_DATA:0x91, PLAYHEAD:0x92};
 const CHANNELS = 8;
@@ -302,7 +305,7 @@ function connect() {
     const type = d.getUint8(0);
     if (type === MSG.HELLO) {                  // the board's firmware must match this page
       outdated = d.getUint8(1) !== PROTOCOL || d.getUint8(2) !== PARAMS.length || d.getUint8(3) !== CHANNELS;
-      if (outdated) showMeter("This page is older than the synth's firmware. Reload it.", true);
+      if (outdated) showMeter("This page is older than the synth's firmware. Reload it.", true, "Reload this page");
       else { filesOnHello(); listenOnHello(); }
       return;
     }
@@ -311,8 +314,11 @@ function connect() {
       case MSG.STATE: {                        // one channel's settings: on connect, or after a patch load
         const ch = d.getUint8(1);
         if (ch >= STRIPS) break;
+        const before = ch < CHANNELS && snapshot(ch);
         for (let i = 0; i < PARAMS.length; i++) show(ch, i, d.getFloat32(2 + 4 * i, true));
+        if (before && !(ch in loading) && (!source[ch] || snapshot(ch).some((v, i) => Math.abs(v - before[i]) > 1e-6))) source[ch] = presetOf(ch);
         if (ch in loading) { if (source[ch]?.saved) source[ch].snap = snapshot(ch); delete loading[ch]; }
+        showNames();
         if (ch === CH) showPicker();
         break;
       }
@@ -349,14 +355,19 @@ function connect() {
       case MSG.MIDI_HEARD: mmOnHeard(d); break;
       case MSG.MIDI_ACTION: mmOnAction(d); break;
       case MSG.K0: k0OnMsg(d); break;
+      case MSG.EXTRA_NAMES: extrasOnNames(textFrom(d, 1)); break;
+      case MSG.EXTRAS: extrasOnMsg(d); break;
     }
   };
-  ws.onclose = () => { $("dot").classList.remove("on"); showMeter("Not connected"); setTimeout(connect, 1000); };
+  ws.onclose = () => { $("dot").classList.remove("on"); showMeter("Not connected", true); setTimeout(connect, 1000); };
 }
 
 // ---- meter and notices ----
 const levelBars = [];                          // channel -> elements whose height or opacity shows its level
-function showMeter(text, warn = false) { $("meter").textContent = text; $("meter").classList.toggle("warn", warn); }
+function showMeter(text, warn = false, short = text) {   // all of it is in Setup, the short one at the top
+  $("meter").textContent = text; $("cpu").textContent = short;
+  for (const id of ["meter", "cpu"]) $(id).classList.toggle("warn", warn);
+}
 function onMeter(d) {
   const pct = o => d.getUint16(o, true) / 100;
   const cpu = pct(1), peak = pct(3), perVoice = pct(5), fx = pct(7);
@@ -365,7 +376,7 @@ function onMeter(d) {
   const more = 15 + CHANNELS, inserts = pct(more), second = pct(more + 2);
   showMeter(`CPU ${cpu.toFixed(0)}% (peak ${peak.toFixed(0)}%)` + (second >= 0.5 ? ` + ${second.toFixed(0)}% on the second core` : "") +
     ` · ${voices}/${maxVoices} voices` + (voices ? ` · ${perVoice.toFixed(2)}% per voice` : "") +
-    ` · mixer and effects ${fx.toFixed(1)}%` + (inserts >= 0.05 ? ` (inserts ${inserts.toFixed(1)}%)` : "") + ` · dropouts ${dropouts}`, peak >= 90);
+    ` · mixer and effects ${fx.toFixed(1)}%` + (inserts >= 0.05 ? ` (inserts ${inserts.toFixed(1)}%)` : "") + ` · dropouts ${dropouts}`, peak >= 90, `CPU ${cpu.toFixed(0)}%`);
   for (let ch = 0; ch < CHANNELS; ch++) {
     const level = Math.min(1, d.getUint8(15 + ch) / 255);
     for (const b of levelBars[ch] || []) {
@@ -406,7 +417,6 @@ const widgets = PARAMS.map(() => []);
 function refresh(ch, id) {
   const row = rowOf(ch, id);
   for (const w of widgets[id]) if (row === chOf(w)) w.show(state[row][id]);
-  favRefresh(ch, id);
 }
 function show(ch, id, v) { state[rowOf(ch, id)][id] = v; refresh(ch, id); }
 
@@ -487,77 +497,214 @@ function bindSelect(select, id, ch) {
   learnable(select, 0, [id], ch, select.parentElement);
 }
 
-// A labelled control inside a group box (one box per parameter group). A few choices
-// become a row of buttons, many become a drop-down list.
-function addControl(parent, boxes, id, ch) {
-  const p = PARAMS[id];
-  let fs = boxes[p.group];
-  if (!fs) { fs = boxes[p.group] = el("fieldset", "", `<legend>${p.group}</legend>`); parent.appendChild(fs); }
-  const added = fs.childElementCount;
-  if (p.curve === "ENUM" && p.choices.join("").length > 20) {
-    const row = el("div", "choice", `<span>${p.label}</span><select></select>`);
-    bindSelect(row.lastChild, id, ch);
-    fs.appendChild(row);
-  } else if (p.curve === "ENUM") {
-    const row = el("div", p.choices.join("").length > 10 ? "choice tall" : "choice", `<span>${p.label}</span><span class="seg"></span>`);
+// ---- controls ----
+// One control for a parameter, without its name: a slider with its value, a few choices as a row of buttons, more
+// as a drop-down list (`list`: always a list, for the narrow columns of a table).
+function makeControl(id, ch, list = false) {
+  const p = PARAMS[id], cell = el("div", "cell");
+  cell.dataset.param = p.name;
+  if (p.curve !== "ENUM") {
+    cell.innerHTML = `<input type="range"><output></output>`;
+    cell.classList.add("s");
+    bindSlider(cell.firstChild, cell.lastChild, id, ch);
+  } else if (list || p.choices.join("").length > 16) {
+    cell.append(el("select"));
+    bindSelect(cell.firstChild, id, ch);
+  } else {
+    cell.classList.add("seg");
     const buttons = p.choices.map((name, i) => {
       const b = el("button", "", name);
       b.onclick = () => setParam(chOf({ch}), id, i);
-      row.lastChild.appendChild(b);
+      cell.append(b);
       return b;
     });
     widgets[id].push({ch, show: v => buttons.forEach((b, i) => b.classList.toggle("sel", i === Math.round(v)))});
-    fs.appendChild(row);
-  } else {
-    const l = el("label", "", `<span>${p.label}</span><input type="range"><output></output>`);
-    bindSlider(l.querySelector("input"), l.querySelector("output"), id, ch);
-    fs.appendChild(l);
+    learnable(cell, 0, [id], ch);
   }
-  fs.children[added].dataset.param = p.name;
-  learnable(fs.children[added], 0, [id], ch);   // its name too, not only the slider or buttons
+  return cell;
 }
-// The Synth tab has a Patch page (presets, saved patches, MIDI; it is in index.html) and three
-// pages of boxes. A group that is not listed lands on the first of those.
-const PAGES = {
-  "Oscillators": ["Voice", "Wavetable", "Oscillator 1", "Oscillator 2", "Oscillator 3", "Mix", "Unison", "FM", "Operator 1", "Operator 2",
-                  "Operator 3", "Operator 4", "Pluck", "Sampler", "Drum kit", "Formant", "Modal", "Granular"],
-  "Filter and amp": ["Filter", "Filter envelope", "Amp envelope"],
-  "Modulation": ["LFO 1", "LFO 2", "Mod envelope 1", "Mod envelope 2", "Mod matrix"],
-};
-const pageEls = {Patch: $("pagePatch")}, pageButtons = {};
-function selectPage(name) { for (const k in pageEls) { pageEls[k].hidden = k !== name; pageButtons[k].classList.toggle("sel", k === name); } }
-for (const name of ["Patch", ...Object.keys(PAGES)]) {
-  if (!pageEls[name]) $("pages").appendChild(pageEls[name] = el("div", "groups"));
-  pageButtons[name] = el("button", "", name);
-  pageButtons[name].onclick = () => selectPage(name);
-  $("pageTabs").appendChild(pageButtons[name]);
+function card(title, cls = "") { return el("div", "card " + cls, `<h3>${title}</h3>`); }
+function field(name, control) {                // a name and what it names, side by side
+  const row = el("div", "field", `<span>${name}</span>`);
+  row.append(control);
+  if (control.dataset.param) row.dataset.param = control.dataset.param;
+  return row;
 }
-const pageOf = group => pageEls[Object.keys(PAGES).find(k => PAGES[k].includes(group)) || Object.keys(PAGES)[0]];
+function addField(box, id, ch, name = PARAMS[id].label) {
+  const row = field(name, makeControl(id, ch));
+  learnable(row, 0, [id], ch, row.lastChild);   // its name too, not only the slider or buttons
+  box.append(row);
+  return row;
+}
+// A round knob: drag it up or down (with Shift finely), turn the mouse wheel on it, double-click for the default.
+function knob(id, ch) {
+  const p = PARAMS[id], k = el("div", "knob"), both = p.lo < 0, at = () => rowOf(chOf({ch}), id);
+  k.tabIndex = 0;
+  k.setAttribute("role", "slider"); k.setAttribute("aria-label", p.label);
+  const put = v => setParam(at(), id, Math.max(0, Math.min(1, v)));
+  let from = null;
+  k.onpointerdown = e => { if (e.button) return; from = {y: e.clientY, v: state[at()][id]}; k.setPointerCapture(e.pointerId); };
+  k.onpointermove = e => {
+    if (!from) return;
+    const v = from.v + (from.y - e.clientY) / (e.shiftKey ? 800 : 140);
+    if (e.clientY !== from.y) put(both && Math.abs(v - .5) < .02 ? .5 : v);
+  };
+  k.onpointerup = k.onpointercancel = () => { from = null; };
+  k.ondblclick = () => put(p.def);
+  k.addEventListener("wheel", e => { e.preventDefault(); put(state[at()][id] - Math.sign(e.deltaY) * .02); }, {passive: false});
+  k.onkeydown = e => { const by = {ArrowUp: .02, ArrowRight: .02, ArrowDown: -.02, ArrowLeft: -.02}[e.key]; if (by) { e.preventDefault(); e.stopPropagation(); put(state[at()][id] + by); } };
+  widgets[id].push({ch, show: v => {
+    const a = both ? Math.min(v, .5) : 0, b = both ? Math.max(v, .5) : v;
+    k.style.setProperty("--a", a * 270 + (both ? -4 : 0) + "deg"); k.style.setProperty("--b", b * 270 + (both ? 4 : 0) + "deg");
+    k.dataset.t0 = `${p.label} ${valueText(p, v)}`;
+    k.title = k.dataset.t0;
+    k.setAttribute("aria-valuetext", valueText(p, v));
+  }});
+  learnable(k, 0, [id], ch);
+  return k;
+}
 
-// The matrix is a box of its own: one line per slot (source, destination, amount).
-function addMatrix(parent) {
-  const fs = el("fieldset", "matrix", "<legend>Mod matrix</legend>");
-  for (let n = 1; ID["m" + n + "Src"] !== undefined; n++) {
-    const row = el("div", "slot", `<select title="Source"></select><select title="Destination"></select><input type="range"><output></output>`);
-    bindSelect(row.children[0], ID["m" + n + "Src"], null);
-    bindSelect(row.children[1], ID["m" + n + "Dst"], null);
-    bindSlider(row.children[2], row.children[3], ID["m" + n + "Amt"], null);
-    fs.appendChild(row);
+// ---- the Sound window: the whole patch on one page ----
+// What several parts have in common is a table, with a column for each part (the oscillators, the envelopes ...) and
+// the settings' names said once; the rest are boxes. patchBoxes: a parameter group's box. A group that is not named
+// here gets a box of its own, so nothing in param_list.h can go missing.
+const patchBoxes = {}, globalBoxes = {}, insertBoxes = {};
+const sound = $("sound"), placed = new Set(["Mod matrix"]), soundTables = [];
+const patchIds = group => PARAMS.map((_, id) => id).filter(id => PARAMS[id].scope === "P" && PARAMS[id].group === group);
+function patchBox(group, title = group) {
+  const box = patchBoxes[group] = card(title);
+  placed.add(group);
+  for (const id of patchIds(group)) addField(box, id, null);
+  return box;
+}
+function patchTable(title, groups, heads, skip = []) {
+  const box = card(title), table = el("div", "table"), rows = {};
+  table.style.setProperty("--n", groups.length);
+  table.append(el("div", "tr th", "<span></span>" + heads.map(h => `<span>${h}</span>`).join("")));
+  groups.forEach((group, col) => {
+    placed.add(group);
+    for (const id of patchIds(group)) {
+      const p = PARAMS[id];
+      if (skip.includes(p.name)) continue;
+      const row = rows[p.label] ??= table.appendChild(el("div", "tr", `<span>${p.label}</span>` + "<div></div>".repeat(groups.length)));
+      row.children[col + 1].replaceWith(makeControl(id, null, true));
+    }
+  });
+  box.append(table);
+  return box;
+}
+const OSC_BOXES = ["Oscillator 1", "Oscillator 2", "Oscillator 3"];
+const voiceBar = card("Voice", "bar wide");
+for (const id of [...patchIds("Voice"), ...patchIds("FM")]) addField(voiceBar, id, null);
+placed.add("Voice"); placed.add("FM");
+const oscTable = patchTable("Oscillators", OSC_BOXES, ["1", "2", "3"]);
+const opTable = patchTable("Operators", [1, 2, 3, 4].map(n => "Operator " + n), ["1", "2", "3", "4"]);
+opTable.classList.add("wide");
+const left = el("div", "main"), right = el("div", "aside");
+for (const g of ["Granular", "Sampler", "Drum kit", "Pluck", "Modal"]) left.append(patchBox(g));
+left.append(oscTable);
+for (const g of ["Wavetable", "Formant", "Mix", "Unison"]) right.append(patchBox(g));
+const filterBox = patchBox("Filter");
+addField(filterBox, ID.filterEnv, null, "Envelope");
+const envTable = patchTable("Envelopes", ["Amp envelope", "Filter envelope", "Mod envelope 1", "Mod envelope 2"], ["Volume", "Filter", "Mod 1", "Mod 2"], ["filterEnv"]);
+envTable.lastChild.classList.add("stacked");    // four columns: the values under the sliders
+const lfoTable = patchTable("LFOs", ["LFO 1", "LFO 2"], ["1", "2"]);
+const matrixBox = card("Movement");
+matrixBox.title = "What moves what: a source, where it goes, and how much";
+left.append(envTable, matrixBox);
+right.append(filterBox, lfoTable);
+[filterBox, envTable, lfoTable, matrixBox].forEach((b, i) => b.style.order = i + 1);   // in one narrow column; in two, as here
+sound.append(voiceBar, opTable, left, right);
+for (const p of PARAMS) if (p.scope === "P" && !placed.has(p.group)) right.append(patchBox(p.group));
+
+// The matrix: a line for each slot in use (source, destination, amount), and Add for one more.
+const matrixRows = [], matrixOpen = new Set();   // opened by Add, not set yet
+for (let n = 1; ID["m" + n + "Src"] !== undefined; n++) {
+  const [src, dst, amt] = ["Src", "Dst", "Amt"].map(x => ID["m" + n + x]);
+  const row = el("div", "slot", `<select title="Source"></select><select title="Destination"></select><div class="cell s"><input type="range"><output></output></div><button class="x" title="Remove">&#10005;</button>`);
+  bindSelect(row.children[0], src, null);
+  bindSelect(row.children[1], dst, null);
+  bindSlider(row.children[2].firstChild, row.children[2].lastChild, amt, null);
+  row.lastChild.onclick = () => { matrixOpen.delete(n); setParam(CH, src, 0); setParam(CH, dst, 0); setParam(CH, amt, .5); showMatrix(); };
+  for (const id of [src, dst]) widgets[id].push({ch: null, show: () => showMatrix()});
+  matrixBox.append(row);
+  matrixRows.push({row, n, used: () => state[CH][src] > 0 || state[CH][dst] > 0});
+}
+const matrixAdd = matrixBox.appendChild(el("button", "", "+ Add"));
+function showMatrix() {
+  let free = 0;
+  for (const r of matrixRows) {
+    r.row.hidden = !r.used() && !matrixOpen.has(r.n);
+    if (r.row.hidden) free++;
   }
-  parent.appendChild(fs);
+  matrixAdd.hidden = !free;
 }
+matrixAdd.onclick = () => { matrixOpen.add(matrixRows.find(r => r.row.hidden).n); showMatrix(); };
 
-// The effects are the mixer parameters outside the strip itself. Their boxes sit under the strips
-// and show the selected strip's; showChain keeps the ones in its chain, in the chain's order.
-const patchBoxes = {}, globalBoxes = {}, insertBoxes = {}, displayBoxes = {};
+// Only the boxes that the patch's Mode uses show, and in them only what does something. A plucked string has no
+// oscillators, but oscillator 1's Octave, Semitone and Fine tune it, so those three stay, as "Tuning". By Mode:
+// its boxes, how many columns of the oscillator table, and the settings that do nothing.
+const WAVES = ["o1Wave", "o1Width", "o2Wave", "o2Width", "o2Sync", "o3Wave", "o3Width"], ONE = ["o1Wave", "o1Width", "o1Level"];
+const MODES = [
+  {boxes: ["Mix", "Unison"], osc: 3}, {boxes: ["FM"], osc: 0}, {boxes: ["Pluck"], osc: 1, unused: ONE},
+  {boxes: ["Wavetable", "Mix", "Unison"], osc: 3, unused: WAVES}, {boxes: ["Sampler"], osc: 1, unused: ONE}, {boxes: ["Drum kit"], osc: 0},
+  {boxes: ["Formant", "Mix", "Unison"], osc: 3}, {boxes: ["Modal"], osc: 1, unused: ONE},
+  {boxes: ["Granular", "Sampler"], osc: 1, unused: [...ONE, "smpStart", "smpEnd", "smpLoop", "smpLoopAt", "smpPlay"]}];
+const MODE_BOXES = [...new Set(MODES.flatMap(m => m.boxes))].filter(g => g !== "FM");
+function showMode(mode) {
+  const m = MODES[Math.round(mode)] || MODES[0], unused = m.unused || [], fm = m.boxes.includes("FM");
+  for (const g of MODE_BOXES) patchBoxes[g].hidden = !m.boxes.includes(g);
+  opTable.hidden = !fm;
+  for (const f of voiceBar.querySelectorAll(".field")) if (PARAMS[ID[f.dataset.param]].group === "FM") f.hidden = !fm;
+  for (const f of patchBoxes["Sampler"].children) if (f.dataset.param) f.hidden = unused.includes(f.dataset.param);
+  oscTable.hidden = !m.osc;
+  oscTable.firstChild.textContent = m.osc === 1 ? "Tuning" : "Oscillators";
+  (m.osc === 1 ? right : left).prepend(oscTable);
+  oscTable.classList.toggle("one", m.osc === 1);
+  for (const row of oscTable.lastChild.children) {
+    let any = row.classList.contains("th");
+    [...row.children].slice(1).forEach((c, i) => {
+      const on = i < m.osc && (!c.dataset.param || !unused.includes(c.dataset.param));
+      c.classList.toggle("off", !on);
+      if (on && c.dataset.param) any = true;
+    });
+    row.hidden = !any;
+  }
+}
+widgets[ID.mode].push({ch: null, show: showMode});
+bindSlider($("wheel"), $("wheelOut"), ID.modWheel, null).host = $("wheelBox");
+
+// ---- the other windows' settings ----
+// The effects are the mixer parameters outside the strip itself: a box each, for the selected strip. What is global
+// goes to Setup, but for the tempo (at the top), the volume (the master's fader), the reverb's room (in the Reverb
+// box) and the swing and time signature (under the channels). Displays: the older board's (extras.js hides them).
+const IN_RACK = {swing: "Swing", sigUnit: "of"};
 PARAMS.forEach((p, id) => {
-  if (p.scope === "P" && p.group !== "Mod matrix") addControl(pageOf(p.group), patchBoxes, id, null);
-  if (p.scope === "M" && p.group !== "Mixer" && p.group !== "Chain") addControl($("inserts"), insertBoxes, id, MIXED);
-  if (p.scope === "G" && p.name.startsWith("dsp")) addControl($("displays"), displayBoxes, id, 0);   // a box per display (param_list.h)
-  else if (p.scope === "G" && p.name !== "tempo") addControl($("globals"), globalBoxes, id, 0);   // the tempo is in the header
+  if (p.scope === "M" && p.group !== "Mixer" && p.group !== "Chain") {
+    const box = insertBoxes[p.group] ??= $("inserts").appendChild(card(p.group, "fx"));
+    if (p.label !== "Effect") addField(box, id, MIXED);
+  }
+  if (p.scope !== "G" || p.name === "tempo" || p.name === "volume" || p.group === "Reverb") return;
+  if (p.name === "sigBeats") {                // a number to pick, where a slider has no room
+    const s = el("select"), cell = el("div", "cell");
+    for (let n = p.lo; n <= p.hi; n++) s.add(new Option(n, n));
+    s.onchange = () => setParam(0, id, (s.value - p.lo) / (p.hi - p.lo));
+    widgets[id].push({ch: 0, show: v => { s.value = Math.round(realValue(p, v)); }});
+    cell.dataset.param = p.name;
+    cell.append(s);
+    $("rackFoot").append(field("Beats", cell));
+    return;
+  }
+  if (p.name in IN_RACK) { $("rackFoot").append(field(IN_RACK[p.name], makeControl(id, 0, true))); return; }
+  if (p.name === "cpuLimit") { $("meter").before(addField($("cpuCard"), id, 0, "Limit")); return; }
+  if (p.group === "MIDI clock") { $("midiStatus").before(addField($("midiCard"), id, 0, p.label + " clock")); return; }
+  const box = globalBoxes[p.group] ??= $("setup").appendChild(card(p.group === "Output" ? "Sound out" : p.group, p.name.startsWith("dsp") ? "older" : ""));
+  addField(box, id, 0);
 });
-globalBoxes["Reverb"].firstChild.textContent = "Reverb room (shared by every Reverb)";
-addMatrix(pageOf("Mod matrix"));
+insertBoxes["Reverb"].append(el("div", "note", "The room, shared by every reverb"));
+for (const id of [ID.reverbType, ID.reverbSize, ID.reverbDamp]) addField(insertBoxes["Reverb"], id, 0);
+$("cpu").onclick = () => openWin("Setup");
+$("openPins").onclick = () => openWin("Pins");
 
 // ---- a strip's chain of effects ----
 // Slots 1-6 hold the numbers of the effects in the order the sound goes through them; each effect
@@ -568,37 +715,39 @@ const fxGroup = n => FX_NAMES[n] === "Filter" ? "Filter effect" : FX_NAMES[n];  
 const fxOn = n => PARAMS.findIndex(p => p.scope === "M" && p.group === fxGroup(n) && p.label === "Effect");
 const chainOf = strip => SLOTS.map(id => Math.round(state[strip][id])).filter(n => n > 0);
 function setChain(strip, chain) { SLOTS.forEach((id, i) => { if (state[strip][id] !== (chain[i] || 0)) setParam(strip, id, chain[i] || 0); }); }
+const fxHeads = FX_NAMES.map((name, n) => {     // each box's title line: on or off, its name, its place in the chain
+  if (!n) return null;
+  const h = insertBoxes[fxGroup(n)].firstChild, id = fxOn(n);
+  h.innerHTML = `<button class="switch" role="switch"></button><span>${name}</span><button title="Earlier in the chain">&#9650;</button><button title="Later in the chain">&#9660;</button><button title="Remove ${name}">&#10005;</button>`;
+  const [sw, , up, down, x] = h.children;
+  sw.onclick = () => setParam(STRIP, id, state[STRIP][id] >= .5 ? 0 : 1);
+  learnable(sw, 0, [id], MIXED);
+  const move = by => { const c = chainOf(STRIP), i = c.indexOf(n); c.splice(i, 1); c.splice(i + by, 0, n); setChain(STRIP, c); };
+  up.onclick = () => move(-1);
+  down.onclick = () => move(1);
+  x.onclick = () => { setParam(STRIP, id, 0); setChain(STRIP, chainOf(STRIP).filter(y => y !== n)); };
+  return {sw, up, down};
+});
+$("fxAdd").onchange = () => {
+  const n = +$("fxAdd").value;
+  if (n) { setParam(STRIP, fxOn(n), 1); setChain(STRIP, [...chainOf(STRIP), n]); }
+};
 function showChain() {
-  const box = $("chain"), chain = chainOf(STRIP), strip = STRIP;
-  box.replaceChildren();
-  chain.forEach((n, i) => {
-    const on = state[strip][fxOn(n)] >= .5, chip = el("div", "seg fx" + (on ? " on" : ""));
-    const button = (text, title, act, off = false) => {
-      const b = el("button", "", text);
-      b.title = title; b.disabled = off; b.onclick = act;
-      chip.append(b);
-      return b;
-    };
-    const move = by => { const c = [...chain]; c.splice(i, 1); c.splice(i + by, 0, n); setChain(strip, c); };
-    button("\u25c2", "Earlier in the chain", () => move(-1), i === 0);
-    button(FX_NAMES[n], on ? "Turn it off (it stays in the chain)" : "Turn it on", () => setParam(strip, fxOn(n), on ? 0 : 1)).classList.toggle("sel", on);
-    button("\u25b8", "Later in the chain", () => move(1), i === chain.length - 1);
-    button("\u2715", "Remove " + FX_NAMES[n], () => { setParam(strip, fxOn(n), 0); setChain(strip, chain.filter(x => x !== n)); });
-    box.append(chip);
-  });
-  if (chain.length < SLOTS.length) {
-    const add = el("select");
-    add.id = "fxAdd";
-    add.add(new Option("+ Add effect", 0));
-    FX_NAMES.forEach((name, n) => { if (n && !chain.includes(n)) add.add(new Option(name, n)); });
-    add.onchange = () => { const n = +add.value; if (n) { setParam(strip, fxOn(n), 1); setChain(strip, [...chain, n]); } };
-    box.append(add);
-  }
+  const chain = chainOf(STRIP), add = $("fxAdd");
   for (let n = 1; n < FX_NAMES.length; n++) {
-    const fs = insertBoxes[fxGroup(n)], at = chain.indexOf(n);
-    fs.hidden = at < 0;
-    fs.style.order = at;
+    const box = insertBoxes[fxGroup(n)], at = chain.indexOf(n), on = state[STRIP][fxOn(n)] >= .5, h = fxHeads[n];
+    box.hidden = at < 0;
+    box.style.order = at;
+    box.classList.toggle("off", !on);
+    h.sw.classList.toggle("sel", on);
+    h.sw.title = on ? "Turn it off (it stays in the chain)" : "Turn it on";
+    h.sw.setAttribute("aria-checked", on);
+    h.up.disabled = at <= 0;
+    h.down.disabled = at === chain.length - 1;
   }
+  add.replaceChildren(new Option("+ Add effect", 0));
+  FX_NAMES.forEach((name, n) => { if (n && !chain.includes(n)) add.add(new Option(name, n)); });
+  add.hidden = chain.length >= SLOTS.length;
 }
 let chainDue = false;
 function chainSoon() {                         // a preset moves many slots at once: draw once
@@ -608,82 +757,38 @@ function chainSoon() {                         // a preset moves many slots at o
 }
 for (const id of [...SLOTS, ...FX_NAMES.map((_, n) => n).slice(1).map(fxOn)]) widgets[id].push({ch: MIXED, show: chainSoon});
 
-// The Oscillators page shows only the boxes that the patch's Mode uses, and in them only the
-// controls that do something. A plucked string has no oscillators, but oscillator 1's Octave,
-// Semitone and Fine tune it, so those three stay. Wavetable oscillators have no wave of their own.
-const OSC_BOXES = ["Oscillator 1", "Oscillator 2", "Oscillator 3"];
-const MODE_BOXES = [[...OSC_BOXES, "Mix", "Unison"], ["FM", "Operator 1", "Operator 2", "Operator 3", "Operator 4"],
-                    ["Pluck", "Oscillator 1"], ["Wavetable", ...OSC_BOXES, "Mix", "Unison"], ["Sampler", "Oscillator 1"], ["Drum kit"],
-                    ["Formant", ...OSC_BOXES, "Mix", "Unison"], ["Modal", "Oscillator 1"], ["Granular", "Sampler", "Oscillator 1"]];
-const UNUSED = [[], [], ["o1Wave", "o1Width", "o1Level"], ["o1Wave", "o1Width", "o2Wave", "o2Width", "o2Sync", "o3Wave", "o3Width"],
-                ["o1Wave", "o1Width", "o1Level"], [], [], ["o1Wave", "o1Width", "o1Level"],
-                ["o1Wave", "o1Width", "o1Level", "smpStart", "smpEnd", "smpLoop", "smpLoopAt", "smpPlay"]];
-function showMode(mode) {
-  mode = Math.round(mode);
-  for (const group of new Set(MODE_BOXES.flat())) patchBoxes[group].hidden = !MODE_BOXES[mode].includes(group);
-  patchBoxes["Oscillator 1"].firstChild.textContent = [2, 4, 7, 8].includes(mode) ? "Tuning" : "Oscillator 1";
-  for (const group of [...OSC_BOXES, "Sampler"])
-    for (const row of patchBoxes[group].children) if (row.dataset.param) row.hidden = UNUSED[mode].includes(row.dataset.param);
-}
-for (const group of ["Granular", "Modal", "Formant", "Drum kit"]) patchBoxes["Voice"].after(patchBoxes[group]);
-patchBoxes["Voice"].after(patchBoxes["Sampler"]);
-patchBoxes["Voice"].after(patchBoxes["Wavetable"]);     // the table comes before the oscillators that play it
-widgets[ID.mode].push({ch: null, show: showMode});
-selectPage("Patch");
-bindSlider($("wheel"), $("wheelOut"), ID.modWheel, null).host = $("wheel").previousElementSibling;
-
 // ---- channels and the mixer ----
 const chanButtons = [], strips = [];
 const chHue = ch => [210, 25, 130, 285, 50, 335, 170, 95][ch];   // each channel's colour (its button, its ghost notes)
 const chColor = (ch, a = 1) => `hsl(${chHue(ch)} 65% 62% / ${a})`;
-for (let ch = 0; ch < CHANNELS; ch++) {
-  const b = el("button", "", `${ch + 1}<i></i>`);
+$("strips").append(el("div", "stripNames", "<span>Pan</span><span>FX 1</span><span>FX 2</span>"));
+for (let ch = 0; ch < STRIPS; ch++) {          // the channels, FX 1 and FX 2 (what is sent to them, through their own chain), the master
+  const channel = ch < CHANNELS, master = ch === MASTER;
+  const s = el("div", "strip" + (channel ? "" : " fxStrip"),
+    `<button class="name">${stripName(ch)}<i></i></button><div class="knobs"></div>` +
+    `<div class="ms"><button class="m" title="Mute">M</button><button class="s" title="Solo">S</button></div>` +
+    `<div class="fader">${channel ? `<div class="bar"><i></i></div>` : ""}<input type="range" class="level"></div><output class="levelOut"></output>`);
+  const q = c => s.querySelector(c);
+  q(".name").onclick = () => channel ? selectChannel(ch) : selectStrip(ch);
+  bindSlider(q(".level"), q(".levelOut"), master ? ID.volume : ID.level, master ? 0 : ch);   // the master's is the synth's Volume
+  if (!master) q(".knobs").append(knob(ID.pan, ch));
+  if (channel) q(".knobs").append(knob(ID.send1, ch), knob(ID.send2, ch));
+  if (master) q(".m").remove(); else bindToggle(q(".m"), ID.mute, ch);
+  if (channel) bindToggle(q(".s"), ID.solo, ch); else q(".s").remove();
+  s.style.borderTopColor = channel ? chColor(ch) : "";
+  $("strips").append(s); strips.push(s);
+  if (!channel) continue;
+  const b = el("button", "", `${ch + 1}<i></i>`);   // on a phone: the channels in the header
   b.onclick = () => selectChannel(ch);
   learnable(b, 1, [6, 4, 5]);                  // Channel: a knob picks it, a pad steps on
   b.style.boxShadow = `inset 0 3px 0 ${chColor(ch)}`;
-  $("chans").appendChild(b); chanButtons.push(b);
-
-  const s = el("div", "strip",
-    `<button class="name">${ch + 1}<i></i></button>` +
-    `<div class="fader"><div class="bar"><i></i></div><input type="range" class="level"></div><output class="levelOut"></output>` +
-    `<div class="cap"><span>Pan</span><output class="panOut"></output></div><input type="range" class="small pan">` +
-    `<div class="ms"><button class="m" title="Mute">M</button><button class="s" title="Solo">S</button></div>` +
-    `<div class="cap"><span>FX 1</span><output class="s1Out"></output></div><input type="range" class="small s1">` +
-    `<div class="cap"><span>FX 2</span><output class="s2Out"></output></div><input type="range" class="small s2">`);
-  const q = c => s.querySelector(c);
-  q(".name").onclick = () => selectChannel(ch);
-  bindSlider(q(".level"), q(".levelOut"), ID.level, ch);
-  for (const [c, out, id] of [[".pan", ".panOut", ID.pan], [".s1", ".s1Out", ID.send1], [".s2", ".s2Out", ID.send2]])
-    bindSlider(q(c), q(out), id, ch).host = q(c).previousElementSibling;   // the dot goes on its caption
-  bindToggle(q(".m"), ID.mute, ch);
-  bindToggle(q(".s"), ID.solo, ch);
-  $("strips").appendChild(s); strips.push(s);
+  $("chans").append(b); chanButtons.push(b);
   levelBars[ch] = [q(".bar i"), b.querySelector("i"), q(".name i")];
-}
-for (let ch = CHANNELS; ch < MASTER; ch++) {   // FX 1 and FX 2: what the channels send to them, through their own chain
-  const s = el("div", "strip fxStrip",
-    `<button class="name">${stripName(ch)}</button>` +
-    `<div class="fader"><input type="range" class="level"></div><output class="levelOut"></output>` +
-    `<div class="cap"><span>Pan</span><output class="panOut"></output></div><input type="range" class="small pan">` +
-    `<div class="ms"><button class="m" title="Mute">M</button></div>`);
-  const q = c => s.querySelector(c);
-  q(".name").onclick = () => selectStrip(ch);
-  bindSlider(q(".level"), q(".levelOut"), ID.level, ch);
-  bindSlider(q(".pan"), q(".panOut"), ID.pan, ch).host = q(".pan").previousElementSibling;
-  bindToggle(q(".m"), ID.mute, ch);
-  $("strips").appendChild(s); strips.push(s);
-}
-{                                              // the master: its fader is the synth's Volume
-  const s = el("div", "strip fxStrip",
-    `<button class="name">Master</button><div class="fader"><input type="range" class="level"></div><output class="levelOut"></output>`);
-  s.querySelector(".name").onclick = () => selectStrip(MASTER);
-  bindSlider(s.querySelector(".level"), s.querySelector(".levelOut"), ID.volume, 0);
-  $("strips").appendChild(s); strips.push(s);
 }
 function selectStrip(strip) {                  // whose effects show
   STRIP = strip;
   strips.forEach((s, i) => s.classList.toggle("cur", i === strip));
-  $("insertsTitle").textContent = strip < CHANNELS ? `Channel ${strip + 1} effects, in order` : `${stripName(strip)} effects, in order`;
+  showNames();
   PARAMS.forEach((p, id) => { if (p.scope === "M") refresh(strip, id); });
   showChain();
   mmBadges();
@@ -691,25 +796,13 @@ function selectStrip(strip) {                  // whose effects show
 function selectChannel(ch) {
   allOff();
   CH = ch;
+  matrixOpen.clear();
   chanButtons.forEach((b, i) => b.classList.toggle("sel", i === ch));
   PARAMS.forEach((p, id) => { if (p.scope === "P") refresh(ch, id); });
   selectStrip(ch);
   showPicker();
   rollDraw();
 }
-// Tabs: Synth, Piano roll, Playlist, Mixer, Song, Claude (claude.js), Display (the displays' settings), Pins (pins.js). The piano roll and the playlist take the keyboard's place
-// on the screen; opening one of them while stopped makes Play play its pattern or the song.
-const TABS = ["Synth", "Roll", "Playlist", "Mixer", "Song", "Claude", "Display", "Pins"];
-let tab = "Synth";
-function selectTab(name) {
-  tab = name;
-  for (const t of TABS) { $("view" + t).hidden = t !== name; $("tab" + t).classList.toggle("sel", t === name); }
-  document.body.classList.toggle("rolling", name === "Roll" || name === "Playlist");
-  if ((name === "Roll" || name === "Playlist") && !play.on) setSongMode(name === "Playlist");
-  if (name === "Roll") rollShown(); else if (name === "Playlist") plShown(); else { allOff(); buildKeys(); }
-  pinsShown(name === "Pins");
-}
-for (const t of TABS) $("tab" + t).onclick = () => selectTab(t);
 for (let ch = 0; ch < STRIPS; ch++) PARAMS.forEach((p, id) => refresh(ch, id));
 
 
@@ -733,6 +826,20 @@ function edited(ch) {
   const s = source[ch];
   return !!(s && s.snap) && PATCH_IDS.some((id, i) => Math.abs(state[ch][id] - s.snap[i]) > 1e-6);
 }
+// The built-in preset that a channel's settings are, for a sound that was not picked on this page; null if none.
+function presetOf(ch) {
+  const same = ([, preset]) => PATCH_IDS.every(id => Math.abs(state[ch][id] - (PARAMS[id].name in preset ? preset[PARAMS[id].name] : PARAMS[id].def)) < 1e-4);
+  const found = Object.entries(PRESETS).find(same);
+  return found ? {name: found[0], saved: false, snap: snapshot(ch)} : null;
+}
+const soundName = ch => source[ch] ? source[ch].name + (edited(ch) ? " *" : "") : PARAMS[ID.mode].choices[Math.round(state[ch][ID.mode])];
+function showNames() {                         // wherever a channel's sound is named
+  $("insertsTitle").textContent = `Effects of ${STRIP < CHANNELS ? `${STRIP + 1} ${soundName(STRIP)}` : stripName(STRIP)}`;
+  strips.forEach((s, i) => { if (i < CHANNELS) s.firstChild.firstChild.data = `${i + 1} ${soundName(i)}`; });
+  winNames();
+  browserMark();
+  rackDraw();
+}
 function buildPicker() {
   picker.innerHTML = "";
   picker.add(placeholder);
@@ -745,6 +852,7 @@ function buildPicker() {
   for (const label of PRESET_GROUPS) group(label, Object.keys(PRESETS).filter(n => PRESETS[n].group === label).map(n => [n, "p:" + n]));
   if (savedNames.length) group("Saved", savedNames.map(n => [n, "s:" + n]));
   showPicker();
+  browserDraw();
 }
 // Shows the selected channel's source: its entry, or a "name *" line when it was edited since.
 function showPicker() {
@@ -753,6 +861,7 @@ function showPicker() {
   if (picker.value === "") { placeholder.text = s ? s.name + (changed ? " *" : "") : "(choose a preset)"; picker.value = ""; }
   $("patchDelete").disabled = !(s && s.saved);
   $("presetHint").textContent = s ? (s.saved ? "Saved on the synth" : s.made ? "Made by Claude" : PRESETS[s.name].hint) + (changed ? " (edited)" : "") : "";
+  showNames();
 }
 function pick(value) {
   const name = value.slice(2);
@@ -883,7 +992,7 @@ addEventListener("keydown", e => {
 });
 addEventListener("blur", allOff);
 document.addEventListener("visibilitychange", () => { if (document.hidden) allOff(); });
-addEventListener("resize", () => { allOff(); buildKeys(); });
+new ResizeObserver(() => { allOff(); buildKeys(); }).observe(keysEl);
 
 // ---- MIDI in (Web MIDI: Chrome / Edge / Firefox; not Safari) ----
 // A controller plugged into this device plays the selected channel. The MIDI mappings come first

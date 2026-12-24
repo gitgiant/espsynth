@@ -119,7 +119,7 @@ $("toolApply").onclick = () => runTool();
 $("toolsBtn").onclick = () => {
   $("toolPanel").hidden = !$("toolPanel").hidden;
   $("toolsBtn").classList.toggle("sel", !$("toolPanel").hidden);
-  if (tab === "Roll") { fit(); rollDraw(); }
+  if (isOpen("Roll")) { fit(); rollDraw(); }
 };
 
 // ---- copy and paste ----

@@ -11,6 +11,7 @@
 #include "control.h"
 #include "favs.h"
 #include "k0.h"
+#include "extras.h"
 #include "protocol.h"
 #include "page_gz.h"   // made by tools/build.py from web/
 #include "secrets.h"
@@ -319,6 +320,29 @@ static void sendK0(int client) {
   sendTo(client, msg, n);
 }
 
+// The e-ink board's own settings (extras.h): to a page that connects, then to all when one changes. The panel looks for itself.
+static void sendExtras(int client) {
+  if (!extraCount() || client == TERMINAL) return;
+  String names;
+  names += (char)MSG_EXTRA_NAMES;
+  names += extraNames();
+  toPage(client, (const uint8_t *)names.c_str(), names.length());
+  uint8_t msg[EXTRA_MESSAGE] = {MSG_EXTRAS};
+  toPage(client, msg, 1 + extraState(msg + 1));
+}
+static void followExtras() {
+  static uint32_t at;
+  static uint8_t was[EXTRA_MESSAGE];
+  static size_t wasLong;
+  if (!extraCount() || !ws.connectedClients() || millis() - at < 200) return;
+  at = millis();
+  uint8_t msg[EXTRA_MESSAGE] = {MSG_EXTRAS};
+  const size_t n = 1 + extraState(msg + 1);
+  if (n == wasLong && !memcmp(msg, was, n)) return;
+  memcpy(was, msg, wasLong = n);
+  ws.broadcastBIN(msg, n);
+}
+
 // A channel's drum kit, to one page, or (client < 0) to every page but `except`.
 static void sendKit(int client, int ch, int except = -1) {
   uint8_t msg[2 + Engine::KIT_PADS * 5] = {MSG_KIT, (uint8_t)ch};
@@ -374,6 +398,7 @@ static void sendState(uint8_t client) {
   for (int i = 0; i < Song::AUTOS; i++) if (engine.song.getAuto(i).count) sendAuto(client, i);
   sendMidiMap(client);
   sendK0(client);
+  sendExtras(client);
   for (int ch = 0; ch < CHANNELS; ch++) sendKit(client, ch);
   for (int ch = 0; ch < CHANNELS; ch++) sendFavs(client, ch);
 }
@@ -583,6 +608,9 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
       if (p[1] == K0_SAVE) { k0Save(); sendNotice(-1, "Number pad: profile " + String(k0State().v[K0_PROFILE] + 1) + " saved"); }
       else if (p[1] == K0_PANIC) k0Panic();
       else k0Set(p[1], p[2]);
+      break;
+    case MSG_EXTRAS:   // every page hears of it in followExtras
+      if (len >= 4 && p[2] < extraCount()) extraSet(p[2], p[3]);
       break;
     case MSG_PL_MUTE:
       if (len >= 3) { engine.song.setTrackMute(p[1] | p[2] << 8); sendToOthers(p, 3, client); }
@@ -833,6 +861,7 @@ void webLoop() {
   followSignature();
   followFavs();
   k0Loop();
+  followExtras();
   controlLoop();
   static uint32_t k0Seen;
   if (k0Seen != k0Version()) { k0Seen = k0Version(); sendK0(-1); }

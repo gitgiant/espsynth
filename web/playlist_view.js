@@ -18,7 +18,7 @@ function plShown() {
   if (!plShown.done) { plShown.done = true; pv.ppt = Math.max(0.01, (PW - HEAD_W) / Math.max(16 * BAR, songEnd() + 2 * BAR)); }
   plDraw();
 }
-addEventListener("resize", () => { if (tab === "Playlist") { plFit(); plDraw(); } });
+new ResizeObserver(() => { if (isOpen("Playlist")) { plFit(); plDraw(); } }).observe($("plWrap"));
 const pTickX = t => HEAD_W + (t - pv.x) * pv.ppt;
 const pXTick = x => pv.x + (x - HEAD_W) / pv.ppt;
 const trackY = t => RULER_H + (t - pv.top) * pv.rowH;
@@ -31,7 +31,7 @@ function plClamp() {
 }
 let plQueued = false;
 function plDraw() {
-  if (tab !== "Playlist" || plQueued) return;
+  if (!isOpen("Playlist") || plQueued) return;
   plQueued = true;
   requestAnimationFrame(() => { plQueued = false; plPaint(); });
 }
@@ -40,7 +40,7 @@ function plAnimate() {
   if (plAnimating) return;
   plAnimating = true;
   const step = () => {
-    if (!play.on || tab !== "Playlist") { plAnimating = false; plDraw(); return; }
+    if (!play.on || !isOpen("Playlist")) { plAnimating = false; plDraw(); return; }
     plPaint();
     requestAnimationFrame(step);
   };

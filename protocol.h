@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 
-const uint8_t PROTOCOL_VERSION = 20;
+const uint8_t PROTOCOL_VERSION = 21;
 
 enum : uint8_t {
   // page -> board
@@ -82,8 +82,14 @@ enum : uint8_t {
                             //   parameter id (255: back to the default). board -> page: channel, the nine
                             //   parameters shown, nine flags (1 set by the user). On connect (every channel)
                             //   and to every page whenever a channel's change (its engine's Mode too)
+  MSG_EXTRAS       = 0x2D,  // The settings that only the e-ink board has (extras.h). page -> board: 0, which, value.
+                            //   board -> page: the numpad's battery in % (255: not known), how many settings, their
+                            //   values, then the names of the chords on 1-9, separated by '\n'   (on connect and when
+                            //   anything changes; never from a board without them)
 
   // board -> page
+  MSG_EXTRA_NAMES  = 0x89,  // what MSG_EXTRAS counts: a line for each, "group\tname\tchoice|choice..."   (on connect,
+                            //   before the first MSG_EXTRAS)
   MSG_HELLO        = 0x80,  // protocol version, parameter count, channel count   (sent on connect)
   MSG_STATE        = 0x81,  // channel, then one float32 per parameter            (on connect, one per
                             //   channel; again for a channel after a patch is loaded into it)

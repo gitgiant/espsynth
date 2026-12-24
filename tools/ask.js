@@ -21,7 +21,7 @@ if (!host || !["guide", "now", "check", "apply", "save", "play", "stop", "undo"]
 function stub() {
   const kept = {};
   return new Proxy(function () {}, {
-    get: (_, k) => k === Symbol.toPrimitive ? hint => hint === "number" ? 0 : "" : k === Symbol.iterator ? () => Array.from({length: 8}, stub)[Symbol.iterator]() : k === "then" ? undefined
+    get: (_, k) => k === Symbol.toPrimitive ? hint => hint === "number" ? 0 : "" : k === Symbol.iterator ? () => Array.from({length: 8}, stub)[Symbol.iterator]() : k === "then" ? undefined : k === "querySelectorAll" ? () => []
       : k === "length" ? 0 : k in kept ? kept[k] : typeof k === "symbol" ? undefined : (kept[k] = stub()),
     set: (_, k, v) => { kept[k] = v; return true; },
     apply: () => stub(), construct: () => stub(),
@@ -54,7 +54,7 @@ const show = lines => console.log(lines.join("\n"));
     html = await (await fetch(`http://${host}/`)).text();
     board = await (await fetch(`http://${host}/board`)).json();
   } catch (e) { fail("The synth does not answer. Is it on?"); }
-  const script = html.slice(html.lastIndexOf("<script>") + 8, html.lastIndexOf("</script>")).replace(/connect\(\);\s*$/, "");
+  const script = html.slice(html.lastIndexOf("<script>") + 8, html.lastIndexOf("</script>")).replace(/(winsStart\(\);\s*)?connect\(\);\s*$/, "");
   page(script);
   globalThis.notice = text => console.log(text);
   if (command === "guide") { show([page("clSystem()"), "\nThe answer is one JSON object with this schema:", page("JSON.stringify(CL_SCHEMA)")]); process.exit(0); }

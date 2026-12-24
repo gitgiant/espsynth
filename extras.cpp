@@ -1,0 +1,63 @@
+#include "extras.h"
+#include "board.h"
+#if BOARD_PANEL && BOARD_NUMPAD
+#include "blepad.h"
+#include "panel_here.h"
+
+static String onOff(int v) { return v ? "On" : "Off"; }
+static String visualText(int v) { static const char *const T[] = {"Off", "Strip", "Whole screen"}; return T[constrain(v, 0, VISUALS - 1)]; }
+// In the order of the enum.
+static const struct Row { const char *group, *name; int most; int (*get)(); void (*set)(int); String (*text)(int); } ROWS[EXTRA_LIGHTS] = {
+  {"Scale", "Partner for +", -1, partnerGet, partnerSet, partnerText},   // -1: a scale
+  {"Scale", "Key change by", 3, keyChangeGet, keyChangeSet, keyChangeText},
+  {"Scale", "Going down", -1, downGet, downSet, downText},
+  {"Chords", "Smooth chords", 1, [] { return (int)smoothGet(); }, [](int v) { smoothSet(v); }, onOff},
+  {"Chords", "Bass slide", SLIDE_MOST, slideGet, slideSet, slideText},
+  {"Screen", "Visualizer", VISUALS - 1, panelVisual, panelSetVisual, visualText},
+  {"Screen", "Dark mode", 1, [] { return (int)panelDark(); }, [](int v) { panelSetDark(v); }, onOff},
+  {"Screen", "Trails", 1, [] { return (int)panelTrails(); }, [](int v) { panelSetTrails(v); }, onOff},
+  {"Screen", "Flip screen", 1, [] { return (int)panelFlipped(); }, [](int v) { panelFlip(v); }, onOff},
+};
+int extraCount() { return EXTRA_LIGHTS + LIGHT_ROWS; }
+const char *extraGroup(int i) { return i < EXTRA_LIGHTS ? ROWS[i].group : "Key lights"; }
+String extraName(int i) { return i < EXTRA_LIGHTS ? ROWS[i].name : lightName(i - EXTRA_LIGHTS); }
+int extraMost(int i) { return i >= EXTRA_LIGHTS ? LIGHT_EFFECTS - 1 : ROWS[i].most < 0 ? downMax() : ROWS[i].most; }
+int extraGet(int i) { return i < EXTRA_LIGHTS ? ROWS[i].get() : lightGet(i - EXTRA_LIGHTS); }
+void extraSet(int i, int v) {
+  v = constrain(v, 0, extraMost(i));
+  if (i < EXTRA_LIGHTS) ROWS[i].set(v); else lightSet(i - EXTRA_LIGHTS, v);
+}
+String extraText(int i, int v) { return i < EXTRA_LIGHTS ? ROWS[i].text(v) : String(lightText(v)); }
+size_t extraState(uint8_t *to) {
+  size_t n = 0;
+  to[n++] = blepadBattery() < 0 ? 255 : blepadBattery();
+  to[n++] = extraCount();
+  for (int i = 0; i < extraCount(); i++) to[n++] = extraGet(i);
+  for (int i = 0; i < 9; i++) {
+    const String name = (i ? "\n" : "") + blepadChord(i);
+    if (n + name.length() >= EXTRA_MESSAGE - 1) break;
+    memcpy(to + n, name.c_str(), name.length());
+    n += name.length();
+  }
+  return n;
+}
+#else
+size_t extraState(uint8_t *) { return 0; }
+int extraCount() { return 0; }
+const char *extraGroup(int) { return ""; }
+String extraName(int) { return ""; }
+int extraMost(int) { return 0; }
+int extraGet(int) { return 0; }
+void extraSet(int, int) {}
+String extraText(int, int) { return ""; }
+#endif
+
+String extraNames() {
+  String all;
+  for (int i = 0; i < extraCount(); i++) {
+    if (i) all += '\n';
+    all += String(extraGroup(i)) + "\t" + extraName(i) + "\t";
+    for (int v = 0; v <= extraMost(i); v++) all += (v ? "|" : "") + extraText(i, v);
+  }
+  return all;
+}

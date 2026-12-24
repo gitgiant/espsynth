@@ -5,6 +5,7 @@
 #endif
 #if BOARD_NUMPAD
 #include "blepad.h"
+#include "extras.h"
 #endif
 #include <WiFi.h>
 #include <driver/gpio.h>
@@ -212,11 +213,11 @@ uint32_t cardNoteAt = 0;
 // The number pad on the USB port (k0.h): its menu, and Chords inside it. A node for each setting
 // shown (the layout is in both menus).
 #if BOARD_NUMPAD
-int nLights = -1, nDown, nSmooth, nSlide, nKeyChange, nPartner, partnerWas;
+const int EXTRA_NODES = 32;
+int nExtra[EXTRA_NODES], extraWas[EXTRA_NODES];   // a node for each of extras.h's settings, and what it shows
 #endif
 #if BOARD_PANEL
-int nFlip, nDark, nTrails, nVisual;
-const char *visualText(int v) { static const char *const T[] = {"Off", "Strip", "Whole screen"}; return T[v % VISUALS]; }
+int nFlip;   // without the numpad's screens
 #endif
 int nK0Menu, nK0Chords, nK0Save, nK0Panic, k0Nodes;
 struct { int id; uint8_t what; } nK0[K0_SETTINGS + 1];
@@ -711,44 +712,13 @@ void fromTerminal(Line &from, const char *json) {
       panelFlip(v != 0);
       Batch b;
       b.line(id, v ? "On" : "Off");
-    } else if (id == nTrails) {
-      panelSetTrails(v != 0);
-      Batch b;
-      b.line(id, v ? "On" : "Off");
-    } else if (id == nVisual) {
-      panelSetVisual(constrain(v, 0, VISUALS - 1));
-      Batch b;
-      b.line(id, visualText(panelVisual()));
-    } else if (id == nDark) {
-      panelSetDark(v != 0);
-      Batch b;
-      b.line(id, v ? "On" : "Off");
 #endif
 #if BOARD_NUMPAD
-    } else if (nLights > 0 && id >= nLights && id < nLights + LIGHT_ROWS) {
-      lightSet(id - nLights, v);
+    } else if (const int x = extraOf(id); x >= 0) {
+      extraSet(x, v);
+      extraWas[x] = extraGet(x);
       Batch b;
-      b.line(id, lightText(lightGet(id - nLights)));
-    } else if (id == nSmooth) {
-      smoothSet(v);
-      Batch b;
-      b.line(id, v ? "On" : "Off");
-    } else if (id == nKeyChange) {
-      keyChangeSet(v);
-      Batch b;
-      b.line(id, keyChangeText(keyChangeGet()));
-    } else if (id == nSlide) {
-      slideSet(v);
-      Batch b;
-      b.line(id, slideText(slideGet()));
-    } else if (id == nPartner) {
-      partnerSet(v);
-      Batch b;
-      b.line(id, partnerText(partnerWas = partnerGet()));
-    } else if (id == nDown) {
-      downSet(v);
-      Batch b;
-      b.line(id, downText(downGet()));
+      b.line(id, extraText(x, extraWas[x]));
 #endif
     } else if (id == nPlays) {
       songMode = v != 0;

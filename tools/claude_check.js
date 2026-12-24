@@ -79,7 +79,7 @@ function streamed(stop, text) {
   check("one that does not exist is named", (await one({}, "Kickk")).wrong.length === 1);
 
   console.log("the key");
-  await page.click("#tabClaude");
+  await page.evaluate(() => openWin("Claude"));
   check("asks for it first", await page.isVisible("#clKey") && !await page.isVisible("#clText"));
   await page.fill("#clKey", "nonsense"); await page.click("#clKeySave");
   check("a wrong one is refused", !await page.isVisible("#clText"));
@@ -156,7 +156,7 @@ function streamed(stop, text) {
   await page.waitForFunction(() => ws.readyState === 1); await page.waitForTimeout(100);
   await js(() => { for (const {before: b} of [...clDone].reverse()) clPut({...b, values: clNumbered(b.values)}); });   // the stand-in keeps nothing over a reload: what was kept is what counts
   check("after a reload, Undo still has the old song", await js(() => clDone.length === 2 && patterns[11].notes.size === 1 && clips.size === 2 && trackMute === 5 && state[6][ID.mute] === 1));
-  await page.click("#tabClaude");
+  await page.evaluate(() => openWin("Claude"));
   check("and its button", await page.isVisible("#clUndo"));
   await js(() => { localStorage.removeItem("claudeUndo"); clDone = []; clShow(); });
   const mid = await all();
