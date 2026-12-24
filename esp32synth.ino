@@ -31,6 +31,10 @@
 #include "led.h"
 #include "display.h"
 #include "secrets.h"
+#include "board.h"
+#if BOARD_NUMPAD
+#include "blepad.h"
+#endif
 
 // Backup network while home Wi-Fi is down; home Wi-Fi keeps retrying in loop().
 void startBackupNetwork() {
@@ -41,6 +45,12 @@ void startBackupNetwork() {
   Serial.println("\nWi-Fi failed. Join network ESP32-Synth (password synth1234), open http://192.168.4.1. Still retrying home Wi-Fi.");
 }
 
+// After a restart the router refuses the e-ink board for a while (reason 2). The driver answers each refusal with a
+// new try at once, 25 a second, which took 56 s and cost sound: that board tries every 2 s instead.
+const int WIFI_TRIES = BOARD_PANEL ? 15 : 2;
+static volatile bool wifiRefused;
+bool giveUpTry(int quarters) { return BOARD_PANEL && wifiRefused && quarters > 7; }
+
 void keepWifiUp() {
   static uint32_t lastTry = 0, downSince = 0;
   if (WiFi.status() == WL_CONNECTED) {
@@ -48,9 +58,9 @@ void keepWifiUp() {
     if (WiFi.getMode() == WIFI_AP_STA) {
       WiFi.softAPdisconnect(true);
       WiFi.mode(WIFI_STA);
-      WiFi.setSleep(false);
+      WiFi.setSleep(BOARD_NUMPAD);
       WiFi.setAutoReconnect(true);
-      Serial.printf("Wi-Fi back. Open http://synth.local or http://%s\n", WiFi.localIP().toString().c_str());
+      Serial.printf("Wi-Fi back. Open http://" BOARD_NAME ".local or http://%s\n", WiFi.localIP().toString().c_str());
     }
     return;
   }
@@ -59,15 +69,19 @@ void keepWifiUp() {
   // Each try takes the radio for up to the driver's 10 s handshake timeout, which stalls the
   // backup network and costs CPU. While a device is on the backup network, try only now and then.
   const uint32_t every = WiFi.getMode() == WIFI_AP_STA && WiFi.softAPgetStationNum() > 0 ? 300000 : 20000;
-  if (millis() - lastTry > every) {   // longer than the driver's own handshake timeout (10 s), so its reason gets logged
+  if (WIFI_SSID[0] && millis() - lastTry > every) {   // longer than the driver's own handshake timeout (10 s), so its reason gets logged
     lastTry = millis();
     WiFi.disconnect();
+    wifiRefused = false;
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   }
 }
 
 void setup() {
   Serial.begin(115200);
+#if BOARD_NUMPAD
+  heap_caps_malloc_extmem_enable(256);   // Bluetooth takes about 65 KB of internal RAM: mallocs over 256 bytes go to PSRAM
+#endif
   audioStart();
   midiStart();
   knobsStart();
@@ -78,23 +92,31 @@ void setup() {
   samplesLoad();  // and the Sampler's sounds
 
   WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
+    wifiRefused = true;
     Serial.printf("\nWi-Fi disconnected, reason %d\n", info.wifi_sta_disconnected.reason);
   }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t) { Serial.print("\nWi-Fi joined, waiting for an address"); },
                ARDUINO_EVENT_WIFI_STA_CONNECTED);
   WiFi.mode(WIFI_STA);
-  WiFi.setHostname("synth");
+  WiFi.setHostname(BOARD_NAME);
+#if BOARD_PANEL
+  WiFi.setAutoReconnect(false);
+#endif
   Serial.print("Connecting to Wi-Fi");
   // Some routers reject the first attempt or two ("auth expired"), so retry for about 30 s. Each try
   // outlasts the driver's handshake timeout (10 s), so a refused key logs reason 204/15, not 8 (our leave).
-  for (int attempt = 0; attempt < 2 && WiFi.status() != WL_CONNECTED; attempt++) {
+  for (int attempt = 0; WIFI_SSID[0] && attempt < WIFI_TRIES && WiFi.status() != WL_CONNECTED; attempt++) {
+    wifiRefused = false;
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-    for (int i = 0; i < 60 && WiFi.status() != WL_CONNECTED; i++) { delay(250); Serial.print('.'); }
+    for (int i = 0; i < 60 && !giveUpTry(i) && WiFi.status() != WL_CONNECTED; i++) { delay(250); Serial.print('.'); }
     if (WiFi.status() != WL_CONNECTED) WiFi.disconnect();
   }
   if (WiFi.status() == WL_CONNECTED) {
-    WiFi.setSleep(false);  // Wi-Fi power saving adds 100+ ms of lag to key presses
-    Serial.printf("\nOpen http://synth.local or http://%s\n", WiFi.localIP().toString().c_str());
+    WiFi.setSleep(BOARD_NUMPAD);  // Wi-Fi power saving adds 100+ ms of lag to key presses; with Bluetooth on it has to be on
+#if BOARD_PANEL
+    WiFi.setAutoReconnect(true);
+#endif
+    Serial.printf("\nOpen http://" BOARD_NAME ".local or http://%s\n", WiFi.localIP().toString().c_str());
   } else {
     // Say what the board can hear, so a missing or weak home network shows up in the log.
     const int n = WiFi.scanNetworks();
@@ -108,9 +130,12 @@ void setup() {
     WiFi.scanDelete();
     startBackupNetwork();
   }
-  MDNS.begin("synth");
+  MDNS.begin(BOARD_NAME);
   MDNS.addService("http", "tcp", 80);
   webStart();
+#if BOARD_NUMPAD
+  blepadStart();
+#endif
 
   // Startup chime so you know it's ready. Not after a restart the board did itself (a Wi-Fi
   // firmware update), so that flashing and testing make no sound.

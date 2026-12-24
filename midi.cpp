@@ -1,4 +1,5 @@
 #include "midi.h"
+#include "board.h"
 #include <Arduino.h>
 #include "usb_midi_host.h"
 #include "audio.h"
@@ -134,10 +135,16 @@ static void queueMidi(uint8_t a, uint8_t b, uint8_t c) {
 
 // Raw MIDI bytes arriving on the COM port (running status supported; sysex ignored; the clock's
 // real-time bytes go to the queue by themselves).
+#if BOARD_PANEL
+void panelTest(uint8_t b);   // panel_here.cpp
+#endif
 static void readSerialMidi() {
   static uint8_t status = 0, data[2], count = 0;
   while (Serial.available()) {
     const uint8_t b = Serial.read();
+#if BOARD_PANEL
+    if (b == 0xF9 || b == 0xFD) panelTest(b);
+#endif
     if (b >= 0xF8) { if (b == 0xF8 || (b >= 0xFA && b <= 0xFC)) queueMidi(b, 0, 0); continue; }   // clock, start, continue, stop
     if (b & 0x80) { status = (b < 0xF0) ? b : 0; count = 0; continue; }
     if (!status) continue;
@@ -157,7 +164,9 @@ static void midiTask(void *) {
 
 void midiStart() {
   midiQueue = xQueueCreate(256, sizeof(MidiIn));
+#if !BOARD_NUMPAD   // Bluetooth takes the memory, and nothing is on the USB pins there
   usbMidiHostStart(queueMidi);   // a controller on the native USB port (usb_midi_host.cpp)
+#endif
   xTaskCreatePinnedToCore(midiTask, "midi", 3072, nullptr, 3, nullptr, 1);
 }
 
@@ -166,3 +175,7 @@ void midiLoop() {
   while (xQueueReceive(midiQueue, &m, 0) == pdTRUE) handleMidi(m.b[0], m.b[1], m.b[2], m.at);
   clockLoop();
 }
+
+#if BOARD_NUMPAD
+void midiInject(uint8_t a, uint8_t b, uint8_t c) { queueMidi(a, b, c); }   // blepad.cpp, padplay.cpp
+#endif

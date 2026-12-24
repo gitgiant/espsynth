@@ -1,3 +1,4 @@
+#include "board.h"
 #include "pins.h"
 #include "audio.h"
 #include <Arduino.h>
@@ -133,6 +134,9 @@ static void audioTask(void *) {
     if (!lineOn && unmuted && lineNow == 0) { gpio_set_level(PIN_LINE_UNMUTE, 0); unmuted = false; }   // faded out: mute
     if (HAS_SPEAKER) toOutput(out, speaker, speakerNow, !silent && engine.getParam(0, P_outSpeaker) >= 0.5f);
     size_t written;
+#if BOARD_MONO
+    for (int i = 0; i < FRAMES; i++) line[2 * i] = line[2 * i + 1] = (int16_t)(((int)line[2 * i] + line[2 * i + 1]) >> 1);
+#endif
     i2s_channel_write(txLine, line, sizeof(line), &written, portMAX_DELAY);
     if (HAS_SPEAKER) i2s_channel_write(txSpeaker, speaker, sizeof(speaker), &written, portMAX_DELAY);
     if ((sinceMeter += FRAMES) >= SR / 10) {

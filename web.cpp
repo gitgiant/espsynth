@@ -1,3 +1,4 @@
+#include "board.h"
 #include "pins.h"
 #include "display.h"
 #include "web.h"
@@ -628,9 +629,16 @@ void webTerminalOpen(bool open) {
 void webTerminalMessage(uint8_t *p, size_t len) { onWs(TERMINAL, WStype_BIN, p, len); }
 
 static uint8_t recFlags();
+#if BOARD_PANEL
+void panelMeter(const Meter &m);   // panel_here.cpp
+#endif
 static void sendMeter() {
   Meter m;
-  if (!audioMeter(m) || !(ws.connectedClients() || terminalOpen)) return;
+  if (!audioMeter(m)) return;
+#if BOARD_PANEL
+  panelMeter(m);
+#endif
+  if (!(ws.connectedClients() || terminalOpen)) return;
   // Notes give way when the board is too busy. When effects are a good part of the reason, say so.
   static uint32_t toldBusy = 0;
   if (m.stats.over > 0.05f && m.stats.inserts > 0.15f && (!toldBusy || millis() - toldBusy > 10000)) {
