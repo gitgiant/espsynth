@@ -1,26 +1,29 @@
 
-// ---- the Claude tab: ask for a change in words, look at the answer, Apply ----
+// ---- the Claude tab: ask for a sound, notes or a whole song in words, look at the answer, Apply ----
 // This page asks the Claude API itself (the browser needs the internet; the synth takes no part and
 // never sees the key). The key stays in this browser (localStorage), so each device and each address
-// of the synth needs it once. Claude can set what clSettings lists and write the selected channel's notes in the
-// shown pattern. Its answer is checked against that, and nothing changes until Apply.
+// of the synth needs it once. Claude can set what clSettings lists on any channel, and write patterns and the
+// playlist. Its answer is checked against that, and nothing changes until Apply. What was there before is
+// kept in this browser too, so that Undo still works after a reload.
 const CL_MODEL = "claude-opus-5-6", CL_KEY = "claudeKey";
 const CL_PRICE = {input_tokens: 4, output_tokens: 20, cache_creation_input_tokens: 5, cache_read_input_tokens: .2};   // $ a million
-// Besides the sound (PATCH_IDS): the channel's place in the mix, and the tempo. A new sound leaves these alone.
-const CL_EXTRA = ["level", "pan", "send1", "send2", "tempo"].map(n => ID[n]);
+// Besides the sound (PATCH_IDS): the channel's place in the mix. A new sound leaves it alone.
+const CL_EXTRA = ["level", "pan", "send1", "send2"].map(n => ID[n]);
 const clSettings = [...PATCH_IDS, ...CL_EXTRA], clAllowed = new Set(clSettings);
 const clObject = properties => ({type: "object", additionalProperties: false, required: Object.keys(properties), properties});
+const clList = properties => ({type: "array", items: clObject(properties)});
+const clInt = {type: "integer"}, clString = {type: "string"};
 const CL_SCHEMA = clObject({
-  name: {type: "string", description: "A name for the sound or the pattern: 1 to 24 letters, digits and spaces"},
-  about: {type: "string", description: "One or two short plain sentences for the player: what changes and how it will sound"},
-  start: {type: "string", enum: ["current", "defaults"], description: "defaults: a new sound. current: anything else"},
-  settings: {type: "array", items: clObject({name: {type: "string"}, value: {type: "string"}})},
-  pattern: clObject({
-    write: {type: "boolean", description: "true: notes replaces this channel's notes in the pattern. false: the notes stay as they are"},
-    bars: {type: "integer"},
-    notes: {type: "array", items: clObject({beat: {type: "number"}, length: {type: "number"}, key: {type: "integer"}, velocity: {type: "integer"}})}})});
+  name: {type: "string", description: "A name for the sound, the pattern or the song: 1 to 24 letters, digits and spaces"},
+  about: {type: "string", description: "One to three short plain sentences for the player: what changes and how it will sound"},
+  new_song: {type: "boolean", description: "true: every pattern and the playlist are emptied first. false: what you do not give stays"},
+  tempo: {type: "number", description: "bpm; 0 leaves it as it is"},
+  channels: clList({channel: clInt, name: clString, start: {type: "string", description: "current, defaults, or the name of a built-in sound"},
+                    settings: clList({name: clString, value: clString})}),
+  patterns: clList({pattern: clInt, bars: clInt, parts: clList({channel: clInt, loop_bars: clInt, notes: clString})}),
+  playlist: clObject({write: {type: "boolean", description: "true: clips replaces the pattern clips of the playlist"},
+                      clips: clList({track: clInt, pattern: clInt, bar: clInt, bars: clInt})})});
 
-const clDefaults = () => new Map(PATCH_IDS.map(id => [id, PARAMS[id].def]));
 const clNow = ch => new Map(clSettings.map(id => [id, state[rowOf(ch, id)][id]]));
 function clText(id, v) {                       // a setting as Claude reads and writes it: a choice, or a number in its unit
   const p = PARAMS[id];
@@ -58,23 +61,71 @@ function clChain(values) {
     if (free === undefined) values.set(fxOn(n), 0); else values.set(free, n);
   }
 }
-// What an answer makes of channel ch as it is now: {changes: [[id, from, to]], notes: null or the new ones, bars, wrong: [texts]}.
-function clBuild(answer, ch) {
-  const now = clNow(ch), values = new Map(now), wrong = [];
-  if (answer.start === "defaults") for (const [id, v] of clDefaults()) values.set(id, v);
-  for (const {name, value} of answer.settings) {
-    if (!clAllowed.has(ID[name])) wrong.push(`there is no setting "${name}"`);
-    else try { values.set(ID[name], clPosition(ID[name], value)); } catch (e) { wrong.push(String(e)); }
+// The notes of one part, "beat/length/key/velocity" with spaces between, repeated every loop_bars to the pattern's end.
+function clNotes(part, bars, wrong) {
+  const ch = part.channel - 1, loop = part.loop_bars, where = `channel ${part.channel}'s notes: `, notes = [], bad = [];
+  if (!(ch >= 0 && ch < CHANNELS)) { wrong.push(`there is no channel ${part.channel}`); return notes; }
+  if (!(loop >= 1 && loop <= bars)) { wrong.push(where + `loop_bars ${loop} is not 1 to the pattern's ${bars}`); return notes; }
+  for (const text of part.notes.split(/\s+/).filter(Boolean)) {
+    const n = text.split("/").map(x => x === "" ? NaN : +x), [beat, length, key, vel] = n;
+    if (n.length !== 4 || !(beat >= 0 && Math.round(beat * TPQ) < loop * BAR && length > 0 && key >= 0 && key <= 127 && key % 1 === 0 && vel >= 1 && vel <= 127)) { bad.push(text); continue; }
+    for (let at = 0; at < bars * BAR; at += loop * BAR) notes.push(clampNote({start: at + beat * TPQ, len: length * TPQ, ch, key, vel, flags: 0, pan: 0, fine: 0}));
   }
-  if (answer.start === "defaults" || answer.settings.length) clChain(values);
-  const changes = clSettings.filter(id => Math.abs(values.get(id) - now.get(id)) > 1e-4).map(id => [id, now.get(id), values.get(id)]);
-  const {write, bars, notes} = answer.pattern;
-  if (!write) return {changes, notes: null, wrong};
-  if (!(bars >= 1 && bars <= MAX_BARS)) wrong.push(`a pattern has 1 to ${MAX_BARS} bars, not ${bars}`);
-  if (notes.length > 1000) wrong.push("a pattern takes at most 1000 notes from you");
-  const bad = notes.filter(n => !(n.beat >= 0 && n.beat * TPQ < bars * BAR && n.length > 0 && n.key >= 0 && n.key <= 127 && n.velocity >= 1 && n.velocity <= 127));
-  if (bad.length) wrong.push("these notes are outside the pattern or the ranges: " + bad.slice(0, 5).map(n => JSON.stringify(n)).join(" "));
-  return {changes, bars, wrong, notes: notes.map(n => clampNote({start: n.beat * TPQ, len: n.length * TPQ, ch, key: n.key, vel: n.velocity, flags: 0, pan: 0, fine: 0}))};
+  if (bad.length) wrong.push(where + "not beat/length/key/velocity within the loop and the ranges: " + bad.slice(0, 8).join(" "));
+  return notes;
+}
+// What an answer makes of the synth as it is now: {changes: [{ch, id, from, to}], sounds: {ch: name},
+// patterns: [{p, bars, notes (every channel's)}], clips: all of the playlist, or null, wrong: [texts]}.
+function clBuild(answer) {
+  const wrong = [], changes = [], sounds = {}, fresh = answer.new_song;
+  const change = (ch, id, to) => { const from = state[rowOf(ch, id)][id]; if (Math.abs(to - from) > 1e-4) changes.push({ch, id, from, to}); };
+  for (const {channel, name, start, settings} of answer.channels) {
+    const ch = channel - 1, preset = PRESETS[start], bad = text => wrong.push(`channel ${channel}: ${text}`);
+    if (!(ch >= 0 && ch < CHANNELS)) { wrong.push(`there is no channel ${channel}`); continue; }
+    if (ch in sounds) { bad("given twice"); continue; }
+    const values = clNow(ch);
+    if (preset || start === "defaults") for (const id of PATCH_IDS) values.set(id, preset?.[PARAMS[id].name] ?? PARAMS[id].def);
+    else if (start !== "current") bad(`there is no built-in sound "${start}"`);
+    for (const {name, value} of settings) {
+      if (!clAllowed.has(ID[name])) bad(`there is no setting "${name}"`);
+      else try { values.set(ID[name], clPosition(ID[name], value)); } catch (e) { bad(String(e)); }
+    }
+    if (start !== "current" || settings.length) clChain(values);
+    sounds[ch] = name;
+    for (const id of clSettings) change(ch, id, values.get(id));
+  }
+  if (answer.tempo) change(0, ID.tempo, clPosition(ID.tempo, answer.tempo));
+  if (fresh) for (let ch = 0; ch < CHANNELS; ch++) for (const name of ["mute", "solo"]) change(ch, ID[name], 0);
+
+  const made = new Map();
+  if (fresh) for (let p = 0; p < PATTERNS; p++) made.set(p, {p, bars: 1, notes: []});
+  const given = new Set();
+  for (const {pattern, bars, parts} of answer.patterns) {
+    const p = pattern - 1;
+    if (!(p >= 0 && p < PATTERNS)) { wrong.push(`there is no pattern ${pattern}, only 1 to ${PATTERNS}`); continue; }
+    if (given.has(p)) { wrong.push(`pattern ${pattern} is given twice`); continue; }
+    given.add(p);
+    if (!(bars >= 1 && bars <= MAX_BARS)) { wrong.push(`pattern ${pattern} has ${bars} bars, not 1 to ${MAX_BARS}`); continue; }
+    const written = new Set(parts.map(part => part.channel - 1)), notes = new Map();
+    if (!fresh) for (const n of patterns[p].notes.values()) if (!written.has(n.ch)) notes.set(spot(n), n);
+    for (const part of parts) for (const n of clNotes(part, bars, wrong)) notes.set(spot(n), n);
+    if (notes.size > MAX_NOTES) wrong.push(`pattern ${pattern} has ${notes.size} notes; it holds ${MAX_NOTES}`);
+    made.set(p, {p, bars, notes: [...notes.values()]});
+  }
+
+  let list = null;
+  if (fresh || answer.playlist.write) {
+    const kept = fresh ? [] : [...clips.values()].filter(c => c.kind), spots = new Set(kept.map(cspot));   // kind 1: automation
+    list = [...kept];
+    for (const c of answer.playlist.write ? answer.playlist.clips : []) {
+      const clip = {start: (c.bar - 1) * BAR, len: c.bars * BAR, offset: 0, track: c.track - 1, kind: 0, index: c.pattern - 1, flags: 0};
+      if (!(c.track >= 1 && c.track <= TRACKS && c.pattern >= 1 && c.pattern <= PATTERNS && c.bar >= 1 && c.bars >= 1 && clip.len <= 65535 && clip.start + clip.len <= MAX_SONG)) wrong.push("this clip is out of range: " + JSON.stringify(c));
+      else if (spots.has(cspot(clip))) wrong.push(`two clips start at bar ${c.bar} on track ${c.track}`);
+      else { spots.add(cspot(clip)); list.push(clip); }
+    }
+    if (list.length > MAX_CLIPS) wrong.push(`the playlist holds ${MAX_CLIPS} clips, not ${list.length}`);
+  }
+  return {changes, sounds, patterns: [...made.values()], clips: list, wrong};
 }
 
 // The same text every time, so that the API keeps it cached and it costs a twentieth.
@@ -88,11 +139,11 @@ function clSystem() {
   }
   const sounds = Object.entries(PRESETS).map(([name, preset]) =>
     `${name} (${preset.group}): ` + clDescribed(new Map(PATCH_IDS.map(id => [id, PARAMS[id].name in preset ? preset[PARAMS[id].name] : PARAMS[id].def]))));
-  return `You change the sound and the notes of a small hardware synthesizer. The player says what they want in their own words, often dictated, so allow for misheard words. Your answer is shown to them, and goes onto the channel they have selected when they press Apply.
+  return `You make sounds, notes and whole songs on a small hardware synthesizer. The player says what they want in their own words, often dictated, so allow for misheard words. Your answer is shown to them, and goes onto the synth when they press Apply.
 
-You can set the settings listed below, and write that channel's notes in the pattern they have open. If they ask for something else (other channels, the firmware, the screens), change nothing and say in "about" that this tab cannot do it yet.
+The synth has ${CHANNELS} channels, each with one sound; ${PATTERNS} patterns, each holding notes for any of the channels; and a playlist that arranges patterns into a song. Give only what changes and leave the lists empty otherwise. A sound, a change to it, or notes without a channel named are for the selected channel and the open pattern. If they ask for something you cannot set here (the firmware, the screens, automation), change nothing and say in "about" that this tab cannot do it yet.
 
-Settings: give only those that differ from where you start: the defaults for a new sound, or the channel as it is for a change ("darker", "a bit more bite", "less reverb"). For a change, move what the change needs and leave the rest alone. When only the notes are asked for, start from current with no settings.
+channels: start is what the settings are put on top of: current (the channel as it is, for a change such as "darker" or "less reverb"), defaults, or the name of a built-in sound, which is the quickest way to a good sound. Give only the settings that differ from it. For a change, move what the change needs and leave the rest alone. name is the sound's name.
 
 A value is a number in the unit shown, without the unit, or one of the listed choices word for word.
 
@@ -101,9 +152,13 @@ A value is a number in the unit shown, without the unit, or one of the listed ch
 - The filter and its envelope, the amp envelope, the LFOs and the matrix act in every mode.
 - Up to 24 notes sound at once on a small processor, and chords are common: use unison of 3 or 4 and more than three or four effects only where the sound needs them.
 - Keep it about as loud as the built-in sounds, and keep feedback and resonance short of howling unless they ask for that.
-- level, pan, send1, send2 (the mixer) and tempo (the whole song) stay as they are, also under a new sound, unless they ask.
+- level, pan, send1 and send2 (the mixer) stay as they are, also under a new sound: set them when they ask, or to balance a song.
 
-Notes: set write only when they ask for notes. notes is then everything the channel plays in the pattern, so for a change give the old notes too, changed. beat and length count quarter notes from the start of the pattern (0.25 is a sixteenth), key is the MIDI key (60 is C4), velocity 1 to 127. Keep the pattern's bars unless they ask. The other channels' notes are shown so that yours fit them.
+patterns: a part is everything one channel plays in that pattern and replaces what it had there, so for a change give the old notes too, changed; channels without a part keep theirs. notes is text: beat/length/key/velocity for each note, with spaces between, such as "0/0.5/36/110 1.5/0.25/43/90". beat and length count quarter notes from the start of the pattern, key is the MIDI key (60 is C4), velocity 1 to 127. A part that repeats is written once: loop_bars is the length of what you wrote, and it repeats to the pattern's end. Keep a pattern's bars unless they ask. Do not rewrite a part that is shown cut off ("and more").
+
+playlist: set write to arrange patterns; clips is then all of the playlist's pattern clips. bar counts from 1; a clip longer than its pattern repeats it; clips on different tracks sound together.
+
+A new song or composition: set new_song, give every channel you use a sound, set the tempo, and always write the playlist. Unless they say otherwise, aim for one to two minutes with a shape: an intro, sections that differ, and an ending. A song stays small and easy to vary when each pattern holds one or two instruments (drums, bass, chords, melody) on a playlist track of its own, so that sections come from which clips play. For drums give each drum a channel of its own with a sound from Drums & Perc (Kick at about key 36, others at about key 60). Leave room under the 24 notes, counting releases, and balance the levels. If they want to add to the song they have, leave new_song false and build on what is there.
 
 The settings:
 ${lines.join("\n")}
@@ -112,60 +167,94 @@ The built-in sounds, as what differs from the defaults, to show what works on th
 ${sounds.join("\n")}`;
 }
 const clNotesText = (notes, most) => notes.sort((a, b) => a.start - b.start).slice(0, most).map(n => `${+(n.start / TPQ).toFixed(3)}/${+(n.len / TPQ).toFixed(3)}/${n.key}/${n.vel}`).join(" ") + (notes.length > most ? " and more" : "");
-let clLast = null;                             // the last request and answer: {text, name, sound, ch, applied}
+let clLast = null;                             // the last request and answer: {text, shown: the answer, applied}
 function clRequest(text, ch, pat) {
-  const now = clNow(ch), all = [...patterns[pat].notes.values()], parts = [];
-  if (clLast && clLast.ch === ch) parts.push(`The player's request before this one: "${clLast.text}". You answered with ${clLast.name}, and they ${clLast.applied ? "applied it" : `did not apply it. Its sound was: ${clLast.sound}`}.`);
-  parts.push(`The channel's sound now: ${clDescribed(now)}`, "Mixer and tempo now: " + CL_EXTRA.map(id => PARAMS[id].name + "=" + clText(id, now.get(id))).join(", "));
-  parts.push(`The pattern: ${patterns[pat].len / BAR} bars of ${BAR / TPQ} quarter notes. Notes are beat/length/key/velocity.\nThis channel's notes: ${clNotesText(all.filter(n => n.ch === ch), 1000) || "none"}`);
+  const parts = [];
+  if (clLast) parts.push(`The player's request before this one: "${clLast.text}". They ${clLast.applied ? "applied" : "did not apply"} your answer:\n${JSON.stringify(clLast.shown).slice(0, 20000)}`);
+  parts.push(`Selected: channel ${ch + 1}, pattern ${pat + 1}. Tempo ${clText(ID.tempo, state[0][ID.tempo])} bpm. A bar has ${BAR / TPQ} quarter notes.`);
   for (let c = 0; c < CHANNELS; c++) {
-    const notes = all.filter(n => n.ch === c);
-    if (c !== ch && notes.length) parts.push(`Channel ${c + 1}'s notes: ${clNotesText(notes, 150)}`);
+    const now = clNow(c);
+    parts.push(`Channel ${c + 1}'s sound: ${clDescribed(now)}; ${CL_EXTRA.map(id => PARAMS[id].name + "=" + clText(id, now.get(id))).join(", ")}`);
   }
+  let room = 4000;                             // notes told in all; the open pattern comes first
+  for (const p of [pat, ...patterns.keys()].filter((p, i) => !i || p !== pat)) {
+    const all = [...patterns[p].notes.values()], lines = [];
+    for (let c = 0; c < CHANNELS; c++) {
+      const notes = all.filter(n => n.ch === c), most = Math.min(notes.length, room, p === pat ? 1000 : 400);
+      room -= most;
+      if (notes.length) lines.push(`channel ${c + 1}: ${clNotesText(notes, most)}`);
+    }
+    if (lines.length || p === pat) parts.push(`Pattern ${p + 1}, ${patterns[p].len / BAR} bars. ${lines.join("\n") || "Empty."}`);
+  }
+  const list = [...clips.values()].filter(c => !c.kind).sort((a, b) => a.start - b.start);
+  parts.push("The playlist: " + (list.map(c => `track ${c.track + 1} pattern ${c.index + 1} bar ${+(c.start / BAR + 1).toFixed(3)} bars ${+(c.len / BAR).toFixed(3)}`).join("; ") || "empty"));
   return parts.concat("The player asks: " + text).join("\n\n");
 }
 
 let clStop = null;                             // stops the request under way
-async function clCall(messages) {
+// One request. The answer streams in, which keeps a long one from timing out. Returns {stop, text, usage}; onText hears the text so far.
+async function clCall(content, onText) {
   let r;
   try {
     r = await fetch("https://api.anthropic.com/v1/messages", {method: "POST", signal: clStop.signal,
       headers: {"content-type": "application/json", "x-api-key": localStorage.getItem(CL_KEY), "anthropic-version": "2023-06-01",
                 "anthropic-beta": "server-side-fallback-2026-07-01", "anthropic-dangerous-direct-browser-access": "true"},
-      body: JSON.stringify({model: CL_MODEL, max_tokens: 24000, fallbacks: "default", messages,
+      body: JSON.stringify({model: CL_MODEL, max_tokens: 64000, stream: true, fallbacks: "default", messages: [{role: "user", content}],
         system: [{type: "text", text: clSystem(), cache_control: {type: "ephemeral"}}],
         output_config: {effort: "medium", format: {type: "json_schema", schema: CL_SCHEMA}}})});
   } catch (e) { throw clStop.signal.aborted ? "Stopped." : "Claude cannot be reached. Does this device have internet?"; }
-  const reply = await r.json().catch(() => ({}));
   if (r.status === 401) throw "Claude does not accept this API key. Remove it and enter it again.";
   if (r.status === 429) throw "Too many requests for this key just now. Try again in a minute.";
   if (r.status >= 500) throw "Claude is busy. Try again in a minute.";
-  if (!r.ok) throw "Claude could not answer: " + (reply.error?.message || r.status);
+  if (!r.ok) throw "Claude could not answer: " + ((await r.json().catch(() => ({}))).error?.message || r.status);
+  const reply = {stop: null, text: "", usage: {}}, reader = r.body.getReader(), decoder = new TextDecoder();
+  let rest = "";
+  try {
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      const lines = (rest + decoder.decode(value, {stream: true})).split("\n");
+      rest = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith("data:")) continue;
+        const m = JSON.parse(line.slice(5));
+        if (m.type === "error") throw "Claude is busy. Try again in a minute.";
+        if (m.type === "content_block_start" && m.content_block.type === "text") reply.text = m.content_block.text || "";   // the last text block is the answer
+        if (m.type === "content_block_delta" && m.delta.type === "text_delta") onText(reply.text += m.delta.text);
+        if (m.type === "message_delta") reply.stop = m.delta.stop_reason;
+        Object.assign(reply.usage, m.message?.usage, m.usage);
+      }
+    }
+  } catch (e) { throw clStop.signal.aborted ? "Stopped." : typeof e === "string" ? e : "The connection to Claude broke off. Ask again."; }
+  if (!reply.stop) throw "The connection to Claude broke off. Ask again.";
   return reply;
 }
 // Claude's checked answer; it gets one more try, with what was wrong. cost.usd adds up what was spent.
-async function clAnswer(text, ch, pat, cost) {
-  const messages = [{role: "user", content: clRequest(text, ch, pat)}];
+async function clAnswer(text, ch, pat, cost, onText) {
+  const request = clRequest(text, ch, pat);
+  let content = request;
   for (let n = 0; n < 2; n++) {
-    const reply = await clCall(messages);
-    for (const k in CL_PRICE) cost.usd += (reply.usage?.[k] || 0) * CL_PRICE[k] / 1e6;
-    if (reply.stop_reason === "refusal") throw "Claude declined that one. Try other words.";
-    if (reply.stop_reason === "max_tokens") throw "The answer got too long. Ask for less at once.";
+    const reply = await clCall(content, onText);
+    for (const k in CL_PRICE) cost.usd += (reply.usage[k] || 0) * CL_PRICE[k] / 1e6;
+    if (reply.stop === "refusal") throw "Claude declined that one. Try other words.";
+    if (reply.stop === "max_tokens") throw "The answer got too long. Ask for less at once.";
     let answer, wrong;
     try {
-      if (reply.stop_reason !== "end_turn") throw 0;
-      answer = JSON.parse(reply.content.filter(b => b.type === "text").pop().text);
-      wrong = clBuild(answer, ch).wrong;
+      if (reply.stop !== "end_turn") throw 0;
+      answer = JSON.parse(reply.text);
+      wrong = clBuild(answer).wrong;
     } catch (e) { throw "Claude's answer was not usable. Ask again."; }
     if (!wrong.length) return answer;
-    messages.push({role: "assistant", content: reply.content},
-                  {role: "user", content: "This does not fit the synth:\n" + wrong.join("\n") + "\nGive the whole answer again with that put right."});
+    content = `${request}\n\nYour first answer to this was:\n${reply.text}\n\nThat does not fit the synth:\n${wrong.slice(0, 40).join("\n")}\nGive the whole answer again with that put right.`;
   }
   throw "Claude's answer did not fit the synth. Ask again.";
 }
 
 // ---- on the page ----
-let clShown = null;                            // the answer on show: {answer, ch, pat, before (once applied)}
+const CL_DONE = "claudeDone", CL_UNDOS = 10;
+let clShown = null;                            // the answer on show
+let clDone = [];                               // applied and not undone, the last one last: {answer, before: what Undo puts back}
+const clOn = () => !!clShown && clDone.at(-1)?.answer === clShown;
 function clStatus(text, warn = false) { $("clStatus").textContent = text; $("clStatus").classList.toggle("warn", warn); }
 function clShowKey() {
   const has = !!localStorage.getItem(CL_KEY);
@@ -173,60 +262,91 @@ function clShowKey() {
   $("clAsk").hidden = !has;
 }
 const clValue = (id, v) => PARAMS[id].curve === "ENUM" ? PARAMS[id].choices[Math.round(v)] : valueText(PARAMS[id], v);
+const clMany = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
 function clShow() {
   $("clAnswer").hidden = !clShown;
+  $("clUndo").hidden = !clDone.length;
+  $("clUndo").title = clDone.length ? `Take back "${clDone.at(-1).answer.name}"` : "";
   if (!clShown) return;
-  const {answer, ch, pat, before} = clShown;
-  if (!before) {
-    const {changes, notes, bars} = clBuild(answer, ch), list = $("clChanges");
-    clShown.empty = !changes.length && !notes;
-    list.textContent = "";
-    const line = text => { list.appendChild(el("div")).textContent = text; };
-    if (notes) line(`Pattern ${pat + 1}: ${notes.length} notes over ${bars} ${bars === 1 ? "bar" : "bars"}, in place of this channel's ${[...patterns[pat].notes.values()].filter(n => n.ch === ch).length}`);
-    for (const [id, from, to] of changes) line(`${PARAMS[id].group}, ${PARAMS[id].label}: ${clValue(id, from)} \u2192 ${clValue(id, to)}`);
-    $("clCount").textContent = clShown.empty ? "No changes" : `${changes.length} setting${changes.length === 1 ? "" : "s"}${notes ? " and the notes" : ""}`;
+  const answer = clShown, on = clOn();
+  let empty = false;
+  if (!on) {
+    const {changes, sounds, patterns: made, clips: list} = clBuild(answer), box = $("clChanges");
+    const line = text => { box.appendChild(el("div")).textContent = text; };
+    const full = made.filter(m => m.notes.length || !answer.new_song);
+    empty = !changes.length && !made.length && !list;
+    box.textContent = "";
+    if (list) line(`Playlist: ${clMany(list.length, "clip")}, ${clMany(Math.ceil(Math.max(0, ...list.map(c => c.start + c.len)) / BAR), "bar")}`);
+    for (const m of full) line(`Pattern ${m.p + 1}: ${clMany(m.bars, "bar")}, ${clMany(m.notes.length, "note")}, channels ${[...new Set(m.notes.map(n => n.ch + 1))].sort().join(", ") || "none"}`);
+    for (const {ch, id, from, to} of changes) line(`${PARAMS[id].scope === "G" ? "" : `Channel ${ch + 1}${sounds[ch] ? ` (${sounds[ch]})` : ""}, `}${PARAMS[id].group}, ${PARAMS[id].label}: ${clValue(id, from)} \u2192 ${clValue(id, to)}`);
+    $("clCount").textContent = empty ? "No changes" : [list && "the playlist", full.length && clMany(full.length, "pattern"), changes.length && clMany(changes.length, "setting")].filter(Boolean).join(", ");
   }
+  const only = answer.channels.length === 1 && !answer.patterns.length && !answer.playlist.write ? ` to channel ${answer.channels[0].channel}` : "";
   $("clName").textContent = answer.name;
-  $("clAbout").textContent = answer.about;
-  $("clApply").textContent = before ? `On channel ${ch + 1}` : `Apply to channel ${ch + 1}`;
-  $("clApply").disabled = !!before || clShown.empty;
-  $("clUndo").hidden = !before;
+  $("clAbout").textContent = answer.about + (answer.new_song ? on ? " Undo brings back the song that was open." : " Apply replaces the song that is open; Undo brings it back." : "");
+  $("clApply").textContent = on ? "Applied" : answer.new_song ? "Apply the song" : "Apply" + only;
+  $("clApply").disabled = on || empty;
 }
-function clSetNotes(pat, ch, notes, bars) {
-  if (patterns[pat].len !== bars * BAR) {
-    patterns[pat].len = bars * BAR;
-    send(Uint8Array.of(MSG.SEQ_LENGTH, pat, bars));
-    if (pat === PAT) showBars();
+function clKeep() {                            // for Undo after a reload; the oldest go when the browser's store is full
+  for (let from = Math.max(0, clDone.length - CL_UNDOS); from <= clDone.length; from++)
+    try { return localStorage.setItem(CL_DONE, JSON.stringify(clDone.slice(from))); } catch (e) { }
+}
+// Puts {values: [[ch, id, v]], patterns: [{p, bars, notes}], clips, mute} on the synth, and here. Notes and clips that stay are not sent.
+function clPut({values, patterns: made, clips: list, mute}) {
+  const byChannel = {};
+  for (const [ch, id, v] of values) { show(ch, id, v); (byChannel[ch] = byChannel[ch] || []).push(id); }
+  for (const ch in byChannel) sendParams(+ch, byChannel[ch]);
+  for (const {p, bars, notes} of made) {
+    const pat = patterns[p], want = new Map(notes.map(n => [spot(n), n]));
+    if (pat.len !== bars * BAR) {
+      pat.len = bars * BAR;
+      send(Uint8Array.of(MSG.SEQ_LENGTH, p, bars));
+    }
+    edit([...pat.notes.values()].filter(n => !want.has(spot(n))).map(n => ({add: 0, n}))
+      .concat(notes.filter(n => !sameNote(n, pat.notes.get(spot(n)))).map(n => ({add: 1, n}))), true, p);
   }
-  edit([...patterns[pat].notes.values()].filter(n => n.ch === ch).map(n => ({add: 0, n})).concat(notes.map(n => ({add: 1, n}))), true, pat);
+  if (list) {
+    const want = new Map(list.map(c => [cspot(c), c]));
+    plEdit([...clips.values()].filter(c => !want.has(cspot(c))).map(c => ({add: 0, c}))
+      .concat(list.filter(c => !sameClip(c, clips.get(cspot(c)))).map(c => ({add: 1, c}))));
+  }
+  if (mute !== null && mute !== trackMute) setTrackMute(mute);
+  showBars();
+  rollDraw();
+  plDraw();
 }
-function clSet(ch, values) {
-  for (const [id, v] of values) show(ch, id, v);
-  sendParams(ch, values.map(([id]) => id));
-}
+const clReady = () => ws && ws.readyState === 1 && !outdated || (notice("The synth is not connected", true), false);
 $("clApply").onclick = () => {
-  if (!ws || ws.readyState !== 1 || outdated) return notice("The synth is not connected", true);
-  const {answer, ch, pat} = clShown, {changes, notes, bars} = clBuild(answer, ch);
-  if (notes && patterns[pat].notes.size + notes.length > MAX_NOTES) return notice(`A pattern holds at most ${MAX_NOTES} notes`, true);
-  clShown.before = {values: changes.map(([id, from]) => [id, from]), source: source[ch],
-                    notes: notes && [...patterns[pat].notes.values()].filter(n => n.ch === ch), bars: patterns[pat].len / BAR};
-  if (changes.length) clSet(ch, changes.map(([id, , to]) => [id, to]));
-  if (notes) clSetNotes(pat, ch, notes, bars);
-  if (changes.some(([id]) => inPatch.has(id))) {
-    source[ch] = {name: answer.name.replace(/[^A-Za-z0-9 _-]+/g, " ").trim().slice(0, 24).trim() || "Claude", made: true, snap: snapshot(ch)};
-    showPicker();
-  }
-  if (clLast) clLast.applied = true;
+  if (!clReady()) return;
+  const answer = clShown, {changes, sounds, patterns: made, clips: list, wrong} = clBuild(answer), fresh = answer.new_song;
+  if (wrong.length) return notice("The synth has changed since. Ask again.", true);
+  const before = {values: changes.map(c => [c.ch, c.id, c.from]), patterns: made.map(({p}) => ({p, bars: patterns[p].len / BAR, notes: [...patterns[p].notes.values()]})),
+                    clips: list && [...clips.values()], mute: fresh ? trackMute : null, sources: Object.keys(sounds).map(ch => [ch, source[ch]]),
+                    saveAs: $("songName").value, songName, songMode};
+  clDone.push({answer, before});
+  clDone.splice(0, clDone.length - CL_UNDOS);
+  clKeep();
+  if (fresh && play.on) transport(0);
+  clPut({values: changes.map(c => [c.ch, c.id, c.to]), patterns: made, clips: list, mute: fresh ? 0 : null});
+  const clean = name => name.replace(/[^A-Za-z0-9 _-]+/g, " ").trim().slice(0, 24).trim() || "Claude";
+  for (const ch in sounds) if (changes.some(c => c.ch === +ch && inPatch.has(c.id))) source[ch] = {name: clean(sounds[ch]), made: true, snap: snapshot(ch)};
+  showPicker();
+  if (fresh) { $("songName").value = clean(answer.name); setSongMode(true); songStart = 0; }   // Play plays it; Save does not offer the old song's name
+  if (clLast?.shown === answer) clLast.applied = true;
   clShow();
 };
 $("clUndo").onclick = () => {
-  const {ch, pat, before} = clShown;
-  if (before.values.length) clSet(ch, before.values);
-  if (before.notes) clSetNotes(pat, ch, before.notes, before.bars);
-  source[ch] = before.source;
+  if (!clReady()) return;
+  const {answer, before} = clDone.at(-1);
+  if (before.songName !== songName && !confirm(`The open song is another one than when "${answer.name}" was applied, or has a new name. Undo it all the same?`)) return;
+  if (answer.new_song && play.on) transport(0);
+  clPut(before);
+  for (const [ch, was] of before.sources) source[ch] = was;
   showPicker();
-  clShown.before = null;
-  if (clLast) clLast.applied = false;
+  if (answer.new_song) { $("songName").value = before.saveAs; setSongMode(before.songMode); }
+  clDone.pop();
+  clKeep();
+  if (clLast?.shown === answer) clLast.applied = false;
   clShow();
 };
 $("clSend").onclick = async () => {
@@ -238,15 +358,14 @@ $("clSend").onclick = async () => {
   $("clSend").textContent = "Stop";
   clShown = null;
   clShow();
-  const since = performance.now(), tick = () => clStatus(`Claude is working on it, ${Math.round((performance.now() - since) / 1000)} s`), timer = setInterval(tick, 1000);
+  let written = 0;
+  const since = performance.now(), tick = () => clStatus(`Claude is ${written ? "writing" : "thinking"}, ${Math.round((performance.now() - since) / 1000)} s`), timer = setInterval(tick, 1000);
   tick();
   let problem = "";
   try {
-    const answer = await clAnswer(text, ch, pat, cost);
-    clShown = {answer, ch, pat, before: null};
-    const values = answer.start === "defaults" ? clDefaults() : clNow(ch);
-    for (const [id, , to] of clBuild(answer, ch).changes) values.set(id, to);
-    clLast = {text, name: answer.name, sound: clDescribed(values), ch, applied: false};
+    const answer = await clAnswer(text, ch, pat, cost, t => { written = t.length; });
+    clShown = answer;
+    clLast = {text, shown: answer, applied: false};
     $("clText").value = "";
   } catch (e) { problem = typeof e === "string" ? e : "Something went wrong: " + e.message; }
   clearInterval(timer);
@@ -267,3 +386,5 @@ $("clForget").onclick = () => { if (confirm("Remove the API key from this browse
 for (const [id, button] of [["clKey", "clKeySave"], ["clText", "clSend"]])   // typing here plays no notes
   $(id).addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!clStop) $(button).click(); } });
 clShowKey();
+try { clDone = JSON.parse(localStorage.getItem(CL_DONE)) || []; } catch (e) { }
+clShow();

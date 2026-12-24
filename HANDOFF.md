@@ -14,7 +14,7 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): the presen
 ## Now
 - **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. http://eink-synth.local. `synth.local` is the older DevKit board: same sources, its own displays.
 - **Mixer with effect chains** (protocol 17) is on the board; the user is trying it.
-- **Claude tab** (`web/claude.js`, on the synth's page): asks the Claude API from the browser (key kept in that browser, once per address), checks the answer, Apply / Undo. Sets the channel's sound, level, pan, sends, tempo, and its notes in the open pattern. Check: `node tools/claude_check.js` (stand-ins); not yet tried with a real key. Next: firmware changes by asking (needs a compiler, so not in the page).
+- **Claude tab** (`web/claude.js`, on the synth's page): asks the Claude API from the browser (key kept in that browser, once per address), checks the answer, Apply / Undo (the last 10, also after a reload). Sounds, level, pan and sends on any channel, tempo, patterns, the playlist, whole songs. Check: `node tools/claude_check.js` (stand-ins); not yet tried with a real key. Next: firmware changes by asking (needs a compiler, so not in the page).
 - **Visualizer** (Setup > Display, off by default; loaded, not yet judged by the user): `spectro.cpp`; `docs/STATUS.md`, "Visualizer on the e-ink".
 - **Not tested since the cleanup of 2026-12-24:** the older board. Open: is the panel's 27 KB canvas in internal RAM (`esp_ptr_external_ram`)?
 - **Case:** layout H, mock-up A (now 194 mm, for the speaker's cable). Speaker corner fits; next print `onebox_test_dac` (mirror fault fixed), then `onebox_case`, then `onebox_back`; `docs/STATUS.md`, "One-board case".
