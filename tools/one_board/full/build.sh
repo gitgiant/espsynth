@@ -58,6 +58,9 @@ if [ -n "$BLEPAD" ]; then
   edit terminal.cpp 's/^#include "terminal.h"/&\n#include "blepad.h"/; s/^  cardLoop();/  blepadLoop();\n  tabsLoop();\n&/' '  blepadLoop();'
   edit terminal.cpp 's/^int nFlip, /int nDown, nSmooth, nFlip, /; s/^    } else if (id == nPlays) {/    } else if (id == nSmooth) {\n      smoothSet(v);\n      Batch b;\n      b.line(id, v ? "On" : "Off");\n    } else if (id == nDown) {\n      downSet(v);\n      Batch b;\n      b.line(id, downText(downGet()));\n&/' 'downSet(v);'
   echo 'void terminalTab(int i) { say("{\"t\":\"tab\",\"i\":" + String(i) + "}"); }' >> $S/terminal.cpp
+  # ○ and the knob: browse on from the preset that was picked in the menu; there is no Esc here to go back with.
+  edit terminal.cpp 's/ + "   (Esc: back)"//; s/ && at++ == i) loadPreset(PRESETS\[k\]);/ \&\& at++ == i) { loadPreset(PRESETS[k]); browse.at = k; }/' 'browse.at = k;'
+  echo 'String terminalText(int param) { return text(param, engine.getParam(0, param)); }' >> $S/terminal.cpp
   echo 'bool terminalHas(int param) { for (int i = 1; i < nextId && i < MAX_NODES; i++) if (refs[i].param == param) return true; return false; }' >> $S/terminal.cpp   # for screens.cpp
   echo 'void terminalPick(int i) { say("{\"t\":\"pick\",\"i\":" + String(i) + "}"); }' >> $S/terminal.cpp
   # Bluetooth takes about 65 KB of internal RAM, so what need not be there goes to PSRAM: mallocs over 256

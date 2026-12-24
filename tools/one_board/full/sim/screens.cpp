@@ -137,6 +137,12 @@ int main() {
   knob(3); is(sent == "b0:1:4 b0:1:8 b0:1:12 ", "the knob at home: mod wheel"); knobPress(); sent = "";
   report({ENTER}, 100); knob(2); is(k0State().v[K0_CHORD] == 2 && sent == "", "Enter held: the knob is the chord type"); shot("05-chord-type"); knob(-3);
   is(k0State().v[K0_CHORD] == 6, "round to the last that follows the scale"); knob(1); report({}, 100); is(k0State().v[K0_CHORD] == 0, "and back");
+  report({CIRCLE}, 100); is(terminalHome(), "a tab waits for its key to be let go"); const float mode = value(P_mode); knob(1); shot("06-preset"); knob(2); report({}, 100);
+  is(terminalHome() && terminalBrowsing(), "circle held: the knob is the preset, and no tab opens"); (void)mode;
+  report({TRIANGLE}, 100); knob(2); shot("07-channel"); is(terminalChannel() == 2, "triangle held: the channel"); knob(-3); report({}, 100); is(terminalHome() && terminalChannel() == 0, "and down, to the first");
+  const float bpm = value(P_tempo), loud = value(P_volume);
+  report({SQUARE}, 100); knob(3); shot("08-tempo"); report({}, 100); is(terminalHome() && value(P_tempo) > bpm, "square held: the tempo");
+  report({CROSS}, 100); knob(-3); shot("09-volume"); report({}, 100); is(terminalHome() && value(P_volume) < loud, "X held: the volume");
   tap(ENTER); is(sent == "" && k0State().v[K0_CHORD] == 0, "Enter tapped: nothing");
   tap(CIRCLE); is(!terminalHome(), "circle opens Sound"); shot("10-sound");
   report({K1}, 200); is(sent.find("90:48") != std::string::npos, "the middle plays with a tab open"); report({}, 100); sent = "";

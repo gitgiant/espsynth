@@ -1,16 +1,19 @@
 // The Keychron K0 Max as a Bluetooth Low Energy keyboard (its switch on BT, in number pad mode:
 // Fn + minus; pairing: Fn + Esc for 4 s, once). The keys in the middle play notes or chords on the panel's channel
-// (padplay.cpp; + held switches). The top row (Esc, Del, Tab, Backspace) opens the screen's four tabs, again goes back.
+// (padplay.cpp; + held switches). The top row (Esc, Del, Tab, Backspace) opens the screen's four tabs, again goes back;
+// held, the knob is the preset, the channel, the tempo or the volume.
 // M1-M4 (F13-F16) choose a row of the open tab; at home they are octave and channel, down and up. The knob scrolls or
-// turns a value, its press picks; at home it is the mod wheel, its press puts it to 0; with Enter held, the chord type. M5 (Fn) tapped sends F17, held
+// turns a value, its press picks, held down it goes back; at home it is the mod wheel, its press puts it to 0; with Enter held, the chord type. M5 (Fn) tapped sends F17, held
 // alone F18: play / stop and arm recording, as . does. Found by name, or by its address once paired (NVS).
 #include <Arduino.h>
+#include "audio.h"
 #include "blepad.h"
 #include "k0.h"
 #include "padplay.h"
 #include "terminal.h"
 #include <NimBLEDevice.h>
 
+String terminalText(int param);                     // a global parameter's value, as text
 bool terminalHome();                                // from terminal.cpp (lines build.sh adds to its copy)
 void terminalTab(int i);
 void terminalPick(int i);
@@ -24,6 +27,8 @@ static volatile uint8_t channel;              // the panel's channel
 static volatile uint16_t pressed;             // what was pressed, a bit each, until loop() has done it: M1-M4, and
 static volatile bool atHome = true;            // the home screen is open: the knob is the mod wheel
 static volatile int clicks;                    // knob clicks for the menus, clockwise +, until loop() has done them
+static volatile int tabClicks[4];              // with ○ △ □ or ✕ held: preset, channel, tempo, volume
+static volatile bool tabUsed;                  // the tab key that is held has been used with the knob: it opens nothing
 static volatile int types;                     // and with Enter held, for the chord type
 // The knob held down, 0x6E (F19): for HOLD_BACK without being turned it goes back a level in a tab. The mute that the
 // numpad sends as it is let go is then not a press.
@@ -63,6 +68,7 @@ int blepadHelp() {
   return chords ? HELP_CHORDS : HELP_NOTES;
 }
 
+static const uint8_t TABS[] = {0x29, 0x4C, 0x2B, 0x2A};   // ○ △ □ ✕: Esc, Del, Tab, Backspace
 static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
   reports = reports + 1;
   heard = true;
@@ -71,9 +77,11 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
     xSemaphoreTake(lock, portMAX_DELAY); padKeys(now, channel, millis()); xSemaphoreGive(lock);
     if (in(now, 0x6E) && !in(held, 0x6E)) { knobAt = millis(); knobUsed = false; knobHeld = true; }
     if (!in(now, 0x6E) && knobHeld) { knobHeld = false; knobUpAt = millis(); }
+    for (int t = 0; t < 4; t++) {   // a tab opens as its key is let go: held, it may be for the knob
+      if (in(now, TABS[t]) && !in(held, TABS[t])) tabUsed = false;
+      if (!in(now, TABS[t]) && in(held, TABS[t]) && !tabUsed) want(DO_TAB << t);
+    }
     for (int i = 0; i < 6; i++) if (now[i] && !in(held, now[i])) {
-      static const uint8_t TABS[] = {0x29, 0x4C, 0x2B, 0x2A};   // Esc, Del, Tab, Backspace
-      for (int t = 0; t < 4; t++) if (now[i] == TABS[t]) want(DO_TAB << t);
       if (now[i] >= 0x68 && now[i] <= 0x6B) want(1 << (now[i] - 0x68));
       if (now[i] == 0x6C) want(DO_PLAY);
       if (now[i] == 0x6D) want(DO_RECORD);
@@ -82,6 +90,11 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
   } else if (n == 2) {
     const uint16_t use = d[0] | d[1] << 8;
     if (knobHeld && use) knobUsed = true;
+    for (int t = 0; t < 4; t++) if (in(held, TABS[t])) {
+      if (use) tabUsed = true;
+      if (use == 0xE9 || use == 0xEA) __atomic_fetch_add(&tabClicks[t], use == 0xE9 ? 1 : -1, __ATOMIC_RELAXED);
+      return;
+    }
     if (in(held, 0x58)) {   // Enter held: the knob goes through the chord types, on any screen
       if (use == 0xE9 || use == 0xEA) __atomic_fetch_add(&types, use == 0xE9 ? 1 : -1, __ATOMIC_RELAXED);
       return;
@@ -155,11 +168,24 @@ static void menuKnob() {
   terminalKey(up == more ? "up" : "down");
 }
 
+// The knob with a tab's key held.
+static void tabKnob() {
+  auto taken = [](int t) { return __atomic_exchange_n(&tabClicks[t], 0, __ATOMIC_RELAXED); };
+  if (const int by = taken(0)) terminalPreset(by);
+  if (const int by = taken(1)) {
+    terminalSetChannel(constrain(terminalChannel() + by, 0, 7));
+    terminalNote("Channel " + String(terminalChannel() + 1));
+  }
+  if (const int by = taken(2)) { terminalNudge(P_tempo, by); terminalNote("Tempo " + terminalText(P_tempo)); }
+  if (const int by = taken(3)) { terminalNudge(P_volume, 4 * by); terminalNote("Volume " + terminalText(P_volume)); }
+}
+
 void blepadLoop() {
   atHome = terminalHome();
   if (atHome) clicks = 0;
   menuKnob();
   if (knobHeld && !knobUsed && !atHome && millis() - knobAt >= HOLD_BACK) { knobUsed = true; terminalKey("back"); }
+  tabKnob();
   if (const int by = __atomic_exchange_n(&types, 0, __ATOMIC_RELAXED)) {
     // Only the types that follow the scale: the fixed ones (CH_MAJOR on, in the menu) play one shape on every key.
     const int n = 7, was = k0State().v[K0_CHORD], type = was >= n ? (by > 0 ? 0 : n - 1) : ((was + by) % n + n) % n;
