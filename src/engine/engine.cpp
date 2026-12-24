@@ -239,6 +239,7 @@ Engine::Voice *Engine::startNote(uint8_t ch, uint8_t note, uint8_t velocity, flo
   }
   const ChanCoefs &c = cc[ch];
   if (!v->primed || v->mode != c.mode) { memset(v->extra, 0, EXTRA_BYTES); if (c.mode >= MODE_FORMANT) v->primed = false; }
+  const Sample *again = v->active && v->mode == MODE_SAMPLER && c.mode == MODE_SAMPLER ? v->smp : nullptr;   // a sample cut off by its own next note
   v->mode = c.mode;
   for (uint8_t &stage : v->fmStage) stage = ATTACK;
   v->active = true;
@@ -280,7 +281,7 @@ Engine::Voice *Engine::startNote(uint8_t ch, uint8_t note, uint8_t velocity, flo
   if (v->mode == MODE_SAMPLER || v->mode == MODE_GRANULAR) {
     v->smpSlot = c.smpSlot;
     v->smp = smp[c.smpSlot].load(std::memory_order_acquire);
-    v->smpPos = v->smp ? (uint64_t)(uint32_t)(c.smpStart * (v->smp->len - 1)) << 32 : 0;
+    if (v->mode == MODE_SAMPLER) sampleStart(*v, again);
   }
   v->started = ++noteCounter;
   return v;
@@ -330,7 +331,7 @@ void Engine::noteStart(int ch, uint8_t key, uint8_t velocity, float pitch) {
     Voice *v = startNote(ch, key, velocity, 60.0f + k.tune);
     v->smpSlot = k.slot;
     v->smp = s;
-    v->smpPos = 0;
+    sampleStart(*v, nullptr);
     v->kitChoke = k.choke;
     // Decay: 10 ms at 1 to 4 s at 127, the time to fall 60 dB.
     v->kitDecay = k.decay ? expf(-6.9f * BLOCK / (0.01f * powf(400.0f, (k.decay - 1) * (1.0f / 126.0f)) * sr)) : 1.0f;
@@ -501,7 +502,12 @@ void Engine::updateChannel(int ch, bool steps) {
     }
     c.wtTable = (uint8_t)p[P_wtTable] % WT_TABLES;
     c.smpSlot = (uint8_t)p[P_smpSlot] % SAMPLE_SLOTS;
-    c.smpLoop = p[P_smpLoop] >= 0.5f;
+    c.smpLoop = (uint8_t)p[P_smpLoop];
+    c.smpFit = (uint8_t)p[P_smpFit];
+    static const uint8_t BEATS[] = {0, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 128};
+    c.smpBeats = BEATS[(uint8_t)p[P_smpBeats] % sizeof(BEATS)];
+    c.smpFade = paramReal(P_smpFade, p[P_smpFade]) * 0.001f;
+    c.smpRev++;
     c.kitKey = (uint8_t)roundf(paramReal(P_kitKey, p[P_kitKey]));
     c.smpToEnd = p[P_smpPlay] >= 0.5f;
     c.smpStart = p[P_smpStart]; c.smpEnd = p[P_smpEnd]; c.smpLoopAt = p[P_smpLoopAt];
@@ -581,7 +587,7 @@ void Engine::updateChannel(int ch, bool steps) {
   }
   if (c.mode == MODE_FM) cost = 2 + 2 * ops;
   else if (c.mode == MODE_PLUCK) cost = 4;
-  else if (c.mode == MODE_SAMPLER || c.mode == MODE_KIT) cost = 3;
+  else if (c.mode == MODE_SAMPLER || c.mode == MODE_KIT) cost = c.mode == MODE_SAMPLER && c.smpFit == 1 ? 4 : 3;
   else if (c.mode == MODE_FORMANT) cost += 4;
   else if (c.mode == MODE_MODAL) cost = 6;
   else if (c.mode == MODE_GRANULAR) cost = 3 + (int)(c.grDensity * 1.5f);

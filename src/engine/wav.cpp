@@ -42,6 +42,20 @@ bool wavParse(const uint8_t *h, size_t len, size_t fileLen, WavInfo &w, const ch
   return false;
 }
 
+float wavTempo(const uint8_t *h, size_t len) {
+  for (size_t at = 12; at + 8 <= len;) {
+    const uint32_t size = le32(h + at + 4);
+    if (size > len - at - 8) break;
+    if (!memcmp(h + at, "acid", 4) && size >= 24) {
+      float bpm;
+      memcpy(&bpm, h + at + 8 + 20, 4);
+      return !(h[at + 8] & 1) && bpm >= 40 && bpm <= 240 ? bpm : 0;   // bit 0: marked as a one-shot
+    }
+    at += 8 + size + (size & 1);
+  }
+  return 0;
+}
+
 void wavDecode(const uint8_t *p, uint32_t frames, const WavInfo &w, int16_t *out) {
   const int step = w.bits / 8, n = w.channels;
   for (uint32_t f = 0; f < frames; f++) {

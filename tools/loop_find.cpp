@@ -1,0 +1,50 @@
+// What the Sampler makes of WAV files: for each, its length, the tempo in its name, and the loop found with
+// and without the name's help.   g++ -O2 -std=c++17 tools/loop_find.cpp -o /tmp/loop_find && /tmp/loop_find FILE...
+// With no files as arguments it reads their paths from standard input, one a line. A summary comes last.
+#include <cstdio>
+#include <cstring>
+#include <iostream>
+#include <string>
+#include <vector>
+#include "../src/engine/loopfind.cpp"
+#include "../src/engine/wav.cpp"
+
+static int files = 0, named = 0, found = 0, right = 0, octave = 0, wrong = 0, plain = 0, plainLoops = 0;
+
+static void one(const std::string &path) {
+  FILE *f = fopen(path.c_str(), "rb");
+  if (!f) return;
+  std::vector<uint8_t> file;
+  static uint8_t buf[1 << 16];
+  for (size_t n; (n = fread(buf, 1, sizeof buf, f)) > 0;) file.insert(file.end(), buf, buf + n);
+  fclose(f);
+  WavInfo w;
+  const char *why;
+  if (!wavParse(file.data(), file.size(), file.size(), w, &why)) return;
+  std::vector<int16_t> x(w.frames);
+  const float acid = wavTempo(file.data(), file.size());
+  wavDecode(file.data() + w.dataAt, w.frames, w, x.data());
+  const char *name = strrchr(path.c_str(), '/');
+  name = name ? name + 1 : path.c_str();
+  const float said = tempoFromName(name);
+  const LoopInfo a = loopFind(x.data(), w.frames, w.rate, said > 0 ? said : acid), b = loopFind(x.data(), w.frames, w.rate, 0);
+  printf("%7.3f s  name %5.1f  file %5.1f  loop %6.2f bpm %3.0f beats  by ear %6.2f bpm %3.0f beats  %s\n", w.frames / (float)w.rate, said, acid, a.bpm, a.beats, b.bpm, b.beats, name);
+  files++;
+  if (said > 0 && a.bpm > 0) {
+    named++;
+    if (b.bpm > 0) {
+      found++;
+      const float r = b.bpm / a.bpm;
+      if (fabsf(r - 1) < 0.02f) right++;
+      else if (fabsf(r - 2) < 0.04f || fabsf(r - 0.5f) < 0.01f) octave++;
+      else wrong++;
+    }
+  } else if (said == 0) { plain++; if (b.bpm > 0) plainLoops++; }
+}
+
+int main(int argc, char **argv) {
+  for (int i = 1; i < argc; i++) one(argv[i]);
+  if (argc < 2) for (std::string line; std::getline(std::cin, line);) one(line);
+  printf("%d files. %d loops with a tempo in the name: by ear %d found, %d at that tempo, %d at half or double, %d wrong. %d without: %d taken for loops.\n",
+         files, named, found, right, octave, wrong, plain, plainLoops);
+}

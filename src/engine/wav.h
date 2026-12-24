@@ -17,5 +17,7 @@ struct WavInfo {
 bool wavParse(const uint8_t *head, size_t len, size_t fileLen, WavInfo &w, const char **why);
 // Turns `frames` frames of samples (as in the file) into 16-bit mono: the channels are averaged.
 void wavDecode(const uint8_t *data, uint32_t frames, const WavInfo &w, int16_t *out);
+// The tempo that a loop's file gives (its "acid" chunk, anywhere in the file), or 0.
+float wavTempo(const uint8_t *file, size_t len);
 // A 44-byte header for a 16-bit mono file of `frames` samples.
 void wavHeader(uint8_t *h, uint32_t rate, uint32_t frames);

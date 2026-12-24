@@ -807,6 +807,74 @@ def sampler():
     check("an empty slot is silent", rms(x) == 0)
 
 
+def drum_loop(bpm, beats, seed=1):
+    """A drum loop, exactly `beats` long, a hit on every eighth at least."""
+    rng, n, t = np.random.default_rng(seed), round(beats * 60 / bpm * RATE), np.arange(RATE // 2) / RATE
+    x = np.zeros(n + RATE)
+    kick = np.sin(2 * np.pi * (50 * t + 10 * (1 - np.exp(-t * 30)))) * np.exp(-t * 12)
+    snare, hat = rng.normal(size=len(t)) * np.exp(-t * 25) * 0.35, np.diff(rng.normal(size=len(t) + 1)) * np.exp(-t * 90) * 0.15
+    for i in range(beats * 4):
+        at_ = round(i * 15 / bpm * RATE)
+        for on, hit in ((i % 16 in (0, 6, 10), kick), (i % 16 in (4, 12), snare), (i % 2 == 0, hat)):
+            if on:
+                x[at_:at_ + len(t)] += 0.6 * hit
+    return x[:n]
+
+
+def hits(x):
+    """When the hits of a drum loop start, in seconds, to a millisecond."""
+    d = np.diff(x)
+    e = np.array([np.mean(d[i * 44:i * 44 + 44] ** 2) for i in range(len(d) // 44)])
+    lv, out = 10 * np.log10(e / e.max() + 1e-6), []
+    for i in range(6, len(lv)):
+        if lv[i] > -30 and lv[i] - lv[i - 6:i - 1].max() > 8 and (not out or i - out[-1] > 40):
+            out.append(i)
+    return np.array(out) * 44 / RATE
+
+
+def loops():
+    print("Loops")
+    own = dict(SMP, attack=0, smpRoot=key_knob(60))
+    f = OUT / "l_drums.wav"
+    for bpm in (140, 100, 174):
+        write_wav(f, drum_loop(bpm, 16))
+        worst = []
+        for song in (bpm, 120, 85, 170):
+            for fit in (1, 2):
+                t = hits(render(60, hold=11.9, seconds=12, sample=f, bpm=song, smpFit=fit, **own))
+                late = (t - t[0]) / (15 / song)
+                worst.append(np.abs(late - np.round(late)).max() * 15 / song * 1000 if len(t) > 30 else 99)
+        check(f"a drum loop at {bpm} bpm: tempo found, every hit on the grid for 12 s at 4 tempos, stretched or sped up", max(worst) < 2, f"worst {max(worst):.1f} ms")
+    write_wav(f, drum_loop(140, 16))
+    x = render(60, hold=6, seconds=6, sample=f, bpm=140, **own)
+    y = render(60, hold=6, seconds=6, sample=f, smpFit=0, smpLoop=0, **own)
+    check("at its own tempo a stretched loop comes out untouched", rms(x[:-RATE] - y[:-RATE]) < 1e-4, f"{rms(x[:-RATE] - y[:-RATE]):.6f}")
+    x = render(67, hold=11.9, seconds=12, sample=f, bpm=120, **own)
+    t = hits(x)
+    late = [np.abs(t - t[0] - beat).min() * 1000 for beat in np.arange(0, 11.5, 0.5)]
+    check("a fifth higher it still keeps time", max(late) < 3, f"worst {max(late):.1f} ms")
+    # Clicks: how sharply the sound bends anywhere, against how sharply the sine in it does.
+    t = np.arange(RATE) / RATE
+    write_wav(f, 0.5 * np.sin(2 * np.pi * 220.3 * t + 1))
+    bend = lambda x: np.abs(np.diff(x, 2)).max()
+    base = dict(SMP, sample=f, smpRoot=key_knob(60), hold=2, seconds=2.2)
+    calm = bend(render(60, **{**base, "hold": 0.8, "seconds": 0.7}))
+    for what, v in (("a loop from the start", dict(smpLoop=1)), ("a loop from the middle", dict(smpLoop=1, smpLoopAt=0.4137)),
+                    ("back and forth", dict(smpLoop=2, smpLoopAt=0.4137)), ("Start and End inside the sound", dict(smpLoop=0, smpStart=0.2131, smpEnd=0.6173))):
+        raw, soft = bend(render(60, **{**base, **v, "smpFade": 0})) / calm, bend(render(60, **{**base, **v})) / calm
+        check(f"no click: {what}", soft < 5 or soft < raw / 8, f"{soft:.1f} times the sound's own sharpness; without Fade {raw:.1f}")
+    # Odd settings: nothing breaks.
+    rng = np.random.default_rng(3)
+    write_wav(f, drum_loop(131, 8))
+    top = 0
+    for _ in range(60):
+        v = dict(smpStart=rng.random(), smpEnd=rng.random(), smpLoopAt=rng.random(), smpFade=rng.random(), smpLoop=rng.integers(4), smpFit=rng.integers(3),
+                 smpBeats=rng.integers(14), smpPlay=rng.integers(2), bpm=rng.integers(20, 300))
+        x = render(int(rng.integers(20, 110)), hold=1.2, seconds=1.5, sample=f, smpRoot=key_knob(60), again=0.4, **SMP, **v)
+        top = max(top, np.abs(x).max())
+    check("60 random settings stay within the sound's level", 0 < top < 0.25, f"{top:.3f}")
+
+
 def modes():
     print("Fold, Formant, Modal and Granular")
     A = 440.0
@@ -946,7 +1014,7 @@ def sync():
 
 
 # A section's name on the command line runs only that section (e.g. engine_check.py sequencer).
-for section in (analog, pluck, fm, wavetable, imported, sampler, modes, inserts, two_threads, sequencer, notes, song, automation, record, sync):
+for section in (analog, pluck, fm, wavetable, imported, sampler, loops, modes, inserts, two_threads, sequencer, notes, song, automation, record, sync):
     if len(sys.argv) < 2 or section.__name__ in sys.argv[1:]:
         section()
 print("\nAll engine checks passed." if not failures else f"\n{len(failures)} FAILED: " + "; ".join(failures))

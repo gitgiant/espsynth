@@ -23,6 +23,7 @@
 #include <atomic>
 #include <math.h>
 #include <stdint.h>
+#include "loopfind.h"
 #include "params.h"
 #include "song.h"
 #include "wavetables.h"
@@ -32,7 +33,7 @@ class Engine {
   static const int BLOCK = 32;        // frames per render block; modulation updates once per block
   static const int NUM_VOICES = 24;
   static const int NUM_CHANNELS = 8;
-  static const int EXTRA_BYTES = 192;          // a voice's memory for the modes in modes.cpp (Voice::extra)
+  static const int EXTRA_BYTES = 192;          // a voice's memory for the modes in modes.cpp and sampler.cpp (Voice::extra)
   // The mixer's strips: the channels, then the FX channels, which play no notes but what the channels
   // send them. setParam and getParam take a strip where they say channel.
   static const int BUSES = 2, MASTER = NUM_CHANNELS + BUSES, STRIPS = MASTER + 1;   // the mixer: channels, FX channels, master
@@ -154,8 +155,9 @@ class Engine {
   // frees it when the slot is replaced or emptied (data nullptr). Notes playing the old sound stop.
   // Control thread; it waits a block or two for the audio thread to let go of the old sound.
   static const int SAMPLE_SLOTS = 16;
-  struct Sample { int16_t *data; uint32_t len; float rate; };
-  void setSample(int slot, int16_t *data, uint32_t len, float rate);
+  // A loop's tempo and length in beats are found here (loopfind.h); `said` is the tempo its name or file gives.
+  struct Sample { int16_t *data; uint32_t len; float rate; LoopInfo loop; };
+  void setSample(int slot, int16_t *data, uint32_t len, float rate, float said = 0);
   const Sample *sample(int slot) const;
   // Imported wavetables: the Wavetable mode's tables User 1 to User 4 (`user` 0..3; see wavetables.h).
   // importTable builds one from `count` single cycles of `len` samples (2..4096) one after another;
@@ -267,16 +269,14 @@ class Engine {
     float ksIn1 = 0, ksOut1 = 0, ksPrev = 0, ksPick = 0, ksKeep = 0;
     float wtPos = 0;                            // Wavetable: the position when the last block ended, 0..7
     float ksMean = 0, ksTone = 1;               // the pick noise's average (left out), and the pick filter it was worked out for
-    // Sampler: the sound the note started with (it stops if its slot changes), and where it is
-    // playing, in samples, 32.32 fixed point.
+    // Sampler: the sound the note started with (it stops if its slot changes). Where it is playing: SamplePlay.
     const Sample *smp = nullptr;
     uint8_t smpSlot = 0;
-    uint64_t smpPos = 0;
     float kitDecay = 1;                         // Drum kit: what is left of the level after a block
     uint8_t kitChoke = 0;                       // and the pad's choke group
     // Fold (foldBlock): what the block is ramping away from, the last sample before the fold, its steady part.
     float foldDrive = 1, foldWet = 0, foldSide = 0, foldLast = 0, foldDc = 0;
-    void *extra = nullptr;                      // EXTRA_BYTES in PSRAM: Formant's, Modal's or Granular's memory
+    void *extra = nullptr;                      // EXTRA_BYTES in PSRAM: a sample's, Formant's, Modal's or Granular's memory
     uint32_t started = 0;
   };
   struct Event { uint8_t type, ch, a, b; };
@@ -298,7 +298,9 @@ class Engine {
     uint8_t wtTable;
     float wtPos;                               // the Position knob in frames, 0..7
     float plDecay, plDamp, plTone, plGain;     // seconds to fade; loop damping 0..0.5; pick filter and its make-up gain
-    uint8_t smpSlot, smpLoop, smpToEnd;
+    uint8_t smpSlot, smpLoop, smpToEnd, smpFit, smpBeats;   // smpBeats: 0 = as found
+    uint32_t smpRev;                           // counts up when a stepped parameter moves: SamplePlay is worked out again
+    float smpFade;                             // seconds
     float fold, foldSide, voVowel, voShift;    // voShift in octaves
     uint8_t moMat;
     float moLoss, moDamp, moHard;              // moLoss: what the lowest partial loses a sample
@@ -418,6 +420,9 @@ class Engine {
   void fmSource(Voice &v, const ChanCoefs &c, float base, const float *mod, float *tmp);
   void pluckSource(Voice &v, const ChanCoefs &c, float base, float *tmp);
   void samplerSource(Voice &v, const ChanCoefs &c, float base, float *tmp);
+  void sampleStart(Voice &v, const Sample *before);
+  void samplePlan(Voice &v, const ChanCoefs &c);
+  bool sampleLoops(const Voice &v) const;
   void foldBlock(Voice &v, float fold, float offset, float *x);
   void formantBlock(Voice &v, const ChanCoefs &c, float base, const float *mod, float *x);
   void modalStrike(Voice &v, const ChanCoefs &c);
