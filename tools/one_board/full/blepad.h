@@ -18,7 +18,7 @@ int keyChangeGet();      // how + and the knob pressed change the key (PAD_KEY_C
 void keyChangeSet(int v);
 String keyChangeText(int v);
 // The effects of the numpad's key lights: which for what (LIGHT_ROWS of them, in the menu's order), as in its firmware.
-const int LIGHT_ROWS = 10, LIGHT_EFFECTS = 12;
+const int LIGHT_ROWS = 10, LIGHT_EFFECTS = 16;
 int lightGet(int row);
 void lightSet(int row, int effect);
 const char *lightName(int row);

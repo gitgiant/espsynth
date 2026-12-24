@@ -11,7 +11,7 @@
 static K0State st;
 static uint32_t version = 1;
 const int KEEP_PADS = 7, KEEP_KEY = KEEP_PADS + sizeof SCALES / sizeof *SCALES,   // and each scale's partner, the key change,
-  KEEP_LIGHTS = KEEP_KEY + 1, KEEP = KEEP_LIGHTS + LIGHT_ROWS;   // and the key lights
+  KEEP_LIGHTS = KEEP_KEY + 1, KEEP = KEEP_LIGHTS + LIGHT_ROWS + 1;   // and the key lights, and a byte that tells a save with the new light defaults
 static uint8_t saved[KEEP];
 static uint32_t changedAt, soundAt;
 static const uint8_t KEPT[KEEP_PADS] = {PAD_SCALE, PAD_ROOT, PAD_OCTAVE, PAD_CHORD, PAD_CHORDS, PAD_DOWN, PAD_SMOOTH};   // new ones last: an older save is shorter
@@ -103,15 +103,20 @@ void k0Panic() {
 bool k0Hosting() { return false; }
 bool k0Light(uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t) { return true; }
 
-static void kept(uint8_t *v) { blepadLock(true); for (int i = 0; i < KEEP_LIGHTS; i++) v[i] = padGet(keptWhat(i)); blepadLock(false); for (int i = 0; i < LIGHT_ROWS; i++) v[KEEP_LIGHTS + i] = lightGet(i); }
+static void kept(uint8_t *v) { blepadLock(true); for (int i = 0; i < KEEP_LIGHTS; i++) v[i] = padGet(keptWhat(i)); blepadLock(false); for (int i = 0; i < LIGHT_ROWS; i++) v[KEEP_LIGHTS + i] = lightGet(i); v[KEEP - 1] = 1; }
 
 void k0Restore() {   // from blepadStart()
   uint8_t v[KEEP];
+  size_t had = 0;
   kept(v);   // what an older save does not have stays as it is
   Preferences p;
-  if (p.begin("numpad", true) && p.getBytes("set", v, KEEP) >= 5) {
+  if (p.begin("numpad", true) && (had = p.getBytes("set", v, KEEP)) >= 5) {
     blepadLock(true); for (int i = 0; i < KEEP_LIGHTS; i++) padSet(keptWhat(i), v[i]); blepadLock(false);
     for (int i = 0; i < LIGHT_ROWS; i++) lightSet(i, v[KEEP_LIGHTS + i]);
+    if (had == KEEP - 1) {   // from before the bass (row 2) and the lead (8) had effects of their own: the old defaults go
+      if (lightGet(2) == 11) lightSet(2, 14);
+      if (lightGet(8) == 8) lightSet(8, 15);
+    }
   }
   p.end();
   kept(saved);
