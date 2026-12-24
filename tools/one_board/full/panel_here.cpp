@@ -66,7 +66,8 @@ static void panelTask(void *) {
 
 // ---- which way up, and white on black ("Flip screen", "Dark mode" and "Trails" in the menu) ----
 static bool flipSaved = true;   // turned unless the user says otherwise: the case has the USB-C at the top
-static bool darkSaved, trailsSaved;
+static bool darkSaved = true;   // white on black unless the user says otherwise
+static bool trailsSaved;
 static uint32_t lookAt, soundAt;
 static void setFlip(bool on) { panel.flip(on); keys.flip(on); }
 bool panelFlipped() { return panel.flipped(); }
@@ -96,7 +97,7 @@ Stream &panelHereStart() {
   Preferences p;
   if (p.begin("panel", true)) {
     flipSaved = p.getBool("flip", true);
-    darkSaved = p.getBool("dark", false);
+    darkSaved = p.getBool("dark", true);
     trailsSaved = p.getBool("trails", false);
   }
   p.end();
