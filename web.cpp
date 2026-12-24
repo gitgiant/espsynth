@@ -19,6 +19,7 @@
 #include "secrets.h"
 #include "store.h"
 #include "samples.h"
+#include "card.h"
 #include "midimap.h"
 #include "terminal.h"
 #if BOARD_PANEL
