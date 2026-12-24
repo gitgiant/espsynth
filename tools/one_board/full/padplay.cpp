@@ -1,4 +1,5 @@
 #include "padplay.h"
+#include "k0_names.h"
 #include <initializer_list>
 #include <stdio.h>
 #include <string.h>
@@ -25,7 +26,22 @@ static uint32_t now_ms;                                         // as last told
 static uint8_t upScale, downScale;                              // downScale: as PAD_DOWN
 static int lastKey = -1;                                        // 0-8 for 1-9, -1 for 0
 static bool goingDown;
-static void useScale() { k0_profile()->scale = goingDown && downScale ? downScale - 1 : upScale; }
+// + held while a chord is: the scale's partner on the same root, until + is let go. Each differs in a note or two, mostly
+// the third, and has as many notes where one does, so a key keeps its place in the scale. K0_SCALES: it has none.
+static const uint8_t PARTNERS[K0_SCALES] = {
+    [SC_MAJOR] = SC_MINOR, [SC_MINOR] = SC_MAJOR, [SC_HARMONIC_MINOR] = SC_MAJOR, [SC_MELODIC_MINOR] = SC_MAJOR,
+    [SC_DORIAN] = SC_MIXOLYDIAN, [SC_PHRYGIAN] = SC_PHRYGIAN_DOMINANT, [SC_LYDIAN] = SC_HUNGARIAN_MINOR,
+    [SC_MIXOLYDIAN] = SC_DORIAN, [SC_LOCRIAN] = SC_PHRYGIAN, [SC_MAJOR_PENTATONIC] = SC_MINOR_PENTATONIC,
+    [SC_MINOR_PENTATONIC] = SC_MAJOR_PENTATONIC, [SC_BLUES] = SC_MAJOR_PENTATONIC, [SC_WHOLE_TONE] = K0_SCALES,
+    [SC_HIRAJOSHI] = SC_KUMOI, [SC_IN] = SC_HIRAJOSHI, [SC_KUMOI] = SC_HIRAJOSHI,
+    [SC_PHRYGIAN_DOMINANT] = SC_PHRYGIAN, [SC_DOUBLE_HARMONIC] = SC_HARMONIC_MINOR, [SC_BHAIRAV] = SC_HARMONIC_MINOR,
+    [SC_HUNGARIAN_MINOR] = SC_LYDIAN, [SC_CHROMATIC] = K0_SCALES,
+};
+static bool partner;
+static void useScale() {
+  const uint8_t scale = goingDown && downScale ? downScale - 1 : upScale;
+  k0_profile()->scale = partner && PARTNERS[scale] < K0_SCALES ? PARTNERS[scale] : scale;
+}
 static void direction(int key) {
   if (key != lastKey) goingDown = key < lastKey;
   lastKey = key;
@@ -202,6 +218,10 @@ static int bend;                                          // see setBend
 static bool shaped[3];                                    // what this holds of the engine's sus, 7th and 9th
 static bool has7() { return set7 || bend > 0 || type == CH_SEVENTH || type == CH_NINTH || type == CH_MAJ7 || type == CH_MIN7 || type == CH_DOM7; }
 static bool has9() { return set9 || bend > 1 || type == CH_NINTH || type == CH_ADD9; }
+static void follow() {   // the chords held change to what their keys would play now, by the notes that differ
+  endedCount = 0;
+  for (int i = 0; i < 2; i++) k0_run({ACT_CHORD_MOD, 0, CM_BASS, 0});   // on and off
+}
 static void shape() {
   static const uint8_t slots[3] = {S_TAB, S_NUM, S_SLASH};
   const bool sus = type == CH_SUS2 || type == CH_SUS4;
@@ -213,8 +233,7 @@ static void shape() {
   for (int i = 0; i < 3; i++) if (shaped[i] && !want[i]) engineKey(slots[i], shaped[i] = false, now_ms);
   if (k0_profile()->chord != plain) {
     k0_profile()->chord = plain;
-    endedCount = 0;
-    for (int i = 0; i < 2; i++) k0_run({ACT_CHORD_MOD, 0, CM_BASS, 0});   // on and off: the chords held follow the type
+    follow();
   }
   for (int i = 0; i < 3; i++) if (want[i] && !shaped[i]) engineKey(slots[i], shaped[i] = true, now_ms);
 }
@@ -244,6 +263,14 @@ static void flip(uint8_t pad, uint32_t ms) {
 static void flipHeld(uint32_t ms) {
   if (!flipping()) { flipOff(ms); return; }
   if (lastPad != 0xFF) flip(lastPad, ms);
+}
+static bool padHeld();
+static void setPartner(bool on, uint32_t ms) {
+  if (partner == on) return;
+  partner = on;
+  useScale();
+  follow();
+  flipHeld(ms);
 }
 static void setBend(int to, uint32_t ms) {
   static const uint8_t keys[][3] = {{S_BKSP}, {}, {S_TAB}, {}, {}, {}, {S_MINUS}};   // the 7th and 9th: shape() is 1: 0 is no key here
@@ -342,7 +369,8 @@ void padSilence() {
   memset(holding, 0, sizeof holding);
   memset(shaped, 0, sizeof shaped);
   flipSlot = K0_NO_SLOT;
-  flipBent = susDown = seventhDown = ninthDown = false;
+  flipBent = susDown = seventhDown = ninthDown = partner = false;
+  useScale();
   bend = turn = 0;
   shape();
 }
@@ -350,7 +378,11 @@ void padSilence() {
 static bool *shaper(uint8_t k) { return k == KEY_SUS ? &susDown : k == KEY_SEVENTH ? &seventhDown : k == KEY_NINTH ? &ninthDown : nullptr; }
 
 static void press(uint8_t k, uint8_t channel, uint32_t ms) {
-  if (k == KEY_PLUS) { plusDown = true; plusDone = false; plusAt = ms; return; }
+  if (k == KEY_PLUS) {   // with a chord held the partner scale, else held on its own: notes or chords
+    plusDown = true; plusDone = false; plusAt = ms;
+    if (chords && padHeld()) { plusDone = true; setPartner(true, ms); }
+    return;
+  }
   if (k == KEY_DOT) { dotDown = true; dotDone = false; dotAt = ms; return; }
   if (!chords) {
     if (k >= KEY_1 && k <= KEY_0) { direction(k == KEY_0 ? -1 : k - KEY_1); singleOn(k - KEY_1, channel); }
@@ -369,6 +401,7 @@ static void press(uint8_t k, uint8_t channel, uint32_t ms) {
   holding[slot] = true;
   const bool pad = isPad(k);
   if (pad) {
+    if (plusDown && !plusDone) plusDone = partner = true;
     direction(k - KEY_1);
     lastPad = k - KEY_1;
     if (flipping()) flip(lastPad, ms);
@@ -382,6 +415,7 @@ static void press(uint8_t k, uint8_t channel, uint32_t ms) {
 static void release(uint8_t k, uint32_t ms) {
   if (k == KEY_PLUS) {
     plusDown = false;   // a tap does nothing
+    setPartner(false, ms);
     return;
   }
   if (k == KEY_DOT) { if (dotDown && !dotDone) padTransport(false); dotDown = false; return; }
@@ -497,6 +531,7 @@ void padText(char *to, int size) {
   int n = snprintf(to, size, "%s %s ", chords ? "Chords" : "Notes", NAMES[k0_profile()->root]);
   auto add = [&](const char *t) { if (n < size) n += snprintf(to + n, size - n, "%s ", t); };
   if (goingDown && downScale) add("down");
+  if (partner && k0_profile()->scale != (goingDown && downScale ? downScale - 1 : upScale)) add("in"), add(SCALES[k0_profile()->scale]);
   if (chords) {
     static const char *const mods[K0_CHORD_MODS] = {"major", "minor", "sus4", "dim", "7", "9", "11", "13", "sub", "bass"};
     const uint16_t on = k0_chord_mods();

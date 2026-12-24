@@ -37,6 +37,10 @@ static void silent(const char *what) {
 }
 enum : uint8_t { ESC = 0x29, BKSP, TAB, DEL = 0x4C, NUM = 0x53, SLASH, STAR, MINUS, PLUS, ENTER, K1, K2, K3, K4, K5, K6, K7, K8, K9, K0, DOT };
 
+static void is_other(bool want) {   // whether the text names a partner scale
+  char b[96]; padText(b, sizeof b); checks++;
+  if ((strstr(b, " in ") != nullptr) != want) { failed++; printf("FAIL partner: %s\n", b); }
+}
 int main() {
   padBegin();
   keys({K1}); keys({K1, K3}); keys({K3}); keys({}); is("single notes as before", "+60 +64 -60 -64 ");
@@ -56,6 +60,15 @@ int main() {
   keys({NUM}); keys({NUM, K1}); is("flip, next pad: minor", "+48 +51 +55 "); keys({}); got = "";
   keys({K1}); got = ""; keys({K1, ENTER}, 300); is("Enter flips too", "-52 +51 "); keys({K1, ENTER, NUM}); keys({K1, NUM}); is("with Num, once", ""); keys({K1}); is("and back", "-51 +52 "); keys({}); got = "";
   keys({ENTER}); keys({ENTER, K2}); is("Enter first, then ii: major", "+50 +54 +57 "); got = ""; padEnterUsed(t); is("used for the knob: as it was", "-54 +53 "); keys({ENTER}); keys({ENTER, K1}); got = ""; keys({}); keys({K1}); is("not flipped after", "-48 -52 -55 +48 +52 +55 "); keys({}); got = "";
+  keys({K1}); got = ""; keys({K1, PLUS}, 900); is("+ with a chord: C minor", "-52 +51 "); text("Chords C in Minor | C3 D#3 G3 ");
+  keys({K2, PLUS}); is("the next chord too", "-48 -51 -55 +50 +53 +56 "); keys({K2}); is("let go: major again", "-56 +57 "); keys({}); got = "";
+  keys({PLUS}, 100); keys({PLUS, K6}, 900); is("+ just before the chord", "+56 +60 +63 "); keys({PLUS}, 900); keys({}); got = ""; text("Chords C | G#3 C4 D#4 ");
+  keys({K1, PLUS}); is("both at once", "+48 +51 +55 "); keys({K1, PLUS, ENTER}); is("and Enter: major", "-51 +52 "); keys({K1, ENTER}); is("Enter in the scale's own major: minor", "-52 +51 "); keys({}); got = "";
+  for (int s = 0; s < 21; s++) {
+    padSet(PAD_SCALE, s); keys({K1}); keys({K1, K3}); keys({K1, K3, PLUS}); is_other(s != 12 && s != 20); keys({K3}); keys({}); silent("a partner scale"); got = "";
+    checks++; if (padGet(PAD_SCALE) != s) { failed++; printf("FAIL scale %d is not kept\n", s); }
+  }
+  padSet(PAD_SCALE, 0); got = "";
   keys({SLASH, K1}); is("sus4", "+48 +53 +55 "); keys({SLASH}, 300); keys({}); got = "";
   keys({K0, K1}); is("sub bass", "+36 +48 +52 +55 "); keys({}); got = "";
   keys({MINUS, K1}); text("Chords C 9 | C3 E3 G3 D4 "); keys({}); got = "";
@@ -64,7 +77,7 @@ int main() {
   keys({DOT}, 900); keys({}); is(". held", "arm ");
   keys({K1}); channel = 3; keys({}); is("channel changed under a chord", "+48 +52 +55 -48 -52 -55 "); silent("on its own channel"); channel = 0;
   padSet(PAD_ROOT, 2); keys({K1}); is("root D", "+50 +54 +57 "); keys({}); got = "";
-  keys({K1}); keys({K1, PLUS}, 600); keys({K1}); keys({}); silent("back to notes"); got = "";
+  keys({PLUS}, 600); keys({}); silent("back to notes"); got = "";
   keys({K1}); keys({}); is("notes follow the root", "+62 -62 ");
   keys({PLUS}, 600); keys({}); keys({K1, K2, K3}); padRelease(); silent("the numpad gone"); got = "";
   keys({}); keys({K1}); keys({1, 1, 1, 1, 1, 1}); keys({K1}); keys({}); is("too many keys", "+50 +54 +57 -50 -54 -57 ");

@@ -7,7 +7,7 @@
 void padBegin();
 // The keys that are down now (USB key codes, 0 = none). channel: 0-7.
 void padKeys(const uint8_t *now, uint8_t channel, uint32_t ms);
-void padTick(uint32_t ms);        // often: + held switches between notes and chords, . held arms recording
+void padTick(uint32_t ms);        // often: + held (with no chord held: see PARTNERS) switches between notes and chords, . held arms recording
 void padRelease();                // the numpad has gone: everything off
 void padEnterUsed(uint32_t ms);   // Enter is held for the knob: it no longer flips the chord
 void padSilence();                // stops the notes; keys still down do nothing more

@@ -176,6 +176,7 @@ int main() {
   report({PLUS}, 600); report({}, 100); sent = "";
   report({K1, STAR}, 300); is(sent.find("90:59") != std::string::npos, "7th with a chord"); shot("03-home-chords"); report({}, 100);
   report({K1}, 100); sent = ""; report({K1, ENTER}, 100); is(sent.find("90:51") != std::string::npos, "Enter: C becomes minor"); shot("03d-enter-flip"); sent = ""; report({K1}, 100); is(sent.find("90:52") != std::string::npos, "and back");
+  sent = ""; report({K1, PLUS}, 900); is(sent.find("90:51") != std::string::npos && k0State().v[K0_SCALE] == 0, "+ with a chord: the partner scale, still chords"); shot("03e-partner"); report({}, 100);
   report({K1, ENTER}, 100); knob(1); is(k0State().v[K0_CHORD] == 1, "Enter and the knob with a chord held: the type"); knob(-1); report({}, 100); is(k0State().v[K0_CHORD] == 0, "and back to triads"); sent = "";
   report({K4, 0x6E}, 100); knob(1); shot("03b-chord-bent"); sent = ""; report({K4}, 100); knob(1); is(sent.find("80:53") == 0 && sent.find("90:65") != std::string::npos, "the knob turned: voicing"); report({K4}, 100); report({}, 100);
   sent = ""; knob(1); is(sent == "b0:1:4 ", "no chord held: the mod wheel"); knob(-1); report({K9, STAR, MINUS}, 100); shot("03c-chord-9"); report({}, 100); sent = "";
