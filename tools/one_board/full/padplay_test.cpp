@@ -16,7 +16,6 @@ void padSend(uint8_t a, uint8_t b, uint8_t c) {
   if (!on && !n) { failed++; printf("FAIL note %d let go but not sounding\n", b); }
   n = on;
 }
-void padTransport(bool record) { got += record ? "arm " : "play "; }
 static uint32_t t = 1000;
 static uint8_t channel = 0;
 static void keys(std::initializer_list<uint8_t> k, int ms = 50) {
@@ -46,9 +45,9 @@ int main() {
   keys({K1}); keys({K1, K3}); keys({K3}); keys({}); is("single notes as before", "+60 +64 -60 -64 ");
   keys({K0}); keys({}); is("0 is a note", "+59 -59 ");
   keys({ESC}); keys({}); keys({DEL}); keys({}); is("the other keys play nothing", "");
-  keys({K1}); keys({K1, NUM}, 600); keys({K1}); keys({}); is("holding Num stops what sounds", "+60 -60 ");
+  keys({K1}); keys({K1, DOT}, 600); keys({K1}); keys({}); is("holding . stops what sounds", "+60 -60 ");
   text("Chords C ");
-  keys({NUM}, 600); keys({}); keys({PLUS}); keys({PLUS, K3}, 600); is("notes, + held: the partner scale", "+63 "); text("Notes C in Minor | D#4 "); keys({K3}); keys({}); is("the note is let go", "-63 "); keys({NUM}, 600); keys({}); got = "";
+  keys({DOT}, 600); keys({}); keys({PLUS}); keys({PLUS, K3}, 600); is("notes, + held: the partner scale", "+63 "); text("Notes C in Minor | D#4 "); keys({K3}); keys({}); is("the note is let go", "-63 "); keys({DOT}, 600); keys({}); got = "";
   keys({K1}); is("I", "+48 +52 +55 "); keys({}); is("I off", "-48 -52 -55 ");
   keys({K2}); keys({}); is("ii", "+50 +53 +57 -50 -53 -57 ");
   keys({K1}); keys({K1, K3}); keys({K3}); keys({}); silent("chords sharing notes"); got = "";
@@ -73,13 +72,13 @@ int main() {
   keys({K0, K1}); is("sub bass", "+36 +48 +52 +55 "); keys({}); got = "";
   keys({MINUS, K1}); text("Chords C 9 | C3 E3 G3 D4 "); keys({}); got = "";
   padSet(PAD_QUALITY, 2); keys({ENTER, K1}); is("flip of a minor set in the menu", "+48 +52 +55 "); keys({}); padSet(PAD_QUALITY, 0); got = "";
-  keys({DOT}); keys({}); keys({DOT}, 300); keys({}); is(". tapped", "play play ");
-  keys({DOT}, 900); keys({}); is(". held", "arm ");
+  keys({DOT}); keys({}); keys({DOT}, 300); keys({}); keys({K1}); is(". tapped: still chords", "+48 +52 +55 "); keys({}); got = "";
+  keys({K1}); got = ""; keys({K1, NUM}, 900); is("Num flips too", "-52 +51 "); keys({K1, ENTER, NUM}); keys({K1, ENTER}); is("with Enter, once", ""); keys({K1}); is("and back", "-51 +52 "); keys({}); got = "";
   keys({K1}); channel = 3; keys({}); is("channel changed under a chord", "+48 +52 +55 -48 -52 -55 "); silent("on its own channel"); channel = 0;
   padSet(PAD_ROOT, 2); keys({K1}); is("root D", "+50 +54 +57 "); keys({}); got = "";
-  keys({NUM}, 600); keys({}); silent("back to notes"); got = "";
+  keys({DOT}, 600); keys({}); silent("back to notes"); got = "";
   keys({K1}); keys({}); is("notes follow the root", "+62 -62 ");
-  keys({NUM}, 600); keys({}); keys({K1, K2, K3}); padRelease(); silent("the numpad gone"); got = "";
+  keys({DOT}, 600); keys({}); keys({K1, K2, K3}); padRelease(); silent("the numpad gone"); got = "";
   keys({}); keys({K1}); keys({1, 1, 1, 1, 1, 1}); keys({K1}); keys({}); is("too many keys", "+50 +54 +57 -50 -54 -57 ");
   channel = 0; got = "";
   padSet(PAD_ROOT, 0); padSet(PAD_CHORDS, 1);

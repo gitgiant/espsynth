@@ -1,6 +1,6 @@
 // The Keychron K0 Max as a Bluetooth Low Energy keyboard (its switch on BT, in number pad mode:
 // Fn + minus; pairing: Fn + Esc for 4 s, once). The keys in the middle play notes or chords on the panel's channel
-// (padplay.cpp; Num held switches). The top row (Esc, Del, Tab, Backspace) opens the screen's four tabs, again goes back;
+// (padplay.cpp; . held switches). The top row (Esc, Del, Tab, Backspace) opens the screen's four tabs, again goes back;
 // held, the knob is the preset, the channel, the pattern or the volume; with ✕, pressed and turned, the tempo.
 // M1-M4 (F13-F16) choose a row of the open tab; at home they are octave and channel, down and up. The knob scrolls or
 // turns a value, its press picks, held down it goes back; at home it is the mod wheel, its press puts it to 0; with Enter held, the chord type (Enter alone flips a chord: padplay.cpp). M5 (Fn) tapped sends F17, held
@@ -64,7 +64,6 @@ static SemaphoreHandle_t lock;              // padplay.cpp is used by the Blueto
 void blepadLock(bool on) { if (on) xSemaphoreTake(lock, portMAX_DELAY); else xSemaphoreGive(lock); }
 void k0Restore();                           // from k0_ble.cpp
 void padSend(uint8_t a, uint8_t b, uint8_t c) { midiInject(a, b, c); }
-void padTransport(bool record) { want(record ? DO_RECORD : DO_PLAY); }
 // For the foot of the screen: what was played.
 String blepadText() {
   if (!linked) return "No numpad";
