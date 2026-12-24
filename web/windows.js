@@ -4,16 +4,16 @@
 // desk. Places are kept in this browser as parts of the desk, so they follow the browser's size. On a narrow screen
 // one window shows at a time, picked at the bottom, with the keys under those that are played.
 // `tab` is the window in front, which has the keyboard's shortcuts.
-const WINDOWS = {Rack: "Channels", Synth: "Sound", Roll: "Pattern", Playlist: "Song", Mixer: "Mix", Scale: "Scale, chords",
+const WINDOWS = {Rack: "Channels", Synth: "Sound", Roll: "Pattern", Playlist: "Song", Mixer: "Mix", Live: "Live FX", Scale: "Scale, chords",
                  Song: "Load, save", Setup: "Setup", Claude: "Claude", Simulator: "Simulator", Keys: "Keys", Pins: "Pins"};
 if (!SIMULATOR) delete WINDOWS.Simulator;      // this firmware was built without it
 // The list has the e-ink's four tabs, with their symbols on the numpad, and under each what belongs to it.
 const SYMBOLS = {Synth: "&#9675;", Mixer: "&#9651;", Playlist: "&#9633;", Setup: "&#10005;"};
-const SIDE = ["Synth", "Keys", "Mixer", "Playlist", "Rack", "Roll", "Scale", "Song", "Setup", "Claude", ...SIMULATOR ? ["Simulator"] : []];
-const SIDE_SUB = ["Keys", "Rack", "Roll", "Scale", "Song"];
+const SIDE = ["Synth", "Keys", "Mixer", "Live", "Playlist", "Rack", "Roll", "Scale", "Song", "Setup", "Claude", ...SIMULATOR ? ["Simulator"] : []];
+const SIDE_SUB = ["Keys", "Live", "Rack", "Roll", "Scale", "Song"];
 const PHONE_TABS = {Synth: "Sound", Mixer: "Mix", Playlist: "Song", Setup: "Setup", More: "More"};
 const PLAYED = ["Synth", "Scale"];             // on a phone the keys show under these
-const FIRST_SIZE = {Rack: [.44, .45], Synth: [.72, .82], Roll: [.6, .6], Playlist: [.6, .5], Mixer: [.62, .55], Scale: [.62, .5],
+const FIRST_SIZE = {Rack: [.44, .45], Synth: [.72, .82], Roll: [.6, .6], Playlist: [.6, .5], Mixer: [.62, .55], Live: [.56, .6], Scale: [.62, .5],
                     Song: [.5, .5], Setup: [.72, .8], Claude: [.45, .6], Simulator: [.6, .92], Keys: [.7, .24], Pins: [.6, .85]};
 // Arrange: where the windows go, as parts of the desk [left, top, width, height]; the rest close.
 const LAYOUTS = {
@@ -83,6 +83,7 @@ function showFront() {
   }
   const more = document.body.classList.contains("more");
   for (const b of phoneBar.children) b.classList.toggle("sel", b.dataset.win === "More" ? more || !(tab in PHONE_TABS) : !more && b.dataset.win === tab);
+  if (winsReady) liveShown();
   if (pinsOn !== isOpen("Pins")) pinsShown(pinsOn = !pinsOn);
 }
 var winsReady = false;                         // from start.js on (var: showNames asks before this file has run)

@@ -16,6 +16,7 @@
 #include "favs.h"
 #include "k0.h"
 #include "extras.h"
+#include "fxpad.h"
 #include "protocol.h"
 #include "page_gz.h"   // made by tools/build.py from web/
 #include "simulator_gz.h"   // the same way, from web/simulator.html.gz (tools/simulator)
@@ -79,7 +80,9 @@ static void setSilent(int client, bool on) {
   Serial.println(silentBy ? "Silent: a test is running" : "Sound back on");
 }
 
+static uint32_t fxOpenBy;                  // the pages with their Live FX window open, a bit each
 static void releaseClient(int client) {
+  if (fxOpenBy >> client & 1) { fxRelease(FX_PAGE); fxOpen(fxOpenBy &= ~(1u << client)); }
   const int64_t now = audioHeardSample(esp_timer_get_time());
   for (int ch = 0; ch < CHANNELS; ch++) {
     for (int n = 0; n < 128; n++) if (heldBy[client][ch][n >> 3] & (1 << (n & 7))) { engine.noteOff(ch, n); recorder.noteOff(ch, n, now); }
@@ -359,6 +362,57 @@ static void followExtras() {
   ws.broadcastBIN(msg, n);
 }
 
+// Live FX: to a page that connects, then to all when something changes.
+static size_t liveState(uint8_t *to) {
+  const FxState s = fxState();
+  size_t n = 0;
+  auto put = [&](uint8_t b) { to[n++] = b; };
+  put(MSG_LIVEFX); put(s.mode);
+  put(s.active); put(s.active >> 8); put(s.kept); put(s.kept >> 8);
+  put(s.combos); put(s.comboDown); put(s.target); put(s.focus); put(s.dj); put(s.djRes);
+  for (int i = 0; i < FX_SETTINGS; i++) put(fxSettingGet(i));
+  for (uint8_t c : s.character) put(c);
+  for (uint8_t a : s.amount) put(a);
+  return n;
+}
+const int LIVE_MESSAGE = 12 + FX_SETTINGS + 2 * LiveFx::COUNT;
+static void sendLive(int client) {
+  if (client == TERMINAL) return;
+  String names;
+  names += (char)MSG_LIVEFX_NAMES;
+  names += fxNames();
+  for (int i = 0; i < FX_SETTINGS; i++) {
+    names += String("\n") + fxSettingName(i) + "\t";
+    for (int v = 0; v <= fxSettingMost(i); v++) names += (v ? "|" : "") + fxSettingText(i, v);
+  }
+  toPage(client, (const uint8_t *)names.c_str(), names.length());
+  uint8_t msg[LIVE_MESSAGE];
+  toPage(client, msg, liveState(msg));
+}
+static void followLive() {
+  static uint32_t at;
+  static uint8_t was[LIVE_MESSAGE];
+  if (!ws.connectedClients() || millis() - at < 40) return;
+  at = millis();
+  uint8_t msg[LIVE_MESSAGE];
+  const size_t n = liveState(msg);
+  if (!memcmp(msg, was, n)) return;
+  memcpy(was, msg, n);
+  ws.broadcastBIN(msg, n);
+}
+static void onLive(int client, const uint8_t *p, size_t len) {
+  const int a = len > 3 ? p[3] : 0, b = len > 4 ? p[4] : 0, c = len > 5 ? p[5] : 0;
+  switch (p[2]) {
+    case 0: fxKey(FX_PAGE, a, b); break;
+    case 1: fxKeep(); break;
+    case 2: fxCombo(FX_PAGE, a, b); break;
+    case 3: fxPut(a, b, a == 2 ? (int8_t)c : c); break;
+    case 4: fxSettingSet(a, b); break;
+    case 5: if (a) fxOpenBy |= 1u << client; else fxOpenBy &= ~(1u << client); fxOpen(fxOpenBy); break;
+    case 6: fxClear(); break;
+  }
+}
+
 // A channel's drum kit, to one page, or (client < 0) to every page but `except`.
 static void sendKit(int client, int ch, int except = -1) {
   uint8_t msg[2 + Engine::KIT_PADS * 5] = {MSG_KIT, (uint8_t)ch};
@@ -416,6 +470,7 @@ static void sendState(uint8_t client) {
   sendMidiMap(client);
   sendK0(client);
   sendExtras(client);
+  sendLive(client);
   for (int ch = 0; ch < CHANNELS; ch++) sendKit(client, ch);
   for (int ch = 0; ch < CHANNELS; ch++) sendFavs(client, ch);
 }
@@ -653,6 +708,9 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
       break;
     case MSG_EXTRAS:   // every page hears of it in followExtras
       if (len >= 4 && p[2] < extraCount()) extraSet(p[2], p[3]);
+      break;
+    case MSG_LIVEFX:
+      if (len >= 3 && client < TERMINAL) onLive(client, p, len);
       break;
     case MSG_PL_MUTE:
       if (len >= 3) { engine.song.setTrackMute(p[1] | p[2] << 8); sendToOthers(p, 3, client); }
@@ -956,6 +1014,7 @@ void webLoop() {
   followFavs();
   k0Loop();
   followExtras();
+  followLive();
   controlLoop();
   static uint32_t k0Seen;
   if (k0Seen != k0Version()) { k0Seen = k0Version(); sendK0(-1); }

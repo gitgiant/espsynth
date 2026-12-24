@@ -24,6 +24,7 @@ void fxKey(FxHand hand, int fx, bool down);
 void fxKeep();
 bool fxCombo(FxHand hand, int i, bool down);   // true: it has just been saved
 void fxRelease(FxHand hand);           // all its keys are up (it has gone)
+void fxClear();                         // nothing kept on, and the DJ filter in the middle
 void fxTurn(int by, bool pressed);     // the knob: the effect's character, pressed how much of it
 void fxKnobPress();                    // tapped, with no effect on: the DJ filter back to the middle
 void fxTarget(int by);                 // the whole mix, then channels 1 to 8

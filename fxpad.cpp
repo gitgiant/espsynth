@@ -98,6 +98,12 @@ bool fxCombo(FxHand hand, int i, bool down) {
   ask();
   return false;
 }
+void fxClear() {
+  std::lock_guard<std::mutex> l(busy);
+  stays = 0;
+  middle();
+  ask();
+}
 void fxRelease(FxHand hand) {
   std::lock_guard<std::mutex> l(busy);
   downBy[hand] = 0;

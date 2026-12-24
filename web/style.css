@@ -333,3 +333,10 @@ canvas.smpView { display:block; width:100%; height:64px; margin:4px 0; border:1p
 .phone #tempo { padding:0 4px; appearance:textfield; -moz-appearance:textfield; } .phone #tempo::-webkit-inner-spin-button { display:none; }
 .phone header button { padding:0 8px; }
 #viewSimulator { padding:0; overflow:hidden; } #simFrame { flex:1; width:100%; border:0; background:#14161a; }
+#viewLive { flex-direction:row; flex-wrap:wrap; gap:12px; align-content:flex-start; overflow:auto; }
+#viewLive > div:first-child { flex:3 1 300px; min-width:0; } #liveBox { flex:2 1 210px; min-width:0; }
+#livePads { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); grid-auto-rows:54px; gap:6px; }
+#livePads button { height:auto; padding:4px 6px; display:flex; flex-direction:column; align-items:flex-start; justify-content:space-between; touch-action:none; overflow:hidden; }
+#livePads small { color:var(--dim); } #livePads .sel small { color:inherit; } #livePads .kept { box-shadow:inset 0 -4px 0 #1a1307; }
+#liveCombos { display:flex; gap:6px; align-items:center; margin-top:8px; } #liveCombos button { flex:1; height:36px; touch-action:none; color:var(--dim); }
+#liveCombos .has { color:var(--accent); } #liveCombos .sel { color:#1a1307; } #liveBox h3 { min-height:18px; }

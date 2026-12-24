@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 
-const uint8_t PROTOCOL_VERSION = 25;
+const uint8_t PROTOCOL_VERSION = 26;
 
 enum : uint8_t {
   // page -> board
@@ -87,6 +87,13 @@ enum : uint8_t {
                             //   board -> page: the numpad's battery in % (255: not known), how many settings, their
                             //   values, then the names of the chords on 1-9, separated by '\n'   (on connect and when
                             //   anything changes; never from a board without them)
+  MSG_LIVEFX       = 0x30,  // Live FX (fxpad.h). page -> board: 0, then 0 key (effect, 1 down / 0 up), 1 keep, 2 combo (0..2,
+                            //   down), 3 put (what, effect, value: fxPut), 4 setting (which, value), 5 this page's window
+                            //   is open (1 / 0), 6 everything off. board -> page, on connect and when it changes: flags (1 the
+                            //   number pad is in FX mode), uint16 effects on, uint16 kept on, combos in use, combos held,
+                            //   int8 target (-1 the mix), int8 the knob's effect (-1 none), int8 DJ filter, its resonance,
+                            //   the settings, each effect's character, each effect's amount
+  MSG_LIVEFX_NAMES = 0x8A,  // the effects, then the settings, a line each: "name\tchoice|choice..."   (on connect)
   MSG_UNDONE       = 0x2E,  // page -> board: 0, then 1 undone or 0 done again: the e-ink panel says so
   MSG_HISTORY      = 0x2F,  // page -> board: 0, then 0 undo the song's last step, or if that was just undone do it again;
                             //   1 back, 2 forward; 3 keep what was just played (Recorder::keep). The board's own undo

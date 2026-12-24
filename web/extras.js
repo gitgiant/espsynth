@@ -8,6 +8,7 @@ function extrasOnNames(text) {
   for (const f of document.querySelectorAll(".extra")) f.remove();
   extras = text.split("\n").filter(Boolean).map((line, which) => {
     const [group, name, list] = line.split("\t"), choices = list.split("|");
+    if (group === "Live FX") return {show() {}};   // in that window (live.js)
     const put = v => send(Uint8Array.of(MSG.EXTRAS, 0, which, v));
     const box = extraBoxes[group] ??= $("setup").insertBefore(card(group === "Screen" ? "E-ink screen" : group, group === "Key lights" ? "lights" : ""), $("setup").children[Object.keys(extraBoxes).length - 2]);
     let control;

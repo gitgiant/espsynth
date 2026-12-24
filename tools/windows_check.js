@@ -49,8 +49,17 @@ const hd=()=>p.evaluate(()=>{const h=bendAt(0),r=aCanvas.getBoundingClientRect()
 let v=await hd();await drag(v[0],v[1],0,-20);let v2=await hd();ok('bend up',v2[2]<0&&v2[3]===2&&v2[1]<v[1]-5,[v,v2]);
 await p.waitForTimeout(80);ok('bend sent',await p.evaluate(()=>{const m=sent.filter(m=>m[0]===MSG.AUTO).at(-1);return m.length===18&&m[10]>128}));
 await p.mouse.click(v2[0],v2[1],{button:'right'});await p.click('.menu button:nth-child(4)');v=await hd();ok('shape',v[4]===3&&v[3]===2&&await p.evaluate(()=>shapeMenu.hidden),v);
+// Live FX: the board says the names, a held pad sends down and up, this computer's numpad too, the state lights the pads
+await p.evaluate(()=>{openWin('Live');sent.length=0;liveOnNames([...Array(16)].map((_,i)=>'Fx '+i+'\ta|b|c').concat([...Array(5)].map((_,i)=>'Set '+i+'\tx|y')).join('\n'))});
+ok('live: open said',await p.evaluate(()=>sent.some(m=>m.join()==='48,0,5,1')),await p.evaluate(()=>sent));
+{const r=await p.evaluate(()=>{const r=liveButtons[11].getBoundingClientRect();return [r.x+20,r.y+20]});await p.evaluate(()=>{sent.length=0});await p.mouse.move(...r);await p.mouse.down();ok('live: down',await p.evaluate(()=>sent.map(String).join(' '))==='48,0,0,0,1');await p.mouse.move(5,5);await p.mouse.up();ok('live: up',await p.evaluate(()=>sent.map(String).join(' '))==='48,0,0,0,1 48,0,0,0,0',await p.evaluate(()=>sent));
+await p.evaluate(()=>{sent.length=0});const ch=await p.evaluate(()=>CH);await p.keyboard.down('Numpad7');await p.keyboard.up('Numpad7');ok('live: numpad',await p.evaluate(()=>sent.map(String).join(' '))==='48,0,0,6,1 48,0,0,6,0'&&await p.evaluate(()=>CH)===ch);
+await p.evaluate(()=>{const b=new Uint8Array(12+5+32);b[0]=48;b[2]=0x81;b[4]=0x80;b[6]=1;b[8]=255;b[9]=7;b[10]=216;b[17+7]=2;b[33+7]=60;liveOnMsg(new DataView(b.buffer))});
+ok('live: state',await p.evaluate(()=>liveButtons.filter(b=>b.classList.contains('sel')).length===3&&liveName.textContent==='Fx 7'&&liveCharacter.value==='2'&&liveAmount.value==='60'&&liveDj.value==='-40'&&liveTarget.value==='0'));
+if(process.argv[2])await p.screenshot({path:process.argv[2]});
+await p.evaluate(()=>{sent.length=0;closeWin('Live')});ok('live: closed said',await p.evaluate(()=>sent.some(m=>m.join()==='48,0,5,0')))}
 // phone
 await p.setViewportSize({width:390,height:844});await p.waitForTimeout(100);
-for(const n of ['Rack','Synth','Roll','Playlist','Mixer','Scale','Song','Setup','Claude','Pins','Keys']){await p.evaluate(n=>openWin(n),n);await p.waitForTimeout(40);const o=await p.evaluate(n=>{const v=$('view'+n);return [Object.values(wins).filter(o=>!o.w.hidden).map(o=>o.name).join(),v.scrollWidth-v.clientWidth,document.documentElement.scrollWidth]},n);ok('phone '+n,o[1]<=0&&o[2]<=390&&o[0].startsWith(n),o)}
+for(const n of ['Rack','Synth','Roll','Playlist','Mixer','Live','Scale','Song','Setup','Claude','Pins','Keys']){await p.evaluate(n=>openWin(n),n);await p.waitForTimeout(40);const o=await p.evaluate(n=>{const v=$('view'+n);return [Object.values(wins).filter(o=>!o.w.hidden).map(o=>o.name).join(),v.scrollWidth-v.clientWidth,document.documentElement.scrollWidth]},n);ok('phone '+n,o[1]<=0&&o[2]<=390&&o[0].startsWith(n),o)}
 await p.setViewportSize({width:1280,height:800});await p.waitForTimeout(100);ok('back',(await open()).split(',').length>5);
 console.log(fails?fails+' failed':'all passed');await b.close();process.exit(fails?1:0)})()

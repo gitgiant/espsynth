@@ -13,12 +13,12 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present st
 
 ## Now
 - **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. `synth.local`: the older DevKit board, same sources.
-- **Claude tab** (`web/claude.js`): asks the Claude API from the browser (key kept there). Checks: `node tools/claude_check.js`, `node tools/windows_check.js`. `tools/ask.js`: same from the VM, no key.
-- **Simulator** (`tools/simulator/`): the e-ink firmware as a web page, also in the synth's page. Rerun `build.sh web` after changes.
+- **Claude tab** (`web/claude.js`): asks the Claude API from the browser (key kept there); `tools/ask.js`: from the VM, no key. Checks: `node tools/claude_check.js`, `windows_check.js`.
+- **Simulator** (`tools/simulator/`): the e-ink firmware as a web page, also in the synth's page. Rerun `build.sh web`.
 - **Sample loops in time, slicer** (`PLAN.md`, "Loops in time", "Slices").
+- **Live FX** (M4 at home; the page's Live FX window): 16 held effects on the clock. `livefx.cpp` sound, `fxpad.cpp` keys and knob; `docs/STATUS.md`, top. Not heard. Next: record them into the song.
 - **Takes on the beat, undo (□ + ✕), Keep (□ + M5):** `rec.cpp`, `history.cpp`; `docs/STATUS.md`, top. Not heard.
-- **New sounds** (Formant, Modal, Granular, Fold): not heard.
-- **Web page**: windows, FL Studio style (`web/windows.js`, `rack.js`). Settings only the e-ink board has: one list, `extras.cpp`, feeds its menus and the page.
+- **Web page**: windows (`web/windows.js`). Settings only the e-ink board has: one list, `extras.cpp`, feeds its menus and the page.
 - **Case:** layout H, mock-up A (194 mm). Speaker corner and DAC holder fit; next prints `onebox_case` and `onebox_back`.
 - **Ensemble** (two synths, one song): on both boards, off, not heard: waits for the speaker. `docs/MATRIX.md`.
 - **Matrix synth** (the older board): e-ink's visuals; link works. Case: print next. `docs/MATRIX.md`.
@@ -26,7 +26,7 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present st
 ## Build and check
 - E-ink board: `SPEAKER=1 BLEPAD=1 sh tools/one_board/full/build.sh 192.168.0.61` builds and sends over Wi-Fi (`ota.py`: waits for 10 s of silence, refuses the older board, checks the new build started). If a build does not start: `/dev/ttyUSB0` in place of the address. `http://192.168.0.61/board`: the build it runs. Run `screens.sh` after touching `terminal.cpp` or the `.inc` files.
 - Older board: `python3 tools/build.py compile | usb | ota --host IP`.
-- No board needed: `node tools/simulator/check.js` (whole firmware, 1 s); `tools/one_board/full/screens.sh` (screens and keys, draws them), `padplay_test.sh`, `tools/engine_check.py [section]`, `tools/build.py reccheck | synccheck | linkcheck | enscheck`.
+- No board needed: `node tools/simulator/check.js` (whole firmware, 1 s); `tools/one_board/full/screens.sh` (screens and keys, draws them), `padplay_test.sh`, `tools/engine_check.py [section]`, `tools/build.py reccheck | synccheck | linkcheck | enscheck | fxcheck`.
 - On a board: `tools/one_board/full/watch.py` (restarts it), `tools/fx_cost.py`, `tools/mode_cost.py`, `tools/device_test.py HOST`, `tools/page_check.py HOST`. `/crash`: the last restarts and crash.
 
 ## Where things are
