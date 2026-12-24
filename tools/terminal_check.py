@@ -21,7 +21,7 @@ from build import read_params, read_presets   # noqa: E402
 from websockets.sync.client import connect   # noqa: E402
 
 MSG_PARAMS, MSG_STATE = 0x03, 0x81
-NOT_IN_PATCH = ("level", "pan", "mute", "solo", "send1", "send2", "modWheel")
+NOT_IN_PATCH = ("level", "pan", "mute", "solo", "send1", "send2", "modWheel", "ensCh")
 
 failed = 0
 

@@ -26,7 +26,7 @@ static String patchPath(const String &name) { return String(PATCH_DIR) + "/" + n
 // ones (PATCH_IDS in web/app.js).
 static bool inPatchFile(int i) {
   if (PARAM_INFO[i].scope == PS_PATCH) return true;
-  return PARAM_INFO[i].scope == PS_MIXER && i != P_level && i != P_pan && i != P_mute && i != P_solo && i != P_send1 && i != P_send2 && i != P_modWheel;
+  return PARAM_INFO[i].scope == PS_MIXER && i != P_level && i != P_pan && i != P_mute && i != P_solo && i != P_send1 && i != P_send2 && i != P_modWheel && i != P_ensCh;
 }
 
 bool storeInPatch(int param) { return inPatchFile(param); }
@@ -42,7 +42,7 @@ bool storeNameOk(const String &name) {
 // forSong leaves out what belongs to this board rather than to a song (the Output box).
 // The board's own settings, which a song does not carry: the outputs, the MIDI clock switches, the link to the other synth, and the displays ("dsp").
 static bool boardsOwn(int id) {
-  return id == P_outSpeaker || id == P_outPhones || id == P_outBrowser || id == P_clockIn || id == P_clockOut || id == P_linkOn ||
+  return id == P_outSpeaker || id == P_outPhones || id == P_outBrowser || id == P_clockIn || id == P_clockOut || id == P_linkOn || id == P_ensOn ||
          strncmp(PARAM_INFO[id].name, "dsp", 3) == 0;
 }
 static void appendParams(String &text, int ch, ParamScope scope, bool changedOnly, bool forSong = false) {
@@ -505,13 +505,20 @@ void storeStart() {
 
 // Saves the settings and the patterns once they have been left alone for 3 s and the synth has
 // been silent (and stopped) for 3 s, so the write never interrupts playing.
+static volatile bool held;
+void storeHold(bool on) {
+  static bool unsaved;
+  if (on && !held) unsaved = engine.changes() + favChanges() != savedChanges;
+  if (held && !on && !unsaved) savedChanges = engine.changes() + favChanges();   // they are again as they were saved
+  held = on;
+}
 void storeLoop() {
   static uint32_t seenChanges = 0, seenSong = 0, seenMap = 0, lastChange = 0, lastSound = 0;
   const uint32_t now = millis(), count = engine.changes() + favChanges(), song = engine.song.changes(), map = midimapChanges();
   if (count != seenChanges || song != seenSong || map != seenMap) { seenChanges = count; seenSong = song; seenMap = map; lastChange = now; }
   if (!engine.quiet() || engine.playing()) lastSound = now;
   if (!mounted || now - lastChange <= 3000 || now - lastSound <= 3000) return;
-  if (count != savedChanges) saveState();
+  if (count != savedChanges && !held) saveState();
   if (song != savedSong) saveSong();
   if (const String name = currentSong + "\n" + String(cleanSong); name != savedName) { savedName = name; writeFile(NAME_FILE, NAME_TMP, name); }
   if (map != savedMap) { midimapSave(); savedMap = map; }   // not tried again and again when the flash is full

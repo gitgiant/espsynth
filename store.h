@@ -19,6 +19,7 @@
 
 void storeStart();                              // mount the file system and load /state.txt
 void storeLoop();                               // saves the settings when they have changed
+void storeHold(bool on);                        // on: the settings are another synth's for now (ensemblelink.h) and are not saved
 bool storeNameOk(const String &name);           // 1-24 of: letters, digits, space, - and _
 bool storeSavePatch(int channel, const String &name);
 bool storeLoadPatch(int channel, const String &name);

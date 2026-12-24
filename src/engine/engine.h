@@ -148,6 +148,27 @@ class Engine {
   static KitPad kitDefault(int pad) { return {(uint8_t)pad, 0, 100, 0, 0}; }
   void setKitPad(int channel, int pad, KitPad k);
   KitPad kitPad(int channel, int pad) const;
+
+  // Ensemble (ensemble.h): channels that another synth plays. Their notes make no sound here; each is
+  // given out by takeAway with the sample at which it is due. The sequencer runs these channels
+  // `leadSamples` ahead, so that their notes can travel and still be on time (play then starts that
+  // much later); a key played live is due at once.
+  // The other synth hands them to playAway, with `at` in its own samples (one that is past: now).
+  enum AwayType : uint8_t { AW_ON, AW_OFF, AW_MOVE, AW_DROP, AW_GLIDE, AW_LFO, AW_CUT, AW_ALL_OFF, AW_TYPES };
+  struct Away {
+    uint8_t type;         // AW_ON: key, vel, pitch. AW_MOVE: from key to key vel. AW_GLIDE (a slide note): to pitch in
+                          // key + 256 vel blocks. AW_LFO: synced LFOs start. AW_CUT: the sequencer stopped or jumped,
+                          // forget what it has still to start. AW_ALL_OFF: ch 255 = every channel
+    uint8_t ch, key, vel;
+    float pitch;
+    bool seq;             // from the sequencer
+    uint64_t at;
+  };
+  void setAway(uint8_t channels, int leadSamples);          // a bit each; any thread
+  bool takeAway(Away &a);                                   // one thread
+  void playAway(const Away &a);                             // one thread
+  float bend(int channel) const { return 12.0f * log2f(bendRatio[channel].load(std::memory_order_relaxed)); }   // semitones
+
   uint64_t samplesRendered() const { return rendered; }   // audio thread (or once it is idle)
 
   // Samples for the Sampler mode (sampler.cpp): 16 slots, each a sound in 16-bit mono at its own
@@ -384,6 +405,9 @@ class Engine {
     int16_t *echo = nullptr;
   };
 
+  static const int SEQ_HELD = 64;
+  struct SeqHeld { struct { uint8_t ch, key; uint64_t end; } note[SEQ_HELD]; int n; };   // notes the sequencer started, and when they end (seqPos ticks)
+
   void push(Event e);
   // A key goes down or up on a channel (from a page, MIDI or the sequencer). These follow the
   // channel's Play mode and Glide; startNote and releaseNote below do the voice work.
@@ -397,8 +421,17 @@ class Engine {
   Voice *heldVoice(int ch);                    // the newest voice of the channel whose key is still down
   void releaseNote(int ch, int note);          // ch 255 and note 255: every channel / every note
   void seqBlock();
-  void seqRun(uint64_t from, uint64_t to);
-  void seqPart(const Song::Buf &b, int64_t start, int64_t offset, int64_t end, uint64_t from, uint64_t to, bool slides);
+  void seqRun(uint64_t from, uint64_t to, bool away);        // away: only the channels that another synth plays; else only the others
+  void seqPart(const Song::Buf &b, int64_t start, int64_t offset, int64_t end, uint64_t from, uint64_t to, bool slides, bool away);
+  void seqRange(uint64_t &start, uint64_t &end) const;       // where the loop runs, in either mode
+  void seqAhead(uint64_t start, uint64_t len);
+  void seqRelease(SeqHeld &h);
+  void seqAwayStart();
+  void changeAway(uint8_t channels);
+  void sendAway(uint8_t type, int ch, int key = 0, int vel = 0, float pitch = 0);
+  void runAway(const Away &a);
+  void awayBlock();
+  bool isAway(int ch) const { return awayNow >> ch & 1; }
   void seqReleaseAll();
   void seqAuto(uint64_t pos);
   void seqAutoPattern(uint64_t pos);
@@ -601,9 +634,19 @@ class Engine {
   uint64_t seqTotal = 0;                       // position since play started, not wrapped
   uint32_t seqSamples = 0, seqStarted = 0;
   int seqMilliBpm = 0;                         // the tempo seqInc was worked out for, in 0.001 bpm
-  static const int SEQ_HELD = 64;
-  struct { uint8_t ch, key; uint64_t end; } seqHeld[SEQ_HELD];   // notes it started, and when they end (seqPos ticks)
-  int seqHeldN = 0;
+  SeqHeld seqHeld = {};
+  // Ensemble. The channels played elsewhere have a sequencer position of their own, awayLag ticks
+  // (32.32) ahead of seqPos; seqWait holds the channels here back when play starts.
+  static const uint32_t AWAY_RING = 256, AWAY_PEND = 128;
+  struct AwayRooms { SeqHeld held; Away out[AWAY_RING], in[AWAY_RING], pend[AWAY_PEND]; };
+  AwayRooms *aw = nullptr;                     // in PSRAM
+  std::atomic<uint32_t> awayWant{0};           // setAway: channels + 256 * blocks ahead
+  uint8_t awayNow = 0;
+  bool awaySeq = false;                        // what sendAway is given comes from the sequencer
+  uint32_t awayLead = 0, seqWait = 0;          // blocks
+  uint64_t awayPos = 0, awayLag = 0, awayAt = 0;   // awayAt: when what the sequencer sends is due
+  int awayPendN = 0;
+  std::atomic<uint32_t> awayOutHead{0}, awayOutTail{0}, awayInHead{0}, awayInTail{0};
   uint32_t seqLoops = 0;                       // times the loop came round since play started
   uint32_t seqCount = 0;                       // blocks of count-in left
   uint8_t countNext = 0;                       // bars of count-in for the next play (EV_COUNT)

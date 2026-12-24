@@ -67,6 +67,7 @@ void Engine::init(float sampleRate, void (*wait)()) {
   if (!extraBuf) extraBuf = (uint8_t *)engineBigAlloc(NUM_VOICES * EXTRA_BYTES);
   memset(extraBuf, 0, NUM_VOICES * EXTRA_BYTES);
   for (int i = 0; i < NUM_VOICES; i++) voices[i].extra = extraBuf + i * EXTRA_BYTES;
+  if (!aw) aw = &engineBig<AwayRooms>();
   if (!choBuf) choBuf = (int16_t *)engineBigAlloc(2 * (STRIPS + 1) * CHO_LEN * sizeof(int16_t));
   memset(choBuf, 0, 2 * (STRIPS + 1) * CHO_LEN * sizeof(int16_t));
   for (int ch = 0; ch <= STRIPS; ch++) {
@@ -159,6 +160,22 @@ void Engine::seqPlaySong(uint32_t fromTick) {
   if (fromTick >= Song::MAX_SONG) fromTick = 0;
   push({EV_PLAY_SONG, (uint8_t)(fromTick >> 16), (uint8_t)(fromTick & 255), (uint8_t)(fromTick >> 8)});
 }
+void Engine::setAway(uint8_t channels, int leadSamples) { awayWant.store(channels | (uint32_t)(leadSamples / BLOCK) << 8, std::memory_order_relaxed); }
+bool Engine::takeAway(Away &a) {
+  const uint32_t t = awayOutTail.load(std::memory_order_relaxed);
+  if (t == awayOutHead.load(std::memory_order_acquire)) return false;
+  a = aw->out[t % AWAY_RING];
+  awayOutTail.store(t + 1, std::memory_order_release);
+  return true;
+}
+void Engine::playAway(const Away &a) {
+  const uint32_t h = awayInHead.load(std::memory_order_relaxed);
+  if (h - awayInTail.load(std::memory_order_acquire) >= AWAY_RING || a.type >= AW_TYPES || (a.ch >= NUM_CHANNELS && a.type < AW_LFO)) return;
+  aw->in[h % AWAY_RING] = a;
+  aw->in[h % AWAY_RING].key &= a.type == AW_GLIDE ? 255 : 127;
+  awayInHead.store(h + 1, std::memory_order_release);
+}
+
 void Engine::seqStop() { push({EV_STOP, 0, 0, 0}); }
 
 void Engine::seqClock(SeqClock &c) const {
@@ -318,6 +335,7 @@ void Engine::noteStart(int ch, uint8_t key, uint8_t velocity, float pitch) {
     noteRing[n & (NOTE_RING - 1)] = {(uint8_t)ch, key, velocity};
     noteWritten.store(n + 1, std::memory_order_release);
   }
+  if (isAway(ch)) { sendAway(AW_ON, ch, key, velocity, pitch); return; }
   if (c.mode == MODE_KIT) {
     // Drum kit: the key picks a pad, the pad a sound. It plays to its end whatever the key does,
     // and silences what is still sounding of itself and of its choke group.
@@ -370,6 +388,7 @@ void Engine::noteStart(int ch, uint8_t key, uint8_t velocity, float pitch) {
 // A key comes up. Mono and Legato: if it was the key sounding and another is still held, the
 // voice goes back to that one without starting again.
 void Engine::noteEnd(int ch, int key) {
+  if (isAway(ch)) { sendAway(AW_OFF, ch, key); return; }
   if (cc[ch].mode == MODE_KIT) return;        // a drum plays to its end
   if (cc[ch].play != PLAY_POLY) {
     MonoKey *keys = monoKeys[ch];
@@ -390,6 +409,7 @@ void Engine::noteEnd(int ch, int key) {
 // setSlideTime()'s time (not the channel's Glide). The channel's other notes stay as they are. A drum
 // kit has nothing to bend, and a voice that was stolen meanwhile is gone: the new key is then struck.
 void Engine::noteMove(int ch, uint8_t from, uint8_t to) {
+  if (isAway(ch)) { sendAway(AW_MOVE, ch, from, to); return; }
   static const uint8_t VELOCITY = 100;
   Voice *v = nullptr;
   for (auto &x : voices)
@@ -406,6 +426,7 @@ void Engine::noteMove(int ch, uint8_t from, uint8_t to) {
 }
 
 void Engine::dropOne(int ch, uint8_t key) {
+  if (isAway(ch)) { sendAway(AW_DROP, ch, key); return; }
   Voice *v = nullptr;
   int count = 0;
   for (auto &x : voices)
@@ -419,6 +440,7 @@ void Engine::dropOne(int ch, uint8_t key) {
 // A slide note: every voice of the channel whose key is still down glides by the step from the
 // newest one's pitch to the slide's, arriving after `blocks` blocks.
 void Engine::slideTo(int ch, float pitch, int blocks) {
+  if (isAway(ch)) { blocks = blocks > 65535 ? 65535 : blocks; sendAway(AW_GLIDE, ch, blocks & 255, blocks >> 8, pitch); return; }
   Voice *ref = heldVoice(ch);
   if (!ref) return;
   const float by = pitch - ref->pitchTo;

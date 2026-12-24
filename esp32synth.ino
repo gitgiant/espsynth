@@ -31,6 +31,7 @@
 #include "led.h"
 #include "display.h"
 #include "matrixlink.h"
+#include "ensemblelink.h"
 #include "secrets.h"
 #include "board.h"
 #if BOARD_NUMPAD
@@ -149,6 +150,7 @@ void setup() {
   MDNS.addService("http", "tcp", 80);
   webStart();
   matrixLinkStart();
+  ensembleLinkStart();
 #if BOARD_NUMPAD
   blepadStart();
 #endif

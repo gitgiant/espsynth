@@ -33,6 +33,7 @@ bool panelFlipped() { return flipped_; }
 void panelFlip(bool on) { flipped_ = on; }
 static int visual_;
 String matrixLinkState() { return "Host: the matrix synth is connected"; }
+String ensembleLinkState() { return "Second synth plays 1, 2"; }
 int panelVisual() { return visual_; }
 static int timing_ = TIMING_MOST / 2;
 int panelTiming() { return timing_; }
@@ -383,6 +384,9 @@ int main() {
   tap(SQUARE); tap(SQUARE); shot("30-song"); tap(M1); shot("31-pattern"); tap(M2); knob(1); is(terminalSongModeOn(), "plays the song"); tap(SQUARE); shot("32-song-mode");
   tap(M2); shot("34-scale"); tap(M1); knob(2); is(k0State().v[K0_ROOT] == 2, "the root in the menu"); 
   is(partnerGet() == 2, "major's partner is minor"); tap(M3); knob(3); is(partnerGet() == 5, "now Dorian"); shot("34c-partner"); knobPress(); tap(M2); knob(1); run(400); is(partnerGet() == 1, "minor's own is still major"); shot("34d-partner-minor"); knob(-1); knobPress(); is(partnerGet() == 5, "major's is kept"); tap(M3); knob(-3); knobPress(); tap(M4); knob(3); is(keyChangeGet() == 3, "the key change"); shot("34e-key-change"); knob(-3); knobPress(); knob(1); knobPress(); knob(2); is(downGet() == 2, "a scale for going down"); shot("34b-going-down"); knobPress(); tap(SQUARE); tap(M3); tap(M2); knob(1); is(smoothGet(), "smooth chords on"); shot("35-chord-shape"); knobPress(); tap(M3); is(slideText(slideGet()) == "0.12 s", "the bass slides in an eighth of a second"); knob(2); is(slideText(slideGet()) == "0.30 s", "or slower"); shot("35b-bass-slide"); knobPress(); tap(SQUARE); shot("36-song-root"); tap(M4); shot("37-load-song");
+  tap(CROSS); tap(M3); shot("40b-synth-link"); knob(2); knobPress(); knob(1); knobPress(); is(par(0, P_ensOn) == 1, "ensemble on");
+  knob(2); knobPress(); shot("40c-second-synth"); knob(1); knobPress(); knob(1); knobPress(); is(par(1, P_ensCh) == 1 && par(0, P_ensCh) == 0, "channel 2 to the second synth"); shot("40d-picked");
+  engine.setParam(1, P_ensCh, 0); engine.setParam(0, P_ensOn, 0); while (!terminalHome()) { run(500); tap(CROSS); }
   tap(CROSS); shot("40-setup"); tap(M1); shot("41-display"); tap(M3); knob(2); is(timing_ == TIMING_MOST / 2 + 2, "picture timing"); knob(-2); knobPress(); knob(3); knobPress(); knob(-1); is(!flipped_, "flip screen"); shot("41-screen"); knobPress(); knob(-5);
   tap(M4); knob(1); is(panelDark(), "dark mode"); shot("41b-dark"); knobPress(); tap(CROSS); tap(CROSS); shot("41c-dark-home"); tap(CROSS); tap(M1); tap(M4); knob(-1); is(!panelDark(), "and light again"); knobPress();
   tap(M1); shot("41d-key-lights"); is(lightGet(0) == 2, "notes ripple"); tap(M3); is(lightGet(2) == 14 && lightGet(8) == 15, "0 and - have their own"); knob(-3); is(lightGet(2) == 11, "0 has another effect"); is(lightGet(0) == 2 && lightGet(1) == 9, "and nothing else"); knob(9); is(lightGet(2) == 15, "up, to the last"); knob(-1); knobPress(); knob(7); shot("41e-key-lights-end"); tap(CROSS);

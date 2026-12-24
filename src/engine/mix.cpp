@@ -507,6 +507,11 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   followParams();    // before the notes, so that a note sent right after a patch change starts with it
   if (clockMilli.load(std::memory_order_relaxed) != clockSeen) updateTempo();   // a MIDI clock's tempo
 
+  const uint32_t away = awayWant.load(std::memory_order_relaxed);
+  awayLead = away >> 8;
+  if ((uint8_t)away != awayNow) changeAway((uint8_t)away);
+  awayBlock();
+
   // Note and transport events.
   uint32_t tail = evTail.load(std::memory_order_relaxed);
   const uint32_t head = evHead.load(std::memory_order_acquire);
@@ -519,6 +524,7 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
       case EV_DROP: dropOne(e.ch, e.a); break;
       case EV_ALL_OFF:
         releaseNote(e.ch, 255);
+        if (awayNow) sendAway(AW_ALL_OFF, e.ch);
         for (int ch = 0; ch < NUM_CHANNELS; ch++) if (e.ch == 255 || e.ch == ch) monoN[ch] = 0;
         break;
       case EV_PLAY:
@@ -536,8 +542,9 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
           for (int l = 0; l < 2; l++) if (cc[ch].lfoSync[l]) chanLfoPhase[ch][l] = 0;
         countEnd = seqCount * seqInc;
         countNext = 0;
+        seqAwayStart();
         break;
-      case EV_STOP: seqReleaseAll(); seqOn = false; seqCount = 0; countEnd = 0; break;
+      case EV_STOP: seqReleaseAll(); seqOn = false; seqCount = seqWait = 0; countEnd = 0; break;
       case EV_COUNT: countNext = e.ch; break;
       case EV_PATTERN: seqPat = e.ch; break;
     }
@@ -547,10 +554,8 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
     const uint32_t s = clockSeq.load(std::memory_order_relaxed);
     clockSeq.store(s + 1, std::memory_order_relaxed);
     std::atomic_thread_fence(std::memory_order_release);
-    uint64_t len, start = 0;
-    if (!seqSong) seqBounds(start, len);
-    else if (recSong.load(std::memory_order_relaxed)) len = (uint64_t)Song::MAX_SONG << 32;
-    else { const uint32_t e = song.liveList()->end; len = (uint64_t)(e ? e : Song::BAR) << 32; }
+    uint64_t len, start;
+    seqRange(start, len);
     clockPub = {rendered, seqPos, seqInc, len, start, seqTotal, countEnd, seqLoops, swingA, seqOn, seqSong, seqPat};
     clockSeq.store(s + 2, std::memory_order_release);
   }

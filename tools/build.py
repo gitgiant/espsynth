@@ -9,6 +9,7 @@
     python tools/build.py reccheck   build and run the PC checks of recording (tools/rec_check.cpp)
     python tools/build.py synccheck  the same for tempo sync and the drum kit (tools/sync_check.cpp)
     python tools/build.py linkcheck  the same for the messages to the matrix synth (tools/link_check.cpp)
+    python tools/build.py enscheck   the same for ensemble mode, two engines and a bad network (tools/ensemble_check.cpp)
                                      (needs g++, clang++ or zig on the PC; extra args go to render)
 
 Board settings come from sketch.yaml. Run it with the PC's own Python (not WSL's) so that
@@ -275,7 +276,7 @@ def render(extra):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["page", "compile", "usb", "ota", "render", "reccheck", "synccheck", "linkcheck"])
+    ap.add_argument("command", choices=["page", "compile", "usb", "ota", "render", "reccheck", "synccheck", "linkcheck", "enscheck"])
     ap.add_argument("--port", default=None, help="COM port for usb (default: sketch.yaml's default_port)")
     ap.add_argument("--host", default="synth.local", help="name or IP address for ota")
     args, extra = ap.parse_known_args()
@@ -297,6 +298,8 @@ def main():
         sys.exit(subprocess.run([str(build_tool("rec_check"))]).returncode)
     elif args.command == "synccheck":
         sys.exit(subprocess.run([str(build_tool("sync_check"))]).returncode)
+    elif args.command == "enscheck":
+        sys.exit(subprocess.run([str(build_tool("ensemble_check"))]).returncode)
     elif args.command == "linkcheck":
         sys.exit(subprocess.run([str(build_tool("link_check"))]).returncode)
 

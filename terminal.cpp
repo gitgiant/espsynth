@@ -8,6 +8,7 @@
 #include "extras.h"
 #include "songview.h"
 #include "matrixlink.h"
+#include "ensemblelink.h"
 #endif
 #include <WiFi.h>
 #include <driver/gpio.h>

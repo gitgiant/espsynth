@@ -10,9 +10,14 @@
 
 // ---------- sequencer (audio thread) ----------
 
+void Engine::seqRelease(SeqHeld &h) {
+  for (int i = 0; i < h.n; i++) noteEnd(h.note[i].ch, h.note[i].key);
+  h.n = 0;
+}
 void Engine::seqReleaseAll() {
-  for (int i = 0; i < seqHeldN; i++) noteEnd(seqHeld[i].ch, seqHeld[i].key);
-  seqHeldN = 0;
+  if (awayNow) sendAway(AW_CUT, 255);
+  seqRelease(seqHeld);
+  seqRelease(aw->held);
 }
 
 // A note's pitch in semitones: its key and its fine pitch (cents, at most a semitone either way).
@@ -25,15 +30,16 @@ static inline float notePitch(const SeqNote &n) {
 // 32.32): in Pattern mode the pattern's, in Song mode every playing clip's. Ends come first, so a
 // note can follow another on the same key. Slide notes go after all the notes that start with them
 // (a slide on the first tick of its note bends it).
-ENGINE_HOT void Engine::seqRun(uint64_t from, uint64_t to) {
-  for (int i = 0; i < seqHeldN;) {
-    if (seqHeld[i].end < to) { noteEnd(seqHeld[i].ch, seqHeld[i].key); seqHeld[i] = seqHeld[--seqHeldN]; }
+ENGINE_HOT void Engine::seqRun(uint64_t from, uint64_t to, bool away) {
+  SeqHeld &held = away ? aw->held : seqHeld;
+  for (int i = 0; i < held.n;) {
+    if (held.note[i].end < to) { noteEnd(held.note[i].ch, held.note[i].key); held.note[i] = held.note[--held.n]; }
     else i++;
   }
   for (int slides = 0; slides < 2; slides++) {
     if (!seqSong) {
       const Song::Buf &b = *song.live(seqPat);
-      seqPart(b, 0, 0, b.len, from, to, slides);
+      seqPart(b, 0, 0, b.len, from, to, slides, away);
       continue;
     }
     const Song::List &l = *song.liveList();
@@ -41,7 +47,7 @@ ENGINE_HOT void Engine::seqRun(uint64_t from, uint64_t to) {
       const Clip &c = l.clips[i];
       if (((uint64_t)c.start << 32) >= to) break;
       if (((uint64_t)(c.start + c.len) << 32) <= from || (c.flags & CLIP_MUTED) || (l.mute >> c.track & 1) || c.kind != CLIP_PATTERN) continue;
-      seqPart(*song.live(c.index), c.start, c.offset, c.start + c.len, from, to, slides);
+      seqPart(*song.live(c.index), c.start, c.offset, c.start + c.len, from, to, slides, away);
     }
   }
 }
@@ -49,7 +55,8 @@ ENGINE_HOT void Engine::seqRun(uint64_t from, uint64_t to) {
 // One clip's part of [from, to): the pattern `b` placed so that its tick `offset` is at `start`,
 // repeating, and heard until `end` (all in seqPos ticks). Notes are cut at the clip's end and where
 // the pattern starts again. Pattern mode is one clip: start 0, offset 0, end the pattern's length.
-ENGINE_HOT void Engine::seqPart(const Song::Buf &b, int64_t start, int64_t offset, int64_t end, uint64_t from, uint64_t to, bool slides) {
+ENGINE_HOT void Engine::seqPart(const Song::Buf &b, int64_t start, int64_t offset, int64_t end, uint64_t from, uint64_t to, bool slides, bool away) {
+  SeqHeld &held = away ? aw->held : seqHeld;
   const int64_t L = b.len;
   if (!L || !b.count) return;
   const int64_t F = std::max((int64_t)from, start << 32), T = std::min((int64_t)to, end << 32);
@@ -67,7 +74,7 @@ ENGINE_HOT void Engine::seqPart(const Song::Buf &b, int64_t start, int64_t offse
     }
     for (int i = lo; i < b.count && ((int64_t)b.notes[i].start << 32) < sb; i++) {
       const SeqNote &n = b.notes[i];
-      if (cc[n.ch].silent || (n.flags & NOTE_MUTED)) continue;   // muted channels and muted notes play nothing
+      if (isAway(n.ch) != away || cc[n.ch].silent || (n.flags & NOTE_MUTED)) continue;   // muted channels and muted notes play nothing
       if (slides) {
         // The slide's length is turned into blocks at the tempo of the moment.
         if ((n.flags & NOTE_SLIDE) && seqInc) slideTo(n.ch, notePitch(n), (int)(((uint64_t)n.len << 32) / seqInc));
@@ -78,19 +85,147 @@ ENGINE_HOT void Engine::seqPart(const Song::Buf &b, int64_t start, int64_t offse
       seqStarted++;
       const uint64_t endAt = (uint64_t)std::min(base + n.start + n.len, cut) << 32;
       int h = 0;
-      while (h < seqHeldN && !(seqHeld[h].ch == n.ch && seqHeld[h].key == n.key)) h++;   // the same key again: one entry
-      if (h == seqHeldN) {
-        if (seqHeldN == SEQ_HELD) { noteEnd(seqHeld[0].ch, seqHeld[0].key); h = 0; }   // full: end the first one now
-        else seqHeldN++;
+      while (h < held.n && !(held.note[h].ch == n.ch && held.note[h].key == n.key)) h++;   // the same key again: one entry
+      if (h == held.n) {
+        if (held.n == SEQ_HELD) { noteEnd(held.note[0].ch, held.note[0].key); h = 0; }   // full: end the first one now
+        else held.n++;
       }
-      seqHeld[h] = {n.ch, n.key, endAt};
+      held.note[h] = {n.ch, n.key, endAt};
     }
   }
+}
+
+// The loop: the pattern's, or the song's (a bar when the playlist is empty; no end while a
+// recording makes the song longer).
+void Engine::seqRange(uint64_t &start, uint64_t &end) const {
+  start = 0;
+  if (!seqSong) { seqBounds(start, end); return; }
+  const uint32_t e = recSong.load(std::memory_order_relaxed) ? Song::MAX_SONG : song.liveList()->end;
+  end = (uint64_t)(e ? e : Song::BAR) << 32;
+}
+
+// ---- Ensemble: the channels that another synth plays ----
+
+void Engine::sendAway(uint8_t type, int ch, int key, int vel, float pitch) {
+  const uint32_t h = awayOutHead.load(std::memory_order_relaxed);
+  if (h - awayOutTail.load(std::memory_order_acquire) >= AWAY_RING) return;   // full: nobody takes them
+  aw->out[h % AWAY_RING] = {type, (uint8_t)ch, (uint8_t)key, (uint8_t)vel, pitch, awaySeq, awaySeq ? awayAt : rendered};
+  awayOutHead.store(h + 1, std::memory_order_release);
+}
+
+void Engine::changeAway(uint8_t channels) {
+  const uint8_t gone = channels & ~awayNow, back = awayNow & ~channels;
+  for (int ch = 0; ch < NUM_CHANNELS; ch++) {
+    if (back >> ch & 1) sendAway(AW_ALL_OFF, ch);
+    if (gone >> ch & 1) { releaseNote(ch, 255); monoN[ch] = 0; }
+  }
+  auto forget = [](SeqHeld &h, uint8_t mask) {
+    for (int i = 0; i < h.n;) if (mask >> h.note[i].ch & 1) h.note[i] = h.note[--h.n]; else i++;
+  };
+  forget(seqHeld, gone);
+  forget(aw->held, back);
+  if (!awayNow) { awayPos = seqPos; awayLag = 0; }   // while playing, it gets ahead by going faster
+  awayNow = channels;
+  if (!awayNow) seqWait = 0;
+}
+
+// Play starts or jumps: the channels here wait until the others are far enough ahead (a count-in is
+// time enough).
+void Engine::seqAwayStart() {
+  awayPos = seqPos;
+  awayLag = 0;
+  seqWait = awayNow && !seqCount ? awayLead : 0;
+  if (!awayNow) return;
+  awaySeq = true;
+  awayAt = rendered + (uint64_t)(seqWait + seqCount) * BLOCK;
+  sendAway(AW_LFO, 255);
+  awaySeq = false;
+}
+
+// The other synth's part of a block. After it, the distance to seqPos plus the blocks still to wait
+// is awayLead blocks at the tempo of now, or on its way there.
+ENGINE_HOT void Engine::seqAhead(uint64_t start, uint64_t len) {
+  const uint64_t wait = seqWait + seqCount, before = awayLag + wait * seqInc, want = (uint64_t)(awayLead + 1) * seqInc;
+  const uint64_t step = before >= want ? 0 : std::min(want - before, 2 * seqInc);
+  if (!step) return;
+  // Where it should be: elsewhere when the loop was changed after one of the two had gone round.
+  uint64_t due = swingA ? (uint64_t)swingMove(seqPos, awayLag, swingA) : seqPos + awayLag;
+  if (due >= len) due = start + (due - len) % (len - start);
+  const uint64_t off = due > awayPos ? due - awayPos : awayPos - due, tick = 1ull << 32;
+  awaySeq = true;
+  awayAt = rendered + (uint64_t)((float)(before >> 8) / (float)(seqInc >> 8) * BLOCK + 0.5f);
+  if (awayPos >= len || (off > tick && off < len - start - tick)) {
+    seqRelease(aw->held);
+    awayPos = due;
+  }
+  uint64_t end = swingA ? seqStep(awayPos, step) : awayPos + step;
+  if (end < len) seqRun(awayPos, end, true);
+  else {
+    seqRun(awayPos, len, true);
+    seqRelease(aw->held);
+    end = start + (end - len) % (len - start);
+    seqRun(start, end, true);
+  }
+  awaySeq = false;
+  awayPos = end;
+  awayLag += step;
+}
+
+void Engine::runAway(const Away &a) {
+  switch (a.type) {
+    case AW_ON: noteStart(a.ch, a.key, a.vel, a.pitch); break;
+    case AW_OFF: noteEnd(a.ch, a.key); break;
+    case AW_MOVE: noteMove(a.ch, a.key, a.vel); break;
+    case AW_DROP: dropOne(a.ch, a.key); break;
+    case AW_GLIDE: slideTo(a.ch, a.pitch, a.key | a.vel << 8); break;
+    case AW_LFO:
+      for (int ch = 0; ch < NUM_CHANNELS; ch++)
+        for (int l = 0; l < 2; l++) if (cc[ch].lfoSync[l]) chanLfoPhase[ch][l] = 0;
+      break;
+  }
+}
+
+// What came from the other synth: played when due, in the order it came.
+void Engine::awayBlock() {
+  uint32_t tail = awayInTail.load(std::memory_order_relaxed);
+  const uint32_t head = awayInHead.load(std::memory_order_acquire);
+  if (tail == head && !awayPendN) return;
+  Away *p = aw->pend;
+  for (; tail != head; tail++) {
+    const Away &a = aw->in[tail % AWAY_RING];
+    if (a.type == AW_CUT || a.type == AW_ALL_OFF) {
+      int n = 0;
+      for (int i = 0; i < awayPendN; i++) {
+        if (a.type == AW_CUT ? !p[i].seq : a.ch != 255 && p[i].ch != a.ch) p[n++] = p[i];
+        else if (p[i].type == AW_OFF) runAway(p[i]);
+      }
+      awayPendN = n;
+      if (a.type == AW_CUT) continue;
+      releaseNote(a.ch, 255);
+      for (int ch = 0; ch < NUM_CHANNELS; ch++) if (a.ch == 255 || a.ch == ch) monoN[ch] = 0;
+    }
+    else if (awayPendN < (int)AWAY_PEND) p[awayPendN++] = a;
+    else runAway(a);
+  }
+  awayInTail.store(tail, std::memory_order_release);
+  int n = 0;
+  for (int i = 0; i < awayPendN; i++) {
+    if (p[i].at < rendered + BLOCK) runAway(p[i]);
+    else p[n++] = p[i];
+  }
+  awayPendN = n;
 }
 
 ENGINE_HOT void Engine::seqBlock() {
   if (!seqOn) return;
   const bool metro = metroOn.load(std::memory_order_relaxed);
+  uint64_t len, start;                         // the loop: [start, len)
+  seqRange(start, len);
+  if (awayNow) {
+    seqAhead(start, len);
+    if (seqWait) { seqWait--; return; }
+    if (!seqCount) awayLag -= std::min(awayLag, seqInc);
+  }
   if (seqCount) {                              // counting in: clicks on the beats, nothing else
     metroSpan(seqTotal, seqTotal + seqInc);
     seqCount--;
@@ -98,26 +233,18 @@ ENGINE_HOT void Engine::seqBlock() {
     seqSamples += BLOCK;
     return;
   }
-  // The loop: the pattern's length, or the song's (a bar when the playlist is empty; none while
-  // a recording makes the song longer).
-  uint64_t len, start = 0;                     // the loop: [start, len)
-  if (seqSong) {
-    const uint32_t e = recSong.load(std::memory_order_relaxed) ? Song::MAX_SONG : song.liveList()->end;
-    len = (uint64_t)(e ? e : Song::BAR) << 32;
-  }
-  else seqBounds(start, len);
-  if (seqPos >= len) { seqReleaseAll(); seqPos = start + (seqPos - len) % (len - start); seqLoops++; }   // made shorter while playing
+  if (seqPos >= len) { seqRelease(seqHeld); seqPos = start + (seqPos - len) % (len - start); seqLoops++; }   // made shorter while playing
   uint64_t end = swingA ? seqStep(seqPos, seqInc) : seqPos + seqInc;
   if (end < len) {
-    seqRun(seqPos, end);
+    seqRun(seqPos, end, false);
     if (metro) metroSpan(seqPos, end);
   } else {                                     // the loop comes round inside this block
-    seqRun(seqPos, len);
+    seqRun(seqPos, len, false);
     if (metro) metroSpan(seqPos, len);
-    seqReleaseAll();                           // notes are cut at the loop's end
+    seqRelease(seqHeld);                       // notes are cut at the loop's end
     end = start + (end - len) % (len - start);
     seqLoops++;
-    seqRun(start, end);
+    seqRun(start, end, false);
     if (metro) metroSpan(start, end);
   }
   seqPos = end;

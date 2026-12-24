@@ -728,13 +728,21 @@ bindSlider($("wheel"), $("wheelOut"), ID.modWheel, null).host = $("wheelBox");
 
 // ---- the other windows' settings ----
 // The link by which the matrix synth shows what the e-ink synth plays (matrixlink.h; /link says how it stands).
+// Ensemble (ensemblelink.h): the same card, with the channels that the second synth plays (the e-ink synth has the song).
 function linkBox(id) {
-  const box = $("setup").appendChild(card("Synth link")), now = el("div", "note"), look = async () => {
+  const box = $("setup").appendChild(card("Synth link")), now = el("div", "note"), ens = el("div", "note"), look = async () => {
     if (document.hidden || !box.offsetParent) return;
-    try { now.textContent = (await (await fetch("/link", {cache: "no-store"})).text()).split("\n")[0]; } catch (e) { now.textContent = ""; }
+    let lines = [];
+    try { lines = (await (await fetch("/link", {cache: "no-store"})).text()).split("\n"); } catch (e) {}
+    now.textContent = lines[0] || "";
+    ens.textContent = lines.find(l => l.startsWith("Ensemble: ")) || "";
   };
   addField(box, id, 0);
   box.append(now, el("div", "note", "The matrix synth shows what the e-ink synth plays. Both on the same Wi-Fi with the link on: they find each other."));
+  addField(box, ID.ensOn, 0);
+  box.append(ens, el("div", "note", "Two synths play one song. On for both; the e-ink synth has the song, and its Setup says which channels the second one plays. Drum kits, samples and imported wavetables stay on the e-ink synth."));
+  const chans = box.appendChild(el("div", "einkOnly"));
+  for (let ch = 0; ch < 8; ch++) addField(chans, ID.ensCh, ch, "Channel " + (ch + 1));
   setInterval(look, 3000);
 }
 // The effects are the mixer parameters outside the strip itself: a box each, for the selected strip. What is global
@@ -760,6 +768,7 @@ PARAMS.forEach((p, id) => {
   if (p.name in IN_RACK) { $("rackFoot").append(field(IN_RACK[p.name], makeControl(id, 0, true))); return; }
   if (p.name === "cpuLimit") { $("meter").before(addField($("cpuCard"), id, 0, "Limit")); return; }
   if (p.group === "MIDI clock") { $("midiStatus").before(addField($("midiCard"), id, 0, p.label + " clock")); return; }
+  if (p.name === "ensOn") return;             // in linkBox
   if (p.name === "linkOn") { linkBox(id); return; }
   const box = globalBoxes[p.group] ??= $("setup").appendChild(card(p.group === "Output" ? "Sound out" : p.group, p.name.startsWith("dsp") ? "older" : ""));
   addField(box, id, 0);
@@ -873,7 +882,7 @@ for (let ch = 0; ch < STRIPS; ch++) PARAMS.forEach((p, id) => refresh(ch, id));
 // Picking a preset or a saved patch sets the channel's patch and its chain of effects
 // (PATCH_IDS, the same as a patch file holds: inPatchFile in store.cpp). The strip's level, pan,
 // mute, solo and sends and the wheel stay as they are.
-const NOT_IN_PATCH = ["level", "pan", "mute", "solo", "send1", "send2", "modWheel"];
+const NOT_IN_PATCH = ["level", "pan", "mute", "solo", "send1", "send2", "modWheel", "ensCh"];
 const PATCH_IDS = PARAMS.map((p, id) => id).filter(id => PARAMS[id].scope === "P" || (PARAMS[id].scope === "M" && !NOT_IN_PATCH.includes(PARAMS[id].name)));
 const inPatch = new Set(PATCH_IDS);
 // What each channel was last set from, on this page only: {name, saved, made, snap} (made: by the Claude tab), snap being the

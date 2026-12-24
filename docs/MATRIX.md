@@ -24,8 +24,15 @@ The effects never look at the sound itself, only at `VizData` (`src/display/viz.
 - **Away from home:** the matrix synth takes turns trying the home Wi-Fi and `ESP32-Synth`, the e-ink synth's own network. Its own is now called `ESP32-Matrix`.
 - **To measure:** late audio buffers and the work of a frame on the e-ink synth (`/link`), frames lost, delay from sound to light (estimate: under 50 ms).
 
-## Ensemble (wanted, not built)
-Both synths play one piece together, over the same link, MIDI-style. Asked, not answered: which split (recommended: the matrix synth plays the channels you pick). It needs a speaker on the matrix synth: the second NS4168 set.
+## Ensemble (built, not yet run on the boards)
+Both synths play one song. The e-ink synth is the host; the channels picked for the "Second synth" (`ensCh`, saved with the song) are played by the other board, with `ensOn` on for both (Setup, Synth link; a board's own setting). The user picked the matrix synth, with a speaker, as the second one (2026-12-24). The split by channel was Claude's choice.
+- **What is sent** (`src/engine/ensemble.*`; Wi-Fi and task in `ensemblelink.cpp`, UDP 4211): notes with the moment each is due, and every setting of those channels, the FX channels, the master and the reverb, so the guest sounds as the host would, volume too. The guest's own settings come back when it ends, and are not overwritten in flash meanwhile (`storeHold`).
+- **In time:** the host's sequencer runs those channels 40 ms ahead (`Engine::setAway`, `seqAhead`), so play starts 40 ms after the key. A key played live on such a channel is late by the way over Wi-Fi (about 10 ms in the PC check).
+- **Stays on the host:** Drum kit, Sampler, Granular and imported wavetables, because the guest may not have the sounds. Sending samples over is the next step if drums should go.
+- If the guest goes away for 2 s, the host plays its channels itself. Both boards need the same parameter table (the state says so if not): load both from one commit.
+- The matrix's lights show the host's mix, without the guest's channels (their notes do show).
+- `python3 tools/build.py enscheck`: two engines, 10 % loss, late answers: notes at most 3 ms apart. After a tempo jump, notes already sent are off by up to 50 ms.
+- **To try on the boards:** `/link` on both (late notes, sent again, work), late audio buffers, lowest free memory, and by ear.
 
 ## The case
 The matrix alone on the face, centred, no other screens; the speaker is back for ensemble and plays out of the top (the user, 2026-12-24: "The matrix synth, with a speaker"; the top is Claude's choice, it only makes the case 5 mm deeper). 156 x 80 x 59 mm, `case/matrix.py`, not printed yet.

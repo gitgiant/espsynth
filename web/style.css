@@ -179,7 +179,7 @@ section { flex:1; min-height:0; overflow:auto; padding:8px; display:flex; flex-d
 #padNames { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; }
 #padNames div { background:var(--bg); border-radius:7px; padding:8px 4px; text-align:center; font-size:15px; }
 #padNames small { display:block; color:var(--dim); font-size:11px; }
-.eink .older, .eink .usb { display:none; }
+.eink .older, .eink .usb, body:not(.eink) .einkOnly { display:none; }
 /* Keys */
 #viewKeys { padding:6px 8px 0; gap:6px; }
 #oct { min-width:44px; text-align:center; color:var(--dim); }
