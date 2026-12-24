@@ -14,6 +14,14 @@
 #include <NimBLEDevice.h>
 
 String terminalText(int param);                     // a global parameter's value, as text
+int terminalOpen();                                 // the node that is open
+void entryOpen(int what, int back);                 // from entry.inc
+void entryClose();
+void entryDigit(int digit);
+void entryDelete();
+void entrySet();
+void entryLoop();
+bool entryOn();
 bool terminalHome();                                // from terminal.cpp (lines build.sh adds to its copy)
 void terminalTab(int i);
 void terminalPick(int i);
@@ -29,6 +37,15 @@ static volatile bool atHome = true;            // the home screen is open: the k
 static volatile int clicks;                    // knob clicks for the menus, clockwise +, until loop() has done them
 static volatile int tabClicks[4];              // with ○ △ □ or ✕ held: preset, channel, tempo, volume
 static volatile bool tabUsed;                  // the tab key that is held has been used with the knob: it opens nothing
+// A tab's key tapped twice within DOUBLE_MS: a number is typed (entry.inc). Then the keys go to loop() in their order
+// and play nothing, until loop() is done with it and they have all been let go.
+static const uint32_t DOUBLE_MS = 350;
+static volatile bool typing, letGo = true;
+static uint32_t tappedAt;                      // when a tab's key was let go, and which
+static int tapped = -1;
+static uint8_t typed[16];                      // key codes; a tab's number + 1 opens the entry
+static volatile uint8_t typedIn, typedOut;
+static void type(uint8_t k) { if ((uint8_t)(typedIn - typedOut) < sizeof typed) { typed[typedIn % sizeof typed] = k; typedIn = typedIn + 1; } }
 static volatile int types;                     // and with Enter held, for the chord type
 // The knob held down, 0x6E (F19): for HOLD_BACK without being turned it goes back a level in a tab. The mute that the
 // numpad sends as it is let go is then not a press.
@@ -74,12 +91,26 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
   heard = true;
   if (n == 8) {
     const uint8_t *now = d + 2;
-    xSemaphoreTake(lock, portMAX_DELAY); padKeys(now, channel, millis()); xSemaphoreGive(lock);
+    static const uint8_t none[6] = {};
+    if (!memcmp(now, none, 6)) letGo = true;
+    const bool plays = !typing && letGo;
+    xSemaphoreTake(lock, portMAX_DELAY); padKeys(plays ? now : none, channel, millis()); xSemaphoreGive(lock);
+    if (typing) {
+      letGo = !memcmp(now, none, 6);
+      for (int i = 0; i < 6; i++) if (now[i] && !in(held, now[i])) type(now[i]);
+      tabUsed = true;
+      memcpy(held, now, 6);
+      return;
+    }
     if (in(now, 0x6E) && !in(held, 0x6E)) { knobAt = millis(); knobUsed = false; knobHeld = true; }
     if (!in(now, 0x6E) && knobHeld) { knobHeld = false; knobUpAt = millis(); }
     for (int t = 0; t < 4; t++) {   // a tab opens as its key is let go: held, it may be for the knob
-      if (in(now, TABS[t]) && !in(held, TABS[t])) tabUsed = false;
-      if (!in(now, TABS[t]) && in(held, TABS[t]) && !tabUsed) want(DO_TAB << t);
+      if (in(now, TABS[t]) && !in(held, TABS[t])) {
+        tabUsed = tapped == t && millis() - tappedAt < DOUBLE_MS;
+        if (tabUsed) { letGo = false; type(t + 1); typing = true; }   // in this order: loop() ends typing when nothing waits
+        tapped = -1;
+      }
+      if (!in(now, TABS[t]) && in(held, TABS[t]) && !tabUsed) { want(DO_TAB << t); tapped = t; tappedAt = millis(); }
     }
     for (int i = 0; i < 6; i++) if (now[i] && !in(held, now[i])) {
       if (now[i] >= 0x68 && now[i] <= 0x6B) want(1 << (now[i] - 0x68));
@@ -90,6 +121,7 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
   } else if (n == 2) {
     const uint16_t use = d[0] | d[1] << 8;
     if (knobHeld && use) knobUsed = true;
+    if (typing) return;
     for (int t = 0; t < 4; t++) if (in(held, TABS[t])) {
       if (use) tabUsed = true;
       if (use == 0xE9 || use == 0xEA) __atomic_fetch_add(&tabClicks[t], use == 0xE9 ? 1 : -1, __ATOMIC_RELAXED);
@@ -124,7 +156,8 @@ static class : public NimBLEScanCallbacks {
 
 static class : public NimBLEClientCallbacks {
   void onDisconnect(NimBLEClient *, int why) override {
-    linked = heard = knobHeld = knobUsed = false; drops = drops + 1;
+    linked = heard = knobHeld = knobUsed = false;
+    letGo = true; drops = drops + 1;
     memset(held, 0, sizeof held);
     xSemaphoreTake(lock, portMAX_DELAY); padRelease(); xSemaphoreGive(lock);   // no hung notes
     Serial.printf("BLE numpad gone, reason %d\n", why);
@@ -186,6 +219,7 @@ void blepadLoop() {
   menuKnob();
   if (knobHeld && !knobUsed && !atHome && millis() - knobAt >= HOLD_BACK) { knobUsed = true; terminalKey("back"); }
   tabKnob();
+  entryLoop();
   if (const int by = __atomic_exchange_n(&types, 0, __ATOMIC_RELAXED)) {
     // Only the types that follow the scale: the fixed ones (CH_MAJOR on, in the menu) play one shape on every key.
     const int n = 7, was = k0State().v[K0_CHORD], type = was >= n ? (by > 0 ? 0 : n - 1) : ((was + by) % n + n) % n;
@@ -198,7 +232,19 @@ void blepadLoop() {
   const uint16_t todo = __atomic_exchange_n(&pressed, 0, __ATOMIC_RELAXED);
   if (todo & DO_PLAY) terminalPlayStop();
   if (todo & DO_RECORD) terminalRecord();
-  for (int t = 0; t < 4; t++) if (todo & DO_TAB << t) terminalTab(t);
+  static int before;   // what was open before the tap: a second one goes back there when the number is in
+  for (int t = 0; t < 4; t++) if (todo & DO_TAB << t) { before = terminalOpen(); terminalTab(t); }
+  while (typedOut != typedIn) {
+    const uint8_t k = typed[typedOut % sizeof typed];
+    typedOut = typedOut + 1;
+    if (k <= 4) entryOpen(k - 1, before);
+    else if (k >= 0x59 && k <= 0x62) entryDigit((k - 0x58) % 10);
+    else if (k == 0x58) entrySet();
+    else if (k == TABS[3]) entryDelete();
+    else if (k == TABS[0]) entryClose();
+    if (!entryOn()) typing = false;
+  }
+  if (typing && typedOut == typedIn && !entryOn()) typing = false;   // left alone for too long
   if (atHome) {
     if (todo & 3) {
       const int octave = k0State().v[K0_OCTAVE] + (todo & 1 ? -1 : 1);

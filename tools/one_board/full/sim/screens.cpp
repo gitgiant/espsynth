@@ -113,6 +113,8 @@ enum : uint8_t { CIRCLE = 0x29, TRIANGLE = 0x4C, SQUARE = 0x2B, CROSS = 0x2A, M1
                  NUM = 0x53, SLASH, STAR, MINUS, PLUS, ENTER, K1, K2, K3, K4, K5, K6, K7, K8, K9, K0, DOT };
 
 bool terminalHas(int param);
+int terminalPresetAt();
+String terminalText(int param);
 
 int main() {
   engine.init(44100);
@@ -144,6 +146,24 @@ int main() {
   report({SQUARE}, 100); knob(3); shot("08-tempo"); report({}, 100); is(terminalHome() && value(P_tempo) > bpm, "square held: the tempo");
   report({CROSS}, 100); knob(-3); shot("09-volume"); report({}, 100); is(terminalHome() && value(P_volume) < loud, "X held: the volume");
   tap(ENTER); is(sent == "" && k0State().v[K0_CHORD] == 0, "Enter tapped: nothing");
+  // A number typed after a double tap.
+  auto twice = [](uint8_t k) { run(500); report({k}, 60); report({}, 60); report({k}, 60); report({}, 200); };
+  auto digits = [](const char *d) { for (; *d; d++) tap(*d == '0' ? 0x62 : 0x58 + *d - '0'); };
+  sent = ""; twice(SQUARE); is(entryOn(), "square twice: a tempo to type"); digits("80"); is(sent == "", "typing plays nothing"); shot("60-type-tempo");
+  tap(ENTER); is(!entryOn() && terminalHome() && terminalText(P_tempo) == "80 bpm", "80 and Enter: the tempo, and home"); sent = "";
+  tap(K1); is(sent.find("90:") == 0, "and the keys play again");
+  twice(SQUARE); digits("999"); tap(ENTER); is(entryOn() && terminalText(P_tempo) == "80 bpm", "999 is refused"); shot("61-type-refused");
+  digits("125"); tap(CROSS); is(entryOn(), "X deletes a digit"); digits("19"); tap(ENTER); is(!entryOn() && terminalText(P_tempo) == "121 bpm", "12, then 1");
+  twice(TRIANGLE); digits("3"); shot("62-type-channel"); tap(ENTER); is(terminalChannel() == 2, "channel 3"); twice(TRIANGLE); digits("1"); tap(ENTER); is(terminalChannel() == 0, "channel 1");
+  twice(CROSS); digits("50"); shot("63-type-volume"); tap(ENTER); is(terminalText(P_volume) == "50%", "volume 50");
+  twice(CROSS); digits("0"); tap(ENTER); is(value(P_volume) <= PARAM_INFO[P_volume].lo + 0.001f, "volume 0"); twice(CROSS); digits("80"); tap(ENTER);
+  for (int n = 20; n <= 300; n++) { entryOpen(2, terminalOpen()); for (char c : std::to_string(n)) entryDigit(c - '0'); entrySet(); if (terminalText(P_tempo) != (String(n) + " bpm")) is(false, ("tempo " + std::to_string(n)).c_str()); }
+  for (int n = 0; n <= 100; n++) { entryOpen(3, terminalOpen()); for (char c : std::to_string(n)) entryDigit(c - '0'); entrySet(); if (terminalText(P_volume) != (String(n) + "%")) is(false, ("volume " + std::to_string(n)).c_str()); }
+  run(500); twice(CROSS); digits("80"); tap(ENTER); is(terminalText(P_volume) == "80%", "every tempo and volume is what was typed");
+  twice(CIRCLE); digits("5"); shot("64-type-preset"); tap(ENTER); is(terminalPresetAt() == 4, "preset 5"); shot("65-preset-set");
+  twice(CIRCLE); digits("9"); tap(CIRCLE); is(!entryOn() && terminalPresetAt() == 4 && terminalHome(), "circle cancels");
+  twice(CIRCLE); tap(CROSS); is(!entryOn(), "X with no digits closes"); twice(SQUARE); run(21000); is(!entryOn(), "left alone: closes"); sent = ""; tap(K1); is(sent.find("90:") == 0, "and plays");
+  tap(SQUARE); run(500); tap(M3); const int was = terminalOpen(); twice(CIRCLE); tap(ENTER); is(terminalOpen() == was, "from a menu: back to it"); while (!terminalHome()) { run(500); tap(CROSS); }
   tap(CIRCLE); is(!terminalHome(), "circle opens Sound"); shot("10-sound");
   report({K1}, 200); is(sent.find("90:48") != std::string::npos, "the middle plays with a tab open"); report({}, 100); sent = "";
   tap(M1); shot("14-presets"); tap(M2); tap(M1); is(!terminalHome(), "a preset picked"); shot("15-preset-picked");

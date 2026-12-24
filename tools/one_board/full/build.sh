@@ -51,16 +51,19 @@ if [ -n "$BLEPAD" ]; then
   # The numpad does what the panel's dial and buttons do, which the case hides.
   echo 'bool terminalHome() { return openId == home; }' >> $S/terminal.cpp
   # The screens made for it (tabs.inc): a home screen and four tabs, in place of the panel's one menu.
-  cp $H/tabs.inc $S/
+  cp $H/tabs.inc $H/entry.inc $S/
   edit terminal.cpp '/^void sendBar() {/,/^}/c\void sendBar();' 'void sendBar();'
   edit terminal.cpp '/^void sendStatus() {/,/^}/c\void sendStatus();' 'void sendStatus();'
   edit terminal.cpp '/^void sendTree() {/,/^}/c\#include "tabs.inc"' '#include "tabs.inc"'
+  # Saved sounds with the number that a double tap of ○ takes (entry.inc): they come after the presets.
+  edit terminal.cpp 's/^void sendLists() {/String numbered(const String \&lines);\n&/; s/sendList(nPatches, patches, "")/sendList(nPatches, numbered(patches), "")/' 'numbered(patches)'
   edit terminal.cpp 's/^#include "terminal.h"/&\n#include "blepad.h"/; s/^  cardLoop();/  blepadLoop();\n  tabsLoop();\n&/' '  blepadLoop();'
   edit terminal.cpp 's/^int nFlip, /int nDown, nSmooth, nFlip, /; s/^    } else if (id == nPlays) {/    } else if (id == nSmooth) {\n      smoothSet(v);\n      Batch b;\n      b.line(id, v ? "On" : "Off");\n    } else if (id == nDown) {\n      downSet(v);\n      Batch b;\n      b.line(id, downText(downGet()));\n&/' 'downSet(v);'
   echo 'void terminalTab(int i) { say("{\"t\":\"tab\",\"i\":" + String(i) + "}"); }' >> $S/terminal.cpp
   # ○ and the knob: browse on from the preset that was picked in the menu; there is no Esc here to go back with.
   edit terminal.cpp 's/ + "   (Esc: back)"//; s/ && at++ == i) loadPreset(PRESETS\[k\]);/ \&\& at++ == i) { loadPreset(PRESETS[k]); browse.at = k; }/' 'browse.at = k;'
   echo 'String terminalText(int param) { return text(param, engine.getParam(0, param)); }' >> $S/terminal.cpp
+  echo '#include "entry.inc"' >> $S/terminal.cpp
   echo 'bool terminalHas(int param) { for (int i = 1; i < nextId && i < MAX_NODES; i++) if (refs[i].param == param) return true; return false; }' >> $S/terminal.cpp   # for screens.cpp
   echo 'void terminalPick(int i) { say("{\"t\":\"pick\",\"i\":" + String(i) + "}"); }' >> $S/terminal.cpp
   # Bluetooth takes about 65 KB of internal RAM, so what need not be there goes to PSRAM: mallocs over 256

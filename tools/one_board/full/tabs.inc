@@ -4,7 +4,7 @@
 // and Backspace, M5 is Fn. [x] is drawn as a key cap (eink/src/ui/ui.h, "keys" and "tabs").
 
 // Lines that follow the numpad, looked at a few times a second (tabsLoop) and sent when they have changed.
-int hHint[4], hChord, hNotes, hKey[9], nScale, nBattery, nVoice, nPatternMenu, nTiming;
+int hHint[4], hChord, hNotes, hKey[9], nEntry, eName, eDigits, eRange, eMeans, nScale, nBattery, nVoice, nPatternMenu, nTiming;
 struct Watched { int *id; String (*text)(); String was; };
 String hint0(), hint1(), hint2(), hint3();
 bool chordHome() { return blepadHelp() == HELP_CHORDS; }   // the home screen shows the chords in place of the song and the hints
@@ -144,6 +144,13 @@ void sendTree() {
   homeChannel = node(home, ",\"k\":\"v\",\"max\":" + String(CHANNELS - 1));
   nPlay = node(home, ",\"k\":\"a\"");
   say("{\"t\":\"page\",\"id\":" + String(home) + ",\"dial\":" + String(homeChannel) + ",\"ok\":" + String(nPlay) + "}");
+  nEntry = node(0, ",\"k\":\"p\",\"n\":\"Number\"");   // entry.inc
+  auto line = [](int x, int y, int font) { return node(nEntry, ",\"k\":\"t\",\"px\":" + String(x) + ",\"py\":" + String(y) + ",\"f\":" + String(font)); };
+  eName = line(14, 84, 2);
+  eDigits = line(400, 88, 3);
+  eRange = line(14, 122, 1);
+  eMeans = line(14, 168, 2);
+  node(nEntry, ",\"k\":\"t\",\"keys\":1,\"px\":14,\"py\":220,\"x\":" + quoted("[0-9] type     [Enter] set it     [✕] delete a digit     [○] cancel"));
   nChannel = nRecord = nK0Save = -1;
 
   const int sound = menu = menuNode(0, "○ Sound");
@@ -190,7 +197,7 @@ nFavs = -1;   // no Favourites here
   explain(numpad, "Buttons: playing", "[1-9]|Notes of the scale.  Chords: on 1 to 7\n[8]|Chords, while held: spice, a 7th and more on top\n[9]|Chords, while held: spread, doubled an octave up\n[0]|The note below, or a sub bass with chords\n[+]|Hold: notes or chords\n"
           "[Num]|While held: major becomes minor, minor major\n[/]|While held: sus4\n[*]|While held: add the 7th\n[-]|While held: add the 9th\n"
           "[M5] or [.]|Play / stop.  Hold: arm record\n[Knob]|With a chord held: rotates it, its notes lower or higher\n[Knob]|Pressed and turned: right 7th, 9th, 13th; left sus, minor, dim\n[Enter]|Hold and turn the knob: chord type\n");
-  explain(numpad, "Buttons: the screen", "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[○] and [Knob]|Hold and turn: presets, then my patches\n[△] and [Knob]|Hold and turn: channels\n[□] and [Knob]|Hold and turn: tempo\n[✕] and [Knob]|Hold and turn: volume\n[M1] to [M4]|In a tab: choose that row\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n[Knob]|In a tab, held down: back\n"
+  explain(numpad, "Buttons: the screen", "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[○] and [Knob]|Hold and turn: presets, then my patches\n[△] and [Knob]|Hold and turn: channels\n[□] and [Knob]|Hold and turn: tempo\n[✕] and [Knob]|Hold and turn: volume\n[○] [△] [□] [✕]|Tap twice quickly: type the number, then [Enter]\n[M1] to [M4]|In a tab: choose that row\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n[Knob]|In a tab, held down: back\n"
           "[M1] [M2]|At home: octave down / up\n[M3] [M4]|At home: channel down / up\n[Knob]|At home: mod wheel.  Press: back to 0\n");
   explain(numpad, "Buttons: the numpad itself", "[M5] and [-]|Number pad mode: needed after switching it on\n[M5] and [○]|Hold for 4 seconds to pair it\n[M5] and [0]|Its lights on / off\n");
   nK0Panic = otherNode(numpad, 'a', "All notes off");
@@ -203,7 +210,7 @@ nFavs = -1;   // no Favourites here
   openId = home;
   for (int g = 0; g < PRESET_GROUP_COUNT; g++) {
     String names;
-    for (int i = 0; i < PRESET_COUNT; i++) if (PRESETS[i].group == g) names += String(PRESETS[i].name) + "\n";
+    for (int i = 0; i < PRESET_COUNT; i++) if (PRESETS[i].group == g) names += String(i + 1) + " " + PRESETS[i].name + "\n";
     sendList(nPresets[g], names, "");
   }
   sendLists();
