@@ -1,11 +1,12 @@
 #include "slices.h"
 #include <WebServer.h>
 #include "audio.h"
+#include "src/engine/platform.h"
 #include "protocol.h"
 #include "web.h"
 
 String slicesToNotes(int ch, int &pattern, bool &ok) {
-  static uint32_t at[SLICES_MAX + 1];
+  static auto &at = engineBig<uint32_t[SLICES_MAX + 1]>();   // (not in internal RAM)
   ok = false;
   const int n = engine.slices(ch, at);
   const Engine::Sample *s = engine.sample((int)engine.getParam(ch, P_smpSlot));
@@ -63,7 +64,7 @@ void slicesStart(WebServer &http) {
   static auto channel = [] { return constrain((int)h.arg("ch").toInt() - 1, 0, Engine::NUM_CHANNELS - 1); };
   // The cuts, in samples of the sound, and its end; nothing if it is not sliced.
   http.on("/slices", HTTP_GET, [] {
-    static uint32_t at[SLICES_MAX + 1];
+    static auto &at = engineBig<uint32_t[SLICES_MAX + 1]>();   // (not in internal RAM)
     const int n = engine.slices(channel(), at);
     String out;
     if (n) for (int i = 0; i <= n; i++) out += (i ? " " : "") + String(at[i]);

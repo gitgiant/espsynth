@@ -11,6 +11,8 @@
 #include "../src/engine/wav.cpp"
 
 static int files = 0, named = 0, found = 0, right = 0, octave = 0, wrong = 0, plain = 0, plainLoops = 0;
+static int sliced = 0, single = 0, cuts = 0, near = 0;
+static float perBeat = 0;
 
 static bool hitsOnly = false;
 
@@ -41,6 +43,14 @@ static void one(const std::string &path) {
   const LoopInfo a = loopFind(x.data(), w.frames, w.rate, said), b = loopFind(x.data(), w.frames, w.rate, 0);
   printf("%7.3f s  said %5.1f  in file %5.1f  loop %6.2f bpm %3.0f beats  by ear %6.2f bpm %3.0f beats  %s\n", w.frames / (float)w.rate, said, acid, a.bpm, a.beats, b.bpm, b.beats, name);
   files++;
+  if (a.bpm > 0) {   // the slices at the hits: how many a beat, and how far from the sixteenths they are cut
+    static SoundHit h[HITS_MAX];
+    uint32_t at[SLICES_MAX + 1];
+    const int n = slicesFind(h, hitsFind(x.data(), w.frames, w.rate, h), w.frames, w.rate, a, SLICE_HITS, 0.5f, at);
+    const float step = w.rate * 15 / a.bpm;
+    sliced++; perBeat += n / a.beats; single += n < 2;
+    for (int i = 1; i < n; i++) { const float off = (at[i] / step - roundf(at[i] / step)) * step / w.rate * 1000; cuts++; near += off > -6 && off < 12; }
+  }
   if (said > 0 && a.bpm > 0) {
     named++;
     if (b.bpm > 0) {
@@ -59,4 +69,5 @@ int main(int argc, char **argv) {
   if (argc < 2) for (std::string line; std::getline(std::cin, line);) one(line);
   if (!hitsOnly) printf("%d files. %d loops with a tempo in the name or file: by ear %d found, %d at that tempo, %d at half or double, %d wrong. %d without: %d taken for loops.\n",
          files, named, found, right, octave, wrong, plain, plainLoops);
+  if (!hitsOnly && sliced) printf("Slices at the hits, of %d loops: %.1f a beat, %d%% of %d cuts at a sixteenth, %d loops with no cut.\n", sliced, perBeat / sliced, 100 * near / (cuts ? cuts : 1), cuts, single);
 }

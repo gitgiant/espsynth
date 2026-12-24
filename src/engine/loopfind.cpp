@@ -58,7 +58,7 @@ float tempoSaid(const char *path, float inFile, float seconds) {
   // knowing. Either is believed only if the sound is just as long as whole bars at that tempo.
   const auto fits = [seconds](float bpm) {
     const float bars = seconds * bpm / 240.0f;
-    return bars > 0.9f && fabsf(bars - roundf(bars)) < 0.004f * bars;
+    return bars > 0.9f && fabsf(bars - roundf(bars)) < 0.0065f * bars;
   };
   for (const char *p = file; *p; p++) {
     const char *next;
@@ -130,13 +130,18 @@ LoopInfo loopFind(const int16_t *d, uint32_t len, float rate, float said) {
     const float fit = hits < 3 ? 0 : on[1] > on[0] ? on[1] : on[0];
     const double even = beats * 60.0 * rate / round(bpm);
     const bool exact = fabs(even - len) <= 3;
-    const float away = log2f(bpm / 118.0f), three = beats % 3 ? 0.0f : 0.2f;
+    const float away = log2f(bpm / 124.0f), three = beats % 3 ? 0.0f : 0.2f;
     // Without hits (a pad) only the length speaks, and that of a single long note is often round in seconds.
     const bool round_ = fabsf(seconds * 2 - roundf(seconds * 2)) < 0.0005f;
     const bool pad = hits < 3 && beats >= 8 && end > 0.003f && !round_;
     if (!(fit > 0.6f && hits >= 4) && !(exact && ((fit > 0.25f && hits >= 3) || pad))) continue;
     const float score = 1 + fit + (exact ? 0.6f : 0) - 0.4f * fabsf(away) - three;
     if (score > best) { best = score; out.beats = beats; out.bpm = bpm; }
+  }
+  // Threes that fit are mostly a swung loop in four: 6 beats at 183 is 4 at 122, 6 at 96 is 8 at 128.
+  if ((int)out.beats % 3 == 0 && out.beats > 3) {
+    const float to = out.bpm > 150 ? 2 / 3.0f : out.bpm < 100 ? 4 / 3.0f : 1;
+    out.beats *= to; out.bpm *= to;
   }
   engineBigFree(hit);
   return out;
