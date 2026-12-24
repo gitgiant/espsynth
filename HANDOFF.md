@@ -1,6 +1,6 @@
 # espsynth: Handoff
 
-_Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present state only. Detail: `docs/STATUS.md` (search it, don't read it whole). Designs and measurements: `PLAN.md`. Product and parts: `docs/PRD.md`._
+_Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present state only. Detail: `docs/STATUS.md` (search it, don't read it whole). Designs: `PLAN.md`. Parts: `docs/PRD.md`._
 
 ## Rules from the user
 - Commit and push straight to main, submodules (`eink/`, `keychron/`) first. Pull first, commit your own files by path. `secrets.h` stays out of git.
@@ -19,7 +19,7 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present st
 - **Live FX** (M4 at home; the page's Live FX window): 16 held effects on the clock. `livefx.cpp` sound, `fxpad.cpp` keys and knob; `docs/STATUS.md`, top. Not heard. Next: record them into the song.
 - **Takes on the beat, undo (□ + ✕), Keep (□ + M5):** `rec.cpp`, `history.cpp`; `docs/STATUS.md`, top. Not heard.
 - **Web page**: windows (`web/windows.js`). Settings only the e-ink board has: one list, `extras.cpp`, feeds its menus and the page.
-- **Case:** layout H, mock-up A (194 mm). Speaker corner and DAC holder fit; next prints `onebox_case` and `onebox_back`.
+- **Case:** layout H, mock-up A (194 mm). Next prints `onebox_case` and `onebox_back`.
 - **Ensemble** (two synths, one song): on both boards, off, not heard: waits for the speaker. `docs/MATRIX.md`.
 - **Matrix synth** (the older board): e-ink's visuals; link works. Case: print next. `docs/MATRIX.md`.
 
