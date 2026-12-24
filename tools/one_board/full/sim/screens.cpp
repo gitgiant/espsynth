@@ -139,7 +139,11 @@ int main() {
   tap(M5_TAP); is(sent == "play ", "M5 tapped: play"); tap(DOT); is(sent == "stop ", ". tapped: stop");
   tap(DOT, 700); is(sent == "arm ", ". held: arm"); tap(M5_HELD); is(sent == "disarm ", "M5 held: disarm");
   knob(3); is(sent == "b0:1:4 b0:1:8 b0:1:12 ", "the knob at home: mod wheel"); knobPress(); sent = "";
-  report({ENTER}, 100); knob(2); is(k0State().v[K0_CHORD] == 2 && sent == "", "Enter held: the knob is the chord type"); shot("05-chord-type"); knob(-3);
+  report({ENTER}, 100); knob(2); is(k0State().v[K0_CHORD] == 2 && sent == "", "Enter held: the knob is the chord type"); shot("05-chord-type"); knob(-2);
+  report({ENTER, 0x6E}, 700); knob(1); is(k0State().v[K0_SCALE] == 1 && k0State().v[K0_CHORD] == 0 && sent == "", "Enter held, the knob pressed and turned: the scale"); shot("05b-scale"); knob(-2); is(k0State().v[K0_SCALE] > 10, "round to the last"); knob(1); is(k0State().v[K0_SCALE] == 0, "and the first");
+  report({ENTER}, 60); knobPress(); report({}, 100); is(terminalHome() && sent == "", "let go: nothing more");
+  tap(SQUARE); tap(M2); { const int open = terminalOpen(); report({ENTER}, 60); report({ENTER, 0x6E}, 700); knob(1); is(terminalOpen() == open && k0State().v[K0_SCALE] == 1, "from a menu too, which stays"); knob(-1); report({}, 60); knobPress(); is(terminalOpen() == open && !terminalEditing(), "whichever is let go first"); }
+  run(500); tap(SQUARE); run(500); tap(SQUARE); is(terminalHome(), "home"); report({ENTER}, 100); knob(-1);
   is(k0State().v[K0_CHORD] == 6, "round to the last that follows the scale"); knob(1); report({}, 100); is(k0State().v[K0_CHORD] == 0, "and back");
   report({CIRCLE}, 100); is(terminalHome(), "a tab waits for its key to be let go"); const float mode = value(P_mode); knob(1); shot("06-preset"); knob(2); report({}, 100);
   is(terminalHome() && terminalBrowsing(), "circle held: the knob is the preset, and no tab opens"); (void)mode;

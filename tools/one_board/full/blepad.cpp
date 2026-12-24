@@ -48,7 +48,7 @@ static int tapped = -1;
 static uint8_t typed[16];                      // key codes; a tab's number + 1 opens the entry
 static volatile uint8_t typedIn, typedOut;
 static void type(uint8_t k) { if ((uint8_t)(typedIn - typedOut) < sizeof typed) { typed[typedIn % sizeof typed] = k; typedIn = typedIn + 1; } }
-static volatile int types;                     // and with Enter held, for the chord type
+static volatile int types, scales;             // and with Enter held, for the chord type; pressed and turned: the scale
 // The knob held down, 0x6E (F19): for HOLD_BACK without being turned it goes back a level in a tab. The mute that the
 // numpad sends as it is let go is then not a press.
 static const uint32_t HOLD_BACK = 400;
@@ -106,6 +106,7 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
     }
     if (in(now, 0x6E) && !in(held, 0x6E)) { 
       knobAt = millis(); knobUsed = false; knobHeld = true;
+      if (in(now, 0x58)) knobUsed = true;   // for Enter: not back
       for (uint8_t t : TABS) if (in(now, t)) knobUsed = tabUsed = true;   // for the tab's key: neither back nor the tab
     }
     if (!in(now, 0x6E) && knobHeld) { knobHeld = false; knobUpAt = millis(); }
@@ -133,8 +134,8 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
       if (by) __atomic_fetch_add(&tabClicks[t == 3 && knobHeld ? 4 : t], by, __ATOMIC_RELAXED);
       return;
     }
-    if (in(held, 0x58)) {   // Enter held: the knob goes through the chord types, on any screen
-      if (by) __atomic_fetch_add(&types, by, __ATOMIC_RELAXED);
+    if (in(held, 0x58)) {   // Enter held: the knob goes through the chord types, pressed the scales, on any screen
+      if (by) __atomic_fetch_add(knobHeld ? &scales : &types, by, __ATOMIC_RELAXED);
       return;
     }
     if (!atHome) {
@@ -226,6 +227,11 @@ void blepadLoop() {
   if (knobHeld && !knobUsed && !atHome && millis() - knobAt >= HOLD_BACK) { knobUsed = true; terminalKey("back"); }
   tabKnob();
   entryLoop();
+  if (const int by = __atomic_exchange_n(&scales, 0, __ATOMIC_RELAXED)) {
+    const int n = k0Max(K0_SCALE) + 1, scale = ((k0State().v[K0_SCALE] + by) % n + n) % n;
+    k0Set(K0_SCALE, scale);
+    terminalNote("Scale: " + k0Text(K0_SCALE, scale));
+  }
   if (const int by = __atomic_exchange_n(&types, 0, __ATOMIC_RELAXED)) {
     // Only the types that follow the scale: the fixed ones (CH_MAJOR on, in the menu) play one shape on every key.
     const int n = 7, was = k0State().v[K0_CHORD], type = was >= n ? (by > 0 ? 0 : n - 1) : ((was + by) % n + n) % n;
