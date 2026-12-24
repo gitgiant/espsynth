@@ -190,7 +190,7 @@ nFavs = -1;   // no Favourites here
   explain(numpad, "Buttons: playing", "[1-9]|Notes of the scale.  Chords: on 1 to 7\n[8]|Chords, while held: spice, a 7th and more on top\n[9]|Chords, while held: spread, doubled an octave up\n[0]|The note below, or a sub bass with chords\n[+]|Hold: notes or chords\n"
           "[Num]|While held: major becomes minor, minor major\n[/]|While held: sus4\n[*]|While held: add the 7th\n[-]|While held: add the 9th\n"
           "[M5] or [.]|Play / stop.  Hold: arm record\n[Knob]|With a chord held: right 7th, 9th, 13th; left sus, minor, dim\n[Knob]|Pressed and turned: its notes lower or higher\n[Enter]|Hold and turn the knob: chord type\n");
-  explain(numpad, "Buttons: the screen", "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[M1] to [M4]|In a tab: choose that row\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n"
+  explain(numpad, "Buttons: the screen", "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[M1] to [M4]|In a tab: choose that row\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n[Knob]|In a tab, held down: back\n"
           "[M1] [M2]|At home: octave down / up\n[M3] [M4]|At home: channel down / up\n[Knob]|At home: mod wheel.  Press: back to 0\n");
   explain(numpad, "Buttons: the numpad itself", "[M5] and [-]|Number pad mode: needed after switching it on\n[M5] and [○]|Hold for 4 seconds to pair it\n[M5] and [0]|Its lights on / off\n");
   nK0Panic = otherNode(numpad, 'a', "All notes off");

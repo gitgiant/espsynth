@@ -25,6 +25,11 @@ static volatile uint16_t pressed;             // what was pressed, a bit each, u
 static volatile bool atHome = true;            // the home screen is open: the knob is the mod wheel
 static volatile int clicks;                    // knob clicks for the menus, clockwise +, until loop() has done them
 static volatile int types;                     // and with Enter held, for the chord type
+// The knob held down, 0x6E (F19): for HOLD_BACK without being turned it goes back a level in a tab. The mute that the
+// numpad sends as it is let go is then not a press.
+static const uint32_t HOLD_BACK = 400;
+static volatile uint32_t knobAt, knobUpAt;
+static volatile bool knobHeld, knobUsed;       // used: turned, or it has gone back
 enum : uint16_t { DO_TAB = 0x10 /* and the next three bits */, DO_OK = 0x100, DO_PLAY = 0x200, DO_RECORD = 0x400 };
 static void want(uint16_t what) { __atomic_fetch_or(&pressed, what, __ATOMIC_RELAXED); }
 static unsigned ramBefore, ramAfter;
@@ -64,6 +69,8 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
   if (n == 8) {
     const uint8_t *now = d + 2;
     xSemaphoreTake(lock, portMAX_DELAY); padKeys(now, channel, millis()); xSemaphoreGive(lock);
+    if (in(now, 0x6E) && !in(held, 0x6E)) { knobAt = millis(); knobUsed = false; knobHeld = true; }
+    if (!in(now, 0x6E) && knobHeld) { knobHeld = false; knobUpAt = millis(); }
     for (int i = 0; i < 6; i++) if (now[i] && !in(held, now[i])) {
       static const uint8_t TABS[] = {0x29, 0x4C, 0x2B, 0x2A};   // Esc, Del, Tab, Backspace
       for (int t = 0; t < 4; t++) if (now[i] == TABS[t]) want(DO_TAB << t);
@@ -74,13 +81,14 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
     memcpy(held, now, 6);
   } else if (n == 2) {
     const uint16_t use = d[0] | d[1] << 8;
+    if (knobHeld && use) knobUsed = true;
     if (in(held, 0x58)) {   // Enter held: the knob goes through the chord types, on any screen
       if (use == 0xE9 || use == 0xEA) __atomic_fetch_add(&types, use == 0xE9 ? 1 : -1, __ATOMIC_RELAXED);
       return;
     }
     if (!atHome) {
       if (use == 0xE9 || use == 0xEA) __atomic_fetch_add(&clicks, use == 0xE9 ? 1 : -1, __ATOMIC_RELAXED);
-      else if (use == 0xE2) want(DO_OK);
+      else if (use == 0xE2 && !(knobUsed && millis() - knobUpAt < 200)) want(DO_OK);
       return;
     }
     if (use == 0xE9 || use == 0xEA) {   // a chord held: the knob bends it. 0x6E (F19) is the knob held down
@@ -103,7 +111,7 @@ static class : public NimBLEScanCallbacks {
 
 static class : public NimBLEClientCallbacks {
   void onDisconnect(NimBLEClient *, int why) override {
-    linked = heard = false; drops = drops + 1;
+    linked = heard = knobHeld = knobUsed = false; drops = drops + 1;
     memset(held, 0, sizeof held);
     xSemaphoreTake(lock, portMAX_DELAY); padRelease(); xSemaphoreGive(lock);   // no hung notes
     Serial.printf("BLE numpad gone, reason %d\n", why);
@@ -151,6 +159,7 @@ void blepadLoop() {
   atHome = terminalHome();
   if (atHome) clicks = 0;
   menuKnob();
+  if (knobHeld && !knobUsed && !atHome && millis() - knobAt >= HOLD_BACK) { knobUsed = true; terminalKey("back"); }
   if (const int by = __atomic_exchange_n(&types, 0, __ATOMIC_RELAXED)) {
     // Only the types that follow the scale: the fixed ones (CH_MAJOR on, in the menu) play one shape on every key.
     const int n = 7, was = k0State().v[K0_CHORD], type = was >= n ? (by > 0 ? 0 : n - 1) : ((was + by) % n + n) % n;

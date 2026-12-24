@@ -95,6 +95,9 @@ static void tap(uint8_t k, int ms = 60) { report({k}, ms); report({}, 400); }
 static void knob(int clicks) { for (int i = 0; i < abs(clicks); i++) { uint8_t r[2] = {(uint8_t)(clicks > 0 ? 0xE9 : 0xEA), 0}; onReport(nullptr, r, 2, true); run(120); } }
 static void knobPress() { uint8_t r[2] = {0xE2, 0}; onReport(nullptr, r, 2, true); run(); }
 
+// As the numpad's firmware does it: F19 while the knob is down, then mute if it was not turned.
+static void knobHold(int ms) { report({0x6E}, ms); report({}, 5); knobPress(); }
+
 static int checks, failed;
 static void is(bool ok, const char *what) { checks++; if (!ok) { failed++; printf("FAIL %s   (sent: %s)\n", what, sent.c_str()); } sent = ""; }
 static void shot(const char *name) {
@@ -148,6 +151,8 @@ int main() {
   for (int i = 0; i < PARAM_COUNT; i++) if (PARAM_INFO[i].scope == PS_PATCH) is(terminalHas(i), PARAM_INFO[i].label);
   tap(TRIANGLE); shot("20-mix"); const float vol = engine.getParam(0, P_volume);
   tap(M1); knob(-4); is(engine.getParam(0, P_volume) < vol, "volume down"); shot("21-volume"); knobPress(); is(!terminalEditing(), "knob press: done");
+  tap(M1); knobHold(600); is(!terminalEditing() && !terminalHome(), "knob held while turning a value: done with it"); knobHold(600); is(terminalHome(), "knob held: back"); knobHold(600); is(terminalHome(), "held at home: nothing");
+  tap(TRIANGLE); tap(M1); knobPress(); knobHold(100); is(terminalEditing(), "a short press still chooses"); knobHold(100); is(!terminalEditing(), "and is done");
   tap(M2); shot("22-channels"); tap(M1); shot("23-channel-1"); tap(TRIANGLE); tap(TRIANGLE); tap(M3); shot("24-effects"); tap(TRIANGLE); tap(M4); shot("25-echo-reverb"); tap(M2); shot("26-reverb");
   tap(SQUARE); shot("30-song"); tap(M1); shot("31-pattern"); tap(M2); knob(1); is(terminalSongModeOn(), "plays the song"); tap(SQUARE); shot("32-song-mode"); tap(M2); shot("33-timing");
   tap(SQUARE); tap(M3); shot("34-scale"); tap(M1); knob(2); is(k0State().v[K0_ROOT] == 2, "the root in the menu"); tap(M3); knob(2); is(downGet() == 2, "a scale for going down"); shot("34b-going-down"); tap(M4); tap(M2); knob(1); is(smoothGet(), "smooth chords on"); shot("35-chord-shape"); tap(SQUARE); tap(SQUARE); shot("36-song-root"); tap(M4); shot("37-load-song");
@@ -158,7 +163,7 @@ int main() {
   sent = "";
   srand(1);
   const uint8_t any[] = {CIRCLE, TRIANGLE, SQUARE, CROSS, M1, M2, M3, M4, K1, K5, NUM, STAR, PLUS, DOT, M5_TAP};
-  for (int i = 0; i < 3000; i++) { if (rand() % 4) tap(any[rand() % sizeof any], 20); else if (rand() % 3) knob(rand() % 9 - 4); else knobPress(); }
+  for (int i = 0; i < 3000; i++) { if (rand() % 4) tap(any[rand() % sizeof any], 20); else if (rand() % 3) knob(rand() % 9 - 4); else if (rand() % 2) knobPress(); else knobHold(rand() % 800); }
   if (!terminalHome()) { tap(CROSS); while (!terminalHome()) tap(CROSS); }
   is(terminalHome(), "3000 random presses, and home again");
   printf("%d checks, %d failed\n", checks, failed);
