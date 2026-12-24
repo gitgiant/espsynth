@@ -216,7 +216,7 @@ int nLights = -1, nDown, nSmooth, nSlide, nKeyChange, nPartner, partnerWas;
 #endif
 #if BOARD_PANEL
 int nFlip, nDark, nTrails, nVisual;
-const char *visualText(int v) { static const char *const T[] = {"Off", "Strip", "Whole screen"}; return T[v % VISUALS]; }
+const char *visualText(int v) { static const char *const T[] = {"Off", "Spectrogram strip", "Spectrogram", "Moon", "Sunset", "Sound ridges", "Planets"}; return T[v % VISUALS]; }
 #endif
 int nK0Menu, nK0Chords, nK0Save, nK0Panic, k0Nodes;
 struct { int id; uint8_t what; } nK0[K0_SETTINGS + 1];

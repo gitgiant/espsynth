@@ -12,6 +12,7 @@
 #include "samples.h"
 #include "panel_here.h"
 #include "spectro.h"
+#include "wallpaper.h"
 #include "store.h"
 #include "web.h"
 #include <Preferences.h>
@@ -31,7 +32,6 @@ bool panelFlipped() { return flipped_; }
 void panelFlip(bool on) { flipped_ = on; }
 static int visual_;
 int panelVisual() { return visual_; }
-void panelSetVisual(int v) { visual_ = v; }
 static int cpu_ = 23;
 static uint32_t dropouts_ = 0;
 void panelLoad(int &cpu, uint32_t &dropouts) { cpu = cpu_; dropouts = dropouts_; }
@@ -88,6 +88,14 @@ static eink::Keys keys_;
 static eink::Link link_;
 static eink::Ui ui;
 static Spectro spectro;
+static Wallpaper wallpaper;
+void panelTouched() { wallpaper.touch(); }
+void panelSetVisual(int v) {
+  visual_ = v;
+  wallpaper.begin();
+  if (v >= VISUAL_WALL) wallpaper.scene((Wallpaper::Scene)(v - VISUAL_WALL));
+  ui.picture(v >= VISUAL_WALL ? (eink::Picture *)&wallpaper : &spectro);
+}
 static std::string foot_;   // the right of the foot, as last sent
 static int feet_;
 static void onFrame(uint8_t ch, const uint8_t *d, int n) {
@@ -144,6 +152,7 @@ static void play(std::initializer_list<int> keys, int on, int len) {
       for (int j = 0; j < 64; j++) mix_[Spectro::HEARD - 64 + j] = (part[2 * j] + part[2 * j + 1]) >> 1;
     }
     spectro.slice(mix_, 44100);
+    if (visual_ >= VISUAL_WALL && wallpaper.hears()) wallpaper.sound(spectro.newest());
     run(100);
   }
 }
@@ -357,7 +366,22 @@ int main() {
     tap(CROSS); shot("74-setup-over"); is(!terminalHome(), "a tab opens over it"); while (!terminalHome()) { run(500); tap(CROSS); }
     linked = false; run(700); shot("75-visual-no-numpad"); is(ink(0, 236) > 500, "without the numpad: how to get it going");
     play({48, 60}, 4, 8); is(blepadHelp() == HELP_NO_NUMPAD && ink(140, 236) > 6000, "until there is a sound: the visualizer"); shot("75b-visual-no-numpad"); linked = true;
-    visual_ = VISUAL_OFF; run(700); shot("76-visual-off"); single(!chords); sent = ""; }
+    // The wallpapers, with the texts over them.
+    panel.dark(true);
+    static const char *const NAMES[] = {"moon", "sunset", "ridges", "planets"};
+    for (int s = 0; s < 4; s++) {
+      panelSetVisual(VISUAL_WALL + s); single(true); run(300);
+      const std::string name = std::string("77-") + NAMES[s];
+      if (wallpaper.hears()) { for (int k : TUNE) play({k - 12, k, k + 7}, 5, 7); play({36, 48, 60, 64, 67, 72}, 20, 24); }
+      shot((name + "-notes").c_str());
+      static uint8_t was[eink::Panel::BYTES]; memcpy(was, panel.canvas.getBuffer(), sizeof was);
+      auto same = [&] { return !memcmp(was, panel.canvas.getBuffer(), sizeof was); };
+      if (wallpaper.hears()) { for (int i = 0; i < 90; i++) play({}, 0, 1); memcpy(was, panel.canvas.getBuffer(), sizeof was); play({}, 0, 30); is(same(), "silence: it stands still"); play({60, 67}, 10, 14); is(!same(), "and goes on with a sound"); }
+      else { report({}, 100); run(2600); is(!same(), "it moves"); run(62000); memcpy(was, panel.canvas.getBuffer(), sizeof was); run(9000); is(same(), "and stops a minute after the last key"); }
+      single(false); report({K1, STAR}, 300); shot((name + "-chords").c_str()); report({}, 100);
+    }
+    panel.dark(false); shot("77-planets-light");
+    panelSetVisual(VISUAL_OFF); run(700); shot("76-visual-off"); single(!chords); sent = ""; }
   // Every setting of the synth is somewhere in the tabs, but for the displays this board does not have.
   sent = "";
   srand(1);

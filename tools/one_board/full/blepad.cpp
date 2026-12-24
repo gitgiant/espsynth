@@ -27,6 +27,7 @@ bool entryOn();
 bool terminalHome();                                // from terminal.cpp (lines build.sh adds to its copy)
 void terminalTab(int i);
 void terminalPick(int i);
+void panelTouched();   // panel_here.cpp
 void midiInject(uint8_t a, uint8_t b, uint8_t c);   // from midi.cpp (a line build.sh adds to its copy)
 void midiSlide(uint8_t ch, uint8_t from, uint8_t to);
 void midiDrop(uint8_t ch, uint8_t note);
@@ -107,6 +108,7 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
     if (!memcmp(now, none, 6)) letGo = true;
     const bool plays = !typing && letGo;
     xSemaphoreTake(lock, portMAX_DELAY); padKeys(plays ? now : none, channel, millis()); xSemaphoreGive(lock);
+    panelTouched();
     if (typing) {
       letGo = !memcmp(now, none, 6);
       for (int i = 0; i < 6; i++) if (now[i] && !in(held, now[i])) type(now[i]);
