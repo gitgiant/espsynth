@@ -24,7 +24,7 @@ static uint32_t now_ms;                                         // as last told
 static uint8_t upScale, downScale;                              // downScale: as PAD_DOWN
 static int lastKey = -1;                                        // 0-8 for 1-9, -1 for 0
 static bool goingDown;
-// + held: the scale's partner on the same root, until + is let go. Each differs in a note or two, mostly
+// + held: the scale's partner on the same root, until + is let go. PAD_PARTNER changes them. Each differs in a note or two, mostly
 // the third, and has as many notes where one does, so a key keeps its place in the scale. K0_SCALES: it has none.
 static const uint8_t PARTNERS[K0_SCALES] = {
     [SC_MAJOR] = SC_MINOR, [SC_MINOR] = SC_MAJOR, [SC_HARMONIC_MINOR] = SC_MAJOR, [SC_MELODIC_MINOR] = SC_MAJOR,
@@ -35,10 +35,11 @@ static const uint8_t PARTNERS[K0_SCALES] = {
     [SC_PHRYGIAN_DOMINANT] = SC_PHRYGIAN, [SC_DOUBLE_HARMONIC] = SC_HARMONIC_MINOR, [SC_BHAIRAV] = SC_HARMONIC_MINOR,
     [SC_HUNGARIAN_MINOR] = SC_LYDIAN, [SC_CHROMATIC] = K0_SCALES,
 };
+static uint8_t partners[K0_SCALES];   // as set
 static bool partner;
 static void useScale() {
   const uint8_t scale = goingDown && downScale ? downScale - 1 : upScale;
-  k0_profile()->scale = partner && PARTNERS[scale] < K0_SCALES ? PARTNERS[scale] : scale;
+  k0_profile()->scale = partner && partners[scale] < K0_SCALES ? partners[scale] : scale;
 }
 static void direction(int key) {
   if (key != lastKey) goingDown = key < lastKey;
@@ -197,7 +198,7 @@ static void engineKey(uint8_t slot, bool on, uint32_t ms) {
 static bool in(const uint8_t *list, uint8_t k) { for (int i = 0; i < KEYS; i++) if (list[i] == k) return true; return false; }
 
 // The engine's key for a key code. The top row and M1-M4 work the screen, so what shapes chords is on the row above
-// 7 8 9 (Num / * -, see flip() and shape()) and on 0, and only while it is held (padBegin). The rest (dim, 11th, 13th, bass
+// 7 8 9 (Num / * -, see setDominant() and shape()) and on 0, and only while it is held (padBegin). The rest (dim, 11th, 13th, bass
 // only) is on the knob or in the menu. The chords are on 1 to 9: a scale's seven, and the first two an octave up.
 static bool isPad(uint8_t k) { return k >= KEY_1 && k < KEY_1 + PAD_COUNT; }
 static uint8_t slotOf(uint8_t k) {
@@ -210,36 +211,41 @@ static uint8_t slotOf(uint8_t k) {
 // 7th and 9th, and those as its own keys held.
 static uint8_t type;                                      // the chord type set, as PAD_CHORD
 static bool set7, set9;                                   // PAD_7, PAD_9
+static bool numDown;                                      // Num: see setDominant
+static uint8_t typeNow() { return numDown ? (uint8_t)CH_DOM7 : type; }
 static bool susDown, seventhDown, ninthDown;              // the keys
 static bool without7, without9;                           // held, they take it out
 static int bend;                                          // see setBend
 static bool shaped[3];                                    // what this holds of the engine's sus, 7th and 9th
-static bool has7() { return set7 || bend > 0 || type == CH_SEVENTH || type == CH_NINTH || type == CH_MAJ7 || type == CH_MIN7 || type == CH_DOM7; }
-static bool has9() { return set9 || bend > 1 || type == CH_NINTH || type == CH_ADD9; }
+static bool has7() { const uint8_t t = typeNow(); return set7 || bend > 0 || t == CH_SEVENTH || t == CH_NINTH || t == CH_MAJ7 || t == CH_MIN7 || t == CH_DOM7; }
+static bool has9() { const uint8_t t = typeNow(); return set9 || bend > 1 || t == CH_NINTH || t == CH_ADD9; }
 static void follow() {   // the chords held change to what their keys would play now, by the notes that differ
   endedCount = 0;
   for (int i = 0; i < 2; i++) k0_run({ACT_CHORD_MOD, 0, CM_BASS, 0});   // on and off
 }
 static void shape() {
   static const uint8_t slots[3] = {S_TAB, S_NUM, S_SLASH};
+  const uint8_t type = typeNow();
   const bool sus = type == CH_SUS2 || type == CH_SUS4;
-  const bool want[3] = {susDown && !sus, seventhDown ? !without7 : has7(), ninthDown ? !without9 : has9()};
+  const bool seventh = seventhDown ? !without7 : has7();
+  const bool want[3] = {susDown && !sus, seventh && !(numDown && !susDown),   // the engine's dominant chord has its own
+                        ninthDown ? !without9 : has9()};
   uint8_t plain = type;
   if (type == CH_SEVENTH || type == CH_NINTH || type == CH_ADD9 || (sus && susDown)) plain = CH_TRIAD;
-  if (type == CH_MAJ7 || (type == CH_DOM7 && !want[1])) plain = CH_MAJOR;
+  if (type == CH_MAJ7 || (type == CH_DOM7 && !seventh)) plain = CH_MAJOR;
   if (type == CH_MIN7) plain = CH_MINOR;
   for (int i = 0; i < 3; i++) if (shaped[i] && !want[i]) engineKey(slots[i], shaped[i] = false, now_ms);
   if (k0_profile()->chord != plain) {
     k0_profile()->chord = plain;
     follow();
   }
-  for (int i = 0; i < 3; i++) if (want[i] && !shaped[i]) engineKey(slots[i], shaped[i] = true, now_ms);
+  for (int i = 2; i >= 0; i--) if (want[i] && !shaped[i]) engineKey(slots[i], shaped[i] = true, now_ms);
 }
 
-// Enter or Num flips a chord: major becomes minor, anything else major. Which one depends on the pad, so the engine's own
+// Enter flips a chord: major becomes minor, anything else major. Which one depends on the pad, so the engine's own
 // major or minor key is pressed for it when a pad is.
-static bool enterDown, numDown, flipBent;   // by Enter, by Num, by the knob
-static bool flipping() { return enterDown || numDown || flipBent; }
+static bool enterDown, flipBent;   // by Enter, by the knob
+static bool flipping() { return (enterDown || flipBent) && !numDown; }
 static uint8_t flipSlot = K0_NO_SLOT, flipBase, lastPad = 0xFF;   // flipBase: the quality set in the menu
 static void flipOff(uint32_t ms) { if (flipSlot != K0_NO_SLOT) engineKey(flipSlot, false, ms); flipSlot = K0_NO_SLOT; }
 static bool majorThird(uint8_t pad) {
@@ -272,7 +278,7 @@ static void setPartner(bool on, uint32_t ms) {
 static void setBend(int to, uint32_t ms) {
   static const uint8_t keys[][3] = {{S_BKSP}, {}, {S_TAB}, {}, {}, {}, {S_MINUS}};   // the 7th and 9th: shape() is 1: 0 is no key here
   static_assert(S_KNOB_PRESS == 0, "0 is taken for none");
-  if (to < -3 || to > 3 || to == bend) return;
+  if (to < (numDown ? 0 : -3) || to > 3 || to == bend) return;
   const uint8_t *was = keys[bend + 3], *now = keys[to + 3];
   bend = to;
   shape();
@@ -280,6 +286,26 @@ static void setBend(int to, uint32_t ms) {
   for (int i = 0; i < 3; i++) if (now[i] && now[i] != was[i]) engineKey(now[i], true, ms);
   for (int i = 0; i < 3; i++) if (was[i] && now[i] != was[i]) engineKey(was[i], false, ms);
   if (to != -2 && flipBent) { flipBent = false; flipHeld(ms); }
+}
+
+// Num makes any chord a dominant 7th: the engine's own, with no quality set in the menu or by Enter and the knob over it.
+// (The engine's major quality with a 7th is a major 7th.)
+static uint8_t baseQuality;   // the menu's, meanwhile
+static void set(int what, int value);
+static void setDominant(bool on, uint32_t ms) {
+  if (numDown == on) return;
+  if (on) {   // the quality goes last, so that nothing between sounds
+    if (bend < 0) setBend(0, ms);
+    numDown = true;
+    shape();
+    flipHeld(ms);
+    numDown = false; baseQuality = padGet(PAD_QUALITY); set(PAD_QUALITY, 0); numDown = true;
+  } else {
+    numDown = false;
+    set(PAD_QUALITY, baseQuality);
+    shape();
+    flipHeld(ms);
+  }
 }
 
 // What the panel shows: the chord that was struck last, as it is now, and its name.
@@ -381,7 +407,8 @@ static void press(uint8_t k, uint8_t channel, uint32_t ms) {
     if (k >= KEY_1 && k <= KEY_0) { direction(k == KEY_0 ? -1 : k - KEY_1); singleOn(k - KEY_1, channel); }
     return;
   }
-  if (k == KEY_ENTER || k == KEY_NUM) { (k == KEY_NUM ? numDown : enterDown) = true; flipHeld(ms); return; }
+  if (k == KEY_ENTER) { enterDown = true; flipHeld(ms); return; }
+  if (k == KEY_NUM) { setDominant(true, ms); return; }
   if (bool *key = shaper(k)) {
     if (key == &seventhDown) without7 = has7();
     if (key == &ninthDown) without9 = has9();
@@ -407,7 +434,8 @@ static void press(uint8_t k, uint8_t channel, uint32_t ms) {
 static void release(uint8_t k, uint32_t ms) {
   if (k == KEY_MODE) { modeDown = false; return; }   // a tap does nothing
   if (k == KEY_PLUS) { setPartner(false, ms); return; }
-  if (k == KEY_ENTER || k == KEY_NUM) { (k == KEY_NUM ? numDown : enterDown) = false; flipHeld(ms); return; }
+  if (k == KEY_ENTER) { enterDown = false; flipHeld(ms); return; }
+  if (k == KEY_NUM) { setDominant(false, ms); return; }
   if (bool *key = shaper(k)) { *key = false; shape(); return; }
   if (k == KEY_1 + lastPad) lastPad = 0xFF;
   if (k >= KEY_1 && k <= KEY_0) singleOff(k - KEY_1);
@@ -416,6 +444,7 @@ static void release(uint8_t k, uint32_t ms) {
 
 void padBegin() {
   k0_init();
+  memcpy(partners, PARTNERS, sizeof partners);
   k0_select_profile(LAY_CHORD);   // the factory's chord profile
   k0_profile()->velocity = VELOCITY;
   k0_profile()->hold_10ms = 0;    // no tap leaves a chord key on
@@ -466,11 +495,13 @@ void padEnterUsed(uint32_t ms) {
 void padRelease() {
   padSilence();
   memset(down, 0, sizeof down);
-  modeDown = enterDown = numDown = false;
+  modeDown = enterDown = false;
+  setDominant(false, now_ms);
   lastPad = 0xFF;
 }
 
 int padGet(int what) {
+  if (what >= PAD_PARTNER && what < PAD_PARTNER + K0_SCALES) { const uint8_t to = partners[what - PAD_PARTNER]; return to < K0_SCALES ? to + 1 : 0; }
   const k0_profile_t *p = k0_profile();
   const uint16_t on = k0_chord_mods();
   switch (what) {
@@ -483,15 +514,17 @@ int padGet(int what) {
     case PAD_7: return set7;
     case PAD_9: return set9;
     case PAD_CHORDS: return chords;
-    case PAD_QUALITY: return on & 1 << CM_MAJOR ? 1 : on & 1 << CM_MINOR ? 2 : on & 1 << CM_DIM ? 5 : !(on & 1 << CM_SUS) ? 0 : on & K0_MOD_SUS2 ? 4 : 3;
+    case PAD_QUALITY: return numDown ? baseQuality : on & 1 << CM_MAJOR ? 1 : on & 1 << CM_MINOR ? 2 : on & 1 << CM_DIM ? 5 : !(on & 1 << CM_SUS) ? 0 : on & K0_MOD_SUS2 ? 4 : 3;
   }
   return what >= PAD_7 && what <= PAD_BASS ? on >> (CM_SEVENTH + what - PAD_7) & 1 : 0;
 }
 
 static void set(int what, int value) {
   static const uint8_t most[] = {K0_SCALES - 1, 11, 9, K0_CHORDS - 1, 1, 5, 1, 1, 1, 1, 1, 1, K0_SCALES, 1};
+  if (what >= PAD_PARTNER && what < PAD_PARTNER + K0_SCALES && value >= 0 && value <= K0_SCALES) { partners[what - PAD_PARTNER] = value ? value - 1 : K0_SCALES; return; }
   if (what < 0 || what > PAD_SMOOTH || value < 0 || value > most[what]) return;
   k0_profile_t *p = k0_profile();
+  if (what == PAD_QUALITY && numDown) { baseQuality = value; return; }
   switch (what) {
     case PAD_SCALE: upScale = value; useScale(); return;
     case PAD_DOWN: downScale = value; useScale(); return;

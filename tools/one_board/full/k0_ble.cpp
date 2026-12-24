@@ -10,10 +10,11 @@
 
 static K0State st;
 static uint32_t version = 1;
-const int KEEP = 7;
+const int KEEP_PADS = 7, KEEP = KEEP_PADS + sizeof SCALES / sizeof *SCALES;   // and each scale's partner
 static uint8_t saved[KEEP];
 static uint32_t changedAt, soundAt;
-static const uint8_t KEPT[KEEP] = {PAD_SCALE, PAD_ROOT, PAD_OCTAVE, PAD_CHORD, PAD_CHORDS, PAD_DOWN, PAD_SMOOTH};   // new ones last: an older save is shorter
+static const uint8_t KEPT[KEEP_PADS] = {PAD_SCALE, PAD_ROOT, PAD_OCTAVE, PAD_CHORD, PAD_CHORDS, PAD_DOWN, PAD_SMOOTH};   // new ones last: an older save is shorter
+static int keptWhat(int i) { return i < KEEP_PADS ? KEPT[i] : PAD_PARTNER + i - KEEP_PADS; }
 enum : uint8_t { LAYOUT_NOTES = 0, LAYOUT_CHORDS = 3 };   // as the numpad counts its layouts
 
 static const char *const LABELS[K0_SETTINGS] = {"Profile", "Layout", "Scale", "Root", "Octave", "MIDI channel", "Keys", "Chord type",
@@ -85,6 +86,10 @@ int downGet() { blepadLock(true); const int v = padGet(PAD_DOWN); blepadLock(fal
 void downSet(int v) { blepadLock(true); padSet(PAD_DOWN, v); blepadLock(false); }
 int downMax() { return MOST[K0_SCALE] + 1; }
 String downText(int v) { return v ? String(SCALES[v - 1]) : String("Same scale"); }
+// The scale set has a partner that + held swaps it for: 0 none, or 1 + scale.
+int partnerGet() { blepadLock(true); const int v = padGet(PAD_PARTNER + padGet(PAD_SCALE)); blepadLock(false); return v; }
+void partnerSet(int v) { blepadLock(true); padSet(PAD_PARTNER + padGet(PAD_SCALE), v); blepadLock(false); }
+String partnerText(int v) { return v ? String(SCALES[v - 1]) : String("None"); }
 
 void k0Save() {}   // by itself, below
 void k0Panic() {
@@ -94,13 +99,14 @@ void k0Panic() {
 bool k0Hosting() { return false; }
 bool k0Light(uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t) { return true; }
 
-static void kept(uint8_t *v) { blepadLock(true); for (int i = 0; i < KEEP; i++) v[i] = padGet(KEPT[i]); blepadLock(false); }
+static void kept(uint8_t *v) { blepadLock(true); for (int i = 0; i < KEEP; i++) v[i] = padGet(keptWhat(i)); blepadLock(false); }
 
 void k0Restore() {   // from blepadStart()
-  uint8_t v[KEEP] = {};
+  uint8_t v[KEEP];
+  kept(v);   // what an older save does not have stays as it is
   Preferences p;
   if (p.begin("numpad", true) && p.getBytes("set", v, KEEP) >= 5) {
-    blepadLock(true); for (int i = 0; i < KEEP; i++) padSet(KEPT[i], v[i]); blepadLock(false);
+    blepadLock(true); for (int i = 0; i < KEEP; i++) padSet(keptWhat(i), v[i]); blepadLock(false);
   }
   p.end();
   kept(saved);

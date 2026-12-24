@@ -17,7 +17,8 @@ void padSilence();                // stops the notes; keys still down do nothing
 enum : uint8_t { PAD_SCALE, PAD_ROOT, PAD_OCTAVE, PAD_CHORD, PAD_CHORDS /* 0 notes, 1 chords */,
                  PAD_QUALITY /* 0 the scale's own, major, minor, sus4, sus2, dim */, PAD_7, PAD_9, PAD_11, PAD_13, PAD_SUB, PAD_BASS,
                  PAD_DOWN /* 0 the same scale, or 1 + the scale played when a key is lower than the one before */,
-                 PAD_SMOOTH /* 1: a chord is turned to lie close to the one before it */ };
+                 PAD_SMOOTH /* 1: a chord is turned to lie close to the one before it */,
+                 PAD_PARTNER = 32 /* + a scale: the one + held swaps it for, as 1 + scale; 0 none */ };
 const int PAD_COUNT = 9;          // chords: 1-9
 // The knob, `by` clicks clockwise, with `pressed` if it is held down: bends the chord that is held (turned: its
 // voicing; pressed and turned: its colour or how rich it is) until it is let go. False if none is held.

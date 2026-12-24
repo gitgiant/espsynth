@@ -73,7 +73,27 @@ int main() {
   keys({MINUS, K1}); text("Chords C 9 | C3 E3 G3 D4 "); keys({}); got = "";
   padSet(PAD_QUALITY, 2); keys({ENTER, K1}); is("flip of a minor set in the menu", "+48 +52 +55 "); keys({}); padSet(PAD_QUALITY, 0); got = "";
   keys({DOT}); keys({}); keys({DOT}, 300); keys({}); keys({K1}); is(". tapped: still chords", "+48 +52 +55 "); keys({}); got = "";
-  keys({K1}); got = ""; keys({K1, NUM}, 900); is("Num flips too", "-52 +51 "); keys({K1, ENTER, NUM}); keys({K1, ENTER}); is("with Enter, once", ""); keys({K1}); is("and back", "-51 +52 "); keys({}); got = "";
+  keys({K1}); got = ""; keys({K1, NUM}, 900); is("Num: a dominant 7th", "+58 "); got = padChord(); is("its name", "C7"); keys({K1}); is("and back", "-58 "); keys({}); got = "";
+  padSet(PAD_PARTNER, 5); keys({K1, PLUS}); text("Chords C in Dorian | C3 D#3 G3 "); keys({}); padSet(PAD_PARTNER, 0); got = ""; keys({K1, PLUS}); is("no partner", "+48 +52 +55 "); keys({}); padSet(PAD_PARTNER, 22);
+  checks++; if (padGet(PAD_PARTNER) != 0 || padGet(PAD_PARTNER + 1) != 1) { failed++; puts("FAIL partners"); } padSet(PAD_PARTNER, 2); got = "";
+  keys({K2, NUM}); is("on ii", "+50 +54 +57 +60 "); keys({K2, NUM, ENTER}); is("Enter does nothing to it", ""); keys({K2, NUM, SLASH}); is("with sus", "-54 +55 "); keys({}); silent("dominant"); got = "";
+  auto dominant = [&](const char *what) {   // whatever is set: 4, 7 and 10 over the root, and nothing left behind
+    for (int k = 0; k < 9; k++) {
+      const uint8_t key = K1 + k; keys({key}); keys({}); keys({key, NUM}); int low = 0; while (low < 128 && !sounding[0][low]) low++;
+      uint32_t has = 0; for (int n = low; n < 128 && n < low + 24; n++) if (sounding[0][n]) has |= 1u << (n - low);
+      checks++; if (has != 0x491) { failed++; printf("FAIL %s, key %d: not a dominant 7th (%x)\n", what, k + 1, (unsigned)has); }
+      keys({key}); keys({}); got = ""; silent(what);
+    }
+  };
+  for (int c = 0; c < 14; c++) { padSet(PAD_CHORD, c); dominant("chord type"); keys({K1, NUM}); keys({K1}); keys({}); checks++; if (padGet(PAD_CHORD) != c) { failed++; printf("FAIL type %d is not kept\n", c); } }
+  padSet(PAD_CHORD, 0);
+  for (int s = 0; s < 21; s++) { padSet(PAD_SCALE, s); dominant("scale"); }
+  padSet(PAD_SCALE, 0);
+  for (int q = 0; q < 6; q++) {
+    padSet(PAD_QUALITY, q); dominant("quality"); keys({K1, NUM}); checks++; if (padGet(PAD_QUALITY) != q) { failed++; printf("FAIL quality %d while Num is held\n", q); }
+    keys({}); checks++; if (padGet(PAD_QUALITY) != q) { failed++; printf("FAIL quality %d is not kept\n", q); }
+  }
+  padSet(PAD_QUALITY, 0); got = ""; keys({K1}); is("as before", "+48 +52 +55 "); padBend(-1, true, t); keys({K1, NUM}); is("Num over a bent chord", "-52 +53 -53 +52 +58 "); keys({}); silent("bent"); got = "";
   keys({K1}); channel = 3; keys({}); is("channel changed under a chord", "+48 +52 +55 -48 -52 -55 "); silent("on its own channel"); channel = 0;
   padSet(PAD_ROOT, 2); keys({K1}); is("root D", "+50 +54 +57 "); keys({}); got = "";
   keys({DOT}, 600); keys({}); silent("back to notes"); got = "";
