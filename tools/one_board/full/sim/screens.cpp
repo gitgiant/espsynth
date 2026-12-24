@@ -193,6 +193,7 @@ int main() {
   tap(M5_HELD); is(sent == "arm ", "M5 held: arm"); tap(M5_HELD); is(sent == "disarm ", "M5 held: disarm");
   knob(3); is(sent == "b0:1:4 b0:1:8 b0:1:12 ", "the knob at home: mod wheel"); knobPress(); sent = "";
   const int octaveWas = k0State().v[K0_OCTAVE];
+  report({K5, STAR}, 100); knob(1); run(400); is(blepadChord(-1) == "G9", "* and the knob: the 9th"); shot("03l-star"); report({}, 100); sent = "";
   report({K1}, 100); sent = ""; report({K1, MINUS}, 100); is(sent.find("90:60") != std::string::npos, "- with a chord: the lead"); knob(2); shot("03k-lead"); is(sent.find("90:64") != std::string::npos, "up the scale"); report({}, 100); sent = "";
   report({M1}, 100); knob(2); is(k0State().v[K0_CHORD] == 2 && sent == "", "M1 held: the knob is the chord type"); shot("05-chord-type"); knob(-2);
   sent = ""; report({M1, 0x6E}, 700); knob(1); is(k0State().v[K0_SCALE] == 1 && k0State().v[K0_CHORD] == 0 && sent == "", "M1 held, the knob pressed and turned: the scale"); shot("05b-scale"); knob(-2); is(k0State().v[K0_SCALE] > 10, "round to the last"); knob(1); is(k0State().v[K0_SCALE] == 0, "and the first");

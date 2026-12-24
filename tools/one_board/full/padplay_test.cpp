@@ -87,7 +87,16 @@ int main() {
   got = ""; keys({MINUS}); is("it goes on without the chord", "-48 -52 -55 "); bass(1); is("and walks", "-64 +65 "); over("F"); keys({MINUS, K5}); is("the next chord: over its root", "+55 +59 +62 -65 +67 "); keys({}); silent("a lead"); got = "";
   keys({K1, K0}); keys({K1, K0, MINUS}); got = ""; bass(1); is("both: the last one", "-60 +62 "); padWalk(1, true, t); is("knob pressed: the other", "-36 +38 "); text("C Major | Triad bass lead | D2 C3 E3 G3 D4"); keys({K0, MINUS}); got = ""; padWalk(1, true, t); bass(1); is("without the chord too", "-38 +40 -62 +64 "); text("C Major | Triad bass lead | E2 E4");
   keys({MINUS}); got = ""; bass(-1); is("one is left", "-64 +62 "); keys({MINUS, K0}); is("the bass again", "+36 "); bass(1); is("which has the knob", "-36 +38 "); keys({}); silent("bass and lead"); got = "";
-  padSet(PAD_9, 1); keys({K1, MINUS}); is("over a 9th", "+48 +52 +55 +62 +72 "); checks++; if (padWalk(1, true, t)) { failed++; printf("FAIL knob pressed: the chord's\n"); } bass(99); bass(-99); keys({}); padSet(PAD_9, 0); silent("a lead to both ends"); got = "";
+  padSet(PAD_9, 1); keys({K1, MINUS}); is("over a 9th", "+48 +52 +55 +62 +72 "); bass(99); bass(-99); keys({}); padSet(PAD_9, 0); silent("a lead to both ends"); got = "";
+  auto rich = [&](int by) { checks++; if (!padBend(by, false, t)) { failed++; printf("FAIL * has the knob\n"); } };
+  keys({K5, STAR}); over("G7"); got = ""; rich(1); is("* and the knob: the 9th", "+69 "); over("G9"); rich(1); over("G11"); got = ""; rich(1); over("G13"); got = ""; text("C Major | Triad +7 +9 +13 | G3 B3 D4 F4 A4 E5"); rich(-1); over("G11"); rich(-2); over("G7"); got = "";
+  rich(4); over("G7"); text("C Major | Triad +7 | G3 B3 D4 F5"); rich(1); got = ""; over("G9"); text("C Major | Triad +7 +9 | G3 B3 D4 F5 A5"); rich(-1); got = ""; rich(-1); is("down again from there", "+76 +69 -77 +65 "); rich(-3); got = "";
+  rich(-1); is("below the 7th: the 13th an octave lower", "+64 +57 -65 +53 "); over("G13"); rich(-9); got = ""; over("G7"); text("C Major | Triad +7 | F2 G3 B3 D4"); rich(40); rich(-1); rich(1); got = ""; text("C Major | Triad +7 | G3 B3 D4 F7"); keys({K5}); over("G"); keys({K5, STAR}); rich(2);
+  got = ""; keys({STAR}); keys({STAR, K2}); over("Dm11"); keys({K2}); over("Dm"); keys({K2, STAR}); over("Dm7"); keys({}); silent("a stacked chord"); got = "";
+  keys({STAR}); rich(1); keys({STAR, K1}); over("Cmaj9"); keys({STAR, K1, K0}); got = ""; padWalk(1, false, t); is("0 has the knob before *", "-36 +38 "); keys({}); padSet(PAD_CHORD, 6); keys({K1, STAR}); rich(2); over("Cmaj11"); keys({K1}); over("Cmaj9"); keys({}); padSet(PAD_CHORD, 0); keys({K1}); over("C"); keys({}); silent("and from a type"); got = "";
+  auto jump = [&](int by) { checks++; if (!padWalk(by, true, t)) { failed++; printf("FAIL the lead has the pressed knob\n"); } };
+  keys({K1, MINUS}); got = ""; jump(1); is("the lead, knob pressed: the chord's next note", "-60 +64 "); jump(2); is("and on", "-64 +67 -67 +72 "); bass(1); is("turned: the scale from there", "-72 +74 "); jump(-1); is("back to the chord", "-74 +72 "); keys({MINUS}); got = ""; jump(-1); is("without the chord too", "-72 +67 "); keys({}); silent("a jumping lead"); got = "";
+  padSet(PAD_CHORD, 1); keys({K5, STAR}); rich(5); keys({K5}); over("G7"); text("C Major | Seventh | G3 B3 D4 F4"); keys({}); silent("the type's own 7th comes back"); padSet(PAD_CHORD, 0); got = "";
   keys({K1, K0}); bass(99); bass(-99); keys({}); silent("to both ends"); got = "";
   keys({K1, K0, ENTER}); got = ""; bass(2); is("flipped to minor: E flat, not E", "-36 +38 -38 +39 "); over("Cm/D#"); keys({K1, K0}); got = ""; over("C/E"); keys({}); got = "";
   keys({K1, K0, NUM}); got = ""; bass(-1); is("dominant: B flat, not B", "-36 +34 "); keys({}); keys({K2, K0, ENTER}); got = ""; bass(2); is("D major: F sharp", "-38 +40 -40 +42 "); over("D/F#"); keys({}); got = "";
@@ -232,6 +241,7 @@ int main() {
     if (i % 7 == 0) padSet(rand() % 14, rand() % 3 ? rand() % 2 : rand() % 22);
     padKeys(r, channel, t); padTick(t += rand() % 300);
     if (rand() % 2) padBend(rand() % 2 ? 1 : -1, rand() % 2, t);
+    if (rand() % 2) padWalk(rand() % 9 - 4, rand() % 2, t);
     padChord(); got = "";
     char b[96]; padText(b, sizeof b);
     if (i % 50 == 0) { uint8_t none[6] = {}; padKeys(none, channel, t); silent("random keys"); }

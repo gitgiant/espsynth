@@ -20,11 +20,12 @@ enum : uint8_t { PAD_SCALE, PAD_ROOT, PAD_OCTAVE, PAD_CHORD, PAD_CHORDS /* 0 not
                  PAD_KEY_CHANGE /* padKeyStep(): by fifths, semitones, major thirds, or to the relative scale */,
                  PAD_PARTNER = 32 /* + a scale: the one + held swaps it for, as 1 + scale; 0 none */ };
 const int PAD_COUNT = 9;          // chords: 1-9
+// With * held it steps from its 7th to the 9th, 11th and 13th, then through them an octave higher; back, an octave lower.
 // The knob, `by` clicks clockwise, with `pressed` if it is held down: bends the chord that is held (turned: its
 // voicing; pressed and turned: its colour or how rich it is) until it is let go. False if none is held.
 bool padBend(int by, bool pressed, uint32_t ms);
 // The knob while 0 or - is held: the bass or the lead walks along the scale, with the chord's own notes. With both held
-// it is the one pressed last, and with the knob pressed the other one. False if this is not for them.
+// it is the one pressed last, and with the knob pressed the other one. The lead alone, pressed: along the chord's notes. False if this is not for them.
 bool padWalk(int by, bool pressed, uint32_t ms);
 // The knob while + is held: a brighter scale clockwise, a darker one back, until + is let go. False if + is not held.
 bool padScaleStep(int by, uint32_t ms);
