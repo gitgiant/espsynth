@@ -215,7 +215,7 @@ uint32_t cardNoteAt = 0;
 int nDown, nSmooth;
 #endif
 #if BOARD_PANEL
-int nFlip;
+int nFlip, nDark, nTrails;
 #endif
 int nK0Menu, nK0Chords, nK0Save, nK0Panic, k0Nodes;
 struct { int id; uint8_t what; } nK0[K0_SETTINGS + 1];
@@ -708,6 +708,14 @@ void fromTerminal(Line &from, const char *json) {
 #if BOARD_PANEL
     } else if (id == nFlip) {
       panelFlip(v != 0);
+      Batch b;
+      b.line(id, v ? "On" : "Off");
+    } else if (id == nTrails) {
+      panelSetTrails(v != 0);
+      Batch b;
+      b.line(id, v ? "On" : "Off");
+    } else if (id == nDark) {
+      panelSetDark(v != 0);
       Batch b;
       b.line(id, v ? "On" : "Off");
 #endif

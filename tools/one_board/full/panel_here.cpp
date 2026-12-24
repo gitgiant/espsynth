@@ -64,27 +64,45 @@ static void panelTask(void *) {
   for (;;) { pump(); ui.tick(); files.tick(); }
 }
 
-// ---- which way up ("Flip screen" in the Display menu, put there by build.sh) ----
+// ---- which way up, and white on black ("Flip screen", "Dark mode" and "Trails" in the menu) ----
 static bool flipSaved = true;   // turned unless the user says otherwise: the case has the USB-C at the top
-static uint32_t flipAt, soundAt;
+static bool darkSaved, trailsSaved;
+static uint32_t lookAt, soundAt;
 static void setFlip(bool on) { panel.flip(on); keys.flip(on); }
 bool panelFlipped() { return panel.flipped(); }
-void panelFlip(bool on) { setFlip(on); flipAt = millis(); }
-static void flipLoop() {   // written as store.cpp writes: 3 s after the change, and only after 3 s of silence
+void panelFlip(bool on) { setFlip(on); lookAt = millis(); }
+bool panelDark() { return panel.isDark(); }
+void panelSetDark(bool on) { panel.dark(on); lookAt = millis(); }
+bool panelTrails() { return ui.trails(); }
+void panelSetTrails(bool on) { ui.trails(on); lookAt = millis(); }
+static void lookLoop() {   // written as store.cpp writes: 3 s after the change, and only after 3 s of silence
   const uint32_t now = millis();
   if (!engine.quiet() || engine.playing()) soundAt = now;
-  if (panel.flipped() == flipSaved || now - flipAt < 3000 || now - soundAt < 3000) return;
-  flipSaved = panel.flipped();
+  const bool flip = panel.flipped(), dark = panel.isDark(), trails = ui.trails();
+  if ((flip == flipSaved && dark == darkSaved && trails == trailsSaved) || now - lookAt < 3000 || now - soundAt < 3000) return;
   Preferences p;
-  if (p.begin("panel", false)) p.putBool("flip", flipSaved);
+  if (p.begin("panel", false)) {
+    if (flip != flipSaved) p.putBool("flip", flip);
+    if (dark != darkSaved) p.putBool("dark", dark);
+    if (trails != trailsSaved) p.putBool("trails", trails);
+  }
   p.end();
+  flipSaved = flip;
+  darkSaved = dark;
+  trailsSaved = trails;
 }
 
 Stream &panelHereStart() {
   Preferences p;
-  if (p.begin("panel", true)) flipSaved = p.getBool("flip", true);
+  if (p.begin("panel", true)) {
+    flipSaved = p.getBool("flip", true);
+    darkSaved = p.getBool("dark", false);
+    trailsSaved = p.getBool("trails", false);
+  }
   p.end();
   setFlip(flipSaved);
+  panel.dark(darkSaved);
+  ui.trails(trailsSaved);
   host.in = term.out = xStreamBufferCreateWithCaps(8192, 1, MALLOC_CAP_SPIRAM);
   host.out = term.in = xStreamBufferCreateWithCaps(32768, 1, MALLOC_CAP_SPIRAM);   // the whole menu tree comes at once
   xTaskCreatePinnedToCore(panelTask, "panel", 8192, nullptr, 1, nullptr, 0);
@@ -126,7 +144,7 @@ void ledLoop() {                    // called from loop()
   static uint32_t last, i0, i1;
   static int64_t from;
   tests();
-  flipLoop();
+  lookLoop();
   if (millis() - last < 5000) return;
   last = millis();
   const uint32_t a = ulTaskGetIdleRunTimeCounterForCore(0), b = ulTaskGetIdleRunTimeCounterForCore(1);

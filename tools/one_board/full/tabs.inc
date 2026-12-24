@@ -270,9 +270,10 @@ nFavs = -1;   // no Favourites here
 
   const int setup = menuNode(0, "✕ Setup");
   nFlip = switchNode(setup, "Flip screen", panelFlipped());
-  const int outputs = menuNode(setup, "Outputs");
-  for (int p : {P_outSpeaker, P_outPhones, P_outBrowser}) paramNode(outputs, p, 0);
-  const int numpad = menuAbout(setup, "Numpad", "battery, what the buttons do");
+  nDark = switchNode(setup, "Dark mode", panelDark());
+  nTrails = switchNode(setup, "Trails", panelTrails());
+  const int system = menuAbout(setup, "System", "numpad, outputs, MIDI clock");
+  const int numpad = menuAbout(system, "Numpad", "battery, what the buttons do");
   nBattery = node(numpad, ",\"k\":\"t\",\"n\":\"Battery\"");
   explain(numpad, "Keys", "[1-9]|Notes of the scale.  Chords: 8 and 9 are 1 and 2, higher\n[0]|The note below, or a sub bass with chords\n[+]|Hold: notes or chords\n"
           "[Num]|While held: major becomes minor, minor major\n[/]|While held: sus4\n[*]|While held: add the 7th\n[-]|While held: add the 9th\n"
@@ -281,7 +282,7 @@ nFavs = -1;   // no Favourites here
           "[M1] [M2]|At home: octave down / up\n[M3] [M4]|At home: channel down / up\n[Knob]|At home: mod wheel.  Press: back to 0\n"
           "[M5] and [-]|Number pad mode: needed after switching it on\n[M5] and [○]|Hold for 4 seconds to pair it\n[M5] and [0]|Its lights on / off\n");
   nK0Panic = otherNode(numpad, 'a', "All notes off");
-  const int system = menuAbout(setup, "System", "MIDI clock, CPU limit");
+  for (int p : {P_outSpeaker, P_outPhones, P_outBrowser}) paramNode(system, p, 0);
   namedParam(system, P_clockIn, "Follow MIDI clock");
   namedParam(system, P_clockOut, "Send MIDI clock");
   paramNode(system, P_cpuLimit, 0);

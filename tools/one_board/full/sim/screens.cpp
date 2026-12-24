@@ -19,7 +19,7 @@ SimSerial Serial;
 Engine engine;
 
 // ---- the rest of the synth, as far as the screens ask ----
-static bool playing_, recording_, flipped_ = true;
+static bool playing_, recording_, flipped_ = true, trails_;
 static std::string sent;   // notes sent, and what else was asked for
 void midiInject(uint8_t a, uint8_t b, uint8_t c) { char t[24]; snprintf(t, sizeof t, "%02x:%d:%d ", a, b, c); sent += t; }
 bool panelFlipped() { return flipped_; }
@@ -27,6 +27,10 @@ void panelFlip(bool on) { flipped_ = on; }
 static int cpu_ = 23;
 static uint32_t dropouts_ = 0;
 void panelLoad(int &cpu, uint32_t &dropouts) { cpu = cpu_; dropouts = dropouts_; }
+bool panelDark();
+void panelSetDark(bool on);
+bool panelTrails() { return trails_; }
+void panelSetTrails(bool on) { trails_ = on; }
 void webTerminalOpen(bool) {}
 uint8_t webRecFlags() { return recording_; }
 static void playhead() { uint8_t m[21] = {MSG_PLAYHEAD, playing_}; m[20] = recording_; terminalFromSynth(m, sizeof m); }
@@ -69,7 +73,7 @@ Stream &panelHereStart() { host.in = &up; host.out = &downward; term.in = &downw
 namespace eink {
 const int Panel::BYTES;
 void Panel::begin(void (*)()) {}
-uint32_t Panel::show(bool) { partials_ = 0; shownFlip_ = flip_; return 1; }
+uint32_t Panel::show(bool) { partials_ = 0; shownFlip_ = flip_; shownDark_ = dark_; return 1; }
 }
 static eink::Panel panel;
 static eink::Keys keys_;
@@ -109,11 +113,13 @@ static void knobHold(int ms) { report({0x6E}, ms); report({}, 5); knobPress(); }
 
 static int checks, failed;
 static void is(bool ok, const char *what) { checks++; if (!ok) { failed++; printf("FAIL %s   (sent: %s)\n", what, sent.c_str()); } sent = ""; }
+bool panelDark() { return panel.isDark(); }
+void panelSetDark(bool on) { panel.dark(on); }
 static void shot(const char *name) {
   run();
   FILE *f = fopen((std::string(name) + ".pbm").c_str(), "wb");
   fprintf(f, "P4\n%d %d\n", eink::W, eink::H);
-  for (int i = 0; i < eink::Panel::BYTES; i++) fputc((uint8_t)~panel.canvas.getBuffer()[i], f);
+  for (int i = 0; i < eink::Panel::BYTES; i++) fputc((uint8_t)(panel.isDark() ? 0 : 0xFF) ^ panel.canvas.getBuffer()[i], f);
   fclose(f);
 }
 static float value(int param) { return engine.getParam(terminalChannel(), param); }
@@ -259,8 +265,10 @@ int main() {
     terminalSetChannel(0); is(terminalHome(), "home from the picture"); }
   tap(SQUARE); shot("30-song"); tap(M1); shot("31-pattern"); tap(M2); knob(1); is(terminalSongModeOn(), "plays the song"); tap(SQUARE); shot("32-song-mode");
   tap(M2); shot("34-scale"); tap(M1); knob(2); is(k0State().v[K0_ROOT] == 2, "the root in the menu"); tap(M3); knob(2); is(downGet() == 2, "a scale for going down"); shot("34b-going-down"); tap(SQUARE); tap(M3); tap(M2); knob(1); is(smoothGet(), "smooth chords on"); shot("35-chord-shape"); tap(SQUARE); shot("36-song-root"); tap(M4); shot("37-load-song");
-  tap(CROSS); shot("40-setup"); tap(M1); knob(-1); is(!flipped_, "flip screen, on the tab itself"); shot("41-screen"); knobPress(); tap(M2); shot("42-outputs");
-  tap(CROSS); tap(M3); shot("43-numpad"); tap(M2); shot("44-keys"); knob(30); shot("45-keys-end"); tap(CROSS); tap(CROSS); tap(M4); shot("46-system");
+  tap(CROSS); shot("40-setup"); tap(M1); knob(-1); is(!flipped_, "flip screen, on the tab itself"); shot("41-screen"); knobPress();
+  tap(M2); knob(1); is(panelDark(), "dark mode, on the tab itself"); shot("41b-dark"); knobPress(); tap(CROSS); shot("41c-dark-home"); tap(CROSS); tap(M2); knob(-1); is(!panelDark(), "and light again"); knobPress();
+  tap(M3); knob(1); is(trails_, "trails"); knob(-1); is(!trails_, "and off"); knobPress(); tap(M4); shot("42-system");
+  tap(M1); shot("43-numpad"); tap(M2); shot("44-keys"); knob(30); shot("45-keys-end"); tap(CROSS); tap(CROSS);
   tap(CROSS); tap(CROSS); is(terminalHome(), "home from Setup"); tap(DOT); report({K1}, 200); shot("50-playing"); report({}, 100);
   // Every setting of the synth is somewhere in the tabs, but for the displays this board does not have.
   sent = "";
