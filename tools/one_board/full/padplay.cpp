@@ -19,6 +19,17 @@ static uint32_t dotAt;
 static bool dotDown, dotDone;
 static uint8_t last[K0_KEY_NOTES], lastCount;                   // the notes last struck
 
+// Going up and coming down: a second scale for a key lower than the one before it (as melodic minor is played).
+static uint8_t upScale, downScale;                              // downScale: as PAD_DOWN
+static int lastKey = -1;                                        // 0-8 for 1-9, -1 for 0
+static bool goingDown;
+static void useScale() { k0_profile()->scale = goingDown && downScale ? downScale - 1 : upScale; }
+static void direction(int key) {
+  if (key != lastKey) goingDown = key < lastKey;
+  lastKey = key;
+  useScale();
+}
+
 static bool in(const uint8_t *list, uint8_t k) { for (int i = 0; i < KEYS; i++) if (list[i] == k) return true; return false; }
 
 // The engine's key for a key code. The top row and M1-M4 work the screen, so what shapes chords is on the row above
@@ -81,7 +92,10 @@ void padSilence() {
 static void press(uint8_t k, uint8_t channel, uint32_t ms) {
   if (k == KEY_PLUS) { plusDown = true; plusDone = false; plusAt = ms; return; }
   if (k == KEY_DOT) { dotDown = true; dotDone = false; dotAt = ms; return; }
-  if (!chords) { if (k >= KEY_1 && k <= KEY_0) singleOn(k - KEY_1, channel); return; }
+  if (!chords) {
+    if (k >= KEY_1 && k <= KEY_0) { direction(k == KEY_0 ? -1 : k - KEY_1); singleOn(k - KEY_1, channel); }
+    return;
+  }
   if (k == KEY_FLIP) {
     flipDown = true;
     flipBase = padGet(PAD_QUALITY);
@@ -91,7 +105,7 @@ static void press(uint8_t k, uint8_t channel, uint32_t ms) {
   const uint8_t slot = slotOf(k);
   if (slot == K0_NO_SLOT) return;
   const bool pad = k >= KEY_1 && k < KEY_1 + 9;
-  if (pad) { lastPad = k - KEY_1; if (flipDown) flip(lastPad, ms); }
+  if (pad) { direction(k - KEY_1); lastPad = k - KEY_1; if (flipDown) flip(lastPad, ms); }
   k0_profile()->channel = channel + 1;
   k0_key(slot, true, ms);
   if (pad) lastCount = k0_pad_notes(k - KEY_1, last);
@@ -115,6 +129,10 @@ void padBegin() {
   k0_profile()->velocity = VELOCITY;
   k0_profile()->hold_10ms = 0;    // no tap leaves a chord key on
   chords = false;
+  upScale = k0_profile()->scale;
+  downScale = 0;
+  goingDown = false;
+  lastKey = -1;
 }
 
 void padKeys(const uint8_t *now, uint8_t channel, uint32_t ms) {
@@ -147,7 +165,8 @@ int padGet(int what) {
   const k0_profile_t *p = k0_profile();
   const uint16_t on = k0_chord_mods();
   switch (what) {
-    case PAD_SCALE: return p->scale;
+    case PAD_SCALE: return upScale;
+    case PAD_DOWN: return downScale;
     case PAD_ROOT: return p->root;
     case PAD_OCTAVE: return p->octave + 1;
     case PAD_CHORD: return p->chord;
@@ -158,11 +177,12 @@ int padGet(int what) {
 }
 
 void padSet(int what, int value) {
-  static const uint8_t most[] = {K0_SCALES - 1, 11, 9, K0_CHORDS - 1, 1, 5, 1, 1, 1, 1, 1, 1};
-  if (what < 0 || what > PAD_BASS || value < 0 || value > most[what]) return;
+  static const uint8_t most[] = {K0_SCALES - 1, 11, 9, K0_CHORDS - 1, 1, 5, 1, 1, 1, 1, 1, 1, K0_SCALES};
+  if (what < 0 || what > PAD_DOWN || value < 0 || value > most[what]) return;
   k0_profile_t *p = k0_profile();
   switch (what) {
-    case PAD_SCALE: p->scale = value; return;
+    case PAD_SCALE: upScale = value; useScale(); return;
+    case PAD_DOWN: downScale = value; useScale(); return;
     case PAD_ROOT: p->root = value; return;
     case PAD_OCTAVE: p->octave = value - 1; return;
     case PAD_CHORD: p->chord = value; return;
@@ -177,6 +197,7 @@ void padSet(int what, int value) {
 void padText(char *to, int size) {
   int n = snprintf(to, size, "%s %s ", chords ? "Chords" : "Notes", NAMES[k0_profile()->root]);
   auto add = [&](const char *t) { if (n < size) n += snprintf(to + n, size - n, "%s ", t); };
+  if (goingDown && downScale) add("down");
   if (chords) {
     static const char *const mods[K0_CHORD_MODS] = {"major", "minor", "sus4", "dim", "7", "9", "11", "13", "sub", "bass"};
     const uint16_t on = k0_chord_mods();

@@ -58,6 +58,7 @@ if [ -n "$BLEPAD" ]; then
   edit terminal.cpp 's/^#include "terminal.h"/&\n#include "blepad.h"/; s/^  cardLoop();/  tabsLoop();\n&/' '  tabsLoop();'
   # Favourites are a menu there, without the pads' numbers.
   edit terminal.cpp 's/ && openId != nFavs; }$/; }/; s/quoted(String(cell < 3 ?.* favName(param))/quoted(favName(param))/' 'quoted(favName(param))'
+  edit terminal.cpp 's/^int nFlip, /int nDown, nFlip, /; s/^    } else if (id == nPlays) {/    } else if (id == nDown) {\n      downSet(v);\n      Batch b;\n      b.line(id, downText(downGet()));\n&/' 'downSet(v);'
   echo 'void terminalTab(int i) { say("{\"t\":\"tab\",\"i\":" + String(i) + "}"); }' >> $S/terminal.cpp
   echo 'void terminalPick(int i) { say("{\"t\":\"pick\",\"i\":" + String(i) + "}"); }' >> $S/terminal.cpp
   # Bluetooth takes about 65 KB of internal RAM, so what need not be there goes to PSRAM: mallocs over 256

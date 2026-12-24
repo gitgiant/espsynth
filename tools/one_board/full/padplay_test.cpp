@@ -76,10 +76,17 @@ int main() {
   padSet(PAD_OCTAVE, 4); padSet(PAD_SCALE, 9); padSet(PAD_CHORDS, 0);
   for (uint8_t k : {K1, K5, K6, K9, K0}) { keys({k}); keys({}); }
   is("major pentatonic as notes", "+60 -60 +69 -69 +72 -72 +79 -79 +57 -57 ");
-  for (int w = PAD_SCALE; w <= PAD_BASS; w++) for (int pass = 0; pass < 2; pass++) for (int v = 0; v < 21; v++) {
-    const int was = padGet(w), most[] = {20, 11, 9, 13, 1, 5, 1, 1, 1, 1, 1, 1};
-    padSet(w, pass ? v : 20 - v); checks++;
-    const int asked = pass ? v : 20 - v;
+  padSet(PAD_SCALE, 3); padSet(PAD_DOWN, 2); got = "";   // melodic minor up, minor down
+  for (uint8_t k : {K5, K6, K7, K8, K7, K6, K5, K6}) { keys({k}); keys({}); }
+  is("another scale coming down", "+67 -67 +69 -69 +71 -71 +72 -72 +70 -70 +68 -68 +67 -67 +69 -69 ");
+  padSet(PAD_CHORDS, 1); keys({K7}); keys({}); got = ""; keys({K4}); is("iv down: minor", "+53 +56 +60 "); text("Chords C down | F3 G#3 C4 "); keys({K4, NUM}, 300); is("flipped", "-56 +57 "); keys({}); got = "";
+  keys({K3}); keys({}); got = ""; keys({K4}); is("IV up: major", "+53 +57 +60 "); keys({}); got = "";
+  checks++; if (padGet(PAD_SCALE) != 3) { failed++; printf("FAIL the scale set is still the one going up\n"); }
+  padSet(PAD_DOWN, 0); padSet(PAD_CHORDS, 0); padSet(PAD_SCALE, 9);
+  for (int w = PAD_SCALE; w <= PAD_DOWN; w++) for (int pass = 0; pass < 2; pass++) for (int v = 0; v < 22; v++) {
+    const int was = padGet(w), most[] = {20, 11, 9, 13, 1, 5, 1, 1, 1, 1, 1, 1, 21};
+    padSet(w, pass ? v : 21 - v); checks++;
+    const int asked = pass ? v : 21 - v;
     if (padGet(w) != (asked <= most[w] ? asked : was)) { failed++; printf("FAIL setting %d: %d gave %d\n", w, asked, padGet(w)); }
   }
   uint8_t all[] = {ESC, BKSP, TAB, DEL, NUM, SLASH, STAR, MINUS, PLUS, ENTER, K1, K2, K3, K4, K5, K6, K7, K8, K9, K0, DOT};
@@ -88,7 +95,7 @@ int main() {
     uint8_t r[6] = {}; int n = rand() % 7;
     for (int j = 0; j < n; j++) { uint8_t k = all[rand() % sizeof all]; bool dup = false; for (int q = 0; q < j; q++) dup |= r[q] == k; r[j] = dup ? 0 : k; }
     channel = rand() % 8;
-    if (i % 7 == 0) padSet(rand() % 12, rand() % 21);
+    if (i % 7 == 0) padSet(rand() % 13, rand() % 22);
     padKeys(r, channel, t); padTick(t += rand() % 300); got = "";
     char b[96]; padText(b, sizeof b);
     if (i % 50 == 0) { uint8_t none[6] = {}; padKeys(none, channel, t); silent("random keys"); }

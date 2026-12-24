@@ -9,9 +9,10 @@
 
 static K0State st;
 static uint32_t version = 1;
-static uint8_t saved[5];
+const int KEEP = 6;
+static uint8_t saved[KEEP];
 static uint32_t changedAt, soundAt;
-static const uint8_t KEPT[5] = {PAD_SCALE, PAD_ROOT, PAD_OCTAVE, PAD_CHORD, PAD_CHORDS};
+static const uint8_t KEPT[KEEP] = {PAD_SCALE, PAD_ROOT, PAD_OCTAVE, PAD_CHORD, PAD_CHORDS, PAD_DOWN};   // new ones last: an older save is shorter
 enum : uint8_t { LAYOUT_NOTES = 0, LAYOUT_CHORDS = 3 };   // as the numpad counts its layouts
 
 static const char *const LABELS[K0_SETTINGS] = {"Profile", "Layout", "Scale", "Root", "Octave", "MIDI channel", "Keys", "Chord type",
@@ -82,6 +83,12 @@ void k0Set(uint8_t what, uint8_t value) {
   }
   look();
 }
+// "Going down" is not one of the numpad's own settings, so it has no place in K0State.
+int downGet() { blepadLock(true); const int v = padGet(PAD_DOWN); blepadLock(false); return v; }
+void downSet(int v) { blepadLock(true); padSet(PAD_DOWN, v); blepadLock(false); }
+int downMax() { return MOST[K0_SCALE] + 1; }
+String downText(int v) { return v ? String(SCALES[v - 1]) : String("Same scale"); }
+
 void k0Save() {}   // by itself, below
 void k0Panic() {
   blepadLock(true); padSilence(); blepadLock(false);
@@ -90,13 +97,13 @@ void k0Panic() {
 bool k0Hosting() { return false; }
 bool k0Light(uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t) { return true; }
 
-static void kept(uint8_t *v) { blepadLock(true); for (int i = 0; i < 5; i++) v[i] = padGet(KEPT[i]); blepadLock(false); }
+static void kept(uint8_t *v) { blepadLock(true); for (int i = 0; i < KEEP; i++) v[i] = padGet(KEPT[i]); blepadLock(false); }
 
 void k0Restore() {   // from blepadStart()
-  uint8_t v[5];
+  uint8_t v[KEEP] = {};
   Preferences p;
-  if (p.begin("numpad", true) && p.getBytes("set", v, 5) == 5) {
-    blepadLock(true); for (int i = 0; i < 5; i++) padSet(KEPT[i], v[i]); blepadLock(false);
+  if (p.begin("numpad", true) && p.getBytes("set", v, KEEP) >= 5) {
+    blepadLock(true); for (int i = 0; i < KEEP; i++) padSet(KEPT[i], v[i]); blepadLock(false);
   }
   p.end();
   kept(saved);
@@ -107,18 +114,18 @@ void k0Restore() {   // from blepadStart()
 void k0Loop() {
   const uint32_t now = millis();
   static uint32_t lookedAt;
-  static uint8_t was[5];
+  static uint8_t was[KEEP];
   if (now - lookedAt < 50) return;
   lookedAt = now;
   look();
-  uint8_t v[5];
+  uint8_t v[KEEP] = {};
   kept(v);
-  if (memcmp(v, was, 5)) { memcpy(was, v, 5); changedAt = now; }
+  if (memcmp(v, was, KEEP)) { memcpy(was, v, KEEP); changedAt = now; }
   if (!engine.quiet() || engine.playing()) soundAt = now;
-  if (!memcmp(v, saved, 5) || now - changedAt < 3000 || now - soundAt < 3000) return;
+  if (!memcmp(v, saved, KEEP) || now - changedAt < 3000 || now - soundAt < 3000) return;
   Preferences p;
-  if (p.begin("numpad", false)) p.putBytes("set", v, 5);
+  if (p.begin("numpad", false)) p.putBytes("set", v, KEEP);
   p.end();
-  memcpy(saved, v, 5);
+  memcpy(saved, v, KEEP);
   Serial.println("BLE numpad settings saved");
 }

@@ -6,5 +6,9 @@ String blepadText();   // for the title bar
 void blepadLoop();       // from loop(): does what M1-M4 asked for
 void blepadLock(bool on);   // around every call of padplay.h
 enum : int { HELP_NOTES, HELP_CHORDS, HELP_NO_NUMPAD, HELP_SILENT /* joined, but no key has come yet */ };
+int downGet();           // the scale coming down (padplay.h, PAD_DOWN), from k0_ble.cpp
+void downSet(int v);
+int downMax();
+String downText(int v);
 int blepadBattery();      // the numpad's, in percent; -1: not known
 int blepadHelp();         // which keys the panel should explain now

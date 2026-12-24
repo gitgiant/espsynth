@@ -147,7 +147,7 @@ int main() {
   tap(M1); knob(-4); is(engine.getParam(0, P_volume) < vol, "volume down"); shot("21-volume"); knobPress(); is(!terminalEditing(), "knob press: done");
   tap(M2); shot("22-channels"); tap(M1); shot("23-channel-1"); tap(TRIANGLE); tap(TRIANGLE); tap(M3); shot("24-effects"); tap(TRIANGLE); tap(M4); shot("25-echo-reverb"); tap(M2); shot("26-reverb");
   tap(SQUARE); shot("30-song"); tap(M1); shot("31-pattern"); tap(M2); knob(1); is(terminalSongModeOn(), "plays the song"); tap(SQUARE); shot("32-song-mode"); tap(M2); shot("33-timing");
-  tap(SQUARE); tap(M3); shot("34-scale"); tap(M1); knob(2); is(k0State().v[K0_ROOT] == 2, "the root in the menu"); tap(M4); shot("35-chord-shape"); tap(SQUARE); tap(SQUARE); shot("36-song-root"); tap(M4); shot("37-load-song");
+  tap(SQUARE); tap(M3); shot("34-scale"); tap(M1); knob(2); is(k0State().v[K0_ROOT] == 2, "the root in the menu"); tap(M3); knob(2); is(downGet() == 2, "a scale for going down"); shot("34b-going-down"); tap(M4); shot("35-chord-shape"); tap(SQUARE); tap(SQUARE); shot("36-song-root"); tap(M4); shot("37-load-song");
   tap(CROSS); shot("40-setup"); tap(M1); tap(M1); knob(-1); is(!flipped_, "flip screen"); shot("41-screen"); tap(CROSS); tap(M2); shot("42-outputs");
   tap(CROSS); tap(M3); shot("43-numpad"); tap(M2); shot("44-buttons-playing"); tap(CROSS); tap(M3); shot("45-buttons-screen"); tap(CROSS); tap(CROSS); tap(M4); shot("46-system");
   tap(CROSS); tap(CROSS); is(terminalHome(), "home from Setup"); tap(DOT); report({K1}, 200); shot("50-playing"); report({}, 100);
