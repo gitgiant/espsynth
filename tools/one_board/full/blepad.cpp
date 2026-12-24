@@ -1,6 +1,6 @@
 // The Keychron K0 Max as a Bluetooth Low Energy keyboard (its switch on BT, in number pad mode:
 // Fn + minus; pairing: Fn + Esc for 4 s, once). The keys in the middle play notes or chords on the panel's channel
-// (padplay.cpp; + held switches). The top row (Esc, Del, Tab, Backspace) opens the screen's four tabs, again goes back;
+// (padplay.cpp; Num held switches). The top row (Esc, Del, Tab, Backspace) opens the screen's four tabs, again goes back;
 // held, the knob is the preset, the channel, the pattern or the volume; with ✕, pressed and turned, the tempo.
 // M1-M4 (F13-F16) choose a row of the open tab; at home they are octave and channel, down and up. The knob scrolls or
 // turns a value, its press picks, held down it goes back; at home it is the mod wheel, its press puts it to 0; with Enter held, the chord type (Enter alone flips a chord: padplay.cpp). M5 (Fn) tapped sends F17, held

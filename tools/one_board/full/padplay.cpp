@@ -10,13 +10,13 @@ extern "C" {
 static const uint8_t VELOCITY = 100;
 static const uint32_t HOLD_MS = 400;
 static const char *const NAMES[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-enum { KEY_PLUS = 0x57, KEY_ENTER, KEY_1 = 0x59, KEY_0 = 0x62, KEY_DOT = 0x63, KEY_FLIP = 0x53, KEY_SUS, KEY_SEVENTH, KEY_NINTH, KEYS = 6 };
+enum { KEY_PLUS = 0x57, KEY_ENTER, KEY_1 = 0x59, KEY_0 = 0x62, KEY_DOT = 0x63, KEY_MODE = 0x53, KEY_SUS, KEY_SEVENTH, KEY_NINTH, KEYS = 6 };
 
 static uint8_t down[KEYS];
 static bool chords;
 static struct { uint8_t note, channel; bool on; } single[10];   // what 1-9 and 0 are playing as single notes
-static uint32_t plusAt;
-static bool plusDown, plusDone;
+static uint32_t modeAt;                                         // Num: held, notes or chords
+static bool modeDown, modeDone;
 static uint32_t dotAt;
 static bool dotDown, dotDone;
 static uint8_t last[K0_KEY_NOTES], lastCount;                   // the notes last struck
@@ -26,7 +26,7 @@ static uint32_t now_ms;                                         // as last told
 static uint8_t upScale, downScale;                              // downScale: as PAD_DOWN
 static int lastKey = -1;                                        // 0-8 for 1-9, -1 for 0
 static bool goingDown;
-// + held while a chord is: the scale's partner on the same root, until + is let go. Each differs in a note or two, mostly
+// + held: the scale's partner on the same root, until + is let go. Each differs in a note or two, mostly
 // the third, and has as many notes where one does, so a key keeps its place in the scale. K0_SCALES: it has none.
 static const uint8_t PARTNERS[K0_SCALES] = {
     [SC_MAJOR] = SC_MINOR, [SC_MINOR] = SC_MAJOR, [SC_HARMONIC_MINOR] = SC_MAJOR, [SC_MELODIC_MINOR] = SC_MAJOR,
@@ -199,7 +199,7 @@ static void engineKey(uint8_t slot, bool on, uint32_t ms) {
 static bool in(const uint8_t *list, uint8_t k) { for (int i = 0; i < KEYS; i++) if (list[i] == k) return true; return false; }
 
 // The engine's key for a key code. The top row and M1-M4 work the screen, so what shapes chords is on the row above
-// 7 8 9 (Num / * -, see shape()) and on 0, and only while it is held (padBegin). The rest (dim, 11th, 13th, bass
+// 7 8 9 (/ * -, see shape(); Num switches notes and chords) and on 0, and only while it is held (padBegin). The rest (dim, 11th, 13th, bass
 // only) is on the knob or in the menu. The chords are on 1 to 9: a scale's seven, and the first two an octave up.
 static bool isPad(uint8_t k) { return k >= KEY_1 && k < KEY_1 + PAD_COUNT; }
 static uint8_t slotOf(uint8_t k) {
@@ -238,10 +238,10 @@ static void shape() {
   for (int i = 0; i < 3; i++) if (want[i] && !shaped[i]) engineKey(slots[i], shaped[i] = true, now_ms);
 }
 
-// Enter or Num flips a chord: major becomes minor, anything else major. Which one depends on the pad, so the engine's own
+// Enter flips a chord: major becomes minor, anything else major. Which one depends on the pad, so the engine's own
 // major or minor key is pressed for it when a pad is.
-static bool flipDown, enterDown, flipBent;   // by Num, by Enter, by the knob
-static bool flipping() { return flipDown || enterDown || flipBent; }
+static bool flipDown, flipBent;   // by Enter, by the knob
+static bool flipping() { return flipDown || flipBent; }
 static uint8_t flipSlot = K0_NO_SLOT, flipBase, lastPad = 0xFF;   // flipBase: the quality set in the menu
 static void flipOff(uint32_t ms) { if (flipSlot != K0_NO_SLOT) engineKey(flipSlot, false, ms); flipSlot = K0_NO_SLOT; }
 static bool majorThird(uint8_t pad) {
@@ -264,7 +264,6 @@ static void flipHeld(uint32_t ms) {
   if (!flipping()) { flipOff(ms); return; }
   if (lastPad != 0xFF) flip(lastPad, ms);
 }
-static bool padHeld();
 static void setPartner(bool on, uint32_t ms) {
   if (partner == on) return;
   partner = on;
@@ -319,7 +318,7 @@ static bool padHeld() { for (uint8_t k : down) if (isPad(k)) return true; return
 // The names on the keys, as they are with nothing held.
 static char padNames[PAD_COUNT][12];
 static void namePads() {
-  if (bend || flipDown || enterDown || susDown || seventhDown || ninthDown || holds[S_P0] || padHeld()) return;
+  if (bend || flipDown || susDown || seventhDown || ninthDown || holds[S_P0] || padHeld()) return;
   flipBase = padGet(PAD_QUALITY);
   for (int i = 0; i < PAD_COUNT; i++) {
     uint8_t notes[K0_KEY_NOTES];
@@ -378,17 +377,14 @@ void padSilence() {
 static bool *shaper(uint8_t k) { return k == KEY_SUS ? &susDown : k == KEY_SEVENTH ? &seventhDown : k == KEY_NINTH ? &ninthDown : nullptr; }
 
 static void press(uint8_t k, uint8_t channel, uint32_t ms) {
-  if (k == KEY_PLUS) {   // with a chord held the partner scale, else held on its own: notes or chords
-    plusDown = true; plusDone = false; plusAt = ms;
-    if (chords && padHeld()) { plusDone = true; setPartner(true, ms); }
-    return;
-  }
+  if (k == KEY_MODE) { modeDown = true; modeDone = false; modeAt = ms; return; }
+  if (k == KEY_PLUS) { setPartner(true, ms); return; }
   if (k == KEY_DOT) { dotDown = true; dotDone = false; dotAt = ms; return; }
   if (!chords) {
     if (k >= KEY_1 && k <= KEY_0) { direction(k == KEY_0 ? -1 : k - KEY_1); singleOn(k - KEY_1, channel); }
     return;
   }
-  if (k == KEY_FLIP || k == KEY_ENTER) { (k == KEY_FLIP ? flipDown : enterDown) = true; flipHeld(ms); return; }
+  if (k == KEY_ENTER) { flipDown = true; flipHeld(ms); return; }
   if (bool *key = shaper(k)) {
     if (key == &seventhDown) without7 = has7();
     if (key == &ninthDown) without9 = has9();
@@ -401,7 +397,6 @@ static void press(uint8_t k, uint8_t channel, uint32_t ms) {
   holding[slot] = true;
   const bool pad = isPad(k);
   if (pad) {
-    if (plusDown && !plusDone) plusDone = partner = true;
     direction(k - KEY_1);
     lastPad = k - KEY_1;
     if (flipping()) flip(lastPad, ms);
@@ -413,13 +408,10 @@ static void press(uint8_t k, uint8_t channel, uint32_t ms) {
 }
 
 static void release(uint8_t k, uint32_t ms) {
-  if (k == KEY_PLUS) {
-    plusDown = false;   // a tap does nothing
-    setPartner(false, ms);
-    return;
-  }
+  if (k == KEY_MODE) { modeDown = false; return; }   // a tap does nothing
+  if (k == KEY_PLUS) { setPartner(false, ms); return; }
   if (k == KEY_DOT) { if (dotDown && !dotDone) padTransport(false); dotDown = false; return; }
-  if (k == KEY_FLIP || k == KEY_ENTER) { (k == KEY_FLIP ? flipDown : enterDown) = false; flipHeld(ms); return; }
+  if (k == KEY_ENTER) { flipDown = false; flipHeld(ms); return; }
   if (bool *key = shaper(k)) { *key = false; shape(); return; }
   if (k == KEY_1 + lastPad) lastPad = 0xFF;
   if (k >= KEY_1 && k <= KEY_0) singleOff(k - KEY_1);
@@ -463,14 +455,14 @@ void padKeys(const uint8_t *now, uint8_t channel, uint32_t ms) {
 void padTick(uint32_t ms) {
   now_ms = ms;
   if (dotDown && !dotDone && (int32_t)(ms - dotAt) >= (int32_t)HOLD_MS) { dotDone = true; padTransport(true); }
-  if (!plusDown || plusDone || (int32_t)(ms - plusAt) < (int32_t)HOLD_MS) return;   // a press can be later than ms: another task's clock
-  plusDone = true;
+  if (!modeDown || modeDone || (int32_t)(ms - modeAt) < (int32_t)HOLD_MS) return;   // a press can be later than ms: another task's clock
+  modeDone = true;
   padSet(PAD_CHORDS, !chords);
 }
 
 void padEnterUsed(uint32_t ms) {
-  if (!enterDown) return;
-  enterDown = false;
+  if (!flipDown) return;
+  flipDown = false;
   flipHeld(ms);
   look();
   namePads();
@@ -479,7 +471,7 @@ void padEnterUsed(uint32_t ms) {
 void padRelease() {
   padSilence();
   memset(down, 0, sizeof down);
-  plusDown = dotDown = flipDown = enterDown = false;
+  modeDown = dotDown = flipDown = false;
   lastPad = 0xFF;
 }
 

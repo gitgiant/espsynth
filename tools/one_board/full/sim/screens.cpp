@@ -173,7 +173,7 @@ int main() {
   linked = true; battery = 87;
   run(); shot("01-silent");
   tap(K1); is(sent.find("90:60:100") == 0, "1 plays a note"); shot("02-home-notes");
-  report({PLUS}, 600); report({}, 100); sent = "";
+  report({NUM}, 600); report({}, 100); sent = "";
   report({K1, STAR}, 300); is(sent.find("90:59") != std::string::npos, "7th with a chord"); shot("03-home-chords"); report({}, 100);
   report({K1}, 100); sent = ""; report({K1, ENTER}, 100); is(sent.find("90:51") != std::string::npos, "Enter: C becomes minor"); shot("03d-enter-flip"); sent = ""; report({K1}, 100); is(sent.find("90:52") != std::string::npos, "and back");
   sent = ""; report({K1, PLUS}, 900); is(sent.find("90:51") != std::string::npos && k0State().v[K0_SCALE] == 0, "+ with a chord: the partner scale, still chords"); shot("03e-partner"); report({}, 100);
@@ -214,7 +214,7 @@ int main() {
   twice(SQUARE); digits("12"); shot("63-type-pattern"); tap(ENTER); is(terminalPattern() == 11, "pattern 12"); twice(SQUARE); digits("17"); tap(ENTER); is(entryOn() && terminalPattern() == 11, "there are 16"); digits("1"); tap(ENTER); is(terminalPattern() == 0, "pattern 1");
   for (int n = 20; n <= 300; n++) { entryOpen(3, terminalOpen()); for (char c : std::to_string(n)) entryDigit(c - '0'); entrySet(); if (terminalText(P_tempo) != (String(n) + " bpm")) is(false, ("tempo " + std::to_string(n)).c_str()); }
   run(500); twice(CROSS); digits("120"); tap(ENTER); is(terminalText(P_tempo) == "120 bpm", "every tempo is what was typed");
-  twice(CIRCLE); digits("5"); shot("64-type-preset"); tap(ENTER); is(terminalPresetAt() == 4 && terminalSoundName() == "Harpsi", "preset 5"); shot("65-preset-set"); report({PLUS}, 900); report({}, 400); shot("66-home-preset"); report({PLUS}, 900); report({}, 400);
+  twice(CIRCLE); digits("5"); shot("64-type-preset"); tap(ENTER); is(terminalPresetAt() == 4 && terminalSoundName() == "Harpsi", "preset 5"); shot("65-preset-set"); report({NUM}, 900); report({}, 400); shot("66-home-preset"); report({NUM}, 900); report({}, 400);
   twice(CIRCLE); digits("9"); tap(CIRCLE); is(!entryOn() && terminalPresetAt() == 4 && terminalHome(), "circle cancels");
   twice(CIRCLE); tap(CROSS); is(!entryOn(), "X with no digits closes"); twice(SQUARE); run(21000); is(!entryOn(), "left alone: closes"); sent = ""; tap(K1); is(sent.find("90:") == 0, "and plays");
   tap(SQUARE); run(500); tap(M3); const int was = terminalOpen(); twice(CIRCLE); tap(ENTER); is(terminalOpen() == was, "from a menu: back to it"); while (!terminalHome()) { run(500); tap(CROSS); }
@@ -305,7 +305,7 @@ int main() {
   tap(CROSS); tap(CROSS); is(terminalHome(), "home from Setup"); tap(DOT); report({K1}, 200); shot("50-playing"); report({}, 100);
   // The visualizer: a strip on the home screen, then all of it.
   { const bool chords = blepadHelp() == HELP_CHORDS;
-    auto single = [&](bool on) { if ((blepadHelp() == HELP_CHORDS) == on) { report({PLUS}, 700); report({}, 400); } is((blepadHelp() == HELP_CHORDS) != on, "notes or chords"); };
+    auto single = [&](bool on) { if ((blepadHelp() == HELP_CHORDS) == on) { report({NUM}, 700); report({}, 400); } is((blepadHelp() == HELP_CHORDS) != on, "notes or chords"); };
     single(true);
     is(visual_ == VISUAL_STRIP && ink(140, 236) == 0, "no sound yet: an empty strip, no hints");
     static const int TUNE[] = {48, 60, 64, 67, 72, 67, 76, 72, 53, 65, 69, 72, 77, 72, 81, 77};
