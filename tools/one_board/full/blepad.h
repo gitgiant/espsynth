@@ -17,6 +17,12 @@ String partnerText(int v);
 int keyChangeGet();      // how + and the knob pressed change the key (PAD_KEY_CHANGE), 0-3
 void keyChangeSet(int v);
 String keyChangeText(int v);
+// The effects of the numpad's key lights: which for what (LIGHT_ROWS of them, in the menu's order), as in its firmware.
+const int LIGHT_ROWS = 10, LIGHT_EFFECTS = 12;
+int lightGet(int row);
+void lightSet(int row, int effect);
+const char *lightName(int row);
+const char *lightText(int effect);
 bool smoothGet();        // chords turned to lie close to the one before (PAD_SMOOTH)
 void smoothSet(bool on);
 int blepadBattery();      // the numpad's, in percent; -1: not known

@@ -305,12 +305,25 @@ int main() {
   tap(SQUARE); shot("30-song"); tap(M1); shot("31-pattern"); tap(M2); knob(1); is(terminalSongModeOn(), "plays the song"); tap(SQUARE); shot("32-song-mode");
   tap(M2); shot("34-scale"); tap(M1); knob(2); is(k0State().v[K0_ROOT] == 2, "the root in the menu"); 
   is(partnerGet() == 2, "major's partner is minor"); tap(M3); knob(3); is(partnerGet() == 5, "now Dorian"); shot("34c-partner"); knobPress(); tap(M2); knob(1); run(400); is(partnerGet() == 1, "minor's own is still major"); shot("34d-partner-minor"); knob(-1); knobPress(); is(partnerGet() == 5, "major's is kept"); tap(M3); knob(-3); knobPress(); tap(M4); knob(3); is(keyChangeGet() == 3, "the key change"); shot("34e-key-change"); knob(-3); knobPress(); knob(1); knobPress(); knob(2); is(downGet() == 2, "a scale for going down"); shot("34b-going-down"); knobPress(); tap(SQUARE); tap(M3); tap(M2); knob(1); is(smoothGet(), "smooth chords on"); shot("35-chord-shape"); tap(SQUARE); shot("36-song-root"); tap(M4); shot("37-load-song");
-  tap(CROSS); shot("40-setup"); tap(M1); knob(-1); is(!flipped_, "flip screen, on the tab itself"); shot("41-screen"); knobPress();
-  tap(M2); knob(1); is(panelDark(), "dark mode, on the tab itself"); shot("41b-dark"); knobPress(); tap(CROSS); shot("41c-dark-home"); tap(CROSS); tap(M2); knob(-1); is(!panelDark(), "and light again"); knobPress();
-  tap(M3); knob(1); is(trails_, "trails"); knob(-1); is(!trails_, "and off"); knobPress(); tap(M4); shot("42-system");
-  tap(M1); knob(1); is(visual_ == VISUAL_STRIP, "the visualizer"); shot("42b-visualizer"); knobPress();
+  tap(CROSS); shot("40-setup"); tap(M1); shot("41-display"); knob(4); knobPress(); knob(-1); is(!flipped_, "flip screen"); shot("41-screen"); knobPress(); knob(-4);
+  tap(M3); knob(1); is(panelDark(), "dark mode"); shot("41b-dark"); knobPress(); tap(CROSS); tap(CROSS); shot("41c-dark-home"); tap(CROSS); tap(M1); tap(M3); knob(-1); is(!panelDark(), "and light again"); knobPress();
+  tap(M1); shot("41d-key-lights"); is(lightGet(0) == 2, "notes ripple"); tap(M3); knob(-3); is(lightGet(2) == 8, "0 has another effect"); is(lightGet(0) == 2 && lightGet(1) == 3, "and nothing else"); knob(9); is(lightGet(2) == 11, "back, to the last"); knobPress(); knob(7); shot("41e-key-lights-end"); tap(CROSS);
+  { // What the numpad is told, put together again as its firmware does it (lights.c, k0_lights_link).
+    int what, value, heardOf[20], n = 0; uint8_t s[6]; bool ok = true;
+    memset(heardOf, -1, sizeof heardOf); memset(sayLeft, 2, sizeof sayLeft);
+    while (lightNext(what, value) && n++ < 99) {
+      lightSteps(what, value, s);
+      int got[6]; for (int i = 0; i < 6; i++) { got[i] = s[i] >> 2 & 7; ok &= (s[i] >> 1 & 1) == !(i % 2) && !(s[i] & ~0x1E); }
+      const int w = got[0] << 3 | got[1], v = got[2] << 3 | got[3];
+      ok &= (got[4] << 3 | got[5]) == ((w * 5 + v * 3 + 42) & 63);
+      heardOf[w] = v;
+    }
+    is(ok && n == 24, "twelve things, twice each"); is(heardOf[0] == 2 && heardOf[9] == 11 && heardOf[2] == 4 && heardOf[16] == 1 && heardOf[17] == padTone(), "and the right ones");
+    lightSet(0, 5); is(lightNext(what, value) && what == 0 && value == 5 && lightNext(what, value) && !lightNext(what, value), "a change alone"); lightSet(0, 2); }
+  tap(M4); knob(1); is(trails_, "trails"); knob(-1); is(!trails_, "and off"); knobPress();
+  tap(M2); knob(1); is(visual_ == VISUAL_STRIP, "the visualizer"); shot("42b-visualizer"); knobPress(); tap(CROSS); tap(M3); shot("42-system"); tap(CROSS);
   tap(M2); shot("43-numpad"); tap(M2); shot("44-keys"); knob(30); shot("45-keys-end"); tap(CROSS); tap(CROSS);
-  tap(CROSS); tap(CROSS); is(terminalHome(), "home from Setup"); tap(M5_TAP); report({K1}, 200); shot("50-playing"); report({}, 100);
+  tap(CROSS); is(terminalHome(), "home from Setup"); tap(M5_TAP); report({K1}, 200); shot("50-playing"); report({}, 100);
   // The visualizer: a strip on the home screen, then all of it.
   { const bool chords = blepadHelp() == HELP_CHORDS;
     auto single = [&](bool on) { if ((blepadHelp() == HELP_CHORDS) == on) { report({DOT}, 700); report({}, 400); } is((blepadHelp() == HELP_CHORDS) != on, "notes or chords"); };

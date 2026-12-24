@@ -193,6 +193,57 @@ static class : public NimBLEClientCallbacks {
 // The numpad's own battery level, by the standard service: -1 if it has not said.
 static volatile int battery = -1;
 int blepadBattery() { return linked ? battery : -1; }
+// What the numpad's key lights show (its docs/PROTOCOL.md, "Over Bluetooth"). It keeps the effects and runs them itself.
+// All a host can send a keyboard is its lock lights: Caps Lock is the clock, and the three after it carry a message in six
+// steps. Nothing is answered, so each is sent twice. NOT YET TRIED on the numpad: that its Bluetooth module passes these on.
+enum { LIGHT_CHORDS = 16, LIGHT_TONE, SAID = LIGHT_ROWS + 2 };
+static uint8_t lights[LIGHT_ROWS] = {2, 3, 4, 5, 6, 7, 8, 9, 10, 11};   // by the numpad's order: notes, chords, M1, Num, / * - +, Enter, 0
+static const uint8_t LIGHT_OF[LIGHT_ROWS] = {0, 1, 9, 8, 7, 3, 4, 5, 6, 2};   // by the menu's: what is used most first
+int lightGet(int row) { return lights[LIGHT_OF[row]]; }
+void lightSet(int row, int effect) { lights[LIGHT_OF[row]] = constrain(effect, 0, LIGHT_EFFECTS - 1); }
+const char *lightName(int row) {
+  static const char *const names[LIGHT_ROWS] = {"Notes", "Chords", "0: bass", "Enter: flip", "+: partner", "Num: dominant", "/: sus", "*: 7th", "-: 9th", "M1: type"};
+  return names[row];
+}
+const char *lightText(int effect) {
+  static const char *const names[LIGHT_EFFECTS] = {"Off", "Glow", "Ripple", "Bloom", "Rainbow", "Spin", "Breathe", "Sparkle", "Scan", "Rings", "Flip", "Rise"};
+  return names[constrain(effect, 0, LIGHT_EFFECTS - 1)];
+}
+static void lightSteps(int what, int value, uint8_t *to) {
+  const int check = (what * 5 + value * 3 + 42) & 63, threes[6] = {what >> 3, what & 7, value >> 3, value & 7, check >> 3, check & 7};
+  for (int i = 0; i < 6; i++) to[i] = (i % 2 ? 0 : 2) | threes[i] << 2;
+}
+static uint8_t said[SAID], sayLeft[SAID];
+// The next thing the numpad has not been told twice. What changes while playing goes first.
+static bool lightNext(int &what, int &value) {
+  int now[SAID];
+  xSemaphoreTake(lock, portMAX_DELAY);
+  now[LIGHT_ROWS] = padGet(PAD_CHORDS); now[LIGHT_ROWS + 1] = padTone();
+  xSemaphoreGive(lock);
+  for (int i = 0; i < LIGHT_ROWS; i++) now[i] = lights[i];
+  for (int i = 0; i < SAID; i++) if (now[i] != said[i]) { said[i] = now[i]; sayLeft[i] = 2; }
+  for (int i = SAID - 1; i >= 0; i--) if (sayLeft[i]) {
+    sayLeft[i]--;
+    what = i < LIGHT_ROWS ? i : LIGHT_CHORDS + i - LIGHT_ROWS; value = said[i];
+    return true;
+  }
+  return false;
+}
+static NimBLERemoteCharacteristic *lockLights;   // only the Bluetooth task uses it, while linked
+static void lightsLoop() {
+  int what, value;
+  if (!lockLights || !lightNext(what, value)) return;
+  uint8_t steps[6];
+  lightSteps(what, value, steps);
+  for (uint8_t s : steps) {
+    if (!linked) return;
+    if (!lockLights->writeValue(&s, 1, !lockLights->canWriteNoResponse())) { Serial.printf("BLE lights: %d = %d not written\n", what, value); return; }
+    vTaskDelay(pdMS_TO_TICKS(40));
+  }
+  Serial.printf("BLE lights: %d = %d written\n", what, value);
+  vTaskDelay(pdMS_TO_TICKS(110));   // the rest between two messages
+}
+
 static void readBattery(NimBLEClient *c) {
   NimBLERemoteService *b = c->getService("180F");
   NimBLERemoteCharacteristic *l = b ? b->getCharacteristic("2A19") : nullptr;
@@ -207,8 +258,13 @@ static bool join(NimBLEClient *c) {
   NimBLERemoteService *h = c->getService("1812");
   if (!h) return false;
   int n = 0;
-  for (NimBLERemoteCharacteristic *r : h->getCharacteristics(true))
+  lockLights = nullptr;
+  memset(sayLeft, 2, sizeof sayLeft);   // it may be another numpad, or have missed something
+  for (NimBLERemoteCharacteristic *r : h->getCharacteristics(true)) {
+    if (r->getUUID() == NimBLEUUID((uint16_t)0x2A4D) && (r->canWrite() || r->canWriteNoResponse())) lockLights = r;
     if (r->getUUID() == NimBLEUUID((uint16_t)0x2A4D) && r->canNotify() && r->subscribe(true, onReport)) n++;
+  }
+  Serial.printf("BLE lights: %s\n", !lockLights ? "no report to write to" : lockLights->canWriteNoResponse() ? "report found" : "report found, answered writes only");
   return n > 0;
 }
 
@@ -317,6 +373,7 @@ static void blepadTask(void *) {
     }
     if (linked && !c->isConnected()) linked = false;   // it went while join() was still busy
     if (!linked && !found && !s->isScanning()) s->start(0);
+    if (linked) lightsLoop();
     static uint32_t batteryAt;
     if (linked && millis() - batteryAt > 60000) { if (batteryAt) readBattery(c); batteryAt = millis(); }
     if (millis() - last > 5000) { last = millis(); Serial.printf("BLE linked %d ram %u to %u reports %lu drops %lu\n", linked, ramBefore, ramAfter, (unsigned long)reports, (unsigned long)drops); }

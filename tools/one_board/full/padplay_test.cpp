@@ -83,6 +83,9 @@ int main() {
   keys({K1, K0, ENTER}); got = ""; bass(2); is("flipped to minor: E flat, not E", "-36 +38 -38 +39 "); over("Cm/D#"); keys({K1, K0}); got = ""; over("C/E"); keys({}); got = "";
   keys({K1, K0, NUM}); got = ""; bass(-1); is("dominant: B flat, not B", "-36 +34 "); keys({}); keys({K2, K0, ENTER}); got = ""; bass(2); is("D major: F sharp", "-38 +40 -40 +42 "); over("D/F#"); keys({}); got = "";
   keys({K1, K0, PLUS}); got = ""; bass(5); is("+: along the partner scale", "-36 +38 -38 +39 -39 +41 -41 +43 -43 +44 "); keys({}); silent("a bass under other keys"); got = "";
+  auto tone = [&](const char *what, int want) { checks++; if (padTone() != want) { failed++; printf("FAIL tone, %s: %d\n", what, padTone()); } };
+  tone("major", 11); for (auto [scale, want] : {std::pair{6, 13}, {7, 9}, {4, 7}, {1, 5}, {5, 3}, {8, 1}}) { padSet(PAD_SCALE, scale); tone(SCALES[scale], want); padSet(PAD_ROOT, 7); tone("on G", want); padSet(PAD_ROOT, 0); } padSet(PAD_SCALE, 0);
+  keys({K1}); tone("its chord", 11); keys({K1, K0}); tone("with the bass", 11); keys({K1, ENTER}); tone("flipped", 9); keys({K1, PLUS}); tone("the partner", 5); keys({K1}); padBend(1, true, t); tone("richer", 12); padBend(-1, true, t); keys({}); keys({K2, ENTER}); tone("ii flipped to major", 13); keys({}); got = "";
   padSet(PAD_CHORDS, 0); keys({K0}); bass(2); is("notes: 0 moves too", "+59 -59 +60 -60 +62 "); text("C Major | Notes | D4"); keys({K0, K2}); got = ""; keys({K2}); is("another key may hold it", ""); keys({}); is("until it goes", "-62 "); keys({K0}); is("from the start again", "+59 "); keys({}); silent("notes"); padSet(PAD_CHORDS, 1); got = "";
   keys({MINUS, K1}); text("C Major | Triad +9 | C3 E3 G3 D4"); keys({}); got = "";
   padSet(PAD_QUALITY, 2); keys({ENTER, K1}); is("flip of a minor set in the menu", "+48 +52 +55 "); keys({}); padSet(PAD_QUALITY, 0); got = "";

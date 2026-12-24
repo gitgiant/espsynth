@@ -299,12 +299,17 @@ nFavs = -1;   // no Favourites here
   nSongs = otherNode(song, 'l', "Load song");
 
   const int setup = menuNode(0, "✕ Setup");
-  nFlip = switchNode(setup, "Flip screen", panelFlipped());
-  nDark = switchNode(setup, "Dark mode", panelDark());
-  nTrails = switchNode(setup, "Trails", panelTrails());
-  const int system = menuAbout(setup, "System", "visualizer, numpad, outputs");
-  nVisual = node(system, ",\"k\":\"v\",\"n\":\"Visualizer\",\"max\":" + String(VISUALS - 1) + ",\"v\":" + String(panelVisual()) + ",\"x\":" + quoted(visualText(panelVisual())));
-  const int numpad = menuAbout(system, "Numpad", "battery, what the buttons do");
+  const int display = menuAbout(setup, "Display", "key lights, visualizer, dark mode");
+  const int keyLights = menuAbout(display, "Key lights", "notes, chords, M1, modifiers");
+  for (int i = 0; i < LIGHT_ROWS; i++) {
+    const int id = node(keyLights, ",\"k\":\"v\",\"n\":" + quoted(lightName(i)) + ",\"max\":" + String(LIGHT_EFFECTS - 1) + ",\"v\":" + String(lightGet(i)) + ",\"x\":" + quoted(lightText(lightGet(i))));
+    if (!i) nLights = id;
+  }
+  nVisual = node(display, ",\"k\":\"v\",\"n\":\"Visualizer\",\"max\":" + String(VISUALS - 1) + ",\"v\":" + String(panelVisual()) + ",\"x\":" + quoted(visualText(panelVisual())));
+  nDark = switchNode(display, "Dark mode", panelDark());
+  nTrails = switchNode(display, "Trails", panelTrails());
+  nFlip = switchNode(display, "Flip screen", panelFlipped());
+  const int numpad = menuAbout(setup, "Numpad", "battery, what the buttons do");
   nBattery = node(numpad, ",\"k\":\"t\",\"n\":\"Battery\"");
   explain(numpad, "Keys", "[1-9]|Notes of the scale.  Chords: 8 and 9 are 1 and 2, higher\n[0]|The note below, or a sub bass with chords\n[0] and [Knob]|Hold and turn: the bass walks along the scale\n[+]|While held: the partner scale.  Song, Scale sets it\n[+] and [Knob]|Hold and turn: right to brighter scales, left to darker\n[+] and [Knob]|Pressed and turned: another key, by Song, Scale, Key change\n[.]|Hold: notes or chords\n"
           "[Enter]|While held: major becomes minor, minor major\n[Num]|While held: a dominant 7th\n[/]|While held: sus4\n[*]|While held: add the 7th\n[-]|While held: add the 9th\n"
@@ -313,6 +318,7 @@ nFavs = -1;   // no Favourites here
           "[M1] [M2]|At home: octave down / up\n[M3] [M4]|At home: channel down / up\n[Knob]|At home: mod wheel.  Press: back to 0\n"
           "[M5] and [-]|Number pad mode: needed after switching it on\n[M5] and [○]|Hold for 4 seconds to pair it\n[M5] and [0]|Its lights on / off\n");
   nK0Panic = otherNode(numpad, 'a', "All notes off");
+  const int system = menuAbout(setup, "System", "outputs, MIDI clock, CPU limit");
   for (int p : {P_outSpeaker, P_outPhones, P_outBrowser}) paramNode(system, p, 0);
   namedParam(system, P_clockIn, "Follow MIDI clock");
   namedParam(system, P_clockOut, "Send MIDI clock");

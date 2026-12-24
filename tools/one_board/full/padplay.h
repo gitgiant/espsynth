@@ -31,6 +31,9 @@ bool padScaleStep(int by, uint32_t ms);
 bool padKeyStep(int by, uint32_t ms);
 const char *padChord();           // the name of the chord struck last, as it is now; "" before one and for notes
 const char *padName(int i);       // and of the ones on 1-9, with nothing held
+// How dark (0) or bright the scale is, 7 for Dorian, with the chord held: flipped, bent or with + held.
+const int PAD_TONE_MAX = 14;
+int padTone();
 int padGet(int what);
 void padSet(int what, int value);
 void padText(char *to, int size); // for the panel: the root, the scale, the chord type and what shapes it now

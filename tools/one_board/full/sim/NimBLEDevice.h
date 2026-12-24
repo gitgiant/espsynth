@@ -8,7 +8,7 @@ struct NimBLEAdvertisedDevice { bool isConnectable() const { return false; } Nim
 struct NimBLEAttValue { size_t size() const { return 0; } const uint8_t *data() const { return nullptr; } };
 struct NimBLERemoteCharacteristic {
   typedef void (*Notify)(NimBLERemoteCharacteristic *, uint8_t *, size_t, bool);
-  NimBLEUUID getUUID() { return 0; } bool canNotify() { return false; } bool subscribe(bool, Notify) { return false; } NimBLEAttValue readValue() { return {}; }
+  NimBLEUUID getUUID() { return 0; } bool canNotify() { return false; } bool canWrite() { return false; } bool canWriteNoResponse() { return false; } bool writeValue(const uint8_t *, size_t, bool) { return false; } bool subscribe(bool, Notify) { return false; } NimBLEAttValue readValue() { return {}; }
 };
 struct NimBLERemoteService { std::vector<NimBLERemoteCharacteristic *> getCharacteristics(bool) { return {}; } NimBLERemoteCharacteristic *getCharacteristic(const char *) { return nullptr; } };
 struct NimBLEClient;

@@ -10,11 +10,12 @@
 
 static K0State st;
 static uint32_t version = 1;
-const int KEEP_PADS = 7, KEEP = KEEP_PADS + sizeof SCALES / sizeof *SCALES + 1;   // and each scale's partner, and the key change
+const int KEEP_PADS = 7, KEEP_KEY = KEEP_PADS + sizeof SCALES / sizeof *SCALES,   // and each scale's partner, the key change,
+  KEEP_LIGHTS = KEEP_KEY + 1, KEEP = KEEP_LIGHTS + LIGHT_ROWS;   // and the key lights
 static uint8_t saved[KEEP];
 static uint32_t changedAt, soundAt;
 static const uint8_t KEPT[KEEP_PADS] = {PAD_SCALE, PAD_ROOT, PAD_OCTAVE, PAD_CHORD, PAD_CHORDS, PAD_DOWN, PAD_SMOOTH};   // new ones last: an older save is shorter
-static int keptWhat(int i) { return i < KEEP_PADS ? KEPT[i] : i == KEEP - 1 ? PAD_KEY_CHANGE : PAD_PARTNER + i - KEEP_PADS; }
+static int keptWhat(int i) { return i < KEEP_PADS ? KEPT[i] : i == KEEP_KEY ? PAD_KEY_CHANGE : PAD_PARTNER + i - KEEP_PADS; }
 enum : uint8_t { LAYOUT_NOTES = 0, LAYOUT_CHORDS = 3 };   // as the numpad counts its layouts
 
 static const char *const LABELS[K0_SETTINGS] = {"Profile", "Layout", "Scale", "Root", "Octave", "MIDI channel", "Keys", "Chord type",
@@ -102,14 +103,15 @@ void k0Panic() {
 bool k0Hosting() { return false; }
 bool k0Light(uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t) { return true; }
 
-static void kept(uint8_t *v) { blepadLock(true); for (int i = 0; i < KEEP; i++) v[i] = padGet(keptWhat(i)); blepadLock(false); }
+static void kept(uint8_t *v) { blepadLock(true); for (int i = 0; i < KEEP_LIGHTS; i++) v[i] = padGet(keptWhat(i)); blepadLock(false); for (int i = 0; i < LIGHT_ROWS; i++) v[KEEP_LIGHTS + i] = lightGet(i); }
 
 void k0Restore() {   // from blepadStart()
   uint8_t v[KEEP];
   kept(v);   // what an older save does not have stays as it is
   Preferences p;
   if (p.begin("numpad", true) && p.getBytes("set", v, KEEP) >= 5) {
-    blepadLock(true); for (int i = 0; i < KEEP; i++) padSet(keptWhat(i), v[i]); blepadLock(false);
+    blepadLock(true); for (int i = 0; i < KEEP_LIGHTS; i++) padSet(keptWhat(i), v[i]); blepadLock(false);
+    for (int i = 0; i < LIGHT_ROWS; i++) lightSet(i, v[KEEP_LIGHTS + i]);
   }
   p.end();
   kept(saved);

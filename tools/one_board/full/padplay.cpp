@@ -2,6 +2,7 @@
 #include "k0_names.h"
 #include <initializer_list>
 #include <stdio.h>
+#include <math.h>
 #include <string.h>
 extern "C" {
 #include "engine.h"
@@ -624,6 +625,23 @@ void padRelease() {
   modeDown = enterDown = false;
   setDominant(false, now_ms);
   lastPad = 0xFF;
+}
+
+int padTone() {
+  uint8_t notes[K0_KEY_NOTES];
+  const bool chord = chords && lastPad != 0xFF;
+  const int count = chord ? k0_pad_notes(lastPad, notes) : 0, first = count > 1 ? k0_chord_mods() >> CM_SUB & 1 : 0;
+  if (count > first) notes[0] = notes[first];   // its root, for scaleNotes()
+  const uint16_t mask = scaleNotes(count ? notes : nullptr, count);
+  const auto has = [&](int s) { return mask >> (s + k0_profile()->root) % 12 & 1; };
+  int sum = 0;   // where the notes stand in the circle of fifths from the root: Lydian 21, major 14, Dorian 0, Locrian -21
+  for (int s = 1; s < 12; s++) {
+    int fifths = 7 * s % 12;
+    if (fifths > 6 || (s == 6 && (!has(7) || has(5)))) fifths -= 12;   // a sharp 4th only beside a 5th and with no 4th
+    if (has(s)) sum += fifths;
+  }
+  const int tone = PAD_TONE_MAX / 2 + (int)lroundf(sum / 3.5f) + (chord ? bend : 0);
+  return tone < 0 ? 0 : tone > PAD_TONE_MAX ? PAD_TONE_MAX : tone;
 }
 
 int padGet(int what) {
