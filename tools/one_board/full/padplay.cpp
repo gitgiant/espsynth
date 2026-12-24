@@ -38,6 +38,7 @@ static const uint8_t PARTNERS[K0_SCALES] = {
 };
 static uint8_t partners[K0_SCALES];   // as set
 static bool partner;
+static bool slicing();                         // the keys play a sample's slices
 static uint8_t stepped = K0_SCALES;    // with + held, the knob: the scale it has gone to
 static uint8_t ownScale() { return goingDown && downScale ? downScale - 1 : upScale; }
 static void useScale() {
@@ -518,6 +519,7 @@ static void namePads() {
 const char *padName(int i) { return i >= 0 && i < PAD_COUNT ? padNames[i] : ""; }
 
 bool padBend(int by, bool pressed, uint32_t ms) {
+  if (slicing()) return false;
   const bool stacks = seventhDown && !pressed;
   if (!chords || (!padHeld() && !stacks)) return false;
   now_ms = ms;
@@ -564,6 +566,7 @@ static void singleOff(int i) {
 }
 
 bool padWalk(int by, bool pressed, uint32_t ms) {
+  if (slicing()) return false;
   const bool zero = in(down, KEY_0), both = bass.wanted && lead.wanted;
   if (pressed ? !zero && !lead.on : !zero && !lead.on) return false;
   now_ms = ms;
@@ -604,7 +607,9 @@ bool padWalk(int by, bool pressed, uint32_t ms) {
   for (const Walker &o : walkers) if (o.on) last[lastCount++] = o.note;
   return true;
 }
+static void sliceSilence();
 void padSilence() {
+  sliceSilence();
   for (int i = 0; i < 10; i++) singleOff(i);
   for (Walker &w : walkers) { w.wanted = false; walkTo(w, -1); }
   k0_release_all();
@@ -622,7 +627,49 @@ void padSilence() {
 
 static bool *shaper(uint8_t k) { return k == KEY_SUS ? &susDown : k == KEY_SEVENTH ? &seventhDown : nullptr; }
 
+// ---- slices ----
+static struct { int first, count, page, last = -1; struct { uint8_t key, note, channel; } held[KEYS]; } slices;
+static bool slicing() { return slices.count; }
+static int sliceKey(uint8_t k) {
+  static const uint8_t REST[] = {KEY_0, KEY_MODE, KEY_ENTER, KEY_PLUS, KEY_LEAD, KEY_SEVENTH, KEY_SUS};
+  if (k >= KEY_1 && k < KEY_0) return k - KEY_1;
+  for (int i = 0; i < 7; i++) if (k == REST[i]) return 9 + i;
+  return -1;
+}
+static void slicePress(uint8_t k, uint8_t channel) {
+  if (k == KEY_NUM) { slices.page = slices.page + SLICE_KEYS < slices.count ? slices.page + SLICE_KEYS : 0; return; }
+  const int i = sliceKey(k), n = slices.page + i;
+  if (i < 0 || n >= slices.count || slices.first + n > 127) return;
+  for (auto &h : slices.held) if (!h.key) {
+    h = {k, (uint8_t)(slices.first + n), channel};
+    slices.last = n;
+    last[0] = h.note; lastCount = 1;
+    padSend(0x90 | channel, h.note, VELOCITY);
+    return;
+  }
+}
+static bool sliceRelease(uint8_t k) {
+  for (auto &h : slices.held) if (h.key == k) {
+    h.key = 0;
+    for (auto &o : slices.held) if (o.key && o.note == h.note && o.channel == h.channel) return true;   // the same slice from another page
+    padSend(0x80 | h.channel, h.note, 0);
+    return true;
+  }
+  return false;
+}
+void padSlices(int first, int count) {
+  if (count && slices.count && first == slices.first) { slices.count = count; if (slices.page >= count) slices.page = 0; if (slices.last >= count) slices.last = -1; return; }
+  if (!count && !slices.count) return;
+  padSilence();
+  modeDown = false;
+  slices.first = first; slices.count = count; slices.page = 0; slices.last = -1;
+}
+static void sliceSilence() { for (auto &h : slices.held) if (h.key) sliceRelease(h.key); }
+int padSlicePage() { return slices.page; }
+int padSliceLast() { return slices.last; }
+
 static void press(uint8_t k, uint8_t channel, uint32_t ms) {
+  if (slices.count) { slicePress(k, channel); return; }
   if (k == KEY_MODE) { modeDown = true; modeDone = false; modeAt = ms; return; }
   if (k == KEY_PLUS) { setPartner(true, ms); return; }
   if (!chords) {
@@ -664,6 +711,7 @@ static void press(uint8_t k, uint8_t channel, uint32_t ms) {
 }
 
 static void release(uint8_t k, uint32_t ms) {
+  if (sliceRelease(k)) return;
   if (k == KEY_MODE) { modeDown = false; return; }   // a tap does nothing
   if (k == KEY_PLUS) { setPartner(false, ms); return; }
   if (k == KEY_ENTER) { enterDown = false; flipHeld(ms); return; }
@@ -795,6 +843,7 @@ static void set(int what, int value) {
 void padSet(int what, int value) { set(what, value); if (padHeld()) look(); namePads(); }
 
 void padText(char *to, int size) {
+  if (slices.count) { snprintf(to, size, "Slices %d-%d of %d", slices.page + 1, slices.page + SLICE_KEYS < slices.count ? slices.page + SLICE_KEYS : slices.count, slices.count); return; }
   const uint8_t t = typeNow();
   int n = snprintf(to, size, "%s %s | %s", NAMES[k0_profile()->root], SCALES[k0_profile()->scale], chords ? CHORDS[t] : "Notes");
   if (!chords) return;

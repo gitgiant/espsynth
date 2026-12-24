@@ -15,7 +15,7 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present st
 - **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. `synth.local`: the older DevKit board, same sources.
 - **Claude tab** (`web/claude.js`, on the synth's page): asks the Claude API from the browser (key kept there), checks the answer, Apply / Undo. Checks: `node tools/claude_check.js`, `node tools/windows_check.js`. `tools/ask.js`: the same from a VM session, no key.
 - **Simulator** (`tools/simulator/`): the e-ink firmware as a web page, and a window of the synth's page. Rerun `build.sh web` when these change.
-- **Sample loops in time** (`loopfind.cpp`, `sampler.cpp`).
+- **Sample loops in time, slicer** (`loopfind.cpp`, `sampler.cpp`, `slicer.inc`; `PLAN.md`, "Loops in time", "Slices"). Slicer not heard yet.
 - **New sounds** (Formant, Modal, Granular, Fold): not heard yet.
 - **Web page**: windows, FL Studio style (`web/windows.js`, `rack.js`). Settings only the e-ink board has: one list, `extras.cpp`, feeds its menus and the page.
 - **Case:** layout H, mock-up A (now 194 mm, for the speaker's cable). Speaker corner fits; DAC holder fits; next prints `onebox_case` and `onebox_back`.
@@ -31,7 +31,7 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present st
 ## Where things are
 - `src/engine/` the synth, no Arduino (`mix.cpp` effects, `voice.cpp`, `modes.cpp`, `seq.cpp`, `rec.cpp`). `param_list.h`: a control is one line; its order is part of the protocol.
 - `web/` the page. `build.py` stops if its copies of `protocol.h`, `k0_names.h` or the limits differ.
-- `terminal.*` menus for the e-ink; `tools/one_board/full/`: `tabs.inc`, `mixer.inc`, `songs.inc`, `help.inc`, `entry.inc` its screens, `blepad.cpp` the numpad, `padplay.cpp` chords.
+- `terminal.*` menus for the e-ink; `tools/one_board/full/`: `tabs.inc`, `mixer.inc`, `songs.inc`, `slicer.inc`, `help.inc`, `entry.inc` its screens, `blepad.cpp` the numpad, `padplay.cpp` chords.
 
 ## Good to know
 - Restarted alone once (2026-12-24 04:31 PST, likely power): read `/crash` before a load.

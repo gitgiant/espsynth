@@ -38,6 +38,7 @@ enum { LFO_SINE, LFO_TRIANGLE, LFO_SAW, LFO_SQUARE, LFO_RANDOM };
 enum { MS_NONE, MS_LFO1, MS_LFO2, MS_ENV1, MS_ENV2, MS_VELOCITY, MS_WHEEL, MS_LFO1_WHEEL, MS_KEY, MS_RANDOM, MS_COUNT };
 enum { MD_NONE, MD_PITCH, MD_PITCH2, MD_PITCH3, MD_WIDTH, MD_CUTOFF, MD_RES, MD_VOLUME,
        MD_LEVEL1, MD_LEVEL2, MD_LEVEL3, MD_NOISE, MD_FM, MD_TABLE, MD_FOLD, MD_COUNT };
+const uint8_t SAMPLE_BEATS[] = {0, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 128};   // the choices of Beats; 0: as found
 enum { MODE_ANALOG, MODE_FM, MODE_PLUCK, MODE_WAVETABLE, MODE_SAMPLER, MODE_KIT, MODE_FORMANT, MODE_MODAL, MODE_GRANULAR };
 // The Sync choices of the LFOs and the Echo (param_list.h), as ticks (96 to a quarter note); 0: Off.
 static const int SYNC_CHOICES = 16;

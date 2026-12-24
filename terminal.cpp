@@ -7,6 +7,7 @@
 #include "blepad.h"
 #include "extras.h"
 #include "songview.h"
+#include "slices.h"
 #include "matrixlink.h"
 #include "ensemblelink.h"
 #endif
@@ -678,7 +679,7 @@ void fromTerminal(Line &from, const char *json) {
   if (out != &from) { from.send(CH_UI, (const uint8_t *)"{\"t\":\"reset\"}", 13); return; }
   const int id = jsonInt(json, "id", -1);
 #if BOARD_NUMPAD
-  if (jsonIs(json, "t", "d")) return id == nMix ? mixKey(json) : songKey(json);
+  if (jsonIs(json, "t", "d")) return id == nMix ? mixKey(json) : id == nSlices ? sliceKey(json) : songKey(json);
 #endif
   if (jsonIs(json, "t", "at")) {
     atId = id;
@@ -692,6 +693,7 @@ void fromTerminal(Line &from, const char *json) {
 #if BOARD_NUMPAD
     mixOpened(id);
     songOpened(id);
+    sliceOpened(id);
 #endif
     openId = id;
     atId = -1;
@@ -1074,18 +1076,21 @@ void terminalTab(int i) {
   if (i == 2 && openId == nSongMenu) return songGo(home);
   say("{\"t\":\"tab\",\"i\":" + String(i) + "}");
 }
-bool terminalSongKeys() { return songOpen(); }
+bool terminalSongKeys() { return songOpen() || openId == nSlices; }
 void terminalSongRow(int row, int by) {
+  if (openId == nSlices) { if (row < 3) sliceTurn(row, by); sliceShow(); sendBar(); return; }
   if (openId == nSongTab) songChange(ed.top + row, by);
   else if (row == 3) songSetBars(songBars() + by);
   else if (row == 0 && openId == nLine) lineBend(by, false);
   songShow();
 }
 void terminalSongOpen(int row) {
+  if (openId == nSlices) return;
   if (openId == nSongTab) songEnter(ed.top + row);
   else if (row == 0 && openId == nLine) { lineBend(0, true); songShow(); }
 }
 void terminalSongDeep(int by) {
+  if (openId == nSlices) return;
   if (openId == nSongTab) ed.top = constrain(ed.top + by, 0, Song::TRACKS - 4);
   else if (openId == nNotes) notesMove(by);
   else pointEdit(false, 0.02f * by);
