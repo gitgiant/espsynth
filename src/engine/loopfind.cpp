@@ -8,32 +8,65 @@ static bool digit(char c) { return c >= '0' && c <= '9'; }
 static char low(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
 static bool letter(char c) { return low(c) >= 'a' && low(c) <= 'z'; }
 
-float tempoFromName(const char *name) {
-  float found = 0;
-  bool loop = false;                             // a bare number counts only in a name that says it is a loop
+static bool range(const char *p) {              // "160-169 bpm" is a shelf of tempos, not one
+  const char *q = p;
+  while (digit(*q)) q++;
+  if (*q == '-' && digit(q[1]) && digit(q[2]) && q - p >= 2) return true;
+  return false;
+}
+
+// The number at p (where one starts), if it could be a tempo; `next` is what follows it.
+static float number(const char *name, const char *p, const char *&next) {
+  float v = 0;
+  const char *q = p;
+  while (digit(*q) && q - p < 6) v = v * 10 + (*q++ - '0');
+  if (*q == '.' && digit(q[1])) for (float part = 0.1f; digit(*++q); part *= 0.1f) v += part * (*q - '0');
+  next = q;
+  return v >= 40 && v <= 240 && !(p > name && (digit(p[-1]) || p[-1] == '.')) ? v : 0;
+}
+
+static float saysBpm(const char *name) {
   for (const char *p = name; *p; p++) {
-    for (const char *word : {"loop", "break", "beat", "groove"}) {
-      size_t i = 0;
-      while (word[i] && low(p[i]) == word[i]) i++;
-      if (!word[i]) loop = true;
-    }
-  }
-  for (const char *p = name; *p; p++) {
-    if (!digit(*p) || (p > name && (digit(p[-1]) || p[-1] == '.'))) continue;
-    float v = 0;
-    const char *q = p;
-    while (digit(*q) && q - p < 6) v = v * 10 + (*q++ - '0');
-    if (*q == '.' && digit(q[1])) for (float part = 0.1f; digit(*++q); part *= 0.1f) v += part * (*q - '0');
-    const char *r = q;
+    if (!digit(*p)) continue;
+    if (range(p)) { while (digit(*p) || *p == '-') p++; p--; continue; }
+    const char *r, *b = p;
+    const float v = number(name, p, r);
+    if (!v) continue;
     while (*r == ' ' || *r == '_' || *r == '-') r++;
-    const bool after = low(r[0]) == 'b' && low(r[1]) == 'p' && low(r[2]) == 'm';
-    const char *b = p;
     while (b > name && (b[-1] == ' ' || b[-1] == '_' || b[-1] == '-')) b--;
+    const bool after = low(r[0]) == 'b' && low(r[1]) == 'p' && low(r[2]) == 'm';
     const bool before = b - name >= 3 && low(b[-1]) == 'm' && low(b[-2]) == 'p' && low(b[-3]) == 'b';
-    if ((after || before) && v >= 40 && v <= 240) return v;
-    if (loop && !found && v >= 60 && v <= 200 && q - p >= 2 && !letter(*q) && (p == name || !letter(p[-1]))) found = v;
+    if (after || before) return v;
   }
-  return found;
+  return 0;
+}
+
+float tempoSaid(const char *path, float inFile, float seconds) {
+  char part[128];
+  const char *file = path;
+  for (const char *end = path + strlen(path); end > path;) {     // the file's own name first, then its folders
+    const char *from = end;
+    while (from > path && from[-1] != '/') from--;
+    if (!*end) file = from;
+    const size_t n = (size_t)(end - from) < sizeof part - 1 ? end - from : sizeof part - 1;
+    memcpy(part, from, n);
+    part[n] = 0;
+    if (const float v = saysBpm(part)) return v;
+    end = from > path ? from - 1 : path;
+  }
+  // A bare number is as often a serial number, and 120 is what many programs write into a file without
+  // knowing. Either is believed only if the sound is just as long as whole bars at that tempo.
+  const auto fits = [seconds](float bpm) {
+    const float bars = seconds * bpm / 240.0f;
+    return bars > 0.9f && fabsf(bars - roundf(bars)) < 0.004f * bars;
+  };
+  for (const char *p = file; *p; p++) {
+    const char *next;
+    if (!digit(*p) || (p > file && letter(p[-1]))) continue;
+    const float v = number(file, p, next);
+    if (v >= 60 && v <= 200 && !letter(*next) && fits(v)) return v;
+  }
+  return inFile != 120 || fits(inFile) ? inFile : 0;
 }
 
 LoopInfo loopFind(const int16_t *d, uint32_t len, float rate, float said) {
@@ -42,7 +75,7 @@ LoopInfo loopFind(const int16_t *d, uint32_t len, float rate, float said) {
   if (seconds < 0.3f) return out;
   if (said > 0) {
     const float n = seconds * said / 60.0f, whole = roundf(n);
-    if (whole >= 1 && fabsf(n - whole) < 0.012f * n) { out.beats = whole; out.bpm = whole * 60.0f / seconds; return out; }
+    if (whole >= 2 && fabsf(n - whole) < 0.012f * n) { out.beats = whole; out.bpm = whole * 60.0f / seconds; return out; }
     const float bars = floorf(n / 4) * 4;        // it rings on after its last bar
     if (bars >= 4) { out.beats = bars; out.bpm = said; return out; }
   }

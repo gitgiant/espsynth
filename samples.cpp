@@ -248,12 +248,6 @@ static const char *putSample(int slot, const String &name, const WavInfo &w, int
   return nullptr;
 }
 
-// The tempo that a WAV file's name gives, or else the file itself; 0 if neither does.
-static float tempoSaid(const String &file, const uint8_t *wav, size_t len) {
-  const float named = tempoFromName(file.c_str());
-  return named > 0 || !wav ? named : wavTempo(wav, len);
-}
-
 static void onUpload() {
   const int slot = slotArg();
   const String name = http->arg("name");
@@ -261,8 +255,9 @@ static void onUpload() {
   if (!storeNameOk(name)) return answer(false, "Sample names are 1 to 24 letters, digits, spaces, - or _");
   WavInfo w;
   int16_t *out = nullptr;
-  const float said = tempoSaid(http->arg("file"), up, upLen);
+  const float inFile = up ? wavTempo(up, upLen) : 0;
   if (const char *why = decodeUpload(w, out)) return answer(false, why);
+  const float said = tempoSaid(http->arg("file").c_str(), inFile, w.frames / (float)w.rate);
   if (const char *why = putSample(slot, name, w, out, said)) return answer(false, why);
   answer(true, "");
 }
@@ -284,8 +279,8 @@ const char *samplesPutWav(int slot, const String &name, const String &file, uint
   if (slot < 0 || slot >= SLOTS) why = "Sample slots are 1 to 16";
   else if (!storeNameOk(name)) why = "Sample names are 1 to 24 letters, digits, spaces, - or _";
   else {
-    const float said = tempoSaid(file, wav, len);
-    if (!(why = decodeWav(wav, len, w, out))) why = putSample(slot, name, w, out, said);
+    const float inFile = wavTempo(wav, len);
+    if (!(why = decodeWav(wav, len, w, out))) why = putSample(slot, name, w, out, tempoSaid(file.c_str(), inFile, w.frames / (float)w.rate));
   }
   if (wav) heap_caps_free(wav);
   if (!why) webSendSampleList();

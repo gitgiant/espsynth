@@ -26,9 +26,9 @@ static void one(const std::string &path) {
   wavDecode(file.data() + w.dataAt, w.frames, w, x.data());
   const char *name = strrchr(path.c_str(), '/');
   name = name ? name + 1 : path.c_str();
-  const float said = tempoFromName(name);
-  const LoopInfo a = loopFind(x.data(), w.frames, w.rate, said > 0 ? said : acid), b = loopFind(x.data(), w.frames, w.rate, 0);
-  printf("%7.3f s  name %5.1f  file %5.1f  loop %6.2f bpm %3.0f beats  by ear %6.2f bpm %3.0f beats  %s\n", w.frames / (float)w.rate, said, acid, a.bpm, a.beats, b.bpm, b.beats, name);
+  const float said = tempoSaid(path.c_str(), acid, w.frames / (float)w.rate);
+  const LoopInfo a = loopFind(x.data(), w.frames, w.rate, said), b = loopFind(x.data(), w.frames, w.rate, 0);
+  printf("%7.3f s  said %5.1f  in file %5.1f  loop %6.2f bpm %3.0f beats  by ear %6.2f bpm %3.0f beats  %s\n", w.frames / (float)w.rate, said, acid, a.bpm, a.beats, b.bpm, b.beats, name);
   files++;
   if (said > 0 && a.bpm > 0) {
     named++;
@@ -45,6 +45,6 @@ static void one(const std::string &path) {
 int main(int argc, char **argv) {
   for (int i = 1; i < argc; i++) one(argv[i]);
   if (argc < 2) for (std::string line; std::getline(std::cin, line);) one(line);
-  printf("%d files. %d loops with a tempo in the name: by ear %d found, %d at that tempo, %d at half or double, %d wrong. %d without: %d taken for loops.\n",
+  printf("%d files. %d loops with a tempo in the name or file: by ear %d found, %d at that tempo, %d at half or double, %d wrong. %d without: %d taken for loops.\n",
          files, named, found, right, octave, wrong, plain, plainLoops);
 }

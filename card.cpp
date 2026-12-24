@@ -289,7 +289,7 @@ void cardFromTerminal(const uint8_t *m, size_t len) {
       uint8_t *whole = file;
       file = nullptr;
       if (web.job) { web.file = whole; web.size = size; return finish(""); }
-      const char *why = samplesPutWav(slot, into, fileName, whole, size);   // takes `whole`
+      const char *why = samplesPutWav(slot, into, path, whole, size);   // takes `whole`
       return finish(why ? String(why) + ": " + fileName : "Slot " + String(slot + 1) + " is now " + into + (sampleLoopText(slot).length() ? ": " + sampleLoopText(slot) : String()));
     }
     case SAVE_FOLDER:
