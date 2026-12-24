@@ -36,6 +36,12 @@ const char *padName(int i);       // and of the ones on 1-9, with nothing held
 // How dark (0) or bright the scale is, 7 for Dorian, with the chord held: flipped, bent or with + held.
 const int PAD_TONE_MAX = 14;
 int padTone();
+// A sliced sample is played: 1-9 are its first slices, then 0 . Enter + - * / (SLICE_KEYS in all), and Num goes on to
+// the next of them. `first`: the first slice's note, `count`: how many there are; count 0: notes and chords again.
+const int SLICE_KEYS = 16;
+void padSlices(int first, int count);
+int padSlicePage();               // the slice on 1, less one
+int padSliceLast();               // the slice played last, -1: none yet
 int padGet(int what);
 void padSet(int what, int value);
 void padText(char *to, int size); // for the panel: the root, the scale, the chord type and what shapes it now

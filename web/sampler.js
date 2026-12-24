@@ -8,11 +8,11 @@ const peaksOf = new Map();                     // "slot len name" -> Int8Array(1
 const smpBox = patchBoxes["Sampler"];
 const smpView = el("canvas", "smpView");
 const smpInfo = el("div", "smpInfo");
-const smpBar = el("div", "smpBar", `<button>Upload WAV…</button><button>Download</button><button>Clear</button><button title="Sets the song's tempo to the loop's, so that it plays as it was made">Song at its tempo</button>`);
+const smpBar = el("div", "smpBar", `<button>Upload WAV…</button><button>Download</button><button>Clear</button><button title="Sets the song's tempo to the loop's, so that it plays as it was made">Song at its tempo</button><button title="Writes every slice as a note in the pattern, each in its place, so that you can move them about">Slices to notes</button>`);
 smpBox.insertBefore(smpView, smpBox.children[2]);
 smpBox.insertBefore(smpInfo, smpView);
 smpBox.appendChild(smpBar);
-const [smpUp, smpDown, smpClear, smpTempo] = smpBar.children;
+const [smpUp, smpDown, smpClear, smpTempo, smpNotes] = smpBar.children;
 const smpSelect = smpBox.querySelector("select");
 
 function samplerOnList(d) {
@@ -25,6 +25,7 @@ function samplerOnList(d) {
   }
   [...smpSelect.options].forEach((opt, i) => opt.textContent = `${i + 1}: ${samples[i] ? samples[i].name : "(empty)"}`);
   samplerDraw();
+  cutsAsk();
   kitShow();
 }
 
@@ -33,6 +34,18 @@ function loopOf(slot) {
   const s = samples[slot], beats = Number(PARAMS[ID.smpBeats].choices[Math.round(state[CH][ID.smpBeats])]) || 0;
   return !s ? [0, 0] : beats ? [beats * 60 * s.rate / s.len, beats] : [s.bpm, s.beats];
 }
+// Where the board cuts the sound for this channel (Slices): fractions of its length from 0 to 1; empty when it is not sliced.
+let cuts = [], cutsTimer = 0;
+function cutsAsk() {
+  clearTimeout(cutsTimer);
+  cutsTimer = setTimeout(async () => {
+    const ch = CH, s = samples[slotNow()], on = s && Math.round(state[ch][ID.smpSlice]) > 0;
+    const at = on ? await fetch(`/slices?ch=${ch + 1}`).then(r => r.ok ? r.text() : "").catch(() => "") : "";
+    if (ch !== CH) return;
+    cuts = at ? at.split(" ").map(n => n / s.len) : [];
+    samplerDraw();
+  }, 150);
+}
 const slotNow = () => Math.round(state[CH][ID.smpSlot]);
 function samplerDraw() {
   const slot = slotNow(), s = samples[slot];
@@ -40,7 +53,8 @@ function samplerDraw() {
   const [bpm, beats] = loopOf(slot);
   smpTempo.hidden = !bpm;
   smpTempo.textContent = `Song at ${+bpm.toFixed(1)} bpm`;
-  smpInfo.textContent = s ? `${bpm ? `Loop, ${+beats.toFixed(2)} beats at ${+bpm.toFixed(1)} bpm  ·  ` : ""}${(s.len / s.rate).toFixed(2)} s at ${+(s.rate / 1000).toFixed(2)} kHz` +
+  smpNotes.hidden = cuts.length < 2;
+  smpInfo.textContent = s ? `${cuts.length > 1 ? `${cuts.length - 1} slices, from the Root key up: click one to hear it  ·  ` : ""}${bpm ? `Loop, ${+beats.toFixed(2)} beats at ${+bpm.toFixed(1)} bpm  ·  ` : ""}${(s.len / s.rate).toFixed(2)} s at ${+(s.rate / 1000).toFixed(2)} kHz` +
     `  ·  room for ${(sampleRoom / 44100).toFixed(0)} s more` : `Slot ${slot + 1} is empty: upload a WAV file into it`;
   const w = smpView.clientWidth, h = smpView.clientHeight;
   if (!w) return;
@@ -69,15 +83,35 @@ function samplerDraw() {
     g.fillRect(x, y0, 1, Math.max(1, y1 - y0));
   }
   g.globalAlpha = 1;
-  if (bpm) for (let i = 1, step = beats > 32 ? 4 : 1; i * step * 60 / bpm * s.rate < s.len; i++) {   // the beats, the bars stronger
+  if (cuts.length > 1) for (const x of cuts) { g.fillStyle = accent; g.fillRect(Math.min(w - 1, x * w), 0, 1, h); g.fillRect(Math.min(w - 4, x * w), 0, 4, 5); }
+  else if (bpm) for (let i = 1, step = beats > 32 ? 4 : 1; i * step * 60 / bpm * s.rate < s.len; i++) {   // the beats, the bars stronger
     g.fillStyle = `rgba(128,128,128,${i * step % 4 ? .3 : .7})`;
     g.fillRect(i * step * 60 / bpm * s.rate / s.len * w, 0, 1, h);
   }
   const line = (at, color) => { g.fillStyle = color; g.fillRect(Math.min(w - 2, at * w), 0, 2, h); };
+  if (cuts.length > 1) return;
   line(a, accent); line(b, accent);
   if (loop) line(a + (b - a) * st[ID.smpLoopAt], "#5ab4e8");
 }
 for (const id of [ID.smpSlot, ID.smpStart, ID.smpEnd, ID.smpLoop, ID.smpLoopAt, ID.smpBeats]) widgets[id].push({ch: null, show: () => samplerDraw()});
+for (const id of [ID.mode, ID.smpSlot, ID.smpSlice, ID.smpDetail, ID.smpBeats]) widgets[id].push({ch: null, show: () => cutsAsk()});
+let sliceOn = null;                            // [channel, key] of the slice that the pointer holds
+smpView.onpointerdown = e => {
+  const r = smpView.getBoundingClientRect(), i = cuts.findLastIndex(x => x <= (e.clientX - r.left) / r.width), p = PARAMS[ID.smpRoot];
+  const key = Math.round(p.lo + (p.hi - p.lo) * state[CH][ID.smpRoot]) + i;
+  if (i < 0 || i > cuts.length - 2 || key > 127) return;
+  smpView.setPointerCapture(e.pointerId);
+  sliceOn = [CH, key];
+  sendNoteOn(CH, key, 100);
+};
+smpView.onpointerup = smpView.onpointercancel = () => { if (sliceOn) sendNoteOff(...sliceOn); sliceOn = null; };
+smpNotes.onclick = async () => {
+  const r = await fetch(`/slices.notes?ch=${CH + 1}&pattern=${PAT + 1}`, {method: "POST"}), said = await r.text();
+  if (!r.ok) return notice(said, true);
+  const n = parseInt(said) - 1;
+  if (n !== PAT) { showPattern(n); transport(2, n); }
+  notice(said.replace(/^\d+ /, ""));
+};
 new ResizeObserver(() => samplerDraw()).observe(smpView);
 
 // Upload a WAV file into a slot (the Sampler box's button, and each pad of the Drum kit box).

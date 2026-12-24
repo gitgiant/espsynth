@@ -99,10 +99,21 @@ void Engine::sampleStart(Voice &v, const Sample *before) {
 }
 
 // The cuts of a sound as a channel has it sliced; returns how many slices. at: SLICES_MAX + 1.
-int Engine::sampleSlices(const ChanCoefs &c, const Sample *s, uint32_t *at) const {
+int Engine::sampleSlices(int how, float detail, int beats, const Sample *s, uint32_t *at) {
   LoopInfo loop = s->loop;
-  if (c.smpBeats) { loop.beats = c.smpBeats; loop.bpm = c.smpBeats * 60.0f * s->rate / s->len; }
-  return slicesFind(s->hits, s->hitCount, s->len, s->rate, loop, c.smpSlice, c.smpDetail, at);
+  if (beats) { loop.beats = beats; loop.bpm = beats * 60.0f * s->rate / s->len; }
+  return slicesFind(s->hits, s->hitCount, s->len, s->rate, loop, how, detail, at);
+}
+
+int Engine::slices(int ch, uint32_t *at) const {
+  const Sample *s = (int)getParam(ch, P_mode) == MODE_SAMPLER ? sample((int)getParam(ch, P_smpSlot)) : nullptr;
+  return s ? sampleSlices((int)getParam(ch, P_smpSlice), getParam(ch, P_smpDetail), SAMPLE_BEATS[(int)getParam(ch, P_smpBeats) % 14], s, at) : 0;
+}
+
+float Engine::sliceTempo(int ch) const {
+  const Sample *s = sample((int)getParam(ch, P_smpSlot));
+  const int beats = SAMPLE_BEATS[(int)getParam(ch, P_smpBeats) % 14];
+  return !s ? 0 : beats ? beats * 60.0f * s->rate / s->len : s->loop.bpm;
 }
 
 // A key of a sliced sound: from the root key up, each plays the next slice, at the sound's own pitch, to its
@@ -112,7 +123,7 @@ bool Engine::sliceStart(int ch, uint8_t key, uint8_t velocity, float fine) {
   const Sample *s = smp[c.smpSlot].load(std::memory_order_acquire);
   const int n = key - c.smpKey;
   uint32_t at[SLICES_MAX + 1];
-  if (!s || n < 0 || n >= sampleSlices(c, s, at)) return false;
+  if (!s || n < 0 || n >= sampleSlices(c.smpSlice, c.smpDetail, c.smpBeats, s, at)) return false;
   for (auto &x : voices)
     if (x.active && x.ch == ch && x.mode == MODE_SAMPLER && x.stage != CHOKE && (x.note == key || ((SamplePlay *)x.extra)->way >> 32 > s->rate * 0.01f)) { x.stage = CHOKE; x.note = 255; }
   Voice *v = startNote(ch, key, velocity, c.smpKey + fine);

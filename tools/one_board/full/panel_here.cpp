@@ -57,6 +57,7 @@ static Spectro spectro;
 static Wallpaper wallpaper;
 static SongView songView;
 void panelSong(const SongLook &look) { songView.show(look); }
+void panelSlices(const SliceLook *look) { songView.show(look); }
 void panelTouched() { wallpaper.touch(); }
 static volatile int visual;
 static volatile bool beats;            // from the synth's meter, 10 times a second: does it play, how far it has come and when

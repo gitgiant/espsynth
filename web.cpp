@@ -23,6 +23,7 @@
 #include "store.h"
 #include "samples.h"
 #include "card.h"
+#include "slices.h"
 #include "midimap.h"
 #include "terminal.h"
 #if BOARD_PANEL
@@ -930,6 +931,7 @@ void webStart() {
   webFilesStart(http);
   samplesStart(http);
   cardStart(http);
+  slicesStart(http);
   http.begin();
   ws.begin();
   ws.onEvent(onWs);

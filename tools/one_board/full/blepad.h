@@ -6,7 +6,10 @@ String blepadText();   // for the bar: key, scale, chord type
 String blepadNotes();  // the last notes
 void blepadLoop();       // from loop(): does what M1-M4 asked for
 void blepadLock(bool on);   // around every call of padplay.h
-enum : int { HELP_NOTES, HELP_CHORDS, HELP_NO_NUMPAD, HELP_SILENT /* joined, but no key has come yet */ };
+enum : int { HELP_NOTES, HELP_CHORDS, HELP_NO_NUMPAD, HELP_SILENT /* joined, but no key has come yet */, HELP_SLICES };
+void blepadSlices(int first, int count);   // the channel's sample is sliced (padSlices); count 0: it is not
+int blepadSlicePage();
+int blepadSliceLast();
 int downGet();           // the scale coming down (padplay.h, PAD_DOWN), from k0_ble.cpp
 void downSet(int v);
 int downMax();

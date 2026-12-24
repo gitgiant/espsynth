@@ -531,8 +531,7 @@ void Engine::updateChannel(int ch, bool steps) {
     c.smpSlot = (uint8_t)p[P_smpSlot] % SAMPLE_SLOTS;
     c.smpLoop = (uint8_t)p[P_smpLoop];
     c.smpFit = (uint8_t)p[P_smpFit];
-    static const uint8_t BEATS[] = {0, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 128};
-    c.smpBeats = BEATS[(uint8_t)p[P_smpBeats] % sizeof(BEATS)];
+    c.smpBeats = SAMPLE_BEATS[(uint8_t)p[P_smpBeats] % sizeof(SAMPLE_BEATS)];
     c.smpFade = paramReal(P_smpFade, p[P_smpFade]) * 0.001f;
     c.smpSlice = (uint8_t)p[P_smpSlice];
     c.smpDetail = p[P_smpDetail];

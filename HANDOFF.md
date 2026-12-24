@@ -14,8 +14,8 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present st
 ## Now
 - **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. `synth.local`: the older DevKit board, same sources.
 - **Claude tab** (`web/claude.js`): asks the Claude API from the browser (key kept there). Checks: `node tools/claude_check.js`, `node tools/windows_check.js`. `tools/ask.js`: same from the VM, no key.
-- **Simulator** (`tools/simulator/`): the e-ink firmware as a web page, and a window of the synth's page. Rerun `build.sh web` after changes.
-- **Sample loops in time** (`loopfind.cpp`, `sampler.cpp`).
+- **Simulator** (`tools/simulator/`): the e-ink firmware as a web page, also in the synth's page. Rerun `build.sh web` after changes.
+- **Sample loops in time, slicer** (`PLAN.md`, "Loops in time", "Slices").
 - **Takes on the beat, undo (□ + ✕), Keep (□ + M5):** `rec.cpp`, `history.cpp`; `docs/STATUS.md`, top. Not heard.
 - **New sounds** (Formant, Modal, Granular, Fold): not heard.
 - **Web page**: windows, FL Studio style (`web/windows.js`, `rack.js`). Settings only the e-ink board has: one list, `extras.cpp`, feeds its menus and the page.
@@ -32,11 +32,10 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present st
 ## Where things are
 - `src/engine/` the synth, no Arduino (`mix.cpp` effects, `voice.cpp`, `modes.cpp`, `seq.cpp`, `rec.cpp`). `param_list.h`: a control is one line; its order is part of the protocol.
 - `web/` the page. `build.py` stops if its copies of `protocol.h`, `k0_names.h` or the limits differ.
-- `terminal.*` menus for the e-ink; `tools/one_board/full/`: `tabs.inc`, `mixer.inc`, `songs.inc`, `help.inc`, `entry.inc` its screens, `blepad.cpp` the numpad, `padplay.cpp` chords.
+- `terminal.*` menus for the e-ink; `tools/one_board/full/`: `tabs.inc`, `mixer.inc`, `songs.inc`, `slicer.inc`, `help.inc`, `entry.inc` its screens, `blepad.cpp` the numpad, `padplay.cpp` chords.
 
 ## Good to know
 - Restarted alone once (12-24 04:31 PST, power?): read `/crash` before a load.
 - Internal RAM is the tight spot (lowest about 25 KB): big buffers go through `engineBig<T>()` (`platform.h`).
 - `ParamId` is one byte: 9 numbers left; new ones go at the end of `param_list.h`.
 - USB SysEx from the synth: at most 48 bytes, 16 queued. The K0 Max needs `chooseConfiguration` in `usb_midi_host.cpp`.
-- Test scripts keep reading their WebSocket.

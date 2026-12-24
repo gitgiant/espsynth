@@ -4,7 +4,7 @@
 // and Backspace, M5 is Fn. [x] is drawn as a key cap (eink/src/ui/ui.h, "keys" and "tabs").
 
 // Lines that follow the numpad, looked at a few times a second (tabsLoop) and sent when they have changed.
-int hHint[4], hSound, hLow, hFoot, hChord, hNotes, hKey[9], nEntry, eName, eDigits, eRange, eMeans, nScale, nBattery, nVoice, nPatternMenu, nLink, nEnsemble;
+int hHint[4], hSound, hLow, hFoot, hChord, hNotes, hKey[9], nEntry, eName, eDigits, eRange, eMeans, nScale, nBattery, nVoice, nPatternMenu, nLink, nEnsemble, nSlices;
 struct Watched { int *id; String (*text)(); String was; };
 String hint0(), hint1(), hint2(), hint3();
 bool chordHome() { return blepadHelp() == HELP_CHORDS; }   // the home screen shows the chords in place of the song and the hints
@@ -53,11 +53,13 @@ const char *hintLine(int line) {
   static const char *const TABS = "[○] [△] [□] [✕] tabs. Held, turn [Knob]: preset, channel, pattern, volume     [M5] play / stop";
   static const char *const CHORDS[] = {"", "", "while held:  [Enter] major / minor   [+] partner scale   [Num] dom 7th   [/] sus   [*] 7th to 13th",
                                        "chord held:  [Knob] rotates, pressed: color     [0] bass  [-] lead: [Knob] moves it     [M1]: type"};
+  static const char *const SLICES[] = {CONTROLS, "[1-9] and the keys around them play the slices     [Num] the next 16", "Sound, Voice, Slices: how the sample is cut     [○] [✕] together: help", TABS};
   static const char *const NOTES[] = {CONTROLS, "[1-9] notes of the scale     [0] the note below, [Knob] moves it", "hold [.] chords     hold [M1], [Knob] pressed and turned: scale     [○] [✕] together: help", TABS};
   if (visualOn() && !(chordHome() && line < 2) && !(wallpaperOn() && blepadHelp() == HELP_NO_NUMPAD)) return "";
   switch (blepadHelp()) {
     case HELP_NO_NUMPAD: return NONE[line];
     case HELP_CHORDS: return CHORDS[line];
+    case HELP_SLICES: return SLICES[line];
     case HELP_SILENT: return line == 2 ? SILENT : NOTES[line];
     default: return NOTES[line];
   }
@@ -115,10 +117,11 @@ String soundName(int ch) { return soundNames[ch].length() ? soundNames[ch] : tex
 
 #include "mixer.inc"
 #include "songs.inc"
+#include "slicer.inc"
 #include "help.inc"
 // The foot where a tab has its own: its left, "" where the numpad's scale and chord stand; and its right.
-String footHelp() { return openId == nHelp ? String("Help    ○ + ✕ again: close") : songOpen() ? (takeNote.length() ? takeNote : songHelp()) : mixHelp(); }
-String footRight() { return openId == nMix ? mixLoadText() : openId == nLine ? playText() : songOpen() ? (openId == nNotes ? "Ch " + String(cur + 1) + "   " : String()) + playText() : playText(); }
+String footHelp() { return openId == nHelp ? String("Help    ○ + ✕ again: close") : songOpen() ? (takeNote.length() ? takeNote : songHelp()) : openId == nSlices ? sliceHelp() : mixHelp(); }
+String footRight() { return openId == nSlices ? sliceFoot() : openId == nMix ? mixLoadText() : openId == nLine ? playText() : songOpen() ? (openId == nNotes ? "Ch " + String(cur + 1) + "   " : String()) + playText() : playText(); }
 
 void sendStatus() {
   const String tempo = text(P_tempo, engine.getParam(0, P_tempo)), number = String(pattern + 1);
@@ -161,6 +164,7 @@ void tabsLoop() {
   showMode();
   mixLoop();
   songShow();
+  sliceLoop();
   if (footHelp() + barText() != barWas) sendBar();
 }
 
@@ -240,9 +244,13 @@ void soundMenus(int sound) {
   for (int i = 1; i <= 4; i++) groupMenu(voice, ("Operator " + String(i)).c_str(), ("Op " + String(i)).c_str());
   then(FOR_FM);
   group(voice, "Pluck"); then(FOR_PLUCK);
-  for (int p : {P_smpSlot, P_smpRoot}) paramNode(voice, p, CUR);
+  paramNode(voice, P_smpSlot, CUR);
   then(FOR_SAMPLER | FOR_GRAINS);
-  for (int p : {P_smpLoop, P_smpFit, P_smpBeats, P_smpSlice, P_smpDetail}) paramNode(voice, p, CUR);
+  sendSlicer(voice);
+  then(FOR_SAMPLER);
+  paramNode(voice, P_smpRoot, CUR);
+  then(FOR_SAMPLER | FOR_GRAINS);
+  for (int p : {P_smpLoop, P_smpFit, P_smpBeats}) paramNode(voice, p, CUR);
   nLoopTempo = otherNode(voice, 'a', "Song at its tempo");
   for (int p : {P_smpFade, P_smpStart, P_smpEnd, P_smpLoopAt, P_smpPlay}) paramNode(voice, p, CUR);
   then(FOR_SAMPLER);

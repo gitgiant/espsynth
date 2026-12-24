@@ -118,6 +118,7 @@ static Spectro spectro;
 static Wallpaper wallpaper;
 static SongView songView;
 void panelSong(const SongLook &look) { songView.show(look); }
+void panelSlices(const SliceLook *look) { songView.show(look); }
 void panelTouched() { wallpaper.touch(); }
 void panelSetVisual(int v) {
   visual_ = v;
@@ -309,7 +310,38 @@ int main() {
   tap(M2); is(terminalEditing(), "another row while turning"); tap(M2); is(!terminalEditing(), "the same row again: done");
   knob(4); shot("13-filter-scrolled"); knob(9); shot("13b-filter-env"); is(terminalHas(P_fAttack), "its envelope in the same list");
   tap(CIRCLE); tap(M4); shot("18-movement"); tap(CIRCLE); tap(CIRCLE); is(terminalHome(), "and home");
-  for (int i = 0; i < PARAM_COUNT; i++) if (PARAM_INFO[i].scope == PS_PATCH) is(terminalHas(i), PARAM_INFO[i].label);
+  for (int i = 0; i < PARAM_COUNT; i++) if (PARAM_INFO[i].scope == PS_PATCH) is(terminalHas(i) || i == P_smpSlice || i == P_smpDetail, PARAM_INFO[i].label);   // (those two: the Slices screen)
+  { // Voice, Slices (slicer.inc): two bars at 126 bpm, a hit on every eighth
+    const int step = 10500, n = 16 * step;
+    int16_t *d = (int16_t *)ps_malloc(n * 2);
+    for (int i = 0; i < n; i++) { const int k = i / step; d[i] = (int16_t)((k % 4 == 0 ? 20000 : k % 4 == 2 ? 12000 : 5000) * exp(-(i % step) / (k % 4 ? 700.0 : 1800.0)) * (k % 4 == 0 ? sin((i % step) * 0.012) + 0.2 * (rand() % 200 - 100) / 100.0 : (rand() % 200 - 100) / 100.0)); }
+    engine.setSample(0, d, n, 44100);
+    is(fabs(engine.sample(0)->loop.bpm - 126) < 0.1, "a loop at 126");
+    const int type = value(P_mode);
+    terminalNudge(P_mode, 4 - type); run(700);
+    tap(CIRCLE); tap(M2); run(400);
+    const int voice = terminalOpen(); tap(M4); run(700); const int slices = terminalOpen(); is(slices != voice, "the Slices screen"); shot("19-slices-off");
+    tap(M1); run(700); is(value(P_smpSlice) == 1, "M1: cut at the hits"); shot("19b-slices");
+    uint32_t at[SLICES_MAX + 1]; is(engine.slices(0, at) == 16, "16 of them");
+    sent = ""; report({K5}, 200); run(500); is(sent.find("90:64") != std::string::npos, "5 plays the fifth"); shot("19c-slice-5"); report({}, 100); is(sent.find("80:64") != std::string::npos, "and lets it go");
+    sent = ""; report({SLASH}, 200); report({}, 100); is(sent.find("90:75") != std::string::npos, "/ the sixteenth");
+    knob(-3); run(400); is(engine.getParam(0, P_smpDetail) < 0.4f && engine.getParam(0, P_smpDetail) > 0.3f, "the knob: detail"); knob(3);
+    report({M1}, 60); knob(1); knob(1); knob(1); report({}, 100); run(700); is(value(P_smpSlice) == 4 && engine.slices(0, at) == 32, "M1 and the knob: sixteenths"); sent = ""; tap(NUM); run(700); shot("19d-next-16"); tap(K1); is(sent.find("90:76") != std::string::npos, "Num, 1: the 17th");
+    report({M1}, 60); knob(-3); report({}, 100); is(value(P_smpSlice) == 1, "and back to the hits"); run(400);
+    tap(M3); is(value(P_smpLoop) == 1, "M3: repeat"); tap(M3); is(value(P_smpLoop) == 3, "and once");
+    const int had = terminalPattern();
+    tap(M4); run(700); shot("19e-notes");
+    { const Song::Buf &p = engine.song.get(terminalPattern()); int mine = 0; bool right = true; for (int i = 0; i < p.count; i++) if (p.notes[i].ch == 0) { mine++; right &= abs(p.notes[i].start % 48) <= 1 || p.notes[i].start % 48 >= 47; }
+      is(mine >= 16 && right && p.len == 2 * Song::BAR, "M4: 16 notes on the eighths, two bars"); if (mine < 16 || p.len != 2 * Song::BAR) printf("%d notes, %d ticks\n", mine, p.len);
+      Song::Buf *copy = new Song::Buf(p); for (int i = 0; i < copy->count; i++) if (copy->notes[i].ch == 0) { Song::Op op; op.add = 0; op.n = copy->notes[i]; engine.song.edit(terminalPattern(), &op, 1); } delete copy; }
+    terminalSetPattern(had);
+    report({CIRCLE, CROSS}, 100); report({}, 400); shot("19f-help"); report({CIRCLE, CROSS}, 100); report({}, 400);
+    knobHold(600); run(400); is(terminalOpen() == voice, "the knob held: back in Voice"); while (!terminalHome()) { run(500); tap(CIRCLE); }
+    run(700); shot("19g-home-slices");
+    terminalNudge(P_smpSlice, -1); run(700); sent = ""; tap(K1); is(sent.find("90:64") == std::string::npos, "not sliced: notes again");
+    terminalNudge(P_mode, type - 4); run(700);
+    engine.setSample(0, nullptr, 0, 0);
+  }
   // The Mix tab (mixer.inc).
   auto par = [](int strip, int p) { return engine.getParam(strip, p); };
   auto chain = [&](int strip) { std::string t; for (int i = 0; i < 6; i++) t += std::to_string((int)par(strip, P_fx1 + i)); return t; };

@@ -20,11 +20,14 @@ const char *helpLines() {
   static const char *const MIXER =
       "[Knob] picks the channel, or an effect\n[Knob] press: into its effects, or done\n[Knob] held down: back\n[M1] to [M4] what stands beside them\n[1-9] play as always\n[M5] play / stop, hold: record\n"
       "\n[○] [△] [□] [✕] other tabs; again: back\n[△] + [Knob] channel\n[✕] + [Knob] volume, pressed: tempo\n[□] + [✕] undo     [□] + [M5] keep last notes";
+  static const char *const SLICES =
+      "[1-9] slices 1 to 9\n[0] [.] [Enter] slices 10 to 12\n[+] [-] [*] [/] slices 13 to 16\n[Num] the next 16, if there are more\n[Knob] detail: how faint a hit is cut\n[Knob] held down: back\n[M5] play / stop, hold: record\n"
+      "[M1] cut: off, hits, 1/4, 1/8, 1/16\n[M2] more detail\n[M3] repeat a slice while its key is held\n[M4] make notes: the slices as a pattern\n[M1] [M2] + [Knob]: the same, both ways\n[△] + [Knob] channel     [□] + [✕] undo";
   static const char *const MENU =
       "[M1] to [M4] choose that row\n[Knob] scrolls, or changes a value\n[Knob] press: choose, or done\n[Knob] held down: back\n[1-9] play as always, to hear a change\n[M5] play / stop, hold: record\n"
       "\n[○] [△] [□] [✕] other tabs; again: back\n[○] + [Knob] preset     [△] + [Knob] channel\n[□] + [Knob] pattern\n[✕] + [Knob] volume, pressed: tempo\n[M1] + [Knob] chord type, pressed: scale\n[□] + [✕] undo     [□] + [M5] keep last notes";
   if (helpBack == home) return chordHome() ? CHORDS : NOTES;
-  return helpBack == nSongTab ? SONG : helpBack == nNotes ? PATTERN : helpBack == nLine ? AUTOMATION : helpBack == nMix ? MIXER : MENU;
+  return helpBack == nSongTab ? SONG : helpBack == nNotes ? PATTERN : helpBack == nLine ? AUTOMATION : helpBack == nMix ? MIXER : helpBack == nSlices ? SLICES : MENU;
 }
 void helpToggle() {
   if (openId == nHelp) { say("{\"t\":\"go\",\"id\":" + String(helpBack) + "}"); return; }
