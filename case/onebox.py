@@ -52,8 +52,8 @@ DIAL_ROOM = 18.0           # half height kept free at the e-ink's left end for i
 # So the numpad lies LIP["t"] + LIP["gap"] deeper than flush. Under a key pressed right down there is 2.0 to 2.3: the caps'
 # lower edge is 5.41 above the numpad's top face (Keychron's model), and the travel 3.1 +- 0.3 (Keychron's page for the
 # low-profile Milk POM switch). The switches stand 3.1 in from the edge, the knob 2.7: the lip must stay short of both. t: thickness. top, side: how far it reaches over the
-# opening's edge. down: how far down the sides; there its back slopes away by ramp, or the tilted numpad would hit it.
-LIP = dict(t=1.2, gap=0.3, top=2.6, side=2.4, down=12.0, ramp=0.6)
+# opening's edge (sides kept small, the user: 2.4 by 12 left no play for the tilt). down: how far down the sides; there its back slopes away by ramp, or the tilted numpad would hit it.
+LIP = dict(t=1.2, gap=0.3, top=2.6, side=1.6, down=8.0, ramp=0.6)
 SINK = LIP["t"] + LIP["gap"]
 # The numpad by Keychron's model (K0-Max-US-Full-Model-20251031.stp), square to its top face: thickness at its lower and
 # upper edge without the feet, the feet's height and places (x and y from the edges, from and to), corner radius, the
