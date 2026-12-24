@@ -83,8 +83,24 @@ int main() {
   keys({K3}); keys({}); got = ""; keys({K4}); is("IV up: major", "+53 +57 +60 "); keys({}); got = "";
   checks++; if (padGet(PAD_SCALE) != 3) { failed++; printf("FAIL the scale set is still the one going up\n"); }
   padSet(PAD_DOWN, 0); padSet(PAD_CHORDS, 0); padSet(PAD_SCALE, 9);
-  for (int w = PAD_SCALE; w <= PAD_DOWN; w++) for (int pass = 0; pass < 2; pass++) for (int v = 0; v < 22; v++) {
-    const int was = padGet(w), most[] = {20, 11, 9, 13, 1, 5, 1, 1, 1, 1, 1, 1, 21};
+  padSet(PAD_SCALE, 0); padSet(PAD_CHORDS, 1); padSet(PAD_SMOOTH, 1); got = "";
+  keys({K1}); is("smooth: I", "+48 +52 +55 "); keys({}); got = "";
+  keys({K4}); is("IV keeps the C", "+53 +57 +48 "); text("Chords C | C3 F3 A3 "); keys({}); is("IV off", "-53 -57 -48 ");
+  keys({K5}); is("V moves by steps", "+55 +47 +50 "); keys({}); got = "";
+  keys({K1}); is("I again", "+48 +52 +55 "); keys({}); keys({K8}); keys({}); got = "";
+  keys({K4}); got = ""; keys({K4, NUM}, 300); is("flip inside a turned chord", "-57 +56 "); keys({K4}); is("and back", "-56 +57 ");
+  keys({K4, STAR}, 300); is("7th added next to its neighbour", "+52 "); keys({K4}); got = ""; keys({K4, K0}, 300); is("sub bass stays low", "+41 "); keys({}); silent("smooth"); got = "";
+  keys({K4}); padSet(PAD_SMOOTH, 0); keys({}); silent("switched off under a chord"); got = "";
+  keys({K4}); is("off: as before", "+53 +57 +60 "); keys({}); got = "";
+  padSet(PAD_SMOOTH, 1);
+  for (int i = 0; i < 3000; i++) {   // it never wanders off
+    const uint8_t k = K1 + rand() % 9; keys({k});
+    checks++; for (int n = 0; n < 128; n++) if (sounding[0][n] && (n < 43 || n > 66)) { failed++; printf("FAIL smooth chord reaches %d\n", n); }
+    keys({});
+  }
+  got = ""; padSet(PAD_SMOOTH, 0); padSet(PAD_CHORDS, 0); padSet(PAD_SCALE, 9);
+  for (int w = PAD_SCALE; w <= PAD_SMOOTH; w++) for (int pass = 0; pass < 2; pass++) for (int v = 0; v < 22; v++) {
+    const int was = padGet(w), most[] = {20, 11, 9, 13, 1, 5, 1, 1, 1, 1, 1, 1, 21, 1};
     padSet(w, pass ? v : 21 - v); checks++;
     const int asked = pass ? v : 21 - v;
     if (padGet(w) != (asked <= most[w] ? asked : was)) { failed++; printf("FAIL setting %d: %d gave %d\n", w, asked, padGet(w)); }
@@ -95,7 +111,7 @@ int main() {
     uint8_t r[6] = {}; int n = rand() % 7;
     for (int j = 0; j < n; j++) { uint8_t k = all[rand() % sizeof all]; bool dup = false; for (int q = 0; q < j; q++) dup |= r[q] == k; r[j] = dup ? 0 : k; }
     channel = rand() % 8;
-    if (i % 7 == 0) padSet(rand() % 13, rand() % 22);
+    if (i % 7 == 0) padSet(rand() % 14, rand() % 3 ? rand() % 2 : rand() % 22);
     padKeys(r, channel, t); padTick(t += rand() % 300); got = "";
     char b[96]; padText(b, sizeof b);
     if (i % 50 == 0) { uint8_t none[6] = {}; padKeys(none, channel, t); silent("random keys"); }

@@ -26,7 +26,7 @@ A standalone desktop synth in the Teenage Engineering / cassette-futurism style,
 |---|---|
 | Keychron K0 Max over Bluetooth LE: notes, knob, M5 (or .) play / stop / arm record | Built |
 | Numpad works the e-ink: four tabs on its top row, M1-M4 for the rows | Built; not tried by the user yet |
-| Chord mode, six keys that work while held; scale, root and chord type under Song; "Going down", a second scale for a key lower than the last one (off by default, being tried out) | Built; not tried by the user yet, more redesign to come |
+| Chord mode, six keys that work while held; scale, root and chord type under Song; "Going down", a second scale for a key lower than the last one , and "Smooth chords", inversions close to the last chord (both off by default, being tried out) | Built; not tried by the user yet, more redesign to come |
 | Wired MIDI controllers and the numpad on a cable (USB host) | Built on the older board; the one-board build has no USB host |
 | 4 knobs, assignable, B10K pots | Planned. Firmware has three (pins 3, 8, 9), none wired; the fourth needs a 74HC4051 |
 | 4 pressure pads (thin-film FSR): velocity and aftertouch | Idea. Sensors are here; no firmware, pins or place in the slim case |

@@ -10,5 +10,7 @@ int downGet();           // the scale coming down (padplay.h, PAD_DOWN), from k0
 void downSet(int v);
 int downMax();
 String downText(int v);
+bool smoothGet();        // chords turned to lie close to the one before (PAD_SMOOTH)
+void smoothSet(bool on);
 int blepadBattery();      // the numpad's, in percent; -1: not known
 int blepadHelp();         // which keys the panel should explain now

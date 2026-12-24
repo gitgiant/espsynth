@@ -15,7 +15,8 @@ void padSilence();                // stops the notes; keys still down do nothing
 // it is + 1; the chord's notes start in it, single notes an octave above. Values out of range are left alone.
 enum : uint8_t { PAD_SCALE, PAD_ROOT, PAD_OCTAVE, PAD_CHORD, PAD_CHORDS /* 0 notes, 1 chords */,
                  PAD_QUALITY /* 0 the scale's own, major, minor, sus4, sus2, dim */, PAD_7, PAD_9, PAD_11, PAD_13, PAD_SUB, PAD_BASS,
-                 PAD_DOWN /* 0 the same scale, or 1 + the scale played when a key is lower than the one before */ };
+                 PAD_DOWN /* 0 the same scale, or 1 + the scale played when a key is lower than the one before */,
+                 PAD_SMOOTH /* 1: a chord is turned to lie close to the one before it */ };
 int padGet(int what);
 void padSet(int what, int value);
 void padText(char *to, int size); // for the panel: the mode, the root, what shapes the chord, the last notes

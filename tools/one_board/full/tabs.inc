@@ -130,8 +130,10 @@ void sendTree() {
   k0Nodes = 0;
   for (uint8_t what : {K0_ROOT, K0_SCALE}) k0Node(nK0Menu, what);   // the octave is on M1 and M2 at home
   nDown = node(nK0Menu, ",\"k\":\"v\",\"n\":\"Going down\",\"max\":" + String(downMax()) + ",\"v\":" + String(downGet()) + ",\"x\":" + quoted(downText(downGet())));
-  nK0Chords = menuAbout(nK0Menu, "Chord shape", "type, 7th to 13th, bass");
-  for (uint8_t what : {K0_CHORD, K0_QUALITY, K0_SEVENTH, K0_NINTH, K0_ELEVENTH, K0_THIRTEENTH, K0_SUB, K0_BASS}) k0Node(nK0Chords, what);
+  nK0Chords = menuAbout(nK0Menu, "Chord shape", "type, smooth, 7th, bass");
+  k0Node(nK0Chords, K0_CHORD);
+  nSmooth = node(nK0Chords, String(",\"k\":\"v\",\"n\":\"Smooth chords\",\"max\":1,") + (smoothGet() ? "\"v\":1,\"x\":\"On\"" : "\"v\":0,\"x\":\"Off\""));
+  for (uint8_t what : {K0_QUALITY, K0_SEVENTH, K0_NINTH, K0_ELEVENTH, K0_THIRTEENTH, K0_SUB, K0_BASS}) k0Node(nK0Chords, what);
   nSongs = otherNode(song, 'l', "Load song");
 
   const int setup = menuNode(0, "✕ Setup");

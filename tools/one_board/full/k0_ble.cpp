@@ -9,10 +9,10 @@
 
 static K0State st;
 static uint32_t version = 1;
-const int KEEP = 6;
+const int KEEP = 7;
 static uint8_t saved[KEEP];
 static uint32_t changedAt, soundAt;
-static const uint8_t KEPT[KEEP] = {PAD_SCALE, PAD_ROOT, PAD_OCTAVE, PAD_CHORD, PAD_CHORDS, PAD_DOWN};   // new ones last: an older save is shorter
+static const uint8_t KEPT[KEEP] = {PAD_SCALE, PAD_ROOT, PAD_OCTAVE, PAD_CHORD, PAD_CHORDS, PAD_DOWN, PAD_SMOOTH};   // new ones last: an older save is shorter
 enum : uint8_t { LAYOUT_NOTES = 0, LAYOUT_CHORDS = 3 };   // as the numpad counts its layouts
 
 static const char *const LABELS[K0_SETTINGS] = {"Profile", "Layout", "Scale", "Root", "Octave", "MIDI channel", "Keys", "Chord type",
@@ -83,7 +83,9 @@ void k0Set(uint8_t what, uint8_t value) {
   }
   look();
 }
-// "Going down" is not one of the numpad's own settings, so it has no place in K0State.
+// "Going down" and "Smooth chords" are not the numpad's own settings, so they have no place in K0State.
+bool smoothGet() { blepadLock(true); const bool v = padGet(PAD_SMOOTH); blepadLock(false); return v; }
+void smoothSet(bool on) { blepadLock(true); padSet(PAD_SMOOTH, on); blepadLock(false); }
 int downGet() { blepadLock(true); const int v = padGet(PAD_DOWN); blepadLock(false); return v; }
 void downSet(int v) { blepadLock(true); padSet(PAD_DOWN, v); blepadLock(false); }
 int downMax() { return MOST[K0_SCALE] + 1; }

@@ -30,6 +30,80 @@ static void direction(int key) {
   useScale();
 }
 
+// Smooth chords: the engine's notes moved by octaves, so that a chord lies close to the one before it. What each of the
+// engine's notes sounds as is kept until it ends, so the setting can change under a chord.
+static bool smooth;
+static struct { bool on; int8_t shift; } voice[16][128];        // by channel and the engine's note
+static uint8_t users[16][128];                                  // how many of those sound as this note
+static struct { uint8_t note; int8_t shift; } plan[K0_KEY_NOTES], ended[K0_KEY_NOTES];   // the chord about to start; what this key has just ended
+static uint8_t planCount, endedCount;
+static uint8_t before[K0_KEY_NOTES], beforeCount;               // the last chord as it sounded, without its sub bass
+static bool subKey;                                             // the note about to start is a sub bass: it stays down there
+
+static void engineKey(uint8_t slot, bool on, uint32_t ms) {
+  endedCount = 0;
+  subKey = slot == S_P0;
+  k0_key(slot, on, ms);
+  subKey = false;
+}
+
+static int apart(uint8_t note, const uint8_t *list, int count) {
+  int best = 127;
+  for (int i = 0; i < count; i++) { const int d = note > list[i] ? note - list[i] : list[i] - note; if (d < best) best = d; }
+  return best;
+}
+
+// Plans the chord of a pad about to be pressed: of its inversions that start within half an octave of the root in
+// the octave set, the one whose notes move least. Without that limit a run of chords would wander off.
+static void planChord(uint8_t pad) {
+  uint8_t notes[K0_KEY_NOTES];
+  const int count = k0_pad_notes(pad, notes), first = k0_chord_mods() >> CM_SUB & 1, size = count - first;
+  planCount = 0;
+  if (!smooth || size < 2) return;
+  const int home = 12 * (k0_profile()->octave + 1) + k0_profile()->root;
+  int best = -1;
+  for (int turn = 0; turn < size; turn++) {
+    int moved[K0_KEY_NOTES];
+    uint8_t to[K0_KEY_NOTES];
+    for (int i = 0; i < size; i++) moved[i] = notes[first + i];
+    for (int t = 0; t < turn; t++) {   // the lowest goes to the top
+      int low = 0;
+      for (int i = 1; i < size; i++) if (moved[i] < moved[low]) low = i;
+      moved[low] += 12;
+    }
+    int low = moved[0];
+    for (int i = 1; i < size; i++) if (moved[i] < low) low = moved[i];
+    int octaves = 0;
+    while (low + octaves < home - 5) octaves += 12;
+    while (low + octaves >= home + 7) octaves -= 12;
+    bool fits = true;
+    int cost = 0;
+    for (int i = 0; i < size; i++) {
+      const int note = moved[i] + octaves;
+      if (note < 0 || note > 127 || !apart(note, to, i)) { fits = false; break; }
+      to[i] = note;
+      if (beforeCount) cost += apart(note, before, beforeCount);
+    }
+    if (!fits) continue;
+    for (int i = 0; i < beforeCount; i++) cost += apart(before[i], to, size);
+    if (best >= 0 && cost >= best) continue;
+    best = cost;
+    planCount = size;
+    for (int i = 0; i < size; i++) plan[i] = {notes[first + i], (int8_t)(to[i] - notes[first + i])};
+  }
+}
+
+// How far to move a note that starts: as planned, or with a chord key as its nearest neighbour in the chord.
+static int shiftOf(uint8_t c, uint8_t note) {
+  for (int i = 0; i < planCount; i++) if (plan[i].note == note) return plan[i].shift;
+  if (planCount || subKey) return 0;
+  int best = 128, shift = 0;
+  auto look = [&](int n, int s) { const int d = n > note ? n - note : note - n; if (d < best) { best = d; shift = s; } };
+  for (int i = 0; i < endedCount; i++) look(ended[i].note, ended[i].shift);
+  for (int n = 0; n < 128; n++) if (voice[c][n].on) look(n, voice[c][n].shift);
+  return note + shift < 0 || note + shift > 127 ? 0 : shift;
+}
+
 static bool in(const uint8_t *list, uint8_t k) { for (int i = 0; i < KEYS; i++) if (list[i] == k) return true; return false; }
 
 // The engine's key for a key code. The top row and M1-M4 work the screen, so what shapes chords is on the row above
@@ -50,7 +124,7 @@ static uint8_t slotOf(uint8_t k) {
 // major or minor key is pressed for it when a pad is.
 static bool flipDown;
 static uint8_t flipSlot = K0_NO_SLOT, flipBase, lastPad = 0xFF;   // flipBase: the quality set in the menu
-static void flipOff(uint32_t ms) { if (flipSlot != K0_NO_SLOT) k0_key(flipSlot, false, ms); flipSlot = K0_NO_SLOT; }
+static void flipOff(uint32_t ms) { if (flipSlot != K0_NO_SLOT) engineKey(flipSlot, false, ms); flipSlot = K0_NO_SLOT; }
 static bool majorThird(uint8_t pad) {
   if (flipBase == 1 || flipBase == 2 || flipBase == 5) return flipBase == 1;
   const uint8_t type = k0_profile()->chord;
@@ -63,7 +137,7 @@ static void flip(uint8_t pad, uint32_t ms) {
   const uint8_t want = majorThird(pad) ? S_DEL : S_ESC;
   if (want == flipSlot) return;
   flipOff(ms);
-  k0_key(flipSlot = want, true, ms);
+  engineKey(flipSlot = want, true, ms);
 }
 
 static void singleOn(int i, uint8_t channel) {
@@ -107,8 +181,16 @@ static void press(uint8_t k, uint8_t channel, uint32_t ms) {
   const bool pad = k >= KEY_1 && k < KEY_1 + 9;
   if (pad) { direction(k - KEY_1); lastPad = k - KEY_1; if (flipDown) flip(lastPad, ms); }
   k0_profile()->channel = channel + 1;
-  k0_key(slot, true, ms);
-  if (pad) lastCount = k0_pad_notes(k - KEY_1, last);
+  if (pad) planChord(k - KEY_1);
+  engineKey(slot, true, ms);
+  planCount = 0;
+  if (!pad) return;
+  lastCount = k0_pad_notes(k - KEY_1, last);
+  const int first = k0_chord_mods() >> CM_SUB & 1;
+  for (int i = 0; i < lastCount; i++) if (voice[channel][last[i]].on) last[i] += voice[channel][last[i]].shift;
+  if (lastCount - first > 1) memcpy(before, last + first, beforeCount = lastCount - first);
+  for (int i = 1; i < lastCount; i++)   // from the lowest up, to be read
+    for (int j = i; j && last[j] < last[j - 1]; j--) { const uint8_t t = last[j]; last[j] = last[j - 1]; last[j - 1] = t; }
 }
 
 static void release(uint8_t k, uint32_t ms) {
@@ -120,7 +202,7 @@ static void release(uint8_t k, uint32_t ms) {
   if (k == KEY_FLIP) { flipDown = false; flipOff(ms); return; }
   if (k == KEY_1 + lastPad) lastPad = 0xFF;
   if (k >= KEY_1 && k <= KEY_0) singleOff(k - KEY_1);
-  if (const uint8_t slot = slotOf(k); slot != K0_NO_SLOT) k0_key(slot, false, ms);   // nothing if it was not pressed as a chord key
+  if (const uint8_t slot = slotOf(k); slot != K0_NO_SLOT) engineKey(slot, false, ms);   // nothing if it was not pressed as a chord key
 }
 
 void padBegin() {
@@ -131,6 +213,8 @@ void padBegin() {
   chords = false;
   upScale = k0_profile()->scale;
   downScale = 0;
+  smooth = false;
+  beforeCount = 0;
   goingDown = false;
   lastKey = -1;
 }
@@ -155,7 +239,7 @@ void padTick(uint32_t ms) {
 
 void padRelease() {
   padSilence();
-  for (uint8_t slot = 0; slot < K0_KEYS; slot++) k0_key(slot, false, 0);   // no release will come: be ready for the next press
+  for (uint8_t slot = 0; slot < K0_KEYS; slot++) engineKey(slot, false, 0);   // no release will come: be ready for the next press
   memset(down, 0, sizeof down);
   plusDown = dotDown = flipDown = false;
   flipSlot = K0_NO_SLOT; lastPad = 0xFF;
@@ -167,6 +251,7 @@ int padGet(int what) {
   switch (what) {
     case PAD_SCALE: return upScale;
     case PAD_DOWN: return downScale;
+    case PAD_SMOOTH: return smooth;
     case PAD_ROOT: return p->root;
     case PAD_OCTAVE: return p->octave + 1;
     case PAD_CHORD: return p->chord;
@@ -177,21 +262,25 @@ int padGet(int what) {
 }
 
 void padSet(int what, int value) {
-  static const uint8_t most[] = {K0_SCALES - 1, 11, 9, K0_CHORDS - 1, 1, 5, 1, 1, 1, 1, 1, 1, K0_SCALES};
-  if (what < 0 || what > PAD_DOWN || value < 0 || value > most[what]) return;
+  static const uint8_t most[] = {K0_SCALES - 1, 11, 9, K0_CHORDS - 1, 1, 5, 1, 1, 1, 1, 1, 1, K0_SCALES, 1};
+  if (what < 0 || what > PAD_SMOOTH || value < 0 || value > most[what]) return;
   k0_profile_t *p = k0_profile();
   switch (what) {
     case PAD_SCALE: upScale = value; useScale(); return;
     case PAD_DOWN: downScale = value; useScale(); return;
+    case PAD_SMOOTH: smooth = value; beforeCount = 0; return;
     case PAD_ROOT: p->root = value; return;
     case PAD_OCTAVE: p->octave = value - 1; return;
     case PAD_CHORD: p->chord = value; return;
-    case PAD_CHORDS: if (chords != (value == 1)) { padSilence(); chords = value; lastCount = 0; } return;
+    case PAD_CHORDS: if (chords != (value == 1)) { padSilence(); chords = value; lastCount = beforeCount = 0; } return;
   }
   // The engine only knows taps of the shaping keys (sus: sus4, sus2, off). A key held down wins: give up then.
   static const uint8_t keys[] = {0, CM_MAJOR, CM_MINOR, CM_SUS, CM_SUS, CM_DIM};
+  endedCount = 0;
+  subKey = what == PAD_SUB;
   for (int i = 0; i < 3 && padGet(what) != value; i++)
     k0_run({ACT_CHORD_MOD, 0, what == PAD_QUALITY ? keys[value ? value : padGet(what)] : (uint8_t)(CM_SEVENTH + what - PAD_7), 0});
+  subKey = false;
 }
 
 void padText(char *to, int size) {
@@ -213,8 +302,22 @@ void padText(char *to, int size) {
 
 // What the engine asks for. Only notes are wanted: its other actions are on no key here, and nothing is stored.
 extern "C" {
-void k0_port_note_on(uint8_t c, uint8_t n, uint8_t v) { padSend(0x90 | (c - 1), n, v); }
-void k0_port_note_off(uint8_t c, uint8_t n) { padSend(0x80 | (c - 1), n, 0); }
+void k0_port_note_on(uint8_t c, uint8_t n, uint8_t v) {
+  auto &it = voice[--c][n];
+  if (!it.on) {   // one that another chord holds stays where it is
+    const int8_t shift = shiftOf(c, n);
+    it = {true, shift};
+    users[c][n + shift]++;
+  }
+  padSend(0x90 | c, n + it.shift, v);
+}
+void k0_port_note_off(uint8_t c, uint8_t n) {
+  auto &it = voice[--c][n];
+  if (!it.on) return;
+  it.on = false;
+  if (endedCount < K0_KEY_NOTES) ended[endedCount++] = {n, it.shift};
+  if (!--users[c][n + it.shift]) padSend(0x80 | c, n + it.shift, 0);
+}
 void k0_port_cc(uint8_t, uint8_t, uint8_t) {}
 void k0_port_program(uint8_t, uint8_t) {}
 void k0_port_transport(uint8_t) {}
