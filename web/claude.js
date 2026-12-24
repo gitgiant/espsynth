@@ -139,8 +139,9 @@ function clSystem() {
     if (!like) told.set(range, p.name);
     lines.push(`${p.name} (${p.label}): ${like ? "as " + like : range}; default ${clText(id, p.def)}`);
   }
+  // The Showcase sounds are told by their hints alone, to keep the request small.
   const sounds = Object.entries(PRESETS).map(([name, preset]) =>
-    `${name} (${preset.group}): ` + clDescribed(new Map(PATCH_IDS.map(id => [id, PARAMS[id].name in preset ? preset[PARAMS[id].name] : PARAMS[id].def]))));
+    `${name} (${preset.group}): ` + (preset.group === "Showcase" ? preset.hint : clDescribed(new Map(PATCH_IDS.map(id => [id, PARAMS[id].name in preset ? preset[PARAMS[id].name] : PARAMS[id].def])))));
   return `You make sounds, notes and whole songs on a small hardware synthesizer. The player says what they want in their own words, often dictated, so allow for misheard words. Your answer is shown to them, and goes onto the synth when they press Apply.
 
 The synth has ${CHANNELS} channels, each with one sound; ${PATTERNS} patterns, each holding notes for any of the channels; and a playlist that arranges patterns into a song. Give only what changes and leave the lists empty otherwise. A sound, a change to it, or notes without a channel named are for the selected channel and the open pattern. If they ask for something you cannot set here (the firmware, the screens, automation), change nothing and say in "about" that this tab cannot do it yet.

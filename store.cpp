@@ -381,7 +381,7 @@ static String songPath(const String &name) { return String(SONG_DIR) + "/" + nam
 static uint32_t songMark() {
   static uint32_t notes, of = ~0u;
   auto add = [](uint32_t h, const void *data, size_t n) { for (const uint8_t *p = (const uint8_t *)data; n--; p++) h = (h ^ *p) * 16777619u; return h; };
-  static bool moved[Engine::STRIPS][PARAM_COUNT];
+  static auto &moved = engineBig<bool[Engine::STRIPS][PARAM_COUNT]>();
   if (const uint32_t now = engine.song.changes(); now != of) {
     of = now;
     memset(moved, 0, sizeof moved);

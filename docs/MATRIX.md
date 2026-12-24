@@ -28,11 +28,13 @@ The effects never look at the sound itself, only at `VizData` (`src/display/viz.
 Both synths play one piece together, over the same link, MIDI-style. Asked, not answered: which split (recommended: the matrix synth plays the channels you pick). It needs a speaker on the matrix synth: the second NS4168 set.
 
 ## The case
-- **Size:** about 156 wide x 76 tall x 40 deep mm (estimate). The matrix board is 148 x 32.4; the phone battery (PWB363) is 141 x 68 x 18, so it fits flat behind it.
-- **Front layer:** matrix window along the top (129.4 x 32.4, sizes already proven by a test print), DevKit below it. **Back layer:** the battery, slid in from one end so it can come out.
-- Only the matrix's 3 signal wires, 3V3 and GND are needed. Matrix stays on 3V3, not 5V.
-- Without the battery inside: about 156 x 76 x 22 (estimate), with a USB cable.
-- Measure before drawing: where the battery's ports and button are, the DevKit with its USB plug, the matrix's depth behind its blocks.
+Just the matrix on the face, centred, no speaker or other screens (the user, 2026-12-24: it has no inputs). 156 x 80 x 54 mm, `case/matrix.py`, not printed yet.
+- `matrix_bank_test_v1.3mf` first (18 cm3): does the battery slide in, does the clip hold it, do the plugs go in? Then `matrix_synth_case_v1.3mf`: front, divider (the lid of the user's ESP32 holder built in), battery tray, holder plate. About 160 cm3 and the plate.
+- Screws: two M3 x 12 into M3 x 6 inserts, three M2 x 12 into M2 x 4 inserts (2.8 holes, not tried). Foam tape, about 2 mm, between the divider's pads and the matrix.
+- Room for plugs only at the ESP32's 3V3-to-GND row, so CLK moves from GPIO 21 to 12 (`pins.h`, XSMT the other way) when it goes in the case.
+- **Third synth** (mock-up only): the third ESP32-S3 with only the 2.42" OLED, about 78 x 52 x 40, USB power; the second speaker is free for it now. The strip screen is in neither.
+- Battery ports, on one short end (from the user's photo, about 1 mm): USB-A 15.6 from one edge, USB-C in/out in the middle (charge here), the other USB-C 16.7 from the far edge, its plastic cracked: unused. A short USB-A to C cable loops outside.
+- (estimate) The matrix's depth, 15. The OLED's window failed its first test fit.
 
 ## Power
 - Battery's USB-A port to the DevKit's COM USB-C port, short A-to-C cable; the matrix is fed from the DevKit. Works (the user, 2026-12-24). It did not turn on with the first cable tried (type not confirmed, C-to-C suspected), so the case needs room for the USB-A plug.

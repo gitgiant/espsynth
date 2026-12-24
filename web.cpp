@@ -8,6 +8,7 @@
 #include <WebSocketsServer.h>
 #include <Update.h>
 #include <esp_ota_ops.h>
+#include <esp_core_dump.h>
 #include "audio.h"
 #include "control.h"
 #include "favs.h"
@@ -837,6 +838,22 @@ void webStart() {
     http.send(200, "application/json", panelVisualJson());
   });
 #endif
+  // Why it last started (esp_reset_reason_t: 1 power, 3 the board itself, 4 a crash, 5 to 7 a watchdog, 9 too little power) and
+  // the last crash it kept: which task, where (addresses for addr2line with that build's .elf) and of which build.
+  http.on("/crash", [] {
+    String s = "{\"reason\":" + String((int)esp_reset_reason());
+#if CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH && CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF
+    static auto &sum = engineBig<esp_core_dump_summary_t>();
+    if (esp_core_dump_image_check() == ESP_OK && esp_core_dump_get_summary(&sum) == ESP_OK) {
+      s += ",\"task\":\"" + String(sum.exc_task) + "\",\"elf\":\"" + String((const char *)sum.app_elf_sha256) + "\",\"cause\":" + String((uint32_t)sum.ex_info.exc_cause) +
+           ",\"address\":\"" + String((uint32_t)sum.ex_info.exc_vaddr, HEX) + "\",\"at\":\"" + String((uint32_t)sum.exc_pc, HEX);
+      for (uint32_t i = 0; i < sum.exc_bt_info.depth && i < 16; i++) s += " " + String((uint32_t)sum.exc_bt_info.bt[i], HEX);
+      s += "\"";
+    }
+#endif
+    http.sendHeader("Cache-Control", "no-cache");
+    http.send(200, "application/json", s + "}");
+  });
   http.on("/link", [] { http.sendHeader("Cache-Control", "no-cache"); http.send(200, "text/plain", matrixLinkText()); });   // matrixlink.h
   http.on("/pins", [] { http.sendHeader("Cache-Control", "no-cache"); http.send(200, "application/json", pinsJson()); });
   // The OLED: /oled?demo=1 plays the smoothness demo, /oled?fps=30 and
