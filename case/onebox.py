@@ -54,6 +54,7 @@ DIAL_ROOM = 18.0           # half height kept free at the e-ink's left end for i
 # low-profile Milk POM switch). The switches stand 3.1 in from the edge, the knob 2.7: the lip must stay short of both. t: thickness. top, side: how far it reaches over the
 # opening's edge (sides kept small, the user: 2.4 by 12 left no play for the tilt). down: how far down the sides; there its back slopes away by ramp, or the tilted numpad would hit it.
 LIP = dict(t=1.2, gap=0.3, top=2.6, side=1.6, down=8.0, ramp=0.6)
+NORMAL = dict(support_type="normal(auto)")     # under the platform: 2 h 35 against 4 h 25 with tree supports
 SINK = LIP["t"] + LIP["gap"]
 # The numpad by Keychron's model (K0-Max-US-Full-Model-20251031.stp), square to its top face: thickness at its lower and
 # upper edge without the feet, the feet's height and places (x and y from the edges, from and to), corner radius, the
@@ -637,14 +638,14 @@ def main():
         P.save(back_down(bk), "onebox_back")
         P.save(k, "onebox_dac_clamp")
         P.save_3mf([("onebox_case", at(front_down(sh), 128, 128), 0, 0),
-                    ("dac_clamp", at(k, 128, 128 - H / 2 + EY), 0, 0)], "onebox_case")        # the DAC's clamp in the screen's window
+                    ("dac_clamp", at(k, 128, 128 - H / 2 + EY), 0, 0)], "onebox_case", support=NORMAL)        # the DAC's clamp in the screen's window
         P.save_3mf([("onebox_back", at(back_down(bk), 128, 128), 0, 0)], "onebox_back", support=False)
         t = {n: front_down(b) for n, b in test_pieces(lay, sh).items()}
         for n, b in t.items():
             P.save(b, f"onebox_test_{n}")
         P.save_3mf([("dac_knob", at(t["dac_knob"], 118, 128), 0, 0), ("dac_clamp", at(k, 160, 128), 0, 0)], "onebox_test_1_dac_knob")
         P.save_3mf([("dac", at(t["dac"], 118, 128), 0, 0), ("dac_clamp", at(k, 165, 128), 0, 0)], "onebox_test_dac")
-        P.save_3mf([("numpad_pocket", at(t["pocket"], 128, 128), 0, 0)], "onebox_test_pocket")
+        P.save_3mf([("numpad_pocket", at(t["pocket"], 128, 128), 0, 0)], "onebox_test_pocket", support=NORMAL)
         P.save_3mf([("eink", at(t["eink"], 128, 128), 0, 0)], "onebox_test_2_eink")
         P.save_3mf([("numpad", at(t["numpad"], 128, 128), 0, 0)], "onebox_test_3_numpad")
         fl, top = test_top()

@@ -276,7 +276,7 @@ def save_3mf(placed, name, support=True):
                     '</components></object>')
         items.append(f'<item objectid="{oid}" p:UUID="{oid:08x}-b1ec-4553-aec9-835e5b724bb4" '
                      f'transform="1 0 0 0 1 0 0 0 1 {x + c[0]:.4f} {y + c[1]:.4f} {c[2]:.4f}" printable="1"/>')
-        keys = "".join(f'<metadata key="{k}" value="{val}"/>' for k, val in (SUPPORT if support else {"enable_support": "0"}).items())
+        keys = "".join(f'<metadata key="{k}" value="{val}"/>' for k, val in ({**SUPPORT, **support} if isinstance(support, dict) else SUPPORT if support else {"enable_support": "0"}).items())
         settings.append(f'<object id="{oid}"><metadata key="name" value="{n}"/><metadata key="extruder" value="1"/>'
                         f'{keys}<part id="{mid}" subtype="normal_part"><metadata key="name" value="{n}"/></part></object>')
     files = {
