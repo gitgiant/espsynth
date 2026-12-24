@@ -574,6 +574,7 @@ void Engine::updateChannel(int ch, bool steps) {
   n.cpMakeup = fastExp2(paramReal(P_cpGain, p[P_cpGain]) * DB_TO_LOG2);
   n.choSwing = p[P_choDepth] * 0.004f * sr;                        // up to 4 ms either way
   n.choMix = p[P_choMix];
+  for (int fx = 1; fx < FX_TYPES; fx++) n.wet[fx] = FX_MIX[fx] ? p[FX_MIX[fx]] : 1.0f;
   // Filter: the same state-variable filter as the EQ's mid band.
   const float gf = gAt(fltBase + fltSpan * p[P_fltCut]);
   n.fK = 2.0f - 1.9f * p[P_fltRes];

@@ -311,6 +311,21 @@ ENGINE_HOT void Engine::effectBlock(int ch, InsState &s, uint8_t fx, bool first,
   }
 }
 
+// An effect with its Mix: between the sound that goes in and what the effect makes of it.
+ENGINE_HOT void Engine::mixedEffect(int ch, InsState &s, uint8_t fx, bool first, float *x, const float *keys, float link) {
+  const float to = cc[ch].ins.wet[fx];
+  if (first) s.wet[fx] = to;
+  float wet = s.wet[fx];
+  if (wet == 1 && to == 1) { effectBlock(ch, s, fx, first, x, keys, link); return; }
+  float dry[BLOCK];
+  memcpy(dry, x, sizeof(dry));
+  effectBlock(ch, s, fx, first, x, keys, link);
+  const float dwet = (to - wet) * (1.0f / BLOCK);
+  for (int i = 0; i < BLOCK; i++) { wet += dwet; x[i] = dry[i] + (x[i] - dry[i]) * wet; }
+  s.wet[fx] = to;
+  if (fx == FX_TREMOLO) s.pan *= to;
+}
+
 // A strip's effects on its block, in the chain's order.
 ENGINE_HOT void Engine::insertBlock(int ch, float *x, const float *keys) {
   const auto &c = cc[ch].ins;
@@ -318,7 +333,7 @@ ENGINE_HOT void Engine::insertBlock(int ch, float *x, const float *keys) {
   const uint16_t fresh = c.on & ~s.was;
   s.was = c.on;
   if (!(c.on & (1u << FX_TREMOLO))) s.pan = 0;
-  for (int at = 0; at < c.n; at++) effectBlock(ch, s, c.order[at], fresh & (1u << c.order[at]), x, keys, -1);
+  for (int at = 0; at < c.n; at++) mixedEffect(ch, s, c.order[at], fresh & (1u << c.order[at]), x, keys, -1);
 }
 
 // Reverb on the master: the mix as it is here goes to the reverb, with what the channels sent it, and all of
@@ -365,8 +380,8 @@ ENGINE_HOT void Engine::masterBlock(float *left, float *right, const float *keys
     if (first) { r.choPhase = l.choPhase; r.phPhase = l.phPhase; r.flPhase = l.flPhase; r.trmPhase = l.trmPhase; }   // the sides move together
     float link = -1;
     if (fx == FX_COMP || fx == FX_LIMITER) link = std::max(blockPeak(left), blockPeak(right));
-    effectBlock(MASTER, l, fx, first, left, keys, link);
-    effectBlock(MASTER, r, fx, first, right, keys, link);
+    mixedEffect(MASTER, l, fx, first, left, keys, link);
+    mixedEffect(MASTER, r, fx, first, right, keys, link);
   }
   const float toL = l.pan > 0 ? 1.0f - l.pan : 1.0f, toR = l.pan < 0 ? 1.0f + l.pan : 1.0f;   // auto-pan: the other side goes down
   if (toL != 1 || toR != 1 || mastL != 1 || mastR != 1) {
@@ -728,7 +743,6 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   if (governor) {
     loadAvg += ((float)(total - setupTicks) * blockShare - loadAvg) * 0.125f;
     if (budgetHold > 0) budgetHold--;
-    if (loadAvg > g.cpuLimit) overBlocks++;
     // Not while nothing plays: a heavy block then is parameter work (a preset arriving), and a cut
     // from nothing would drop the budget to the bottom just before the notes come.
     if (loadAvg > g.cpuLimit && !budgetHold && wanted) {
@@ -775,7 +789,6 @@ Engine::Stats Engine::takeStats() {
     s.cpu = ticksTotal / (blockTicks * blocks);
     s.peak = ticksPeak / blockTicks;
     s.effects = (ticksTotal - ticksVoices) / (blockTicks * blocks);
-    s.over = (float)overBlocks / blocks;
     s.inserts = ticksInserts / (blockTicks * blocks);
     s.second = (ticksHelper + ticksHelpFx) / (blockTicks * blocks);
     if (voiceBlocks) s.perVoice = ticksWork / (blockTicks * voiceBlocks);
@@ -795,7 +808,6 @@ Engine::Stats Engine::takeStats() {
   s.seqNotes = seqStarted;
   s.countIn = seqCount != 0;
   ticksTotal = ticksVoices = ticksPeak = blocks = voiceBlocks = 0;
-  overBlocks = 0;
   ticksWork = ticksHelper = ticksInserts = ticksHelpFx = 0;
   return s;
 }

@@ -210,7 +210,6 @@ class Engine {
     float effects;    // the audio thread's time outside voices (inserts, mixer, echo, limiter; the reverb when the second thread did not take it)
     float inserts;    // the insert effects' part of `effects`
     float second;     // work done by the second thread (voices and the reverb), same scale (cpu is the audio thread alone)
-    float over;         // the share of the time the load was over the CPU limit, so that notes were cut short, 0..1
     float helperShare;   // the second thread's part of the voice work, 0..1
     uint8_t voices;   // voices sounding now
     uint8_t level[NUM_CHANNELS];   // each channel's loudest moment after its fader, 0..255
@@ -332,6 +331,7 @@ class Engine {
       float cpThr, cpSlope, cpAtk, cpRel, cpMakeup, cpSeen[2];
       uint32_t choInc;
       float choSwing, choMix, choRateSeen;
+      float wet[FX_TYPES];                     // each effect's Mix (FX_MIX)
     } ins;
   };
   struct MixGains { float l = 0, r = 0, rev = 0, send[BUSES] = {}; };
@@ -339,6 +339,7 @@ class Engine {
   struct InsState {
     uint16_t was = 0;                          // the effects that ran in the last block
     int tail = 0;                              // blocks still to run once the channel has gone silent
+    float wet[FX_TYPES] = {};                  // each effect's Mix at the end of the last block
     float drvPre = 0, drvPost = 0, drvK = 0, drvLp = 0;
     float lowG = 0, lowK = 0, lowS = 0, highG = 0, highK = 0, highS = 0;
     float a1 = 0, a2 = 0, a3 = 0, m1 = 0, ic1 = 0, ic2 = 0;
@@ -389,6 +390,7 @@ class Engine {
   void renderVoice(Voice &v, float *out);
   void workVoices(float (*bufs)[BLOCK], uint32_t &usedMask, uint32_t &ticks);
   void effectBlock(int ch, InsState &s, uint8_t fx, bool first, float *x, const float *keys, float link);
+  void mixedEffect(int ch, InsState &s, uint8_t fx, bool first, float *x, const float *keys, float link);
   void insertBlock(int ch, float *x, const float *keys);
   void masterBlock(float *left, float *right, const float *keys, bool revOn);
   float reverbSendOf(int ch) const;
@@ -498,7 +500,6 @@ class Engine {
 
   // Voice stealing by the clock (setGovernor).
   bool governor = false;
-  uint32_t overBlocks = 0;                      // see Stats.over
   int budgetNow = 0, budgetHold = 0, budgetWait = 0;
   float loadAvg = 0, blockShare = 0;           // recent block time as a share of real time; 1 / a block's ticks
   // Each channel's own two LFOs. They never stop, and every voice whose LFO is set to

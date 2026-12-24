@@ -640,13 +640,6 @@ static void sendMeter() {
   panelMeter(m);
 #endif
   if (!(ws.connectedClients() || terminalOpen)) return;
-  // Notes give way when the board is too busy. When effects are a good part of the reason, say so.
-  static uint32_t toldBusy = 0;
-  if (m.stats.over > 0.05f && m.stats.inserts > 0.15f && (!toldBusy || millis() - toldBusy > 10000)) {
-    toldBusy = millis();
-    terminalNote("Too many effects at once");
-    sendNotice(-1, "Too many effects at once: notes are cut short", true);
-  }
   auto pct = [](float x) { return (uint16_t)constrain(x * 10000.0f, 0.0f, 65535.0f); };
   const uint16_t v[4] = {pct(m.stats.cpu), pct(m.stats.peak), pct(m.stats.perVoice), pct(m.stats.effects)};
   uint8_t msg[19 + CHANNELS] = {MSG_METER};

@@ -44,13 +44,14 @@ String hint1() { return hintLine(1); }
 String hint2() { return hintLine(2); }
 String hint3() { return hintLine(3); }
 
+String mixLoadText();
 String playText() { return !playing ? (rec & 1 ? "Record armed" : "Stopped") : rec & 4 ? "Recording" : rec & 2 ? "Counting in" : "Playing"; }
 
 // The foot of every screen: what the numpad plays, then the channel, or for a while a note (the SD card, the octave).
 void sendBar() {
   const String help = mixHelp();
   barWas = help + blepadText();
-  say("{\"t\":\"bar\",\"l\":" + quoted(help.length() ? help : blepadText()) + ",\"x\":" + quoted(cardNote.length() ? cardNote : "Ch " + String(cur + 1) + "   " + playText()) + "}");
+  say("{\"t\":\"bar\",\"l\":" + quoted(help.length() ? help : blepadText()) + ",\"x\":" + quoted(cardNote.length() ? cardNote : help.length() ? mixLoadText() : "Ch " + String(cur + 1) + "   " + playText()) + "}");
 }
 
 // The sound's name for each channel: what the panel loaded, or the preset that has the same settings. A turned setting

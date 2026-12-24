@@ -115,11 +115,13 @@ static void tests() {               // from loop()
 
 // ---- figures ----
 static Meter meter;
-static float cpuTop, secondTop, peakTop;
+static float cpuTop, secondTop, peakTop, cpuNow;
 void panelMeter(const Meter &m) {   // from web.cpp's sendMeter (a line build.sh adds to its copy)
   meter = m;
+  cpuNow += (m.stats.cpu - cpuNow) * 0.1f;
   cpuTop = max(cpuTop, m.stats.cpu); secondTop = max(secondTop, m.stats.second); peakTop = max(peakTop, m.stats.peak);
 }
+void panelLoad(int &cpu, uint32_t &dropouts) { cpu = lroundf(cpuNow * 100); dropouts = meter.dropouts; }
 void ledLoop() {                    // called from loop()
   static uint32_t last, i0, i1;
   static int64_t from;

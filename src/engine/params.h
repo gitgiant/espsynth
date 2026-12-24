@@ -22,6 +22,8 @@ static_assert(PARAM_COUNT < 255, "a parameter's number is one byte in messages a
 enum : uint8_t { FX_NONE, FX_DRIVE, FX_EQ, FX_COMP, FX_CHORUS, FX_ECHO, FX_REVERB, FX_FILTER, FX_PHASER, FX_FLANGER, FX_CRUSH, FX_LIMITER, FX_TREMOLO, FX_TYPES };
 // The switch of each.
 static const uint8_t FX_ON[FX_TYPES] = {0, P_drvOn, P_eqOn, P_cpOn, P_choOn, P_echoOn, P_reverbOn, P_fltOn, P_phsOn, P_flgOn, P_crsOn, P_limOn, P_trmOn};
+// How much of it is heard against the sound that went in. 0: it has an Amount or a Mix that it sees to itself.
+static const uint8_t FX_MIX[FX_TYPES] = {0, P_drvMix, P_eqMix, P_cpMix, 0, 0, 0, P_fltMix, 0, 0, 0, P_limMix, P_trmMix};
 
 struct ParamInfo {
   const char *name, *label, *group;

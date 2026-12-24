@@ -358,6 +358,15 @@ def inserts():
     a = render(69, hold=0.1, seconds=2, release=0, **sine, reverbOn=1, reverbSend=1)
     check("Reverb rings on after the note, and is quiet without its slot", rms(part(a, 0.4, 0.3)) > 1e-3 and rms(part(render(69, hold=0.1, seconds=2, release=0, **sine, reverbOn=1, reverbSend=1, fx1=0), 0.4, 0.3)) == 0)
 
+    # ---- Mix: from the sound that goes in (0) to the effect alone (100%, the default) ----
+    saws = dict(note=57, hold=0.5, seconds=0.6, o1Wave=2)
+    plain = render(**saws)
+    for name, mix, on in (("Distortion", "drvMix", dict(drvOn=1, drvAmt=1)), ("EQ", "eqMix", dict(eqOn=1, eqLow=0.65, eqHigh=0)), ("Compressor", "cpMix", dict(cpOn=1, cpThresh=0.3)),
+                          ("Filter", "fltMix", dict(fltOn=1, fltCut=0.3)), ("Limiter", "limMix", dict(limOn=1, limCeil=0)), ("Tremolo", "trmMix", dict(trmOn=1, trmDepth=1))):
+        wet, half, none = (render(**saws, **on, **{mix: v}) for v in (1, 0.5, 0))
+        check(f"{name}'s Mix: 0 is the sound alone, 50% half way", same(none, plain) and rms(wet - plain) > 0.01 * rms(plain) and rms(half - (wet + plain) / 2) < 1e-3 * rms(plain),
+              f"{rms(half - (wet + plain) / 2) / rms(plain):.5f}")
+
     # ---- the FX channels (strips 9 and 10): what the channels send them, through a chain of their own ----
     bus = lambda **v: {k.replace("fx1_", "9.").replace("fx2_", "10."): x for k, x in v.items()}
     note = dict(note=69, hold=0.1, seconds=2, release=0, **sine)

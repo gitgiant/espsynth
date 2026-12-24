@@ -127,11 +127,26 @@ String mixHelp() {
   return "Turn: channel.  Press: its effects";
 }
 
+// The right of the foot on the Mix tab: how busy the synth is. A figure that is always on the move would have the
+// panel redraw all the time, so it is read anew when the tab is drawn anyway, else only for a big change or a dropout.
+struct { int cpu = 0; uint32_t dropouts = 0, at = 0; } mixLoad;
+bool mixLoadNew(bool drawn) {
+  int cpu;
+  uint32_t dropouts;
+  panelLoad(cpu, dropouts);
+  const bool far = abs(cpu - mixLoad.cpu) >= 10 && millis() - mixLoad.at > 4000;
+  if (dropouts == mixLoad.dropouts && !far && !(drawn && cpu != mixLoad.cpu)) return false;
+  mixLoad = {cpu, dropouts, millis()};
+  return true;
+}
+String mixLoadText() { return "CPU " + String(mixLoad.cpu) + "%   Dropouts " + String(mixLoad.dropouts) + "   " + playText(); }
+
 void mixShow(bool anyway = false) {
   if (openId != nMix && !anyway) return;
   const String now = mixText();
+  const bool drawn = now != mixer.was || mixHelp() + blepadText() != barWas;
   if (now != mixer.was) say(mixer.was = now);
-  if (mixHelp() + blepadText() != barWas) sendBar();
+  if (mixLoadNew(drawn) || mixHelp() + blepadText() != barWas) sendBar();
 }
 void mixTurn(int param) {   // the knob turns this from now on (terminalEditing, terminalCursorParam), or no more
   mixer.turning = mixer.turning == param ? -1 : param;

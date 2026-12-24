@@ -24,6 +24,9 @@ static std::string sent;   // notes sent, and what else was asked for
 void midiInject(uint8_t a, uint8_t b, uint8_t c) { char t[24]; snprintf(t, sizeof t, "%02x:%d:%d ", a, b, c); sent += t; }
 bool panelFlipped() { return flipped_; }
 void panelFlip(bool on) { flipped_ = on; }
+static int cpu_ = 23;
+static uint32_t dropouts_ = 0;
+void panelLoad(int &cpu, uint32_t &dropouts) { cpu = cpu_; dropouts = dropouts_; }
 void webTerminalOpen(bool) {}
 uint8_t webRecFlags() { return recording_; }
 static void playhead() { uint8_t m[21] = {MSG_PLAYHEAD, playing_}; m[20] = recording_; terminalFromSynth(m, sizeof m); }
@@ -72,7 +75,13 @@ static eink::Panel panel;
 static eink::Keys keys_;
 static eink::Link link_;
 static eink::Ui ui;
-static void onFrame(uint8_t ch, const uint8_t *d, int n) { if (ch == eink::CH_UI) ui.onMessage(d, n); }
+static std::string foot_;   // the right of the foot, as last sent
+static int feet_;
+static void onFrame(uint8_t ch, const uint8_t *d, int n) {
+  const std::string s((const char *)d, n);
+  if (ch == eink::CH_UI && s.find("\"t\":\"bar\"") != s.npos) { foot_ = s; feet_++; }
+  if (ch == eink::CH_UI) ui.onMessage(d, n);
+}
 
 static void run(int ms = 400) {
   for (int t = 0; t < ms; t += 5) {
@@ -200,6 +209,10 @@ int main() {
   tap(M1); is(terminalEditing(), "M1: the level"); knob(-8); is(par(2, P_level) < 0.77f && terminalChannel() == 2, "turned"); shot("21-level");
   knobPress(); is(!terminalEditing() && !terminalHome(), "pressed: done with it"); tap(M2); knob(-5); is(par(2, P_pan) < 0.5f, "M2: pan"); knobHold(600); is(!terminalEditing() && !terminalHome(), "the knob held: done with it");
   tap(M3); is(par(2, P_mute) == 1, "M3: mute"); shot("22-muted"); tap(M3); tap(M4); is(par(2, P_mute) == 0 && par(2, P_solo) == 1, "M4: solo"); tap(M4);
+  auto foot = [](const char *t) { return foot_.find(t) != foot_.npos; };
+  is(foot("CPU 23%   Dropouts 0"), "how busy it is, in the foot of the mixer");
+  run(5000); const int feet = feet_; for (int i = 0; i < 40; i++) { cpu_ = 20 + i % 8; run(250); } is(feet_ == feet, "a small move of it does not have the panel redraw");
+  cpu_ = 64; run(1000); is(foot("CPU 64%") && feet_ == feet + 1, "a big one does"); dropouts_ = 3; run(500); is(foot("Dropouts 3"), "a dropout at once"); shot("22-busy"); cpu_ = 23; dropouts_ = 0; run(5000);
   knobPress(); shot("23-no-effects"); tap(M1); shot("24-add"); tap(M1); is(chain(2) == "100000" && par(2, P_drvOn) == 1, "distortion added"); is(!terminalHome(), "and back in the mixer");
   knob(1); knobPress(); tap(M4); is(chain(2) == "150000" && par(2, P_echoOn) == 1, "the fourth of those left: echo");
   knob(1); tap(M1); knob(4); knobPress(); shot("25-chain"); is(chain(2) == "157000", "a filter, picked with the knob");
