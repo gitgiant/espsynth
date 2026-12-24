@@ -17,7 +17,7 @@
 // Wiring: every pin is in pins.h.
 //
 // Wi-Fi credentials live in secrets.h (see secrets.example.h), which is private.
-// If Wi-Fi fails, the board starts its own network "ESP32-Synth" (password synth1234);
+// If Wi-Fi fails, the board starts its own network, BACKUP_NETWORK in board.h (password synth1234);
 // join it and open http://192.168.4.1.
 
 #include <WiFi.h>
@@ -30,6 +30,7 @@
 #include "web.h"
 #include "led.h"
 #include "display.h"
+#include "matrixlink.h"
 #include "secrets.h"
 #include "board.h"
 #if BOARD_NUMPAD
@@ -40,9 +41,9 @@
 void startBackupNetwork() {
   if (WiFi.getMode() == WIFI_AP_STA) return;
   WiFi.mode(WIFI_AP_STA);
-  WiFi.softAP("ESP32-Synth", "synth1234");
+  WiFi.softAP(BACKUP_NETWORK, "synth1234");
   WiFi.setAutoReconnect(false);   // the driver would retry every 10 s on its own; keepWifiUp paces the tries
-  Serial.println("\nWi-Fi failed. Join network ESP32-Synth (password synth1234), open http://192.168.4.1. Still retrying home Wi-Fi.");
+  Serial.println("\nWi-Fi failed. Join network " BACKUP_NETWORK " (password synth1234), open http://192.168.4.1. Still retrying home Wi-Fi.");
 }
 
 // After a restart the router refuses the e-ink board for a while (reason 2). The driver answers each refusal with a
@@ -50,6 +51,20 @@ void startBackupNetwork() {
 const int WIFI_TRIES = BOARD_PANEL ? 15 : 2;
 static volatile bool wifiRefused;
 bool giveUpTry(int quarters) { return BOARD_PANEL && wifiRefused && quarters > 7; }
+
+// The home network. The matrix synth takes turns with the e-ink synth's own network, for when both are away from home.
+#ifdef SYNTH_NETWORK
+const bool JOINS_SYNTH = true;
+#else
+const bool JOINS_SYNTH = false;
+#endif
+void joinWifi() {
+#ifdef SYNTH_NETWORK
+  static bool synths;
+  if (WiFi.getMode() == WIFI_AP_STA && (synths = !synths)) { WiFi.begin(SYNTH_NETWORK, "synth1234"); return; }
+#endif
+  if (WIFI_SSID[0]) WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+}
 
 void keepWifiUp() {
   static uint32_t lastTry = 0, downSince = 0;
@@ -69,11 +84,11 @@ void keepWifiUp() {
   // Each try takes the radio for up to the driver's 10 s handshake timeout, which stalls the
   // backup network and costs CPU. While a device is on the backup network, try only now and then.
   const uint32_t every = WiFi.getMode() == WIFI_AP_STA && WiFi.softAPgetStationNum() > 0 ? 300000 : 20000;
-  if (WIFI_SSID[0] && millis() - lastTry > every) {   // longer than the driver's own handshake timeout (10 s), so its reason gets logged
+  if ((WIFI_SSID[0] || JOINS_SYNTH) && millis() - lastTry > every) {   // longer than the driver's own handshake timeout (10 s), so its reason gets logged
     lastTry = millis();
     WiFi.disconnect();
     wifiRefused = false;
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    joinWifi();
   }
 }
 
@@ -133,6 +148,7 @@ void setup() {
   MDNS.begin(BOARD_NAME);
   MDNS.addService("http", "tcp", 80);
   webStart();
+  matrixLinkStart();
 #if BOARD_NUMPAD
   blepadStart();
 #endif

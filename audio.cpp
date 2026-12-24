@@ -205,7 +205,10 @@ void audioStream(bool on) {
 }
 uint32_t audioStreamNow() { return ringCount; }
 static int16_t *chanTap;   // written by the engine (Engine::setChannelTap)
-void audioTap(bool on) {
+void audioTap(bool on, int user) {
+  static std::atomic<uint8_t> users{0};
+  if (on) users |= 1 << user; else users &= ~(1 << user);
+  on = users;
   if (on && !tap) tap = (int16_t *)heap_caps_calloc(TAP, 2, MALLOC_CAP_SPIRAM);
   if (on && !chanTap && (chanTap = (int16_t *)heap_caps_calloc(TAP, 2, MALLOC_CAP_SPIRAM))) engine.setChannelTap(chanTap, TAP);
   tapOn = on && tap;

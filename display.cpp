@@ -7,6 +7,9 @@
 #include "src/display/tm1637.h"
 #include "src/display/segtext.h"
 #include "midimap.h"
+#include "vizsource.h"
+#include "matrixlink.h"
+#include "board.h"
 #include "src/display/effects.h"
 #include <WiFi.h>
 #include <new>
@@ -97,26 +100,33 @@ public:
     const float dt = last ? (nowUs - last) / 1e6f : 0;
     last = nowUs;
     const int mode = shuffled((int)param(P_dspMatrix) % MODES, nowUs);
-    if (mode == 0 && !text.active()) { if (lit) { chip.power(false); lit = false; } if (!oledOn) audioTapChannel(-1); notesSeen = engine.noteCount(); shownMode = 0; account(nowUs); return; }
+    if (mode == 0 && !text.active()) { matrixLinkWant(false, -1, false); if (lit) { chip.power(false); lit = false; } if (!oledOn) audioTapChannel(-1); notesSeen = engine.noteCount(); shownMode = 0; account(nowUs); return; }
     if (!lit) { chip.power(true); lit = true; }
 
     // What it shows: the mix, or one channel.
     const int source = (int)param(P_dspMatrixSource) - 1;
-    if (source >= 0) audioTapChannel(source);
-    audioTapRead(source, samples, Analyzer::FFT_N);
-    analyzer->update(*d, samples, AUDIO_SAMPLE_RATE);
-    readNotes(source);
-    takePeaks(READER_MATRIX, d->chLevel);
-    Engine::SeqClock clock;
-    engine.seqClock(clock);
-    d->playing = clock.on;
-    d->beat = clock.on ? (float)((double)clock.total / 4294967296.0 / Song::TPQ) : 0;
-    if (mode == STEPS_MODE || shownMode == STEPS_MODE) fillGrid(source, clock);
+    // Of the e-ink synth, while its frames come (matrixlink.h), else of this one.
+    const bool wanted = param(P_linkOn) >= 0.5f;
+    matrixLinkWant(wanted, source, mode == STEPS_MODE);
+    float linkTempo = 0;
+    const bool linked = wanted && matrixLinkRead(*d, linkTempo);
+    if (linked != wasLinked) { wasLinked = linked; shownBpm = 0; }
+    if (linked) notesSeen = engine.noteCount();
+    else {
+      if (source >= 0) audioTapChannel(source);
+      audioTapRead(source, samples, Analyzer::FFT_N);
+      analyzer->update(*d, samples, AUDIO_SAMPLE_RATE);
+      vizNotes(*d, source, notesSeen);
+      takePeaks(READER_MATRIX, d->chLevel);
+      Engine::SeqClock clock;
+      vizClock(*d, clock);
+      if (mode == STEPS_MODE || shownMode == STEPS_MODE) vizGrid(*d, source, clock);
+    }
     // A new tempo is shown for a moment.
-    const int bpm = tempoShown();
+    const int bpm = linked ? (int)(linkTempo + 0.5f) : tempoShown();
     if (shownBpm && bpm != shownBpm) { char t[8]; snprintf(t, sizeof t, "%d", bpm); popup.show(t, 1.5f); }
     shownBpm = bpm;
-    watchParams(source, param(P_dspMatrixPeek) >= 0.5f);
+    watchParams(source, param(P_dspMatrixPeek) >= 0.5f && !linked);   // the settings that move are the other synth's
 
     const uint32_t now = (uint32_t)(nowUs / 1000);
     if (d->sound || lastSound == 0) lastSound = now;
@@ -170,7 +180,7 @@ public:
     static const char *const SHADES[] = {"", ", 4 shades", ", 8 shades", ", smooth shades"};
     const int picked = (int)param(P_dspMatrix) % MODES, mode = tourMode ? tourMode : picked, source = (int)param(P_dspMatrixSource);
     if (!mode) return "Off";
-    return String("On: ") + NAMES[mode] + (tourMode ? " (shuffle)" : "") + " of " + (source ? "channel " + String(source) : String("the mix")) + ", " +
+    return String("On: ") + NAMES[mode] + (tourMode ? " (shuffle)" : "") + " of " + (source ? "channel " + String(source) : String("the mix")) + (wasLinked ? " of the e-ink synth" : "") + ", " +
            FPS[(int)param(P_dspMatrixFps) % 3] + " fps" + SHADES[(int)param(P_dspMatrixShades) % 4] + ", " +
            String(frameMs, 1) + " ms a frame, " + String(busyPct, 1) + "% of a core, " +
            String(tickRate) + " ticks a second (longest gap " + String(gapShownUs / 1000.0f, 1) + " ms, " + String(longShown) + " over 3 ms)";
@@ -201,83 +211,12 @@ private:
   int shownBpm = 0, shownMode = -1, fadeFrom = 0;
   float fade = 1, beatGlow = 0, slow = 0, lastBeat = -1;
   uint32_t notesSeen = 0;
+  bool wasLinked = false;
 
   bool newBeat() {
     const bool hit = d->playing && lastBeat >= 0 && floorf(d->beat) != floorf(lastBeat);
     lastBeat = d->playing ? d->beat : -1;
     return hit;
-  }
-
-  // The notes that started since the last frame, of the source's channel (or every channel).
-  void readNotes(int source) {
-    const uint32_t n = engine.noteCount();
-    if (n - notesSeen > Engine::NOTE_RING) notesSeen = n - Engine::NOTE_RING;   // fell behind: the newest
-    d->noteN = 0;
-    for (; notesSeen != n; notesSeen++) {
-      const Engine::NoteEvent e = engine.note(notesSeen);
-      if (source >= 0 && e.ch != source) continue;
-      if (d->noteN == VizData::NOTES) memmove(d->notes, d->notes + 1, sizeof d->notes - sizeof d->notes[0]), d->noteN--;
-      d->notes[d->noteN++] = {e.ch, e.key, e.vel};
-    }
-  }
-
-  // Steps: the notes in the 32 steps around where the sequencer plays (stopped: the start of its
-  // pattern). A pattern of one bar fills the width in 32nd notes; longer ones and songs show two
-  // bars of 16ths at a time. Read from the audio thread's buffers: an edit made while this reads
-  // can show wrong for a frame, nothing worse (the buffers stay allocated).
-  void fillGrid(int source, const Engine::SeqClock &k) {
-    memset(d->grid, 0, sizeof d->grid);
-    const uint32_t pos = k.on ? (uint32_t)(k.pos >> 32) : 0;
-    int stepT = Song::TPQ / 4;
-    uint32_t win = 0;
-    // Each note in the window, by channel or key; two passes when rows are keys (find the range).
-    int lo = 127, hi = 0;
-    for (int pass = source >= 0 ? 0 : 1; pass < 2; pass++) {
-      auto mark = [&](uint32_t t, const SeqNote &n) {
-        if (source >= 0 && n.ch != source) return;
-        if (pass == 0) { if (n.key < lo) lo = n.key; if (n.key > hi) hi = n.key; return; }
-        int row = n.ch;
-        if (source >= 0) {
-          const int span = hi - lo;
-          row = span > 7 ? 7 - (n.key - lo) * 7 / span : 7 - (n.key - lo) - (7 - span) / 2;
-        }
-        if (row < 0 || row > 7) return;
-        const int s0 = (int)(t - win) / stepT, s1 = (int)(t - win + n.len - 1) / stepT;
-        for (int s = s0 + 1; s <= s1 && s < VizData::GRID_W; s++) if (!d->grid[row][s]) d->grid[row][s] = 1;
-        const int v = n.flags & NOTE_MUTED ? 1 : 2 + n.vel * 2;
-        if (s0 >= 0 && s0 < VizData::GRID_W) d->grid[row][s0] = v > 255 ? 255 : v;
-      };
-      if (!k.on || !k.song) {
-        const Song::Buf *b = engine.song.live(k.pat < Song::PATTERNS ? k.pat : 0);
-        if (!b->len) return;
-        if (b->len <= Song::BAR) stepT = Song::BAR / 32;
-        const uint32_t winLen = stepT * 32;
-        win = pos % b->len / winLen * winLen;
-        for (int i = 0; i < b->count; i++) {
-          const SeqNote &n = b->notes[i];
-          if (n.start >= win && n.start < win + winLen && n.start < b->len) mark(n.start, n);
-        }
-      } else {
-        const uint32_t winLen = stepT * 32;
-        win = pos / winLen * winLen;
-        const Song::List *l = engine.song.liveList();
-        for (int c = 0; c < l->count; c++) {
-          const Clip &cl = l->clips[c];
-          if (cl.kind != CLIP_PATTERN || cl.flags & CLIP_MUTED || l->mute >> cl.track & 1 || cl.index >= Song::PATTERNS) continue;
-          if (cl.start >= win + winLen || cl.start + cl.len <= win) continue;
-          const Song::Buf *b = engine.song.live(cl.index);
-          if (!b->len) continue;
-          for (int i = 0; i < b->count; i++) {
-            const SeqNote &n = b->notes[i];
-            if (n.start >= b->len) continue;
-            for (uint32_t t = cl.start + (n.start + b->len - cl.offset % b->len) % b->len; t < cl.start + cl.len && t < win + winLen; t += b->len)
-              if (t >= win) mark(t, n);
-          }
-        }
-      }
-    }
-    d->playStep = k.on ? (int)(pos - win) / stepT : -1;
-    if (d->playStep >= VizData::GRID_W) d->playStep = -1;
   }
 
   // Peek: a filter, amp envelope or wavetable setting that moves on any channel (only the source's,
@@ -667,7 +606,7 @@ static void displayTask(void *) {
       told = true;
       char msg[64];
       snprintf(msg, sizeof msg, "%s  synth.local",
-               WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "ESP32-Synth 192.168.4.1");
+               WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : BACKUP_NETWORK " 192.168.4.1");
       for (Output *o : OUTPUTS) o->scroll(msg);
       oled.scroll(msg);
     }

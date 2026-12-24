@@ -1,6 +1,8 @@
 # The older synth as a small LED matrix visualizer
 
-_Plan, 2026-12-24. Nothing built. Kept apart from the one-board synth, which does not wait for it. Items marked (estimate) are not measured._
+_2026-12-24: the link is written, checked on a PC and compiled, not yet run on the boards. The case is a plan. Items marked (estimate) are not measured._
+
+The user calls the older board the **matrix synth**. Its firmware is `main`, so both synths get the same features.
 
 **Goal:** the older ESP32-S3 DevKit and its 32x8 MAX7219 matrix go in a small case, powered by the phone battery, and draw what the e-ink synth plays.
 
@@ -14,15 +16,16 @@ The effects never look at the sound itself, only at `VizData` (`src/display/viz.
 | Work on the e-ink board | copying | one 1024-point FFT a frame, to be measured |
 | Radio | heavy; it is shared with the numpad's Bluetooth | light |
 
-- **Packet:** version, counter, level, 32 bands, 128 scope samples (8 bit), 8 channel levels, new notes, playing, beat, tempo. The Steps grid (256 bytes) goes in a packet of its own, only when it changes.
-- **Carrier:** UDP to the matrix board's address, not broadcast (access points hold broadcasts back). The matrix board says hello every 2 s; the synth sends only while it hears that, so it costs nothing when the matrix is off.
-- **Finding each other:** by mDNS name, `eink-synth.local`.
-- **Away from home:** both boards now fall back to a hotspot with the same name, `ESP32-Synth`. The matrix board must join the synth's instead of starting its own.
-- **Beat:** the matrix board runs its own beat between packets, corrected by each one.
-- **Delay:** under 50 ms from sound to light (estimate). The e-ink board's Wi-Fi power saving has to stay on with Bluetooth; it mostly delays receiving, not sending.
-- **Not in the first version:** Peek (shapes of moved settings) and one channel as the source.
+- **Code:** `matrixlink.cpp` (both ends, one a board), `src/display/vizlink.*` (the messages; `python3 tools/build.py linkcheck`), `vizsource.cpp` (notes, beat and Steps grid of the engine, shared with `display.cpp`).
+- **Finding each other:** UDP port 4210. The matrix synth calls out to the whole network every 2 s until it is answered, then to the e-ink synth only; that sends while it is called, so it costs nothing otherwise.
+- **Frame:** 210 bytes: level, 32 bands, 128 scope samples, channel levels, new notes, beat, tempo. The Steps grid goes apart, when it changes. Source (the mix or a channel) is asked for by the matrix synth.
+- **Setting:** Synth link, Off / On, on both (`linkOn`), with the role and whether the other is there: Setup on the page and on the e-ink. The e-ink synth is the host, the matrix synth the listener. `/link` on either has the figures.
+- Without frames for 2 s, or with the link off, the matrix shows its own synth. Peek (shapes of moved settings) works only then.
+- **Away from home:** the matrix synth takes turns trying the home Wi-Fi and `ESP32-Synth`, the e-ink synth's own network. Its own is now called `ESP32-Matrix`.
+- **To measure:** late audio buffers and the work of a frame on the e-ink synth (`/link`), frames lost, delay from sound to light (estimate: under 50 ms).
 
-**Firmware:** the DevKit keeps the full synth firmware. New global setting, Matrix shows: This synth / The e-ink synth. Falls back to its own idle picture after 2 s without packets. All 17 modes, Shuffle and shades stay as they are, set from `synth.local`.
+## Ensemble (wanted, not built)
+Both synths play one piece together, over the same link, MIDI-style. Asked, not answered: which split (recommended: the matrix synth plays the channels you pick). It needs a speaker on the matrix synth: the second NS4168 set.
 
 ## The case
 - **Size:** about 156 wide x 76 tall x 40 deep mm (estimate). The matrix board is 148 x 32.4; the phone battery (PWB363) is 141 x 68 x 18, so it fits flat behind it.
@@ -38,5 +41,5 @@ The effects never look at the sound itself, only at `VizData` (`src/display/viz.
 
 ## Order of work
 1. Battery test (no code, no print).
-2. Build the link; try it with the matrix where it is. Pass: 10 minutes of playing at 24 notes with the numpad connected, 0 late audio buffers, no missed keys.
+2. Load the link on both; try it with the matrix where it is. Pass: 10 minutes of playing at 24 notes with the numpad connected, 0 late audio buffers, no missed keys.
 3. Measure and draw the case, small test print of the battery end, then the case.

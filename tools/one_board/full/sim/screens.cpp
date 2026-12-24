@@ -32,6 +32,7 @@ void midiSlide(uint8_t ch, uint8_t from, uint8_t to) { char t[24]; snprintf(t, s
 bool panelFlipped() { return flipped_; }
 void panelFlip(bool on) { flipped_ = on; }
 static int visual_;
+String matrixLinkState() { return "Host: the matrix synth is connected"; }
 int panelVisual() { return visual_; }
 static int timing_ = TIMING_MOST / 2;
 int panelTiming() { return timing_; }
@@ -393,7 +394,7 @@ int main() {
     is(ok && n == 24, "twelve things, twice each"); is(heardOf[0] == 2 && heardOf[9] == 14 && heardOf[6] == 15 && heardOf[2] == 4 && heardOf[16] == 1 && heardOf[17] == padTone(), "and the right ones");
     lightSet(0, 5); is(lightNext(what, value) && what == 0 && value == 5 && lightNext(what, value) && !lightNext(what, value), "a change alone"); lightSet(0, 2); }
   knob(-6); knob(4); knobPress(); knob(1); is(trails_, "trails"); knob(-1); is(!trails_, "and off"); knobPress(); knob(-6);
-  tap(M2); knob(1); is(visual_ == VISUAL_STRIP, "the visualizer"); shot("42b-visualizer"); knobPress(); tap(CROSS); tap(M3); shot("42-system"); tap(CROSS);
+  tap(M2); knob(1); is(visual_ == VISUAL_STRIP, "the visualizer"); shot("42b-visualizer"); knobPress(); tap(CROSS); tap(M3); shot("42c-link"); tap(CROSS); tap(M4); shot("42-system"); tap(CROSS);
   tap(M2); shot("43-numpad"); tap(M2); shot("44-keys"); knob(30); shot("45-keys-end"); tap(CROSS); tap(CROSS);
   tap(CROSS); is(terminalHome(), "home from Setup"); tap(M5_TAP); report({K1}, 200); shot("50-playing"); report({}, 100);
   // The visualizer: a strip on the home screen, then all of it.

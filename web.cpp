@@ -1,4 +1,5 @@
 #include "board.h"
+#include "matrixlink.h"
 #include "pins.h"
 #include "display.h"
 #include "web.h"
@@ -836,6 +837,7 @@ void webStart() {
     http.send(200, "application/json", panelVisualJson());
   });
 #endif
+  http.on("/link", [] { http.sendHeader("Cache-Control", "no-cache"); http.send(200, "text/plain", matrixLinkText()); });   // matrixlink.h
   http.on("/pins", [] { http.sendHeader("Cache-Control", "no-cache"); http.send(200, "application/json", pinsJson()); });
   // The OLED: /oled?demo=1 plays the smoothness demo, /oled?fps=30 and
   // /oled?khz=400 set its frame rate and bus speed until a restart.

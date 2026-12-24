@@ -25,6 +25,7 @@ cat > $S/board.h <<EOF
 #pragma once
 #define BOARD_NAME "eink-synth"
 #define BOARD_PANEL 1
+#define BACKUP_NETWORK "ESP32-Synth"
 #define BOARD_NUMPAD $([ -n "$BLEPAD" ] && echo 1 || echo 0)
 #define BOARD_MONO $([ -n "$SPEAKER" ] && echo 1 || echo 0)
 #define BUILD_ID "$(git describe --always --dirty --exclude '*') $(date +%m-%d\ %H:%M:%S)"

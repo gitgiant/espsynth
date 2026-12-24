@@ -675,6 +675,16 @@ widgets[ID.mode].push({ch: null, show: showMode});
 bindSlider($("wheel"), $("wheelOut"), ID.modWheel, null).host = $("wheelBox");
 
 // ---- the other windows' settings ----
+// The link by which the matrix synth shows what the e-ink synth plays (matrixlink.h; /link says how it stands).
+function linkBox(id) {
+  const box = $("setup").appendChild(card("Synth link")), now = el("div", "note"), look = async () => {
+    if (document.hidden || !box.offsetParent) return;
+    try { now.textContent = (await (await fetch("/link", {cache: "no-store"})).text()).split("\n")[0]; } catch (e) { now.textContent = ""; }
+  };
+  addField(box, id, 0);
+  box.append(now, el("div", "note", "The matrix synth shows what the e-ink synth plays. Both on the same Wi-Fi with the link on: they find each other."));
+  setInterval(look, 3000);
+}
 // The effects are the mixer parameters outside the strip itself: a box each, for the selected strip. What is global
 // goes to Setup, but for the tempo (at the top), the volume (the master's fader), the reverb's room (in the Reverb
 // box) and the swing and time signature (under the channels). Displays: the older board's (extras.js hides them).
@@ -698,6 +708,7 @@ PARAMS.forEach((p, id) => {
   if (p.name in IN_RACK) { $("rackFoot").append(field(IN_RACK[p.name], makeControl(id, 0, true))); return; }
   if (p.name === "cpuLimit") { $("meter").before(addField($("cpuCard"), id, 0, "Limit")); return; }
   if (p.group === "MIDI clock") { $("midiStatus").before(addField($("midiCard"), id, 0, p.label + " clock")); return; }
+  if (p.name === "linkOn") { linkBox(id); return; }
   const box = globalBoxes[p.group] ??= $("setup").appendChild(card(p.group === "Output" ? "Sound out" : p.group, p.name.startsWith("dsp") ? "older" : ""));
   addField(box, id, 0);
 });

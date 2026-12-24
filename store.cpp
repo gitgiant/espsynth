@@ -40,9 +40,9 @@ bool storeNameOk(const String &name) {
 // Adds a channel's "name=value" lines. With changedOnly, values still at their default are
 // left out, which keeps the settings file small.
 // forSong leaves out what belongs to this board rather than to a song (the Output box).
-// The board's own settings, which a song does not carry: the outputs, the MIDI clock switches, and the displays ("dsp").
+// The board's own settings, which a song does not carry: the outputs, the MIDI clock switches, the link to the other synth, and the displays ("dsp").
 static bool boardsOwn(int id) {
-  return id == P_outSpeaker || id == P_outPhones || id == P_outBrowser || id == P_clockIn || id == P_clockOut ||
+  return id == P_outSpeaker || id == P_outPhones || id == P_outBrowser || id == P_clockIn || id == P_clockOut || id == P_linkOn ||
          strncmp(PARAM_INFO[id].name, "dsp", 3) == 0;
 }
 static void appendParams(String &text, int ch, ParamScope scope, bool changedOnly, bool forSong = false) {

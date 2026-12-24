@@ -4,7 +4,7 @@
 // and Backspace, M5 is Fn. [x] is drawn as a key cap (eink/src/ui/ui.h, "keys" and "tabs").
 
 // Lines that follow the numpad, looked at a few times a second (tabsLoop) and sent when they have changed.
-int hHint[4], hSound, hLow, hFoot, hChord, hNotes, hKey[9], nEntry, eName, eDigits, eRange, eMeans, nScale, nBattery, nVoice, nPatternMenu;
+int hHint[4], hSound, hLow, hFoot, hChord, hNotes, hKey[9], nEntry, eName, eDigits, eRange, eMeans, nScale, nBattery, nVoice, nPatternMenu, nLink;
 struct Watched { int *id; String (*text)(); String was; };
 String hint0(), hint1(), hint2(), hint3();
 bool chordHome() { return blepadHelp() == HELP_CHORDS; }   // the home screen shows the chords in place of the song and the hints
@@ -22,7 +22,7 @@ int nAutomate;   // songs.inc
 String batteryText() { const int b = blepadBattery(); return b < 0 ? String("not known") : String(b) + " %"; }
 String batteryLow() { const int b = blepadBattery(); return b < 0 || b > 20 ? String() : "Numpad " + String(b) + " %"; }   // home shows it only then
 String voiceText() { return text(P_mode, engine.getParam(cur, P_mode)); }
-Watched watched[] = {{&hHint[0], hint0}, {&hHint[1], hint1}, {&hHint[2], hint2}, {&hHint[3], hint3}, {&nScale, scaleText}, {&nBattery, batteryText}, {&nVoice, voiceText}, {&hChord, chordText}, {&nAutomate, automateText}, {&hFoot, homeFoot}, {&hNotes, chordNotes},
+Watched watched[] = {{&hHint[0], hint0}, {&hHint[1], hint1}, {&hHint[2], hint2}, {&hHint[3], hint3}, {&nScale, scaleText}, {&nBattery, batteryText}, {&nLink, matrixLinkState}, {&nVoice, voiceText}, {&hChord, chordText}, {&nAutomate, automateText}, {&hFoot, homeFoot}, {&hNotes, chordNotes},
   {&hKey[0], keyText<0>}, {&hKey[1], keyText<1>}, {&hKey[2], keyText<2>}, {&hKey[3], keyText<3>}, {&hKey[4], keyText<4>}, {&hKey[5], keyText<5>}, {&hKey[6], keyText<6>}, {&hKey[7], keyText<7>}, {&hKey[8], keyText<8>}};
 String barWas;
 
@@ -346,6 +346,10 @@ nFavs = -1;   // no Favourites here
           "[M1] [M2]|At home: octave down / up\n[M3] [M4]|At home: channel down / up\n[Knob]|At home: mod wheel.  Press: back to 0\n"
           "[○] and [✕]|Together, on any screen: what the keys do there\n[M5] and [-]|Number pad mode: needed after switching it on\n[M5] and [○]|Hold for 4 seconds to pair it\n[M5] and [0]|Its lights on / off\n");
   nK0Panic = otherNode(numpad, 'a', "All notes off");
+  const int link = menuAbout(setup, "Synth link", "the matrix synth shows what plays");
+  paramNode(link, P_linkOn, 0);
+  nLink = node(link, ",\"k\":\"t\",\"n\":\"Now\"");
+  explain(link, "How to connect", "[1]|Both synths on the same Wi-Fi\n[2]|Link on, on both.  They find each other\n[3]|This synth is the host, the matrix synth the listener\n[4]|Away from home: the matrix synth joins this one's own Wi-Fi\n");
   const int system = menuAbout(setup, "System", "outputs, MIDI clock, CPU limit");
   for (int p : {P_outSpeaker, P_outPhones, P_outBrowser}) paramNode(system, p, 0);
   namedParam(system, P_clockIn, "Follow MIDI clock");

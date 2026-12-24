@@ -22,8 +22,9 @@ void audioMute(bool mute);     // fade the output out (or back in), e.g. while n
 // when the board started; a frame is two int16 (left, right).
 void audioStream(bool on);
 // The displays' copies, mono: the mix (the sound as rendered, also in Silent mode), or one
-// channel after its fader (before the shared echo and reverb). Kept while audioTap(true).
-void audioTap(bool on);
+// channel after its fader (before the shared echo and reverb). Kept while any of its users has it on.
+enum { TAP_DISPLAY, TAP_LINK };
+void audioTap(bool on, int user = TAP_DISPLAY);
 void audioTapChannel(int ch);   // the channel the channel copy follows; -1: none
 // The newest n samples (up to 1024), oldest first: of the mix (ch -1) or of the channel copy.
 void audioTapRead(int ch, int16_t *dst, int n);

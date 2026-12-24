@@ -7,6 +7,7 @@
 #include "blepad.h"
 #include "extras.h"
 #include "songview.h"
+#include "matrixlink.h"
 #endif
 #include <WiFi.h>
 #include <driver/gpio.h>
