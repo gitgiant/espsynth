@@ -2,7 +2,8 @@
 #pragma once
 #include <Arduino.h>
 void blepadStart();
-String blepadText();   // for the title bar
+String blepadText();   // for the bar: key, scale, chord type
+String blepadNotes();  // the last notes
 void blepadLoop();       // from loop(): does what M1-M4 asked for
 void blepadLock(bool on);   // around every call of padplay.h
 enum : int { HELP_NOTES, HELP_CHORDS, HELP_NO_NUMPAD, HELP_SILENT /* joined, but no key has come yet */ };
@@ -13,6 +14,9 @@ String downText(int v);
 int partnerGet();        // the partner of the scale set (PAD_PARTNER): 0 none, or 1 + scale; up to downMax()
 void partnerSet(int v);
 String partnerText(int v);
+int keyChangeGet();      // how + and the knob pressed change the key (PAD_KEY_CHANGE), 0-3
+void keyChangeSet(int v);
+String keyChangeText(int v);
 bool smoothGet();        // chords turned to lie close to the one before (PAD_SMOOTH)
 void smoothSet(bool on);
 int blepadBattery();      // the numpad's, in percent; -1: not known

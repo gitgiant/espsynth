@@ -18,6 +18,7 @@ enum : uint8_t { PAD_SCALE, PAD_ROOT, PAD_OCTAVE, PAD_CHORD, PAD_CHORDS /* 0 not
                  PAD_QUALITY /* 0 the scale's own, major, minor, sus4, sus2, dim */, PAD_7, PAD_9, PAD_11, PAD_13, PAD_SUB, PAD_BASS,
                  PAD_DOWN /* 0 the same scale, or 1 + the scale played when a key is lower than the one before */,
                  PAD_SMOOTH /* 1: a chord is turned to lie close to the one before it */,
+                 PAD_KEY_CHANGE /* padKeyStep(): by fifths, semitones, major thirds, or to the relative scale */,
                  PAD_PARTNER = 32 /* + a scale: the one + held swaps it for, as 1 + scale; 0 none */ };
 const int PAD_COUNT = 9;          // chords: 1-9
 // The knob, `by` clicks clockwise, with `pressed` if it is held down: bends the chord that is held (turned: its
@@ -25,11 +26,12 @@ const int PAD_COUNT = 9;          // chords: 1-9
 bool padBend(int by, bool pressed, uint32_t ms);
 // The knob while + is held: a brighter scale clockwise, a darker one back, until + is let go. False if + is not held.
 bool padScaleStep(int by, uint32_t ms);
-// And pressed and turned: the root a fifth up clockwise, a fifth down back. It stays.
+// And pressed and turned: another key, up clockwise, down back, by PAD_KEY_CHANGE. It stays.
 bool padKeyStep(int by, uint32_t ms);
 const char *padChord();           // the name of the chord struck last, as it is now; "" before one and for notes
 const char *padName(int i);       // and of the ones on 1-9, with nothing held
 int padGet(int what);
 void padSet(int what, int value);
-void padText(char *to, int size); // for the panel: the mode, the root, what shapes the chord, the last notes
+void padText(char *to, int size); // for the panel: the root, the scale, the chord type and what shapes it now
+void padNotes(char *to, int size);   // the last notes
 void padSend(uint8_t a, uint8_t b, uint8_t c);   // provided by blepad.cpp (or the test): a MIDI message

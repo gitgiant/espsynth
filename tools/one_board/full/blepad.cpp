@@ -65,6 +65,11 @@ void blepadLock(bool on) { if (on) xSemaphoreTake(lock, portMAX_DELAY); else xSe
 void k0Restore();                           // from k0_ble.cpp
 void padSend(uint8_t a, uint8_t b, uint8_t c) { midiInject(a, b, c); }
 // For the foot of the screen: what was played.
+String blepadNotes() {
+  char t[64];
+  xSemaphoreTake(lock, portMAX_DELAY); padNotes(t, sizeof t); xSemaphoreGive(lock);
+  return linked ? t : "";
+}
 String blepadText() {
   if (!linked) return "No numpad";
   char t[96];

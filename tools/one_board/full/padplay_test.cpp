@@ -1,5 +1,7 @@
 // The number keys' notes and chords, on this computer: sh tools/one_board/full/padplay_test.sh
 #include "padplay.h"
+#include "k0_names.h"
+extern "C" const uint16_t k0_scale_masks[];
 #include <initializer_list>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,16 +31,16 @@ static void is(const char *what, const char *want) {
   if (got != want) { failed++; printf("FAIL %s\n  want %s\n  got  %s\n", what, want, got.c_str()); }
   got = "";
 }
-static void text(const char *want) { char b[96]; padText(b, sizeof b); got = b; is("text", want); }
+static void text(const char *want) { char b[96], n[64]; padText(b, sizeof b); padNotes(n, sizeof n); got = std::string(b) + " | " + n; is("text", want); }
 static void silent(const char *what) {
   checks++;
   for (auto &c : sounding) for (int n : c) if (n) { failed++; printf("FAIL %s: a note is left\n", what); return; }
 }
 enum : uint8_t { ESC = 0x29, BKSP, TAB, DEL = 0x4C, NUM = 0x53, SLASH, STAR, MINUS, PLUS, ENTER, K1, K2, K3, K4, K5, K6, K7, K8, K9, K0, DOT };
 
-static void is_other(bool want) {   // whether the text names a partner scale
+static void is_other(bool want, int s) {   // whether the text names a partner scale
   char b[96]; padText(b, sizeof b); checks++;
-  if ((strstr(b, " in ") != nullptr) != want) { failed++; printf("FAIL partner: %s\n", b); }
+  if ((std::string(b).find("C " + std::string(SCALES[s]) + " |") != 0) != want) { failed++; printf("FAIL partner: %s\n", b); }
 }
 int main() {
   padBegin();
@@ -46,8 +48,8 @@ int main() {
   keys({K0}); keys({}); is("0 is a note", "+59 -59 ");
   keys({ESC}); keys({}); keys({DEL}); keys({}); is("the other keys play nothing", "");
   keys({K1}); keys({K1, DOT}, 600); keys({K1}); keys({}); is("holding . stops what sounds", "+60 -60 ");
-  text("Chords C ");
-  keys({DOT}, 600); keys({}); keys({PLUS}); keys({PLUS, K3}, 600); is("notes, + held: the partner scale", "+63 "); text("Notes C in Minor | D#4 "); keys({K3}); keys({}); is("the note is let go", "-63 "); keys({DOT}, 600); keys({}); got = "";
+  text("C Major | Triad | ");
+  keys({DOT}, 600); keys({}); keys({PLUS}); keys({PLUS, K3}, 600); is("notes, + held: the partner scale", "+63 "); text("C Minor | Notes | D#4"); keys({K3}); keys({}); is("the note is let go", "-63 "); keys({DOT}, 600); keys({}); got = "";
   keys({K1}); is("I", "+48 +52 +55 "); keys({}); is("I off", "-48 -52 -55 ");
   keys({K2}); keys({}); is("ii", "+50 +53 +57 -50 -53 -57 ");
   keys({K1}); keys({K1, K3}); keys({K3}); keys({}); silent("chords sharing notes"); got = "";
@@ -59,34 +61,43 @@ int main() {
   keys({ENTER, K2}); is("flip on ii: major", "+50 +54 +57 "); keys({ENTER}); keys({ENTER, K1}); got = ""; keys({}); got = "";
   keys({ENTER}); keys({ENTER, K1}); is("flip, next pad: minor", "+48 +51 +55 "); keys({}); got = "";
   keys({ENTER}); keys({ENTER, K2}); is("Enter first, then ii: major", "+50 +54 +57 "); got = ""; padEnterUsed(t); is("used for the knob: as it was", "-54 +53 "); keys({ENTER}); keys({ENTER, K1}); got = ""; keys({}); keys({K1}); is("not flipped after", "-48 -52 -55 +48 +52 +55 "); keys({}); got = "";
-  keys({K1}); got = ""; keys({K1, PLUS}, 900); is("+ with a chord: C minor", "-52 +51 "); text("Chords C in Minor | C3 D#3 G3 ");
+  keys({K1}); got = ""; keys({K1, PLUS}, 900); is("+ with a chord: C minor", "-52 +51 "); text("C Minor | Triad | C3 D#3 G3");
   keys({K2, PLUS}); is("the next chord too", "-48 -51 -55 +50 +53 +56 "); keys({K2}); is("let go: major again", "-56 +57 "); keys({}); got = "";
-  keys({PLUS}, 100); keys({PLUS, K6}, 900); is("+ just before the chord", "+56 +60 +63 "); keys({PLUS}, 900); keys({}); got = ""; text("Chords C | G#3 C4 D#4 ");
+  keys({PLUS}, 100); keys({PLUS, K6}, 900); is("+ just before the chord", "+56 +60 +63 "); keys({PLUS}, 900); keys({}); got = ""; text("C Major | Triad | G#3 C4 D#4");
   keys({K1, PLUS}); is("both at once", "+48 +51 +55 "); keys({K1, PLUS, ENTER}); is("and Enter: major", "-51 +52 "); keys({K1, ENTER}); is("Enter in the scale's own major: minor", "-52 +51 "); keys({}); got = "";
   for (int s = 0; s < 21; s++) {
-    padSet(PAD_SCALE, s); keys({K1}); keys({K1, K3}); keys({K1, K3, PLUS}); is_other(s != 12 && s != 20); keys({K3}); keys({}); silent("a partner scale"); got = "";
+    padSet(PAD_SCALE, s); keys({K1}); keys({K1, K3}); keys({K1, K3, PLUS}); is_other(s != 12 && s != 20, s); keys({K3}); keys({}); silent("a partner scale"); got = "";
     checks++; if (padGet(PAD_SCALE) != s) { failed++; printf("FAIL scale %d is not kept\n", s); }
   }
   padSet(PAD_SCALE, 0); got = "";
   keys({SLASH, K1}); is("sus4", "+48 +53 +55 "); keys({SLASH}, 300); keys({}); got = "";
   keys({K0, K1}); is("sub bass", "+36 +48 +52 +55 "); keys({}); got = "";
-  keys({MINUS, K1}); text("Chords C 9 | C3 E3 G3 D4 "); keys({}); got = "";
+  keys({MINUS, K1}); text("C Major | Triad +9 | C3 E3 G3 D4"); keys({}); got = "";
   padSet(PAD_QUALITY, 2); keys({ENTER, K1}); is("flip of a minor set in the menu", "+48 +52 +55 "); keys({}); padSet(PAD_QUALITY, 0); got = "";
   keys({DOT}); keys({}); keys({DOT}, 300); keys({}); keys({K1}); is(". tapped: still chords", "+48 +52 +55 "); keys({}); got = "";
   keys({K1}); got = ""; keys({K1, NUM}, 900); is("Num: a dominant 7th", "+58 "); got = padChord(); is("its name", "C7"); keys({K1}); is("and back", "-58 "); keys({}); got = "";
-  padSet(PAD_PARTNER, 5); keys({K1, PLUS}); text("Chords C in Dorian | C3 D#3 G3 "); keys({}); padSet(PAD_PARTNER, 0); got = ""; keys({K1, PLUS}); is("no partner", "+48 +52 +55 "); keys({}); padSet(PAD_PARTNER, 22);
+  padSet(PAD_PARTNER, 5); keys({K1, PLUS}); text("C Dorian | Triad | C3 D#3 G3"); keys({}); padSet(PAD_PARTNER, 0); got = ""; keys({K1, PLUS}); is("no partner", "+48 +52 +55 "); keys({}); padSet(PAD_PARTNER, 22);
   checks++; if (padGet(PAD_PARTNER) != 0 || padGet(PAD_PARTNER + 1) != 1) { failed++; puts("FAIL partners"); } padSet(PAD_PARTNER, 2); got = "";
-  keys({K1, PLUS}); got = ""; padScaleStep(1, t); text("Chords C in Dorian | C3 D#3 G3 "); padScaleStep(1, t); is("Mixolydian: major again", "-51 +52 "); padScaleStep(2, t); text("Chords C in Lydian | C3 E3 G3 ");
-  padScaleStep(1, t); text("Chords C in Lydian | C3 E3 G3 "); padScaleStep(-9, t); text("Chords C in Locrian | C3 D#3 F#3 "); got = ""; keys({K1}); is("+ let go: major", "-51 -54 +52 +55 "); text("Chords C | C3 E3 G3 "); keys({}); keys({PLUS, K1}); text("Chords C in Minor | C3 D#3 G3 "); keys({}); got = "";
-  keys({K1, PLUS}); got = ""; padKeyStep(1, t); text("Chords G in Major | G3 B3 D4 "); keys({K1}); is("the key stays", ""); keys({}); keys({K1}); is("and next time", "-55 -59 -62 +55 +59 +62 ");
-  keys({K1, PLUS}); padKeyStep(-2, t); text("Chords F in Major | F3 A3 C4 "); padKeyStep(1, t); padKeyStep(12, t); text("Chords C in Major | C3 E3 G3 "); keys({}); silent("keys"); got = "";
+  keys({K1, PLUS}); got = ""; padScaleStep(1, t); text("C Dorian | Triad | C3 D#3 G3"); padScaleStep(1, t); is("Mixolydian: major again", "-51 +52 "); padScaleStep(2, t); text("C Lydian | Triad | C3 E3 G3");
+  padScaleStep(1, t); text("C Lydian | Triad | C3 E3 G3"); padScaleStep(-9, t); text("C Locrian | Triad | C3 D#3 F#3"); got = ""; keys({K1}); is("+ let go: major", "-51 -54 +52 +55 "); text("C Major | Triad | C3 E3 G3"); keys({}); keys({PLUS, K1}); text("C Minor | Triad | C3 D#3 G3"); keys({}); got = "";
+  keys({K1, PLUS}); got = ""; padKeyStep(1, t); text("G Major | Triad | G3 B3 D4"); keys({K1}); is("the key stays", ""); keys({}); keys({K1}); is("and next time", "-55 -59 -62 +55 +59 +62 ");
+  keys({K1, PLUS}); padKeyStep(-2, t); text("F Major | Triad | F3 A3 C4"); padKeyStep(1, t); padKeyStep(12, t); text("C Major | Triad | C3 E3 G3"); keys({}); silent("keys"); got = "";
   checks++; if (padGet(PAD_ROOT) != 0 || padGet(PAD_SCALE) != 0 || padKeyStep(1, t)) { failed++; puts("FAIL the key"); }
+  auto key = [&](int way, int by, const char *want) { padSet(PAD_KEY_CHANGE, way); keys({K1, PLUS}); padKeyStep(by, t); keys({}); got = ""; keys({K1}); is("key change", want); keys({}); got = ""; padSet(PAD_ROOT, 0); padSet(PAD_SCALE, 0); };
+  key(1, 2, "+50 +54 +57 "); key(1, -1, "+59 +63 +66 "); key(2, 1, "+52 +56 +59 "); key(2, -1, "+56 +60 +63 "); key(3, 1, "+57 +60 +64 "); key(3, -1, "+57 +60 +64 "); key(3, 2, "+48 +52 +55 ");
+  for (int s = 0; s < 21; s++) {   // the relative has the same notes
+    padSet(PAD_KEY_CHANGE, 3); padSet(PAD_SCALE, s); keys({PLUS}); padKeyStep(1, t); keys({});
+    const int root = padGet(PAD_ROOT), to = padGet(PAD_SCALE), m = k0_scale_masks[to], was = k0_scale_masks[s];
+    checks++; if ((m << root | m >> (12 - root)) % 4096 != was) { failed++; printf("FAIL relative of scale %d\n", s); }
+    padSet(PAD_ROOT, 0);
+  }
+  padSet(PAD_SCALE, 0); padSet(PAD_KEY_CHANGE, 0); got = "";
   checks++; if (padScaleStep(1, t)) { failed++; puts("FAIL a step without +"); }
   for (int s = 0; s < 21; s++) {
     padSet(PAD_SCALE, s); keys({K1, PLUS}); for (int i = 0; i < 8; i++) padScaleStep(1, t); for (int i = 0; i < 16; i++) padScaleStep(-1, t); keys({K1}); keys({}); silent("stepped"); got = ""; keys({K3});
     const std::string own = got; keys({}); got = ""; keys({K3}); is("the scale is back", own.c_str()); keys({}); got = "";
   }
-  padSet(PAD_SCALE, 5); keys({K1, PLUS}); padScaleStep(1, t); text("Chords C in Minor | C3 D#3 G3 "); keys({}); padSet(PAD_SCALE, 0); got = "";   // Phrygian's partner is of another family: from itself
+  padSet(PAD_SCALE, 5); keys({K1, PLUS}); padScaleStep(1, t); text("C Minor | Triad | C3 D#3 G3"); keys({}); padSet(PAD_SCALE, 0); got = "";   // Phrygian's partner is of another family: from itself
   keys({K2, NUM}); is("on ii", "+50 +54 +57 +60 "); keys({K2, NUM, ENTER}); is("Enter does nothing to it", ""); keys({K2, NUM, SLASH}); is("with sus", "-54 +55 "); keys({}); silent("dominant"); got = "";
   auto dominant = [&](const char *what) {   // whatever is set: 4, 7 and 10 over the root, and nothing left behind
     for (int k = 0; k < 9; k++) {
@@ -124,13 +135,13 @@ int main() {
   padSet(PAD_SCALE, 3); padSet(PAD_DOWN, 2); got = "";   // melodic minor up, minor down
   for (uint8_t k : {K5, K6, K7, K8, K7, K6, K5, K6}) { keys({k}); keys({}); }
   is("another scale coming down", "+67 -67 +69 -69 +71 -71 +72 -72 +70 -70 +68 -68 +67 -67 +69 -69 ");
-  padSet(PAD_CHORDS, 1); keys({K7}); keys({}); got = ""; keys({K4}); is("iv down: minor", "+53 +56 +60 "); text("Chords C down | F3 G#3 C4 "); keys({K4, ENTER}, 300); is("flipped", "-56 +57 "); keys({}); got = "";
+  padSet(PAD_CHORDS, 1); keys({K7}); keys({}); got = ""; keys({K4}); is("iv down: minor", "+53 +56 +60 "); text("C Minor | Triad | F3 G#3 C4"); keys({K4, ENTER}, 300); is("flipped", "-56 +57 "); keys({}); got = "";
   keys({K3}); keys({}); got = ""; keys({K4}); is("IV up: major", "+53 +57 +60 "); keys({}); got = "";
   checks++; if (padGet(PAD_SCALE) != 3) { failed++; printf("FAIL the scale set is still the one going up\n"); }
   padSet(PAD_DOWN, 0); padSet(PAD_CHORDS, 0); padSet(PAD_SCALE, 9);
   padSet(PAD_SCALE, 0); padSet(PAD_CHORDS, 1); padSet(PAD_SMOOTH, 1); got = "";
   keys({K1}); is("smooth: I", "+48 +52 +55 "); keys({}); got = "";
-  keys({K4}); is("IV keeps the C", "+53 +57 +48 "); text("Chords C | C3 F3 A3 "); keys({}); is("IV off", "-53 -57 -48 ");
+  keys({K4}); is("IV keeps the C", "+53 +57 +48 "); text("C Major | Triad | C3 F3 A3"); keys({}); is("IV off", "-53 -57 -48 ");
   keys({K5}); is("V moves by steps", "+55 +47 +50 "); keys({}); got = "";
   keys({K1}); is("I again", "+48 +52 +55 "); keys({}); got = "";
   keys({K4}); got = ""; keys({K4, ENTER}, 300); is("flip inside a turned chord", "-57 +56 "); keys({K4}); is("and back", "-56 +57 ");
@@ -156,7 +167,7 @@ int main() {
   padBend(-1, true, t); is("sus", "-52 +53 "); named("Csus4"); padBend(-1, true, t); is("minor", "-53 +51 "); named("Cm");
   padBend(-1, true, t); is("dim", "-55 +54 "); named("Cdim"); padBend(1, true, t); is("minor again", "-54 +55 "); named("Cm");
   keys({}); is("let go", "-48 -51 -55 "); keys({K1}); is("sprung back", "+48 +52 +55 ");
-  padBend(1, false, t); is("voicing up", "-48 +60 "); padBend(1, false, t); is("and up", "-52 +64 "); named("C"); text("Chords C | G3 C4 E4 ");
+  padBend(1, false, t); is("voicing up", "-48 +60 "); padBend(1, false, t); is("and up", "-52 +64 "); named("C"); text("C Major | Triad | G3 C4 E4");
   padBend(1, true, t); is("7th in the turned chord", "+59 "); got = ""; keys({}); silent("turned"); got = "";
   keys({K2}); padBend(-1, false, t); is("voicing down", "+50 +53 +57 -57 +45 "); keys({K2, K3}); keys({K3}); keys({}); silent("turned, two chords"); got = "";
   keys({K8}); is("8: I an octave up", "+60 +64 +67 "); named("C"); keys({}); got = ""; keys({K9}); is("9: ii", "+62 +65 +69 "); named("Dm"); keys({K9, STAR}); is("with its 7th", "+72 "); keys({}); got = "";

@@ -66,6 +66,19 @@ static bool stepScale(int by) {
   }
   return false;
 }
+// PAD_KEY_CHANGE 3: the scale with the same notes on another root, so many semitones up. In the modes it is a minor third
+// away, major to minor and back. up 0: this list of scales has none.
+struct Relative { uint8_t scale, up; };
+static const Relative RELATIVES[K0_SCALES] = {
+    [SC_MAJOR] = {SC_MINOR, 9}, [SC_MINOR] = {SC_MAJOR, 3}, [SC_HARMONIC_MINOR] = {SC_PHRYGIAN_DOMINANT, 7}, [SC_MELODIC_MINOR] = {},
+    [SC_DORIAN] = {SC_LYDIAN, 3}, [SC_PHRYGIAN] = {SC_MIXOLYDIAN, 3}, [SC_LYDIAN] = {SC_DORIAN, 9},
+    [SC_MIXOLYDIAN] = {SC_PHRYGIAN, 9}, [SC_LOCRIAN] = {SC_DORIAN, 3}, [SC_MAJOR_PENTATONIC] = {SC_MINOR_PENTATONIC, 9},
+    [SC_MINOR_PENTATONIC] = {SC_MAJOR_PENTATONIC, 3}, [SC_BLUES] = {}, [SC_WHOLE_TONE] = {},
+    [SC_HIRAJOSHI] = {SC_IN, 7}, [SC_IN] = {SC_HIRAJOSHI, 5}, [SC_KUMOI] = {},
+    [SC_PHRYGIAN_DOMINANT] = {SC_HARMONIC_MINOR, 5}, [SC_DOUBLE_HARMONIC] = {SC_HUNGARIAN_MINOR, 5}, [SC_BHAIRAV] = {SC_HUNGARIAN_MINOR, 5},
+    [SC_HUNGARIAN_MINOR] = {SC_DOUBLE_HARMONIC, 7}, [SC_CHROMATIC] = {},
+};
+static uint8_t keyChange;
 static void direction(int key) {
   if (key != lastKey) goingDown = key < lastKey;
   lastKey = key;
@@ -317,8 +330,13 @@ bool padKeyStep(int by, uint32_t ms) {
   if (!partner) return false;
   now_ms = ms;
   k0_profile_t *p = k0_profile();
-  p->root = ((p->root + 7 * by) % 12 + 12) % 12;   // within the octave set: the pitch does not wander off
-  stepped = ownScale();                            // heard in the scale that stays, not in its partner
+  static const uint8_t semitones[] = {7, 1, 4};   // fifths, semitones, thirds
+  goingDown = false;
+  if (keyChange < sizeof semitones) by *= semitones[keyChange];
+  else if (const Relative to = RELATIVES[upScale]; by % 2 && to.up) { upScale = to.scale; by = to.up; }   // there, or back again
+  else by = 0;
+  p->root = ((p->root + by) % 12 + 12) % 12;   // within the octave set: the pitch does not wander off
+  stepped = upScale;                           // heard in the scale that stays, not in its partner
   useScale();
   follow();
   flipHeld(ms);
@@ -508,6 +526,7 @@ void padBegin() {
   upScale = k0_profile()->scale;
   downScale = 0;
   smooth = false;
+  keyChange = 0;
   beforeCount = 0;
   goingDown = false;
   lastKey = -1;
@@ -560,6 +579,7 @@ int padGet(int what) {
     case PAD_SCALE: return upScale;
     case PAD_DOWN: return downScale;
     case PAD_SMOOTH: return smooth;
+    case PAD_KEY_CHANGE: return keyChange;
     case PAD_ROOT: return p->root;
     case PAD_OCTAVE: return p->octave + 1;
     case PAD_CHORD: return type;
@@ -572,14 +592,15 @@ int padGet(int what) {
 }
 
 static void set(int what, int value) {
-  static const uint8_t most[] = {K0_SCALES - 1, 11, 9, K0_CHORDS - 1, 1, 5, 1, 1, 1, 1, 1, 1, K0_SCALES, 1};
+  static const uint8_t most[] = {K0_SCALES - 1, 11, 9, K0_CHORDS - 1, 1, 5, 1, 1, 1, 1, 1, 1, K0_SCALES, 1, 3};
   if (what >= PAD_PARTNER && what < PAD_PARTNER + K0_SCALES && value >= 0 && value <= K0_SCALES) { partners[what - PAD_PARTNER] = value ? value - 1 : K0_SCALES; return; }
-  if (what < 0 || what > PAD_SMOOTH || value < 0 || value > most[what]) return;
+  if (what < 0 || what > PAD_KEY_CHANGE || value < 0 || value > most[what]) return;
   k0_profile_t *p = k0_profile();
   if (what == PAD_QUALITY && numDown) { baseQuality = value; return; }
   switch (what) {
     case PAD_SCALE: upScale = value; useScale(); return;
     case PAD_DOWN: downScale = value; useScale(); return;
+    case PAD_KEY_CHANGE: keyChange = value; return;
     case PAD_SMOOTH: smooth = value; beforeCount = 0; return;
     case PAD_ROOT: p->root = value; return;
     case PAD_OCTAVE: p->octave = value - 1; return;
@@ -600,21 +621,23 @@ static void set(int what, int value) {
 void padSet(int what, int value) { set(what, value); namePads(); }
 
 void padText(char *to, int size) {
-  int n = snprintf(to, size, "%s %s ", chords ? "Chords" : "Notes", NAMES[k0_profile()->root]);
-  auto add = [&](const char *t) { if (n < size) n += snprintf(to + n, size - n, "%s ", t); };
-  if (goingDown && downScale) add("down");
-  if (partner && (stepped < K0_SCALES || k0_profile()->scale != ownScale())) add("in"), add(SCALES[k0_profile()->scale]);
-  if (chords) {
-    static const char *const mods[K0_CHORD_MODS] = {"major", "minor", "sus4", "dim", "7", "9", "11", "13", "sub", "bass"};
-    const uint16_t on = k0_chord_mods();
-    for (int i = 0; i < K0_CHORD_MODS; i++) if (on & 1 << i) add(i == CM_SUS && on & K0_MOD_SUS2 ? "sus2" : mods[i]);
-  }
-  if (lastCount) add("|");
-  for (int i = 0; i < lastCount; i++) {
-    char t[8];
-    snprintf(t, sizeof t, "%s%d", NAMES[last[i] % 12], last[i] / 12 - 1);
-    add(t);
-  }
+  const uint8_t t = typeNow();
+  int n = snprintf(to, size, "%s %s | %s", NAMES[k0_profile()->root], SCALES[k0_profile()->scale], chords ? CHORDS[t] : "Notes");
+  if (!chords) return;
+  auto add = [&](const char *what) { if (n < size) n += snprintf(to + n, size - n, " %s", what); };
+  static const char *const mods[K0_CHORD_MODS] = {"major", "minor", "sus4", "dim", "", "", "+11", "+13", "sub", "bass"};
+  const uint16_t on = k0_chord_mods();
+  for (int i = CM_MAJOR; i <= CM_DIM; i++) if (on & 1 << i) add(i == CM_SUS && on & K0_MOD_SUS2 ? "sus2" : mods[i]);
+  const bool own7 = t == CH_SEVENTH || t == CH_NINTH || t == CH_MAJ7 || t == CH_MIN7 || t == CH_DOM7, own9 = t == CH_NINTH || t == CH_ADD9;
+  const bool now7 = seventhDown ? !without7 : has7(), now9 = ninthDown ? !without9 : has9();
+  if (now7 != own7) add(now7 ? "+7" : "no 7");
+  if (now9 != own9) add(now9 ? "+9" : "no 9");
+  for (int i = CM_NINTH + 1; i < K0_CHORD_MODS; i++) if (on & 1 << i) add(mods[i]);
+}
+void padNotes(char *to, int size) {
+  int n = 0;
+  *to = 0;
+  for (int i = 0; i < lastCount && n < size; i++) n += snprintf(to + n, size - n, "%s%s%d", i ? " " : "", NAMES[last[i] % 12], last[i] / 12 - 1);
 }
 
 // What the engine asks for. Only notes are wanted: its other actions are on no key here, and nothing is stored.

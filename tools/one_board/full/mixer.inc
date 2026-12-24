@@ -144,9 +144,9 @@ String mixLoadText() { return "CPU " + String(mixLoad.cpu) + "%   Dropouts " + S
 void mixShow(bool anyway = false) {
   if (openId != nMix && !anyway) return;
   const String now = mixText();
-  const bool drawn = now != mixer.was || mixHelp() + blepadText() != barWas;
+  const bool drawn = now != mixer.was || mixHelp() + barText() != barWas;
   if (now != mixer.was) say(mixer.was = now);
-  if (mixLoadNew(drawn) || mixHelp() + blepadText() != barWas) sendBar();
+  if (mixLoadNew(drawn) || mixHelp() + barText() != barWas) sendBar();
 }
 void mixTurn(int param) {   // the knob turns this from now on (terminalEditing, terminalCursorParam), or no more
   mixer.turning = mixer.turning == param ? -1 : param;

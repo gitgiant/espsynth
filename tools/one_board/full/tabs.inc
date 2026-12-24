@@ -12,9 +12,8 @@ template <int I> String keyText() {   // the chords on 1-9
   return chordHome() ? "[" + String(I + 1) + "] " + blepadChord(I) : String();
 }
 String chordText() { const String c = blepadChord(-1); return !chordHome() ? String() : c.length() ? c : String("Chords"); }
-String chordNotes() {   // the notes, from the foot's text
-  const String t = blepadText(); const int at = t.indexOf("| ");
-  return chordHome() && at >= 0 ? t.substring(at + 2) : String();
+String chordNotes() {
+  return chordHome() ? blepadNotes() : String();
 }
 String scaleText() { return String(k0Text(K0_ROOT, k0State().v[K0_ROOT])) + ", " + k0Text(K0_SCALE, k0State().v[K0_SCALE]); }
 String batteryText() { const int b = blepadBattery(); return b < 0 ? String("not known") : String(b) + " %"; }
@@ -66,11 +65,18 @@ String hint3() { return hintLine(3); }
 String mixLoadText();
 String playText() { return !playing ? (rec & 1 ? "Record armed" : "Stopped") : rec & 4 ? "Recording" : rec & 2 ? "Counting in" : "Playing"; }
 
+// Key, scale and chord type. The notes only where the home screen does not have them larger; not in the menus alone, as
+// they would pop in there.
+String barText() {
+  const String notes = blepadHelp() == HELP_CHORDS ? String() : blepadNotes();
+  return blepadText() + (notes.length() ? " | " + notes : notes);
+}
+
 // The foot of every screen: what the numpad plays, then the channel, or for a while a note (the SD card, the octave).
 void sendBar() {
   const String help = mixHelp();
-  barWas = help + blepadText();
-  say("{\"t\":\"bar\",\"l\":" + quoted(help.length() ? help : blepadText()) + ",\"x\":" + quoted(cardNote.length() ? cardNote : help.length() ? mixLoadText() : "Ch " + String(cur + 1) + "   " + playText()) + "}");
+  barWas = help + barText();
+  say("{\"t\":\"bar\",\"l\":" + quoted(help.length() ? help : barText()) + ",\"x\":" + quoted(cardNote.length() ? cardNote : help.length() ? mixLoadText() : "Ch " + String(cur + 1) + "   " + playText()) + "}");
 }
 
 // The sound's name for each channel: what the panel loaded, or the preset that has the same settings. A turned setting
@@ -131,7 +137,7 @@ void tabsLoop() {
   sendVisual();
   showMode();
   mixLoop();
-  if (mixHelp() + blepadText() != barWas) sendBar();
+  if (mixHelp() + barText() != barWas) sendBar();
 }
 
 // Two rows of one name ("Type", "Follow") are told apart by what is put before it.
@@ -282,9 +288,10 @@ nFavs = -1;   // no Favourites here
   nK0Menu = nScale = menuNode(song, "Scale");
   k0Nodes = 0;
   for (uint8_t what : {K0_ROOT, K0_SCALE}) k0Node(nK0Menu, what);   // the octave is on M1 and M2 at home
-  nDown = node(nK0Menu, ",\"k\":\"v\",\"n\":\"Going down\",\"max\":" + String(downMax()) + ",\"v\":" + String(downGet()) + ",\"x\":" + quoted(downText(downGet())));
   partnerWas = partnerGet();
   nPartner = node(nK0Menu, ",\"k\":\"v\",\"n\":\"Partner for +\",\"max\":" + String(downMax()) + ",\"v\":" + String(partnerGet()) + ",\"x\":" + quoted(partnerText(partnerGet())));
+  nKeyChange = node(nK0Menu, ",\"k\":\"v\",\"n\":\"Key change by\",\"max\":3,\"v\":" + String(keyChangeGet()) + ",\"x\":" + quoted(keyChangeText(keyChangeGet())));
+  nDown = node(nK0Menu, ",\"k\":\"v\",\"n\":\"Going down\",\"max\":" + String(downMax()) + ",\"v\":" + String(downGet()) + ",\"x\":" + quoted(downText(downGet())));
   nK0Chords = menuAbout(song, "Chords", "type, smooth, 7th, bass");
   k0Node(nK0Chords, K0_CHORD);
   nSmooth = switchNode(nK0Chords, "Smooth chords", smoothGet());
@@ -299,7 +306,7 @@ nFavs = -1;   // no Favourites here
   nVisual = node(system, ",\"k\":\"v\",\"n\":\"Visualizer\",\"max\":" + String(VISUALS - 1) + ",\"v\":" + String(panelVisual()) + ",\"x\":" + quoted(visualText(panelVisual())));
   const int numpad = menuAbout(system, "Numpad", "battery, what the buttons do");
   nBattery = node(numpad, ",\"k\":\"t\",\"n\":\"Battery\"");
-  explain(numpad, "Keys", "[1-9]|Notes of the scale.  Chords: 8 and 9 are 1 and 2, higher\n[0]|The note below, or a sub bass with chords\n[+]|While held: the partner scale.  Song, Scale sets it\n[+] and [Knob]|Hold and turn: right to brighter scales, left to darker\n[+] and [Knob]|Pressed and turned: the key, up or down a fifth.  It stays\n[.]|Hold: notes or chords\n"
+  explain(numpad, "Keys", "[1-9]|Notes of the scale.  Chords: 8 and 9 are 1 and 2, higher\n[0]|The note below, or a sub bass with chords\n[+]|While held: the partner scale.  Song, Scale sets it\n[+] and [Knob]|Hold and turn: right to brighter scales, left to darker\n[+] and [Knob]|Pressed and turned: another key, by Song, Scale, Key change\n[.]|Hold: notes or chords\n"
           "[Enter]|While held: major becomes minor, minor major\n[Num]|While held: a dominant 7th\n[/]|While held: sus4\n[*]|While held: add the 7th\n[-]|While held: add the 9th\n"
           "[M5]|Play / stop.  Hold: arm record\n[Knob]|With a chord held: rotates it, its notes lower or higher\n[Knob]|Pressed and turned: right 7th, 9th, 13th; left sus, minor, dim\n[Enter] and [Knob]|Hold and turn: chord type.  Pressed and turned: scale\n"
           "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[○] and [Knob]|Hold and turn: presets, then my patches\n[△] and [Knob]|Hold and turn: channels\n[□] and [Knob]|Hold and turn: patterns\n[✕] and [Knob]|Hold and turn: volume.  Pressed and turned: tempo\n[○] [△] [□] [✕]|Tap twice quickly: type the number, then [Enter]\n[M1] to [M4]|In a tab: choose that row\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n[Knob]|In a tab, held down: back\n"
