@@ -186,7 +186,7 @@ enum { FOR_ANALOG = 1, FOR_FM = 2, FOR_PLUCK = 4, FOR_WAVETABLE = 8, FOR_SAMPLER
 struct ModeRow { uint16_t menu, id, types; };
 ModeRow *modeRows;
 int modeRowCount, modeShown;
-const int MODE_ROWS = 112;
+const int MODE_ROWS = 120;
 void rowsFor(int menu, int from, uint16_t types) {   // for the menu's nodes since `from`
   for (int id = from; id < nextId && id < MAX_NODES; id++)
     if (parents[id] == menu && modeRowCount < MODE_ROWS) modeRows[modeRowCount++] = {(uint16_t)menu, (uint16_t)id, types};
@@ -242,7 +242,9 @@ void soundMenus(int sound) {
   group(voice, "Pluck"); then(FOR_PLUCK);
   for (int p : {P_smpSlot, P_smpRoot}) paramNode(voice, p, CUR);
   then(FOR_SAMPLER | FOR_GRAINS);
-  for (int p : {P_smpStart, P_smpEnd, P_smpLoop, P_smpLoopAt, P_smpPlay}) paramNode(voice, p, CUR);
+  for (int p : {P_smpLoop, P_smpFit, P_smpBeats}) paramNode(voice, p, CUR);
+  nLoopTempo = otherNode(voice, 'a', "Song at its tempo");
+  for (int p : {P_smpFade, P_smpStart, P_smpEnd, P_smpLoopAt, P_smpPlay}) paramNode(voice, p, CUR);
   then(FOR_SAMPLER);
   group(voice, "Granular"); then(FOR_GRAINS);
   group(voice, "Drum kit"); then(FOR_KIT);

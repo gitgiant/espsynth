@@ -1,6 +1,7 @@
 // The e-ink terminal's SD card as the Sampler's library (see card.h). The requests and replies
 // are described in eink/src/files/files.h.
 #include "card.h"
+#include <WebServer.h>
 #include <algorithm>
 #include "esp_heap_caps.h"
 #include "audio.h"
@@ -69,6 +70,10 @@ struct Listing {
   void clear() { used = 0; count = 0; }
 };
 Listing building, shown;
+
+// For the web (cardStart): the job's answer is kept until it is fetched, and the terminal's menu is told nothing.
+struct Web { bool job = false, done = false; String what, why; Listing list; uint8_t *file = nullptr; uint32_t size = 0; };
+auto &web = *new Web;
 
 String dir, path;                    // the job's folder (a list) or file
 int slot = -1;
@@ -141,6 +146,13 @@ void finish(const String &note) {
   const Step was = step;
   step = IDLE;
   reqLen = 0;
+  if (web.job) {
+    web.job = false;
+    web.done = true;
+    web.why = note;
+    if (was == LISTING) { if (!note.length()) { building.sort(); std::swap(building, web.list); } building.clear(); }
+    return;
+  }
   if (was == LISTING) {
     if (note.length()) building.clear();
     else building.sort();
@@ -172,7 +184,7 @@ void rename() { Req('N').str(TEMP).str(savedPath()).send(); }
 
 void progress(const char *what) {
   const uint32_t total = step == LOADING ? size : 44 + 2 * saving->len;
-  if (millis() - noted < 1500 || !total) return;
+  if (web.job || millis() - noted < 1500 || !total) return;
   noted = millis();
   terminalCardNote(String(what) + " " + String((uint64_t)at * 100 / total) + "%");
 }
@@ -217,6 +229,7 @@ bool cardSave(int s) {
 void cardStop() {
   if (step == IDLE) return;
   step = IDLE;   // nobody to tell
+  web.job = false;
   if (file) heap_caps_free(file);
   file = nullptr;
   saving = nullptr;
@@ -275,8 +288,9 @@ void cardFromTerminal(const uint8_t *m, size_t len) {
       const String fileName = baseName(path), into = slotName(fileName);
       uint8_t *whole = file;
       file = nullptr;
-      const char *why = samplesPutWav(slot, into, whole, size);   // takes `whole`
-      return finish(why ? String(why) + ": " + fileName : "Slot " + String(slot + 1) + " is now " + into);
+      if (web.job) { web.file = whole; web.size = size; return finish(""); }
+      const char *why = samplesPutWav(slot, into, fileName, whole, size);   // takes `whole`
+      return finish(why ? String(why) + ": " + fileName : "Slot " + String(slot + 1) + " is now " + into + (sampleLoopText(slot).length() ? ": " + sampleLoopText(slot) : String()));
     }
     case SAVE_FOLDER:
       if (status) return finish(statusText(status));
@@ -320,4 +334,59 @@ void cardLoop() {
   tries++;
   sentAt = millis();
   terminalCardSend(req, reqLen);   // the same request again (a damaged frame is dropped)
+}
+
+// The card over HTTP. Reading it takes several rounds of the main loop, so an answer 202 means: ask the same again.
+//   GET  /card?dir=/samples/X        the folder's entries, one a line; a folder's name ends in /
+//   GET  /card.wav?path=/samples/X/Y.wav   a file as it is
+//   POST /card.load?path=...&slot=N  a file into slot N (1-16), as from the terminal's menu; its title bar says how it goes
+void cardStart(WebServer &http) {
+  static WebServer &h = http;
+  auto freeFile = [] { if (web.file) heap_caps_free(web.file); web.file = nullptr; };
+  static auto ready = [freeFile](const String &what, bool folder) {   // true: the answer to `what` is there. Else it is asked for, or has failed
+    if (what.indexOf("..") >= 0 || !what.startsWith(CARD_ROOT)) { h.send(400, "text/plain", "Only what is under /samples"); return false; }
+    if (web.done && web.what == what) {
+      web.done = false;
+      if (!web.why.length()) return true;
+      h.send(404, "text/plain", web.why);
+      return false;
+    }
+    if (step == IDLE) {
+      freeFile();
+      web.done = false;
+      web.job = true;
+      web.what = what;
+      if (folder) cardList(what); else cardLoad(what, 0);
+    }
+    h.send(202, "text/plain", "Reading");
+    return false;
+  };
+  http.on("/card", HTTP_GET, [] {
+    if (!ready(h.arg("dir"), true)) return;
+    h.setContentLength(CONTENT_LENGTH_UNKNOWN);
+    h.send(200, "text/plain; charset=utf-8", "");
+    String part;
+    for (int i = 0; i < web.list.count; i++) {
+      const int k = web.list.order[i];
+      part += web.list.names + web.list.at[k];
+      part += web.list.folder[k] ? "/\n" : "\n";
+      if (part.length() > 2000) { h.sendContent(part); part = ""; }
+    }
+    if (part.length()) h.sendContent(part);
+    h.sendContent("");
+  });
+  http.on("/card.wav", HTTP_GET, [freeFile] {
+    if (!ready(h.arg("path"), false)) return;
+    h.setContentLength(web.size);
+    h.send(200, "audio/wav", "");
+    for (size_t at = 0; at < web.size; at += 4096) h.sendContent((const char *)web.file + at, min((size_t)4096, web.size - at));
+    freeFile();
+  });
+  http.on("/card.load", HTTP_POST, [] {
+    const String path = h.arg("path");
+    const int slot = h.arg("slot").toInt() - 1;
+    if (path.indexOf("..") >= 0 || !path.startsWith(CARD_ROOT) || slot < 0 || slot >= Engine::SAMPLE_SLOTS) return h.send(400, "text/plain", "path=/samples/... and slot=1 to 16");
+    if (!cardLoad(path, slot)) return h.send(503, "text/plain", "The card is busy");
+    h.send(200, "text/plain", "OK");
+  });
 }

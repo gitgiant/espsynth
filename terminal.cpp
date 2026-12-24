@@ -188,6 +188,7 @@ String text(int id, float v) {
   else if (unitIs(p, ":1")) snprintf(b, sizeof b, x < 10 ? "%.1f:1" : "%.0f:1", x);
   else if (unitIs(p, "pan")) { if (fabsf(x) < 1) return "C"; snprintf(b, sizeof b, "%c%ld", x < 0 ? 'L' : 'R', lroundf(fabsf(x))); }
   else if (unitIs(p, "bpm")) snprintf(b, sizeof b, "%ld bpm", whole);
+  else if (unitIs(p, "ms")) snprintf(b, sizeof b, "%.1f ms", x);
   else snprintf(b, sizeof b, *p.unit ? "%.1f %s" : "%.1f", x, p.unit);
   return b;
 }
@@ -207,7 +208,7 @@ int nPresets[PRESET_GROUP_COUNT];           // a list for each group of presets
 // Samples: the SD card's /samples as a browser (a list that stays open; picking a folder goes
 // into it), the slot a picked file goes into (a list under the browser, so Back returns to it),
 // and the slots to save to the card. What a load or save is doing shows in the title bar.
-int nCard, nIntoSlot, nSaveCard;
+int nCard, nIntoSlot, nSaveCard, nLoopTempo = -1;   // nLoopTempo: "Song at its tempo"
 String cardDir = CARD_ROOT, cardShown, cardFile;   // the folder, the one on the panel, the picked file
 bool cardHasItems = false;                          // the list shows cardEntries(), not a message
 String cardNote;
@@ -751,6 +752,14 @@ void fromTerminal(Line &from, const char *json) {
     else if (id == nK0Save) toSynth({MSG_K0, K0_SAVE, 0});
 #if BOARD_NUMPAD
     else if (id == nAutomate) songAutomate();
+    else if (id == nLoopTempo) {
+      const int slot = lroundf(engine.getParam(cur, P_smpSlot));
+      const Engine::Sample *s = engine.sample(slot);
+      if (!s || s->loop.bpm <= 0) return note("No tempo found in this sample");
+      const ParamInfo &p = PARAM_INFO[P_tempo];
+      terminalNudge(P_tempo, toPos(p, (s->loop.bpm - p.lo) / (p.hi - p.lo)) - toPos(p, engine.getParam(0, P_tempo)));
+      note("Tempo " + text(P_tempo, engine.getParam(0, P_tempo)) + ": " + sampleLoopText(slot));
+    }
     else if (id == nHelpClose) helpToggle();
 #endif
     else if (id == nK0Panic) toSynth({MSG_K0, K0_PANIC, 0});

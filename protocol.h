@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 
-const uint8_t PROTOCOL_VERSION = 22;
+const uint8_t PROTOCOL_VERSION = 23;
 
 enum : uint8_t {
   // page -> board
@@ -99,8 +99,9 @@ enum : uint8_t {
   MSG_SONG_LIST    = 0x86,  // the current song's name ("" if none), then the saved song names, all separated
                             //   by '\n'   (on connect and when either changes)
   MSG_SAMPLE_LIST  = 0x87,  // uint32 room (samples a new sound may have), then for each slot with a sound:
-                            //   uint8 slot (0..15), uint32 length (samples), uint32 sample rate, uint8 name
-                            //   length, the name   (on connect and when a slot changes; see samples.h)
+                            //   uint8 slot (0..15), uint32 length (samples), uint32 sample rate, uint16
+                            //   the loop's tempo in 0.01 bpm (0: not a loop), uint8 its length in beats,
+                            //   uint8 name length, the name   (on connect and when a slot changes; see samples.h)
   MSG_TABLE_LIST   = 0x88,  // for each imported wavetable that is not empty: uint8 table (0..3 = User 1..4),
                             //   uint8 name length, the name   (with MSG_SAMPLE_LIST)
   MSG_NOTICE       = 0x83,  // 0 = info or 1 = problem, then a line of text to show the user

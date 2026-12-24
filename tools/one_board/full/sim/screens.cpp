@@ -68,6 +68,7 @@ static bool songChanged_;
 const String &storeSongName() { return songName_; }
 bool storeSongChanged() { return songChanged_; }
 String sampleName(int slot) { return slot ? "" : "kick"; }
+String sampleLoopText(int slot) { return "loop"; }
 bool cardBusy() { return false; }
 void cardLoop() {}
 void cardStop() {}

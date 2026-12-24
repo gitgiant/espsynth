@@ -867,6 +867,7 @@ void webStart() {
   });
   webFilesStart(http);
   samplesStart(http);
+  cardStart(http);
   http.begin();
   ws.begin();
   ws.onEvent(onWs);

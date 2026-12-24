@@ -1,7 +1,8 @@
 // The Sampler's sounds on the board: 16 slots, each a WAV file uploaded from a page, turned into
 // 16-bit mono at its own sample rate, kept in flash as /samples/<slot 1-16>.smp and played from
 // PSRAM. Over HTTP (port 80):
-//   POST /sample?slot=N&name=X    a WAV file (a form upload) into slot N (1-16); answers 200 "OK" or
+//   POST /sample?slot=N&name=X&file=Y   a WAV file (a form upload) into slot N (1-16); its own name, Y,
+//                                 may give a loop's tempo ("... 92bpm"); answers 200 "OK" or
 //                                 400 with the reason. The sound is faded out while flash is written.
 //   POST /sample.clear?slot=N     empties the slot
 //   GET  /sample.wav?slot=N       the slot's sound, as a 16-bit mono WAV file
@@ -30,4 +31,6 @@ size_t samplesFileRoom();                        // the biggest WAV file there i
 String sampleName(int slot);                     // "" for an empty slot (0-15)
 // A WAV file in PSRAM (heap_caps_malloc) into a slot (0-15) and flash, as an upload; every page is
 // told. Takes the buffer whatever happens. Returns nullptr, or the reason it was not taken.
-const char *samplesPutWav(int slot, const String &name, uint8_t *wav, size_t len);
+// `file`: the file's own name, which may give a loop's tempo.
+const char *samplesPutWav(int slot, const String &name, const String &file, uint8_t *wav, size_t len);
+String sampleLoopText(int slot);                 // "loop, 16 beats at 168 bpm", "" if it is not one

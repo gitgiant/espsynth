@@ -1,5 +1,6 @@
 // The Sampler's sounds on the board (see samples.h).
-// A saved sound: "SYNSMP1\n", the name (32 bytes, zero-padded), uint32 sample rate, uint32 length
+// A saved sound: "SYNSMP1\n", the name (28 bytes, zero-padded), uint16 the tempo its file or name gave
+// (0.01 bpm, 0: none; bytes that used to be the name's, always 0), 2 bytes 0, uint32 sample rate, uint32 length
 // in samples, then the samples (16-bit mono, little-endian).
 // A saved table: "SYNTAB1\n", the name (32 bytes), the 8 frames' gains (float), then the frames as the
 // engine keeps them (Engine::tableData), so that nothing is worked out again at start-up.
@@ -16,7 +17,7 @@
 #include "src/engine/platform.h"
 
 static const int SLOTS = Engine::SAMPLE_SLOTS;
-static const size_t HDR = 48, NAME_LEN = 32;
+static const size_t HDR = 48, NAME_LEN = 32, TEMPO_AT = 36;
 static const size_t PSRAM_KEEP = 512 * 1024;     // left free for everything else
 static String names[SLOTS], tableNames[WT_USER];
 static const size_t TABLE_BYTES = WT_FRAMES * WT_FRAME_LEN * sizeof(int16_t), GAIN_BYTES = WT_FRAMES * sizeof(float);
@@ -48,9 +49,9 @@ void samplesLoad() {
     const uint32_t rate = le32(h + 40), len = le32(h + 44);
     int16_t *data = headOk && len >= 2 && f.size() >= HDR + 2 * len ? (int16_t *)heap_caps_malloc(2 * len, MALLOC_CAP_SPIRAM) : nullptr;
     if (data && f.read((uint8_t *)data, 2 * len) == 2 * len) {
-      h[8 + NAME_LEN - 1] = 0;
+      h[TEMPO_AT - 1] = 0;
       names[s] = String((const char *)h + 8);
-      engine.setSample(s, data, len, (float)rate);
+      engine.setSample(s, data, len, (float)rate, (h[TEMPO_AT] | h[TEMPO_AT + 1] << 8) * 0.01f);
       Serial.printf("Sample %d \"%s\": %u samples at %u Hz\n", s + 1, names[s].c_str(), (unsigned)len, (unsigned)rate);
     } else {
       if (data) heap_caps_free(data);
@@ -96,10 +97,13 @@ size_t samplesList(uint8_t *msg, size_t cap) {
   put32(msg + n, (uint32_t)room); n += 4;
   for (int s = 0; s < SLOTS; s++) {
     const Engine::Sample *x = engine.sample(s);
-    if (!x || n + 10 + names[s].length() > cap) continue;
+    if (!x || n + 13 + names[s].length() > cap) continue;
     msg[n++] = (uint8_t)s;
     put32(msg + n, x->len); n += 4;
     put32(msg + n, (uint32_t)x->rate); n += 4;
+    const uint32_t bpm = (uint32_t)lroundf(x->loop.bpm * 100);
+    msg[n++] = (uint8_t)bpm; msg[n++] = (uint8_t)(bpm >> 8);
+    msg[n++] = (uint8_t)min(255.0f, x->loop.beats);
     msg[n++] = (uint8_t)names[s].length();
     memcpy(msg + n, names[s].c_str(), names[s].length()); n += names[s].length();
   }
@@ -168,9 +172,11 @@ static void header(uint8_t *h, const char *magic, const String &name) {
   memcpy(h + 8, name.c_str(), min((size_t)name.length(), NAME_LEN - 1));
 }
 
-static bool save(int slot, const String &name, const int16_t *data, uint32_t len, uint32_t rate) {
+static bool save(int slot, const String &name, const int16_t *data, uint32_t len, uint32_t rate, float said) {
   uint8_t h[HDR];
   header(h, "SYNSMP1\n", name);
+  const uint32_t bpm = (uint32_t)lroundf(said * 100);
+  h[TEMPO_AT] = (uint8_t)bpm; h[TEMPO_AT + 1] = (uint8_t)(bpm >> 8);
   put32(h + 40, rate); put32(h + 44, len);
   return writeParts(path(slot), h, (const uint8_t *)data, 2 * (size_t)len);
 }
@@ -226,20 +232,26 @@ static void onTable() {
 }
 
 // A decoded sound (`out`, taken whatever happens) into a slot and flash. Returns the reason on a problem.
-static const char *putSample(int slot, const String &name, const WavInfo &w, int16_t *out) {
+static const char *putSample(int slot, const String &name, const WavInfo &w, int16_t *out, float said) {
   if ((size_t)w.frames * 2 > flashRoom()) {
     heap_caps_free(out);
     return "There is not enough room left in flash for this sound";
   }
-  if (!save(slot, name, out, w.frames, w.rate)) {
+  if (!save(slot, name, out, w.frames, w.rate, said)) {
     heap_caps_free(out);
     return "Could not write the sound to flash";
   }
   names[slot] = name;
-  engine.setSample(slot, out, w.frames, (float)w.rate);
+  engine.setSample(slot, out, w.frames, (float)w.rate, said);
   Serial.printf("Sample %d \"%s\": %u samples at %u Hz (%u channels, %u bits%s)\n", slot + 1, name.c_str(), (unsigned)w.frames,
                 (unsigned)w.rate, w.channels, w.bits, w.isFloat ? ", float" : "");
   return nullptr;
+}
+
+// The tempo that a WAV file's name gives, or else the file itself; 0 if neither does.
+static float tempoSaid(const String &file, const uint8_t *wav, size_t len) {
+  const float named = tempoFromName(file.c_str());
+  return named > 0 || !wav ? named : wavTempo(wav, len);
 }
 
 static void onUpload() {
@@ -249,21 +261,32 @@ static void onUpload() {
   if (!storeNameOk(name)) return answer(false, "Sample names are 1 to 24 letters, digits, spaces, - or _");
   WavInfo w;
   int16_t *out = nullptr;
+  const float said = tempoSaid(http->arg("file"), up, upLen);
   if (const char *why = decodeUpload(w, out)) return answer(false, why);
-  if (const char *why = putSample(slot, name, w, out)) return answer(false, why);
+  if (const char *why = putSample(slot, name, w, out, said)) return answer(false, why);
   answer(true, "");
 }
 
 size_t samplesFileRoom() { return psramRoom(); }
 String sampleName(int slot) { return slot >= 0 && slot < SLOTS && engine.sample(slot) ? names[slot] : String(); }
 
-const char *samplesPutWav(int slot, const String &name, uint8_t *wav, size_t len) {
+String sampleLoopText(int slot) {
+  const Engine::Sample *s = slot >= 0 && slot < SLOTS ? engine.sample(slot) : nullptr;
+  if (!s || s->loop.bpm <= 0) return String();
+  const String bpm = fabsf(s->loop.bpm - roundf(s->loop.bpm)) < 0.05f ? String((int)lroundf(s->loop.bpm)) : String(s->loop.bpm, 1);
+  return "loop, " + String((int)s->loop.beats) + " beats at " + bpm + " bpm";
+}
+
+const char *samplesPutWav(int slot, const String &name, const String &file, uint8_t *wav, size_t len) {
   const char *why = nullptr;
   WavInfo w;
   int16_t *out = nullptr;
   if (slot < 0 || slot >= SLOTS) why = "Sample slots are 1 to 16";
   else if (!storeNameOk(name)) why = "Sample names are 1 to 24 letters, digits, spaces, - or _";
-  else if (!(why = decodeWav(wav, len, w, out))) why = putSample(slot, name, w, out);
+  else {
+    const float said = tempoSaid(file, wav, len);
+    if (!(why = decodeWav(wav, len, w, out))) why = putSample(slot, name, w, out, said);
+  }
   if (wav) heap_caps_free(wav);
   if (!why) webSendSampleList();
   return why;

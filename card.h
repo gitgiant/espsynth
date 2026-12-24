@@ -8,12 +8,14 @@
 // the terminal. A file is read whole into PSRAM before it is decoded, so it must fit there.
 #pragma once
 #include <Arduino.h>
+class WebServer;
 
 const char *const CARD_ROOT = "/samples";
 const int CARD_MAX_ENTRIES = 4000;               // in a folder; the rest are not shown
 
 void cardFromTerminal(const uint8_t *msg, size_t len);   // a frame on channel 1
 void cardLoop();
+void cardStart(WebServer &http);                 // the card over HTTP, see card.cpp
 void cardStop();                                          // the terminal went away: drop the job
 bool cardBusy();
 // Each starts a job; false if one is running. What comes of it is told to terminal.cpp below.
