@@ -17,8 +17,8 @@ from panel import rect, circle, box3, PARTS
 
 FACE, WALL = P.T, P.BOX_WALL
 H = 206.0
-BACK_IN = 25.0        # the back panel's inside: the numpad's bed ends at 20, the speaker's amp behind it takes
-                      # 2 more (23 is enough without its blue screw terminal). No battery (the user, 2026-12-23:
+BACK_IN = 25.0        # the back panel's inside: the numpad's plate and its screws end at 23. The speaker's
+                      # amp behind the e-ink needs 24 with its blue screw terminal. No battery (the user, 2026-12-23:
                       # USB power, or an outside power bank); one inside took 8 more
 BACK_T = 3.0
 # The back's screws: the user's M3 x 8 cap heads (5.5 wide, 3.0 tall), sunk flush. The back is too thin for
@@ -51,15 +51,15 @@ DIAL_ROOM = 18.0           # half height kept free at the e-ink's left end for i
 # The numpad's bed: one solid plate instead of panel.py's three bars, which were weak and printed badly, 100 in the
 # air (the user, 2026-12-24). Printed in place it would hang in the air just the same, so it is a part of its own,
 # printed flat: from behind, its lower edge goes under two lugs on the bottom wall, its upper end on two M3 x 8 into
-# M3 x 6 inserts. The numpad touches it only on three low ridges, where the bars were, so it sits as high as it did
-# in the test prints; the rest lies drop lower, for whatever feet it has. t: thickness. hole: x, y, diameter, to push
-# the numpad out from behind while the back is off.
-BED = dict(drop=2.3, t=3.2, hole=(102.0, 85.0, 26.0), screws=(-42.0, 42.0), sy=126.6, tab=(17.0, 3.0),
+# M3 x 6 inserts. Flat and without openings (the user, 2026-12-24; the first test piece had ridges where the bars were):
+# the numpad stands on its own rubber feet, about 2 high by Keychron's 13.27 against the 11.27 that fitted, not
+# measured. drop: the plate's front behind the numpad's underside. t: thickness.
+BED = dict(drop=2.3, t=3.2, screws=(-42.0, 42.0), sy=126.6, tab=(17.0, 3.0),
            lugs=((82.0, 94.0), (110.0, 122.0)))
-# The speaker's amp, on the back behind the numpad (the user, 2026-12-23), upright between two of its bars, its
-# terminal and speaker plug down, where the numpad is thinnest. Place: board's middle x, lower edge y. Heights: the
+# The speaker's amp, on the back behind the e-ink since the numpad's plate is closed (2026-12-24; behind the numpad
+# before), upright, its terminal and speaker plug down, towards the speaker. Place: board's middle x, lower edge y. Heights: the
 # blue terminal 8.8 (LCSC C474892, by its look and 3.5 pitch), the white plugs about 6, board 1.6.
-AMP_AT, AMP_STAND = (66.0, 15.2), 1.5
+AMP_AT, AMP_STAND = (52.0, 152.0), 1.5
 AMP_TERM, AMP_PLUG = 8.8, 6.0
 AMP_INSERT = 4.0      # hole for an M3 x 3 insert; M3 x 6 screws with a washer
 SPK_Y = WALL + P.SPK["ear_pitch"] / 2 + P.SPK["post"] / 2 + 0.6      # the speaker's middle
@@ -240,20 +240,12 @@ def bed(lay):
     b = sloped(x0, x1, y0, y1, BED["drop"], BED["drop"] + BED["t"])
     e = P.k0_depth(0.0) + BED["drop"] + BED["t"]                       # its lower edge, 45 degrees for the lugs
     b -= Manifold.hull_points([(x, y, z) for x in (x0 - 1, x1 + 1) for y, z in ((y0 - 1, e - 3.6), (y0 - 1, e + 2), (y0 + 4.6, e + 2))])
-    for i in range(P.BED_BARS):
-        y = WALL + P.BAR_IN + i * (ph - 2 * P.BAR_IN) / (P.BED_BARS - 1)
-        b += sloped(w / 2 - pw / 2 + 0.3, w / 2 + pw / 2 - 0.3, y - P.BAR_W / 2, y + P.BAR_W / 2, 0.0, BED["drop"] + 0.1)
     z, t = BED["tab"]
     for x, y in bed_screws(lay):
         rear = BED["drop"] + BED["t"]
         b += box3(x - 5.0, x + 5.0, y1 + 0.5, y + 4.2, z, 30.0) - sloped(x - 6, x + 6, y1 - 1, y + 6, rear, 30.0)
         b += sloped(x - 5.0, x + 5.0, y1 - 3.0, y + 4.2, rear - BED["t"], rear)
         b -= Manifold.cylinder(20.0, 1.7, 1.7, 32).translate([x, y, z - 1]) + Manifold.cylinder(20.0, 3.2, 3.2, 48).translate([x, y, z + t])
-    hx, hy, hd = BED["hole"]
-    b -= Manifold.cylinder(40.0, hd / 2, hd / 2, 96).translate([hx, hy, 0])
-    ax, ay = AMP_AT                                 # the amp's terminal and plugs reach through
-    aw, al = P.AMP["pcb"][:2]
-    b -= box3(ax - aw / 2 - 0.6, ax + aw / 2 + 0.6, ay - 1.8, ay + 8.8, 0, 40) + box3(ax - 8.8, ax + 8.8, ay + al - 8.8, ay + al + 5.6, 0, 40)
     for x, y, kind in back_screws(lay):
         if y < 20 and abs(x - w / 2) < pw / 2:      # one of the back's posts stands in a corner
             b -= box3(x - 5.0, x1 + 1, -1, y + 5.0, 0, 40)
@@ -478,7 +470,8 @@ def wires(lay):
     lx, rx, hi, lo = pots[0][1], pots[2][1], pots[0][2], pots[1][2]
     return [
         ("sound to headphones", "#2e8b3d", 1.8, [(hx + 9, hy - 8, hz), (hx + 9, ch, hz + 3), (cr, ch, 13), (cr, 40, 13), (cr, 30, 18.6), (cr + 6, 20, 18.6)]),
-        ("sound to speaker amp", "#d9822b", 1.6, [(hx - 9, hy - 8, hz), (hx - 9, ch, hz + 3), (cl, ch, 13), (cl, 82, 16)]),
+        ("sound to speaker amp", "#d9822b", 1.6, [(hx - 9, hy - 8, hz), (hx - 9, ch, hz + 3), (cl + 10, ch, 13), (AMP_AT[0], AMP_AT[1] - 3.0, 18)]),
+        ("amp to speaker", "#a5641f", 1.2, [(AMP_AT[0] - 7.0, AMP_AT[1] - 3.0, 18), (cl, ch + 3, 18), (cl, 60, 18), (cl - 3, 52, 18)]),
         ("knobs right", "#2f6fc4", 1.2, [(hx + 4, hy - 8, hz), (hx + 4, ch - 1.5, hz + 8), (rx + 5, ch - 1.5, 18), (rx + 5, lo + 12, 18), (rx, lo + 9, 11)]),
         ("knobs left", "#2f6fc4", 1.2, [(hx - 4, hy - 8, hz), (hx - 4, ch - 1.5, hz + 8), (lx - 5, ch - 1.5, 18), (lx - 5, lo + 12, 18), (lx, lo + 9, 11)]),
     ]
@@ -649,7 +642,7 @@ def main():
         flat = bed_flat(lay)
         P.save(flat, "onebox_bed")
         P.save_3mf([("numpad_bed", at(flat, 128, 128), 0, 0)], "onebox_bed", support=False)
-        P.save_3mf([("onebox_back", at(back_down(bk), 128, 128), 0, 0)], "onebox_back")
+        P.save_3mf([("onebox_back", at(back_down(bk), 128, 128), 0, 0)], "onebox_back", support=False)
         t = {n: front_down(b) for n, b in test_pieces(lay, sh).items()}
         for n, b in t.items():
             P.save(b, f"onebox_test_{n}")
