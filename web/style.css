@@ -332,3 +332,4 @@ canvas.smpView { display:block; width:100%; height:64px; margin:4px 0; border:1p
 .phone .table .tr { font-size:13px; }
 .phone #tempo { padding:0 4px; appearance:textfield; -moz-appearance:textfield; } .phone #tempo::-webkit-inner-spin-button { display:none; }
 .phone header button { padding:0 8px; }
+#viewSimulator { padding:0; overflow:hidden; } #simFrame { flex:1; width:100%; border:0; background:#14161a; }

@@ -1,5 +1,6 @@
 #include "songview.h"
 #include <Fonts/FreeSans9pt7b.h>
+#include <Fonts/FreeSans12pt7b.h>
 #include <Fonts/FreeSansBold9pt7b.h>
 #include <Fonts/FreeSansBold12pt7b.h>
 #include "src/engine/engine.h"
@@ -54,6 +55,7 @@ void SongView::draw(GFXcanvas1 &c, int y, int h) {
   fresh_ = false;
   const SongLook l = looks_[now_];
   c.fillRect(0, y, W, h, WHITE);
+  if (sliced_) { slices(c, y, *slices_); return; }
   if (l.screen == SongLook::SONG) song(c, y, l);
   else if (l.screen == SongLook::NOTES) notes(c, y, l);
   else line(c, y, l);
@@ -211,4 +213,65 @@ void SongView::line(GFXcanvas1 &c, int y, const SongLook &l) {
   }
   if (l.play >= (int32_t)l.first && l.play < (int32_t)(l.first + SHOWN_BARS * Song::BAR)) playLine(c, GX + (int)((l.play - l.first) * px), y + GY - 1, y + GY + GH);
   cursor(c, y, l, px);
+}
+
+// The keys as they lie on the numpad: cap, column, row, columns and rows taken. In the order of the slices (padplay.h), then Num.
+struct SliceKey { const char *cap; uint8_t x, y, w, h; };
+static const SliceKey SLICE_CAPS[] = {{"1", 0, 3, 1, 1}, {"2", 1, 3, 1, 1}, {"3", 2, 3, 1, 1}, {"4", 0, 2, 1, 1}, {"5", 1, 2, 1, 1}, {"6", 2, 2, 1, 1},
+  {"7", 0, 1, 1, 1}, {"8", 1, 1, 1, 1}, {"9", 2, 1, 1, 1}, {"0", 0, 4, 2, 1}, {".", 2, 4, 1, 1}, {"Enter", 3, 3, 1, 2}, {"+", 3, 1, 1, 2}, {"-", 3, 0, 1, 1},
+  {"*", 2, 0, 1, 1}, {"/", 1, 0, 1, 1}, {"Num", 0, 0, 1, 1}};
+static const int CAPS = 17;
+
+void SongView::slices(GFXcanvas1 &c, int y, const SliceLook &l) {
+  static const int X = 10, WIDE = 430, TOP = 14, TALL = 90;
+  auto column = [&](int32_t at) { return X + (int)((int64_t)at * WIDE / max(l.len, (uint32_t)1)); };
+  // The most the sound does between two places in it.
+  auto most = [&](uint32_t from, uint32_t to) {
+    const int a = min((int)((uint64_t)from * SliceLook::COLUMNS / max(l.len, (uint32_t)1)), SliceLook::COLUMNS - 1), b = min((int)((uint64_t)to * SliceLook::COLUMNS / max(l.len, (uint32_t)1)), +SliceLook::COLUMNS);
+    int m = 0;
+    for (int i = a; i < max(b, a + 1); i++) m = max(m, (int)l.peak[i]);
+    return m;
+  };
+  const int mid = y + TOP + TALL / 2;
+  const bool lit = l.lit >= 0 && l.lit < l.count;
+  const int lx0 = lit ? column(l.at[l.lit]) : -1, lx1 = lit ? column(l.at[l.lit + 1]) : -1;
+  if (lit) c.fillRect(lx0, y + TOP, max(lx1 - lx0, 2), TALL, BLACK);
+  if (!l.len) write(c, &FreeSans9pt7b, X, mid + 5, "No sample here");
+  else for (int i = 0; i < WIDE; i++) {
+    const int p = most((uint64_t)i * l.len / WIDE, (uint64_t)(i + 1) * l.len / WIDE) * (TALL / 2 - 2) / 127, x = X + i;
+    c.drawFastVLine(x, mid - p, 2 * p + 1, x >= lx0 && x < lx1 ? WHITE : BLACK);
+  }
+  for (int i = 0; i < l.count; i++) {   // the cuts; those on the keys now reach out above
+    const int x = column(l.at[i]);
+    const bool here = i >= l.page && i < l.page + CAPS - 1;
+    if (!(x > lx0 && x < lx1)) dotted(c, x, y + TOP, y + TOP + TALL, 3);
+    c.drawFastVLine(x, y + TOP - (here ? 8 : 2), here ? 10 : 4, BLACK);
+  }
+  for (int i = 0; i < 4; i++) {
+    const int kx = 8 + (i & 1) * 214, ky = y + 142 + (i >> 1) * 42;
+    cap(c, kx, ky, i);
+    write(c, &FreeSansBold12pt7b, kx + 43, ky + 1, l.does[i]);
+    c.setFont(&FreeSansBold12pt7b);
+    write(c, &FreeSans12pt7b, kx + 50 + widthOf(c, l.does[i]), ky + 1, l.is[i]);
+  }
+  for (int i = 0; i < CAPS; i++) {
+    const SliceKey &k = SLICE_CAPS[i];
+    const int x = 462 + k.x * 81, ky = y + 3 + k.y * 40, w = 81 * k.w - 5, h = 40 * k.h - 4, n = l.page + i;
+    const bool num = i == CAPS - 1, on = !num && n == l.lit && lit;
+    const uint16_t ink = on ? WHITE : BLACK;
+    if (on) c.fillRect(x, ky, w, h, BLACK);
+    else c.drawRect(x, ky, w, h, BLACK);
+    write(c, &FreeSansBold9pt7b, x + 4, ky + 14, k.cap, ink);
+    if (num) { if (l.count > CAPS - 1) write(c, &FreeSans9pt7b, x + 4, ky + 31, "next 16"); continue; }
+    if (n >= l.count) continue;
+    const String t(n + 1);
+    c.setFont(&FreeSans9pt7b);
+    write(c, &FreeSans9pt7b, x + w - 5 - widthOf(c, t.c_str()), ky + 14, t.c_str(), ink);
+    const int wide = w - 12, my = k.h == 1 ? ky + h - 10 : ky + h / 2 + 8, tall = k.h == 1 ? 8 : 18;
+    const uint32_t from = l.at[n], long_ = l.at[n + 1] - from;
+    for (int q = 0; q < wide; q++) {
+      const int p = most(from + (uint64_t)q * long_ / wide, from + (uint64_t)(q + 1) * long_ / wide) * tall / 127;
+      c.drawFastVLine(x + 6 + q, my - p, 2 * p + 1, ink);
+    }
+  }
 }

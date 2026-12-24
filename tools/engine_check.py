@@ -875,6 +875,42 @@ def loops():
     check("60 random settings stay within the sound's level", 0 < top < 0.25, f"{top:.3f}")
 
 
+def slices():
+    print("Slices")
+    own = dict(SMP, attack=0, mode=4, smpRoot=key_knob(60), o1Wave=0, o2Level=0)
+    f, bpm = OUT / "l_drums.wav", 140
+    x = drum_loop(bpm, 16)
+    write_wav(f, x)
+    steps = sorted({i for i in range(64) if i % 16 in (0, 6, 10, 4, 12) or i % 2 == 0})      # where drum_loop's hits are
+    lay = lambda steps, order=None: ["bars 4"] + [f"{at_ * 24} 20 1 {60 + (order[k] if order else k)} 127" for k, at_ in enumerate(steps)]
+    y, n = seq_render(lay(steps), 6.8, sample=f, bpm=bpm, smpSlice=1, **own)
+    check("cut at its hits, a slice on each key: all of them play", n["notes"] == len(steps) and len(hits(y)) >= len(steps) - 2, f"{len(hits(y))} heard of {len(steps)}")
+    t = hits(y)
+    late = (t - t[0]) / (15 / bpm)
+    check("played in order the loop is back, each hit in its place", np.abs(late - np.round(late)).max() * 15 / bpm < 0.003, f"worst {np.abs(late - np.round(late)).max() * 15000 / bpm:.1f} ms")
+    y, _ = seq_render(lay(steps), 9.9, sample=f, bpm=100, smpSlice=1, **own)
+    t = hits(y)
+    late = (t - t[0]) / (15 / 100)
+    check("and at 100 bpm", len(t) >= len(steps) - 2 and np.abs(late - np.round(late)).max() * 150 < 3, f"worst {np.abs(late - np.round(late)).max() * 150:.1f} ms")
+    for how, parts in ((2, 16), (3, 32), (4, 64)):
+        last, past = (render(60 + k, hold=0.05, seconds=0.6, sample=f, smpSlice=how, **own) for k in (parts - 1, parts))
+        if parts < 64:
+            check(f"16 beats in {parts} slices: a key for each, none after them", rms(last) > 0 and rms(past) == 0)
+        a = render(60 + 4, hold=0.05, seconds=2, sample=f, smpSlice=how, **own)
+        long = np.nonzero(np.abs(a) > 1e-5)[0].max() / RATE
+        check(f"a slice plays to its end, however short the key: {16 * 60 / bpm / parts:.3f} s", long < 16 * 60 / bpm / parts + 0.02, f"{long:.3f} s")
+    a, b = render(60, hold=1.5, seconds=2, sample=f, smpSlice=2, smpLoop=1, **own), render(60, hold=1.5, seconds=2, sample=f, smpSlice=2, **own)
+    check("with Loop on it repeats while the key is held", rms(part(a, 1.0, 0.4)) > 0 and rms(part(b, 1.0, 0.4)) == 0)
+    rng = np.random.default_rng(5)
+    top = 0
+    for _ in range(60):
+        v = dict(smpSlice=rng.integers(1, 5), smpDetail=rng.random(), smpFade=rng.random(), smpLoop=rng.integers(4), smpFit=rng.integers(3), smpBeats=rng.integers(14),
+                 smpLoopAt=rng.random(), smpPlay=rng.integers(2), play=rng.integers(3), glide=rng.random(), bpm=rng.integers(20, 300))
+        x = render(int(rng.integers(58, 90)), hold=1.2, seconds=1.5, sample=f, again=0.4, **own, **v)
+        top = max(top, np.abs(x).max())
+    check("60 random settings stay within the sound's level", 0 < top < 0.25, f"{top:.3f}")
+
+
 def movement():
     print("FM from oscillator 2, LFO 1's fade-in, Key and Random in the matrix")
     two = dict(o1Wave=0, o2Wave=0, o2Oct=3, o2Fine=0.5, o2Level=0)
@@ -1043,7 +1079,7 @@ def sync():
 
 
 # A section's name on the command line runs only that section (e.g. engine_check.py sequencer).
-for section in (analog, pluck, fm, wavetable, imported, sampler, loops, modes, movement, inserts, two_threads, sequencer, notes, song, automation, record, sync):
+for section in (analog, pluck, fm, wavetable, imported, sampler, loops, slices, modes, movement, inserts, two_threads, sequencer, notes, song, automation, record, sync):
     if len(sys.argv) < 2 or section.__name__ in sys.argv[1:]:
         section()
 print("\nAll engine checks passed." if not failures else f"\n{len(failures)} FAILED: " + "; ".join(failures))

@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 
-const uint8_t PROTOCOL_VERSION = 23;
+const uint8_t PROTOCOL_VERSION = 24;
 
 enum : uint8_t {
   // page -> board

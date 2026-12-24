@@ -177,9 +177,13 @@ class Engine {
   // Control thread; it waits a block or two for the audio thread to let go of the old sound.
   static const int SAMPLE_SLOTS = 16;
   // A loop's tempo and length in beats are found here (loopfind.h); `said` is the tempo its name or file gives.
-  struct Sample { int16_t *data; uint32_t len; float rate; LoopInfo loop; };
+  struct Sample { int16_t *data; uint32_t len; float rate; LoopInfo loop; SoundHit *hits; int hitCount; };
   void setSample(int slot, int16_t *data, uint32_t len, float rate, float said = 0);
   const Sample *sample(int slot) const;
+  // The slices a Sampler channel plays (control thread): at[0] = 0 to at[n] = the end, in samples; returns n, 0 if it
+  // is not sliced. at: SLICES_MAX + 1. The first is on the root key. And the tempo the sound is taken to have, or 0.
+  int slices(int channel, uint32_t *at) const;
+  float sliceTempo(int channel) const;
   // Imported wavetables: the Wavetable mode's tables User 1 to User 4 (`user` 0..3; see wavetables.h).
   // importTable builds one from `count` single cycles of `len` samples (2..4096) one after another;
   // clearTable empties it. Control thread; takes a moment (about 0.1 s on the board). A note
@@ -329,6 +333,8 @@ class Engine {
     uint8_t smpSlot, smpLoop, smpToEnd, smpFit, smpBeats;   // smpBeats: 0 = as found
     uint32_t smpRev;                           // counts up when a stepped parameter moves: SamplePlay is worked out again
     float smpFade;                             // seconds
+    uint8_t smpSlice, smpKey;                  // SLICE_...; the root key: the first slice's
+    float smpDetail;
     float fold, foldSide, voVowel, voShift;    // voShift in octaves
     uint8_t moMat;
     float moLoss, moDamp, moHard;              // moLoss: what the lowest partial loses a sample
@@ -463,6 +469,8 @@ class Engine {
   void pluckSource(Voice &v, const ChanCoefs &c, float base, float *tmp);
   void samplerSource(Voice &v, const ChanCoefs &c, float base, float *tmp);
   void sampleStart(Voice &v, const Sample *before);
+  bool sliceStart(int ch, uint8_t key, uint8_t velocity, float fine);
+  static int sampleSlices(int how, float detail, int beats, const Sample *s, uint32_t *at);
   void samplePlan(Voice &v, const ChanCoefs &c);
   bool sampleLoops(const Voice &v) const;
   static void bendRun(int wave, float *out, uint32_t &phase, uint32_t inc, int32_t dinc, float g, float dg, const int16_t *tab,

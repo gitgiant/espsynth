@@ -114,10 +114,20 @@ String blepadChord(int i) {
 }
 
 static volatile bool heard;                    // a key has come since the numpad was switched on
+static volatile bool sliced;
+void blepadSlices(int first, int count) {
+  static int wasFirst, wasCount;
+  if (first == wasFirst && count == wasCount) return;
+  xSemaphoreTake(lock, portMAX_DELAY); padSlices(wasFirst = first, wasCount = count); xSemaphoreGive(lock);
+  sliced = count > 0;
+}
+int blepadSlicePage() { return padSlicePage(); }
+int blepadSliceLast() { return padSliceLast(); }
 int blepadHelp() {
   if (!linked) return HELP_NO_NUMPAD;
   if (!heard) return HELP_SILENT;
   xSemaphoreTake(lock, portMAX_DELAY); const bool chords = padGet(PAD_CHORDS); xSemaphoreGive(lock);
+  if (sliced) return HELP_SLICES;
   return chords ? HELP_CHORDS : HELP_NOTES;
 }
 
@@ -141,6 +151,7 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
       memcpy(held, now, 6);
       return;
     }
+    if (!songKeys) for (int k = 0; k < 4; k++) if (in(now, KEY_M1 + k) && !in(held, KEY_M1 + k)) rowUsed |= 1 << k;   // if it opens such a screen, letting go is nothing there
     if (songKeys) for (int k = 0; k < 4; k++) {
       const uint8_t key = KEY_M1 + k;
       if (in(now, key) && !in(held, key)) rowUsed &= ~(1 << k);
