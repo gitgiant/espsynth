@@ -10,7 +10,6 @@ struct LoopInfo {
 };
 // `said`: the tempo that the name or the file gives, or 0.
 LoopInfo loopFind(const int16_t *data, uint32_t len, float rate, float said);
-// The tempo in a name such as "Dusty Break 92bpm", "DnB_174_Am" or "loop 120"; 0 if there is none.
-float tempoFromName(const char *name);
-// The same for a file with its folders ("House Beats 128 BPM/Beat 07.wav"): its own name first, then the nearest folder's.
-float tempoFromPath(const char *path);
+// The tempo that a sound's name ("Dusty Break 92bpm.wav", "GE_DL 122 01.wav"), its folders ("House Beats 128 BPM/Beat 07.wav")
+// or the file itself (`inFile`, from wavTempo) gives, as far as each can be believed for a sound this long; 0 if none.
+float tempoSaid(const char *path, float inFile, float seconds);

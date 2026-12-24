@@ -15,54 +15,58 @@ static bool range(const char *p) {              // "160-169 bpm" is a shelf of t
   return false;
 }
 
-float tempoFromName(const char *name) {
-  float found = 0;
-  bool loop = false;                             // a bare number counts only in a name that says it is a loop
-  for (const char *p = name; *p; p++) {
-    for (const char *word : {"loop", "break", "beat", "groove"}) {
-      size_t i = 0;
-      while (word[i] && low(p[i]) == word[i]) i++;
-      if (!word[i]) loop = true;
-    }
-  }
-  for (const char *p = name; *p; p++) {
-    if (!digit(*p) || (p > name && (digit(p[-1]) || p[-1] == '.'))) continue;
-    if (range(p)) { while (digit(*p) || *p == '-') p++; p--; continue; }
-    float v = 0;
-    const char *q = p;
-    while (digit(*q) && q - p < 6) v = v * 10 + (*q++ - '0');
-    if (*q == '.' && digit(q[1])) for (float part = 0.1f; digit(*++q); part *= 0.1f) v += part * (*q - '0');
-    const char *r = q;
-    while (*r == ' ' || *r == '_' || *r == '-') r++;
-    const bool after = low(r[0]) == 'b' && low(r[1]) == 'p' && low(r[2]) == 'm';
-    const char *b = p;
-    while (b > name && (b[-1] == ' ' || b[-1] == '_' || b[-1] == '-')) b--;
-    const bool before = b - name >= 3 && low(b[-1]) == 'm' && low(b[-2]) == 'p' && low(b[-3]) == 'b';
-    if ((after || before) && v >= 40 && v <= 240) return v;
-    if (loop && !found && v >= 60 && v <= 200 && q - p >= 2 && !letter(*q) && (p == name || !letter(p[-1]))) found = v;
-  }
-  return found;
+// The number at p (where one starts), if it could be a tempo; `next` is what follows it.
+static float number(const char *name, const char *p, const char *&next) {
+  float v = 0;
+  const char *q = p;
+  while (digit(*q) && q - p < 6) v = v * 10 + (*q++ - '0');
+  if (*q == '.' && digit(q[1])) for (float part = 0.1f; digit(*++q); part *= 0.1f) v += part * (*q - '0');
+  next = q;
+  return v >= 40 && v <= 240 && !(p > name && (digit(p[-1]) || p[-1] == '.')) ? v : 0;
 }
 
-float tempoFromPath(const char *path) {
-  char part[128];
-  // Whoever says "bpm" is believed first, the file before its folders. A bare number ("loop - 101") is often
-  // only a serial number, so it counts last, and only in the file's own name.
-  for (int bare = 0; bare < 2; bare++) {
-    const char *end = path + strlen(path);
-    for (bool folder = false; end > path && !(bare && folder); folder = true) {
-      const char *from = end;
-      while (from > path && from[-1] != '/') from--;
-      const size_t n = (size_t)(end - from) < sizeof part - 1 ? end - from : sizeof part - 1;
-      memcpy(part, from, n);
-      part[n] = 0;
-      bool bpm = bare;
-      for (size_t i = 0; i + 2 < n; i++) bpm |= low(part[i]) == 'b' && low(part[i + 1]) == 'p' && low(part[i + 2]) == 'm';
-      if (bpm) if (const float v = tempoFromName(part)) return v;
-      end = from > path ? from - 1 : path;
-    }
+static float saysBpm(const char *name) {
+  for (const char *p = name; *p; p++) {
+    if (!digit(*p)) continue;
+    if (range(p)) { while (digit(*p) || *p == '-') p++; p--; continue; }
+    const char *r, *b = p;
+    const float v = number(name, p, r);
+    if (!v) continue;
+    while (*r == ' ' || *r == '_' || *r == '-') r++;
+    while (b > name && (b[-1] == ' ' || b[-1] == '_' || b[-1] == '-')) b--;
+    const bool after = low(r[0]) == 'b' && low(r[1]) == 'p' && low(r[2]) == 'm';
+    const bool before = b - name >= 3 && low(b[-1]) == 'm' && low(b[-2]) == 'p' && low(b[-3]) == 'b';
+    if (after || before) return v;
   }
   return 0;
+}
+
+float tempoSaid(const char *path, float inFile, float seconds) {
+  char part[128];
+  const char *file = path;
+  for (const char *end = path + strlen(path); end > path;) {     // the file's own name first, then its folders
+    const char *from = end;
+    while (from > path && from[-1] != '/') from--;
+    if (!*end) file = from;
+    const size_t n = (size_t)(end - from) < sizeof part - 1 ? end - from : sizeof part - 1;
+    memcpy(part, from, n);
+    part[n] = 0;
+    if (const float v = saysBpm(part)) return v;
+    end = from > path ? from - 1 : path;
+  }
+  // A bare number is as often a serial number, and 120 is what many programs write into a file without
+  // knowing. Either is believed only if the sound is just as long as whole bars at that tempo.
+  const auto fits = [seconds](float bpm) {
+    const float bars = seconds * bpm / 240.0f;
+    return bars > 0.9f && fabsf(bars - roundf(bars)) < 0.004f * bars;
+  };
+  for (const char *p = file; *p; p++) {
+    const char *next;
+    if (!digit(*p) || (p > file && letter(p[-1]))) continue;
+    const float v = number(file, p, next);
+    if (v >= 60 && v <= 200 && !letter(*next) && fits(v)) return v;
+  }
+  return inFile != 120 || fits(inFile) ? inFile : 0;
 }
 
 LoopInfo loopFind(const int16_t *d, uint32_t len, float rate, float said) {
