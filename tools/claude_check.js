@@ -108,6 +108,7 @@ function streamed(stop, text) {
   await page.click("#clApply");
   await ask("darker", answer("Dark Pad", "current", {cutoff: 300}));
   await page.click("#clUndo");
+  check("what Undo keeps goes by name", await js(() => JSON.stringify(clNamed([[2, ID.fx1, 4]])) === '[[2,"fx1","Chorus"]]' && String(clNumbered([[2, "fx1", "Chorus"], [2, "gone", 1], [2, "cutoff", .5]])) === String([[2, ID.fx1, 4], [2, ID.cutoff, .5]])));
   check("Undo still takes back the one before", await js(() => state[2][ID.choOn] === 0 && !clDone.length));
   check("a change shows only itself", await js(() => $("clChanges").children.length) === 1, await text("clChanges"));
   check("Claude knows what came before", asked.at(-1).body.messages[0].content.includes('"a warm pad". They applied your answer'));
@@ -153,11 +154,11 @@ function streamed(stop, text) {
   await page.click("#clApply");
   await page.reload();
   await page.waitForFunction(() => ws.readyState === 1); await page.waitForTimeout(100);
-  await js(() => { for (const {before: b} of [...clDone].reverse()) clPut(b); });   // the stand-in keeps nothing over a reload: what was kept is what counts
+  await js(() => { for (const {before: b} of [...clDone].reverse()) clPut({...b, values: clNumbered(b.values)}); });   // the stand-in keeps nothing over a reload: what was kept is what counts
   check("after a reload, Undo still has the old song", await js(() => clDone.length === 2 && patterns[11].notes.size === 1 && clips.size === 2 && trackMute === 5 && state[6][ID.mute] === 1));
   await page.click("#tabClaude");
   check("and its button", await page.isVisible("#clUndo"));
-  await js(() => { localStorage.removeItem("claudeDone"); clDone = []; clShow(); });
+  await js(() => { localStorage.removeItem("claudeUndo"); clDone = []; clShow(); });
   const mid = await all();
   await ask("a whole song", song); await page.click("#clApply"); await page.click("#clUndo");
   check("Undo brings everything back", await all() === mid && mid !== before);

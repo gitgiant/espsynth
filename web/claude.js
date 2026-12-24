@@ -252,7 +252,7 @@ async function clAnswer(text, ch, pat, cost, onText) {
 }
 
 // ---- on the page ----
-const CL_DONE = "claudeDone", CL_UNDOS = 10;
+const CL_DONE = "claudeUndo", CL_UNDOS = 10;
 let clShown = null;                            // the answer on show
 let clDone = [];                               // applied and not undone, the last one last: {answer, before: what Undo puts back}
 const clOn = () => !!clShown && clDone.at(-1)?.answer === clShown;
@@ -292,6 +292,10 @@ function clKeep() {                            // for Undo after a reload; the o
   for (let from = Math.max(0, clDone.length - CL_UNDOS); from <= clDone.length; from++)
     try { return localStorage.setItem(CL_DONE, JSON.stringify(clDone.slice(from))); } catch (e) { }
 }
+// What Undo keeps lasts longer than a firmware, where a setting can get another number: it is kept by name, a choice by its text.
+const clNamed = values => values.map(([ch, id, v]) => [ch, PARAMS[id].name, PARAMS[id].curve === "ENUM" ? PARAMS[id].choices[Math.round(v)] : v]);
+const clNumbered = values => values.filter(([, name, v]) => name in ID && (typeof v === "number" || PARAMS[ID[name]].choices?.includes(v)))
+  .map(([ch, name, v]) => [ch, ID[name], typeof v === "number" ? v : PARAMS[ID[name]].choices.indexOf(v)]);
 // Puts {values: [[ch, id, v]], patterns: [{p, bars, notes}], clips, mute} on the synth, and here. Notes and clips that stay are not sent.
 function clPut({values, patterns: made, clips: list, mute}) {
   const byChannel = {};
@@ -321,7 +325,7 @@ $("clApply").onclick = () => {
   if (!clReady()) return;
   const answer = clShown, {changes, sounds, patterns: made, clips: list, wrong} = clBuild(answer), fresh = answer.new_song;
   if (wrong.length) return notice("The synth has changed since. Ask again.", true);
-  const before = {values: changes.map(c => [c.ch, c.id, c.from]), patterns: made.map(({p}) => ({p, bars: patterns[p].len / BAR, notes: [...patterns[p].notes.values()]})),
+  const before = {values: clNamed(changes.map(c => [c.ch, c.id, c.from])), patterns: made.map(({p}) => ({p, bars: patterns[p].len / BAR, notes: [...patterns[p].notes.values()]})),
                     clips: list && [...clips.values()], mute: fresh ? trackMute : null, sources: Object.keys(sounds).map(ch => [ch, source[ch]]),
                     saveAs: $("songName").value, songName, songMode};
   clDone.push({answer, before});
@@ -341,7 +345,7 @@ $("clUndo").onclick = () => {
   const {answer, before} = clDone.at(-1);
   if (before.songName !== songName && !confirm(`The open song is another one than when "${answer.name}" was applied, or has a new name. Undo it all the same?`)) return;
   if (answer.new_song && play.on) transport(0);
-  clPut(before);
+  clPut({...before, values: clNumbered(before.values)});
   for (const [ch, was] of before.sources) source[ch] = was;
   showPicker();
   if (answer.new_song) { $("songName").value = before.saveAs; setSongMode(before.songMode); }
@@ -387,5 +391,8 @@ $("clForget").onclick = () => { if (confirm("Remove the API key from this browse
 for (const [id, button] of [["clKey", "clKeySave"], ["clText", "clSend"]])   // typing here plays no notes
   $(id).addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!clStop) $(button).click(); } });
 clShowKey();
-try { clDone = JSON.parse(localStorage.getItem(CL_DONE)) || []; } catch (e) { }
+try {
+  clDone = JSON.parse(localStorage.getItem(CL_DONE)) || JSON.parse(localStorage.getItem("claudeDone"))   // the first day's, by number
+    ?.map(d => ({...d, before: {...d.before, values: clNamed(d.before.values)}})) || [];
+} catch (e) { }
 clShow();
