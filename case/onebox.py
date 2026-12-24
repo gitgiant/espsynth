@@ -156,10 +156,10 @@ def spk_turned(b, lay):
     return b.rotate([0, 0, 90]).translate([x, SPK_Y, 0])
 
 def back_screws(lay):
-    """(x, y, kind): round posts; "slim" are the ones beside the e-ink, in the top corners."""
+    """(x, y, kind): round posts (the right one was at y 34, in the way of the DAC's clamp: the user, 2026-12-24); "slim" are the ones beside the e-ink, in the top corners."""
     w = lay["size"][0]
     q = WALL + POST["d"] / 2 - 1.0
-    return [(q, q, "post"), (w / 2 + 45.0, q, "post"), (w - q, 34.0, "post"),
+    return [(q, q, "post"), (w / 2 + 45.0, q, "post"), (w - q, 52.0, "post"),
             (q, 140.0, "post"), (w - q, 140.0, "post"), (5.0, H - 6.0, "slim"), (w - 5.0, H - 6.0, "slim")]
 
 def envelope(lay, c=CLEAR):
@@ -429,7 +429,7 @@ def test_pieces(lay, sh):
     eink = sh ^ box3(-1, w + 1, 144.0, H + 1, -1, 14.0)
     pad = shell(lay, dac=False, screws=False, spk=False) ^ box3(w / 2 - side - 2, w / 2 + side + 2, -1, 124.0, -1, 21.0)
     dac = sh ^ box3(w / 2 + side - 1.5, w + 1, -1, 68.0, -1, 40)
-    jack = sh ^ box3(w / 2 + side + 0.5, w + 1, -1, 39.5, -1, BACK_IN + 1)
+    jack = sh ^ box3(154.4 + w - 194.0, w - WALL, -1, 33.5, FACE, 17.0)     # only the holder, without the face and the side wall
     return dict(eink=eink, numpad=pad, dac_knob=dac, dac=jack)
 
 # ---------------------------------------------------------------- the mock-up
