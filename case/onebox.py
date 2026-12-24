@@ -133,6 +133,7 @@ def dac_clamp(lay):
     x0, x1, z1 = -P.DAC["ix"] + 0.25, f["bx1"] - 0.25, pt + c["plate"]
     b = box3(x0, x1, ky0, ky1, P.DAC["fl"] + 0.2, pt + 0.1) + box3(x0, x1, ky0 - 1.5, ky1, pt, z1)
     b += box3(x0, c["x"][1] + 4.0, c["y"] - 4.0, ky0, pt, z1)
+    b -= box3(bx - 25.3, bx - 1.8, ky1 - 0.8, ky1 + 1, pt + 0.1, z1 + 1)       # room for the nine pins' header, if it overhangs
     for a, e in ((bx - 28.1, bx - 25.3), (bx - 1.8, x1)):
         b += box3(a, e, ky1 - 0.1, f["by0"] + 2.0, pt, z1)
     for x in c["x"]:
