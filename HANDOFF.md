@@ -21,7 +21,7 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present st
 - **Planned:** older board as an LED matrix visualizer for the e-ink synth: `docs/MATRIX.md`.
 
 ## Build and check
-- E-ink board: `SPEAKER=1 BLEPAD=1 sh tools/one_board/full/build.sh 192.168.0.61` builds and sends over Wi-Fi (`ota.py`: waits for 60 s of silence, refuses the older board, checks the new build started). If a build does not start: `/dev/ttyUSB0` in place of the address. `http://192.168.0.61/board`: the build it runs. Where the shared sources differ by board they say `#if BOARD_...` (`board.h`). Run `screens.sh` after touching `terminal.cpp` or the `.inc` files.
+- E-ink board: `SPEAKER=1 BLEPAD=1 sh tools/one_board/full/build.sh 192.168.0.61` builds and sends over Wi-Fi (`ota.py`: waits for 10 s of silence, refuses the older board, checks the new build started). If a build does not start: `/dev/ttyUSB0` in place of the address. `http://192.168.0.61/board`: the build it runs. Where the shared sources differ by board they say `#if BOARD_...` (`board.h`). Run `screens.sh` after touching `terminal.cpp` or the `.inc` files.
 - Older board: `python3 tools/build.py compile | usb | ota --host IP`.
 - No board needed: `tools/one_board/full/screens.sh` (screens and keys, draws them), `padplay_test.sh`, `tools/engine_check.py [section]`, `tools/build.py reccheck | synccheck`.
 - On a board: `tools/one_board/full/watch.py` (figures; restarts it), `tools/fx_cost.py`, `tools/mode_cost.py`, `tools/device_test.py HOST`, `tools/page_check.py HOST`.

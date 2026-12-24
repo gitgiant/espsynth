@@ -1,6 +1,6 @@
 """Sends the e-ink board's built firmware over Wi-Fi, once the synth has been quiet for a while, and checks that the
 new build is what starts. build.sh with an address in place of a port builds and then runs this.
-    tools/out/venv/bin/python tools/one_board/full/ota.py HOST [--quiet 60] [--wait 3600]
+    tools/out/venv/bin/python tools/one_board/full/ota.py HOST [--quiet 10] [--wait 3600]
 quiet: seconds without a note, play or recording before it is sent. wait: how long to wait for that.
 The board has to answer as the e-ink synth; synth.local, the older board, is refused. The password is secrets.h's.
 If a build does not start, the way back is USB: build.sh /dev/ttyUSB0."""
@@ -60,7 +60,7 @@ async def wait_quiet(host, quiet, wait):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("host")
-    ap.add_argument("--quiet", type=float, default=60)
+    ap.add_argument("--quiet", type=float, default=10)
     ap.add_argument("--wait", type=float, default=3600)
     a = ap.parse_args()
     text = BOARD_H.read_text()
