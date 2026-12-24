@@ -253,7 +253,7 @@ int main() {
   twice(SQUARE); digits("12"); shot("63-type-pattern"); tap(ENTER); is(terminalPattern() == 11, "pattern 12"); twice(SQUARE); digits("17"); tap(ENTER); is(entryOn() && terminalPattern() == 11, "there are 16"); digits("1"); tap(ENTER); is(terminalPattern() == 0, "pattern 1");
   for (int n = 20; n <= 300; n++) { entryOpen(3, terminalOpen()); for (char c : std::to_string(n)) entryDigit(c - '0'); entrySet(); if (terminalText(P_tempo) != (String(n) + " bpm")) is(false, ("tempo " + std::to_string(n)).c_str()); }
   run(500); twice(CROSS); digits("120"); tap(ENTER); is(terminalText(P_tempo) == "120 bpm", "every tempo is what was typed");
-  twice(CIRCLE); digits("5"); shot("64-type-preset"); tap(ENTER); is(terminalPresetAt() == 4 && terminalSoundName() == "Harpsi", "preset 5"); shot("65-preset-set"); report({DOT}, 900); report({}, 400); shot("66-home-preset"); report({DOT}, 900); report({}, 400);
+  twice(CIRCLE); digits("5"); shot("64-type-preset"); tap(ENTER); is(terminalPresetAt() == 4 && terminalSoundName() == "Tape Keys", "preset 5"); shot("65-preset-set"); report({DOT}, 900); report({}, 400); shot("66-home-preset"); report({DOT}, 900); report({}, 400);
   twice(CIRCLE); digits("9"); tap(CIRCLE); is(!entryOn() && terminalPresetAt() == 4 && terminalHome(), "circle cancels");
   twice(CIRCLE); tap(CROSS); is(!entryOn(), "X with no digits closes"); twice(SQUARE); run(21000); is(!entryOn(), "left alone: closes"); sent = ""; tap(K1); is(sent.find("90:") == 0, "and plays");
   tap(SQUARE); run(500); tap(M3); const int was = terminalOpen(); twice(CIRCLE); tap(ENTER); is(terminalOpen() == was, "from a menu: back to it"); while (!terminalHome()) { run(500); tap(CROSS); }

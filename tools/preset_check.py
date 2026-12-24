@@ -19,6 +19,15 @@ DRUM_GROUP = "Drums & Perc"                    # measured at the page's first ke
 PITCHED_OFF = {"Bell", "Gong", "Sync", "Chime", "Tubular", "Robot", "Riser", "Zap", "Wind", "Comb Drone", "Harmonics"}
 
 
+def test_sample(path):
+    """Granular and the Sampler play sample slot 1: two seconds of a plain C4 with a few harmonics."""
+    t = np.arange(2 * RATE) / RATE
+    x = sum(np.sin(2 * np.pi * 261.6256 * h * t) / h for h in (1, 2, 3, 4)) * 0.3
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(RATE)
+        w.writeframes((x * 32000).astype("<i2").tobytes())
+
+
 def presets():
     sys.path.insert(0, str(ROOT / "tools"))
     from build import read_presets
@@ -30,6 +39,7 @@ def render(path, note, hold, seconds, values):
     # hide how the sound itself ends).
     args = [str(EXE), str(path), f"note={note}", f"hold={hold}", f"seconds={seconds}"]
     args += [f"{k}={v}" for k, v in values.items()] + ["echoSend=0", "reverbSend=0"]
+    if values.get("mode", 0) in (4, 8): args.append(f"sample={OUT / 'presets' / 'test sample.wav'}")
     r = subprocess.run(args, capture_output=True, text=True)
     if r.returncode:
         sys.exit(f"render failed: {r.stderr.strip()}")
@@ -55,6 +65,7 @@ def main():
         if subprocess.run([sys.executable, str(ROOT / "tools" / "build.py"), "render"]).returncode:
             sys.exit(1)
     (OUT / "presets").mkdir(parents=True, exist_ok=True)
+    test_sample(OUT / "presets" / "test sample.wav")
     names = set(re.findall(r"^[PMG]\(\s*(\w+)", (ROOT / "src/engine/param_list.h").read_text(), re.M))
     failed = []
     print(f"{'preset':11} {'note':>4} {'peak':>7} {'held':>7} {'loudest':>9} {'bright':>8} {'rise':>7} {'tail':>7}")
