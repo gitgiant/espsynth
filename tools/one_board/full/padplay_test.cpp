@@ -99,9 +99,9 @@ int main() {
     keys({});
   }
   got = ""; padSet(PAD_SMOOTH, 0);
-  // the knob as a joystick, spice and spread
+  // the knob as a joystick
   auto named = [](const char *want) { got = padChord(); is("name", want); };
-  got = padName(0); for (int i = 1; i < 7; i++) got += std::string(" ") + padName(i); is("the seven", "C Dm Em F G Am Bdim");
+  got = padName(0); for (int i = 1; i < 9; i++) got += std::string(" ") + padName(i); is("the nine", "C Dm Em F G Am Bdim C Dm");
   checks++; if (padBend(1, true, t)) { failed++; printf("FAIL the knob bends nothing\n"); }
   keys({K1}); got = "";
   padBend(1, true, t); is("richer: 7th", "+59 "); named("Cmaj7"); padBend(1, true, t); is("9th", "+62 "); named("Cmaj9");
@@ -114,9 +114,25 @@ int main() {
   padBend(1, false, t); is("voicing up", "-48 +60 "); padBend(1, false, t); is("and up", "-52 +64 "); named("C"); text("Chords C | G3 C4 E4 ");
   padBend(1, true, t); is("7th in the turned chord", "+59 "); got = ""; keys({}); silent("turned"); got = "";
   keys({K2}); padBend(-1, false, t); is("voicing down", "+50 +53 +57 -57 +45 "); keys({K2, K3}); keys({K3}); keys({}); silent("turned, two chords"); got = "";
-  keys({K8, K1}); is("spice", "+48 +52 +55 +59 +62 +69 "); named("Cmaj13"); keys({K8, K2}); named("Dm11"); keys({}); silent("spice"); got = "";
-  keys({K1}); got = ""; keys({K1, K9}); is("spread", "+60 +64 +67 "); keys({K1}); is("and off", "-60 -64 -67 "); keys({}); got = "";
-  keys({K9, K1}); keys({K1, K9, STAR}); keys({K9}); keys({}); silent("spread with a 7th"); got = "";
+  keys({K8}); is("8: I an octave up", "+60 +64 +67 "); named("C"); keys({}); got = ""; keys({K9}); is("9: ii", "+62 +65 +69 "); named("Dm"); keys({K9, STAR}); is("with its 7th", "+72 "); keys({}); got = "";
+  // a chord type that has the 7th or the 9th: the key takes it out
+  padSet(PAD_CHORD, 1); keys({K1}); is("type 7th", "+48 +52 +55 +59 "); keys({K1, STAR}); is("* takes it out", "-59 "); named("C"); keys({K1}); is("and it is back", "+59 ");
+  keys({K1, MINUS}); is("- adds the 9th", "+62 "); keys({K1}); got = ""; keys({K1, NUM}); is("Num keeps the 7th", "-52 -59 +51 +58 "); named("Cm7"); keys({}); got = "";
+  keys({STAR, K5}); is("* first", "+55 +59 +62 "); keys({K5}); is("then let go", "+65 "); keys({}); got = "";
+  padSet(PAD_CHORD, 6); keys({K1}); is("type 9th", "+48 +52 +55 +59 +62 "); keys({K1, MINUS}); is("- takes it out", "-62 "); keys({K1, MINUS, STAR}); is("and * the 7th", "-59 "); keys({}); got = "";
+  padSet(PAD_CHORD, 3); keys({K1}); is("type sus4", "+48 +53 +55 "); keys({K1, SLASH}); is("/ takes it out", "-53 +52 "); keys({}); got = "";
+  padSet(PAD_CHORD, 13); keys({K1}); is("type dominant 7th", "+48 +52 +55 +58 "); keys({K1, STAR}); is("* takes it out", "-58 "); keys({K1}); is("and back", "+58 "); keys({}); got = "";
+  padSet(PAD_CHORD, 0); keys({K1}); got = ""; padSet(PAD_CHORD, 1); is("the type under a chord", "+59 "); padSet(PAD_CHORD, 0); is("and back", "-59 "); keys({}); got = "";
+  keys({K1}); padBend(1, true, t); got = ""; keys({K1, STAR}); is("* takes the knob's 7th out", "-59 "); keys({K1}); is("and back", "+59 "); padBend(-1, true, t); got = "";
+  keys({K1, STAR}); is("* adds it", "+59 "); padBend(1, true, t); is("the knob leaves it", ""); padBend(1, true, t); is("and adds the 9th", "+62 "); keys({}); silent("* and the knob"); got = "";
+  // the voicing goes as far as there are notes, and one click back always moves it
+  for (int way : {1, -1}) {
+    keys({K1}); int clicks = 0;
+    for (got = "x"; got.length() && clicks < 100; clicks++) { got = ""; padBend(way, false, t); }
+    checks++; if (clicks < 10 || clicks > 40) { failed++; printf("FAIL voicing %d: %d clicks\n", way, clicks); }
+    padBend(-way, false, t); checks++; if (!got.length()) { failed++; printf("FAIL stuck at the end\n"); }
+    named("C"); keys({}); silent("far voicing"); got = "";
+  }
   keys({STAR, K5}); named("G7"); keys({STAR, K7}); named("Bm7b5"); keys({MINUS, K4}); named("Fadd9"); keys({SLASH, STAR, K5}); named("G7sus4"); keys({}); got = "";
   padSet(PAD_CHORD, 4); keys({K1}); named("C5"); keys({}); padSet(PAD_CHORD, 0); got = "";
   padSet(PAD_CHORDS, 0); padSet(PAD_SCALE, 9);

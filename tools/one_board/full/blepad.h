@@ -13,5 +13,5 @@ String downText(int v);
 bool smoothGet();        // chords turned to lie close to the one before (PAD_SMOOTH)
 void smoothSet(bool on);
 int blepadBattery();      // the numpad's, in percent; -1: not known
-String blepadChord(int i);   // the name of the chord struck last (-1), or of the one on key 1-7 (0-6)
+String blepadChord(int i);   // the name of the chord struck last (-1), or of the one on key 1-9 (0-8)
 int blepadHelp();         // which keys the panel should explain now

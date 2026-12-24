@@ -8,9 +8,8 @@ int hHint[4], hSound, hWhere, hChord, hNotes, hKey[9], nEntry, eName, eDigits, e
 struct Watched { int *id; String (*text)(); String was; };
 String hint0(), hint1(), hint2(), hint3();
 bool chordHome() { return blepadHelp() == HELP_CHORDS; }   // the home screen shows the chords in place of the song and the hints
-template <int I> String keyText() {   // 1-7 and what 8 and 9 do
-  static const char *const MORE[] = {"spice", "spread"};
-  return chordHome() ? "[" + String(I + 1) + "] " + (I < 7 ? blepadChord(I) : String(MORE[I - 7])) : String();
+template <int I> String keyText() {   // the chords on 1-9
+  return chordHome() ? "[" + String(I + 1) + "] " + blepadChord(I) : String();
 }
 String chordText() { const String c = blepadChord(-1); return !chordHome() ? String() : c.length() ? c : String("Chords"); }
 String chordNotes() {   // the notes, from the foot's text
@@ -219,7 +218,7 @@ nFavs = -1;   // no Favourites here
   for (int p : {P_outSpeaker, P_outPhones, P_outBrowser}) paramNode(outputs, p, 0);
   const int numpad = menuAbout(setup, "Numpad", "battery, what the buttons do");
   nBattery = node(numpad, ",\"k\":\"t\",\"n\":\"Battery\"");
-  explain(numpad, "Buttons: playing", "[1-9]|Notes of the scale.  Chords: on 1 to 7\n[8]|Chords, while held: spice, a 7th and more on top\n[9]|Chords, while held: spread, doubled an octave up\n[0]|The note below, or a sub bass with chords\n[+]|Hold: notes or chords\n"
+  explain(numpad, "Buttons: playing", "[1-9]|Notes of the scale.  Chords: 8 and 9 are 1 and 2, higher\n[0]|The note below, or a sub bass with chords\n[+]|Hold: notes or chords\n"
           "[Num]|While held: major becomes minor, minor major\n[/]|While held: sus4\n[*]|While held: add the 7th\n[-]|While held: add the 9th\n"
           "[M5] or [.]|Play / stop.  Hold: arm record\n[Knob]|With a chord held: rotates it, its notes lower or higher\n[Knob]|Pressed and turned: right 7th, 9th, 13th; left sus, minor, dim\n[Enter]|Hold and turn the knob: chord type\n");
   explain(numpad, "Buttons: the screen", "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[○] and [Knob]|Hold and turn: presets, then my patches\n[△] and [Knob]|Hold and turn: channels\n[□] and [Knob]|Hold and turn: patterns\n[✕] and [Knob]|Hold and turn: volume.  Pressed and turned: tempo\n[○] [△] [□] [✕]|Tap twice quickly: type the number, then [Enter]\n[M1] to [M4]|In a tab: choose that row\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n[Knob]|In a tab, held down: back\n"
