@@ -18,6 +18,7 @@ arduino-cli sees Windows paths.
 import argparse
 import base64
 import gzip
+import hashlib
 import json
 import os
 import re
@@ -140,9 +141,24 @@ def check_mirrors(script):
         sys.exit("web/ and the firmware disagree:\n  " + "\n  ".join(wrong))
 
 
+def pack_header(name, gz):
+    """A gzipped page as an array in flash, in <name>_gz.h."""
+    rows = [", ".join(str(b) for b in gz[i:i + 24]) for i in range(0, len(gz), 24)]
+    header = ("// Made by tools/build.py from web/ and src/engine/param_list.h. Do not edit.\n"
+              "#pragma once\n#include <Arduino.h>\n"
+              f"const size_t {name.upper()}_GZ_LEN = {len(gz)};\n"
+              f"const uint8_t {name.upper()}_GZ[] PROGMEM = {{\n  " + ",\n  ".join(rows or ["0"]) + "\n};\n")
+    out = ROOT / f"{name}_gz.h"
+    if not out.exists() or out.read_text(encoding="utf-8") != header:
+        out.write_text(header, encoding="utf-8", newline="\n")
+
+
 def build_page():
     web = ROOT / "web"
-    script = "const PARAMS = " + json.dumps(read_params(), separators=(",", ":")) + ";\n" + \
+    simulator = web / "simulator.html.gz"        # made by tools/simulator/build.sh web, and in git: it needs a compiler few have
+    simulator = simulator.read_bytes() if simulator.exists() else b""
+    pack_header("simulator", simulator)
+    script = f'const SIMULATOR = "{hashlib.sha1(simulator).hexdigest()[:8] if simulator else ""}";\n' + "const PARAMS = " + json.dumps(read_params(), separators=(",", ":")) + ";\n" + \
         "\n".join((web / name).read_text(encoding="utf-8") for name in ("app.js", "windows.js", "roll.js", "roll_tools.js", "roll_view.js", "roll_pointer.js", "playlist.js", "playlist_view.js", "auto.js", "midifile.js", "files.js", "sampler.js", "kit.js", "favs.js", "midimap.js", "listen.js", "pins.js", "k0.js", "extras.js", "rack.js", "claude.js", "start.js"))
     check_mirrors(script)
     script = re.sub(r"^[ \t]*//.*\n", "", script, flags=re.M)   # whole lines of comment stay off the board: 11 KB packed
@@ -150,14 +166,7 @@ def build_page():
     html = html.replace("/*STYLE*/", (web / "style.css").read_text(encoding="utf-8"))
     html = html.replace("/*SCRIPT*/", script)
     packed = gzip.compress(html.encode("utf-8"), 9, mtime=0)
-    rows = [", ".join(str(b) for b in packed[i:i + 24]) for i in range(0, len(packed), 24)]
-    header = ("// Made by tools/build.py from web/ and src/engine/param_list.h. Do not edit.\n"
-              "#pragma once\n#include <Arduino.h>\n"
-              f"const size_t PAGE_GZ_LEN = {len(packed)};\n"
-              "const uint8_t PAGE_GZ[] PROGMEM = {\n  " + ",\n  ".join(rows) + "\n};\n")
-    out = ROOT / "page_gz.h"
-    if not out.exists() or out.read_text(encoding="utf-8") != header:
-        out.write_text(header, encoding="utf-8", newline="\n")
+    pack_header("page", packed)
     print(f"page: {len(html) / 1024:.1f} KB, {len(packed) / 1024:.1f} KB gzipped")
 
 

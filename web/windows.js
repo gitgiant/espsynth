@@ -5,15 +5,16 @@
 // one window shows at a time, picked at the bottom, with the keys under those that are played.
 // `tab` is the window in front, which has the keyboard's shortcuts.
 const WINDOWS = {Rack: "Channels", Synth: "Sound", Roll: "Pattern", Playlist: "Song", Mixer: "Mix", Scale: "Scale, chords",
-                 Song: "Load, save", Setup: "Setup", Claude: "Claude", Keys: "Keys", Pins: "Pins"};
+                 Song: "Load, save", Setup: "Setup", Claude: "Claude", Simulator: "Simulator", Keys: "Keys", Pins: "Pins"};
+if (!SIMULATOR) delete WINDOWS.Simulator;      // this firmware was built without it
 // The list has the e-ink's four tabs, with their symbols on the numpad, and under each what belongs to it.
 const SYMBOLS = {Synth: "&#9675;", Mixer: "&#9651;", Playlist: "&#9633;", Setup: "&#10005;"};
-const SIDE = ["Synth", "Keys", "Mixer", "Playlist", "Rack", "Roll", "Scale", "Song", "Setup", "Claude"];
+const SIDE = ["Synth", "Keys", "Mixer", "Playlist", "Rack", "Roll", "Scale", "Song", "Setup", "Claude", ...SIMULATOR ? ["Simulator"] : []];
 const SIDE_SUB = ["Keys", "Rack", "Roll", "Scale", "Song"];
 const PHONE_TABS = {Synth: "Sound", Mixer: "Mix", Playlist: "Song", Setup: "Setup", More: "More"};
 const PLAYED = ["Synth", "Scale"];             // on a phone the keys show under these
 const FIRST_SIZE = {Rack: [.44, .45], Synth: [.72, .82], Roll: [.6, .6], Playlist: [.6, .5], Mixer: [.62, .55], Scale: [.62, .5],
-                    Song: [.5, .5], Setup: [.72, .8], Claude: [.45, .6], Keys: [.7, .24], Pins: [.6, .85]};
+                    Song: [.5, .5], Setup: [.72, .8], Claude: [.45, .6], Simulator: [.6, .92], Keys: [.7, .24], Pins: [.6, .85]};
 // Arrange: where the windows go, as parts of the desk [left, top, width, height]; the rest close.
 const LAYOUTS = {
   write: {Rack: [0, 0, .44, .45], Playlist: [.44, 0, .56, .45], Mixer: [.46, .45, .54, .55], Roll: [0, .45, .46, .55]},
@@ -96,7 +97,9 @@ function focusWin(name) {
   showFront();
   keepWins();
 }
-function shown(name) { if (name === "Roll") rollShown(); else if (name === "Playlist") plShown(); else if (name === "Rack") rackDraw(); }
+function shown(name) { if (name === "Roll") rollShown(); else if (name === "Playlist") plShown(); else if (name === "Rack") rackDraw(); else if (name === "Simulator") simulatorOn(true); }
+// The simulated synth (tools/simulator) runs while its window is open. Its address changes with it, so that the browser keeps it.
+function simulatorOn(on) { const at = on ? "/simulator?" + SIMULATOR : "about:blank", f = $("simFrame"); if (f.getAttribute("src") !== at) f.src = at; }
 function openWin(name) {
   const o = wins[name];
   document.body.classList.remove("more");
@@ -114,6 +117,7 @@ function closeWin(name) {
   const o = wins[name];
   o.open = o.full = false;
   if (name === "Keys") allOff();
+  if (name === "Simulator") simulatorOn(false);
   const next = Object.values(wins).filter(x => x.open).sort((a, b) => b.w.style.zIndex - a.w.style.zIndex)[0];
   if (tab === name) tab = next ? next.name : "";
   showFront();

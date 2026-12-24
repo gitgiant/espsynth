@@ -39,6 +39,7 @@ class String {
  public:
   String() {}
   String(const char *c) : s(c ? c : "") {}
+  String(const char *c, size_t n) : s(c, n) {}
   String(const std::string &c) : s(c) {}
   explicit String(char c) : s(1, c) {}
   template <typename T, typename = typename std::enable_if<std::is_integral<T>::value && !std::is_same<T, char>::value>::type>
@@ -69,7 +70,12 @@ class String {
   bool startsWith(const char *c) const { return s.compare(0, strlen(c), c) == 0; }
   bool endsWith(const char *c) const { const size_t n = strlen(c); return s.size() >= n && s.compare(s.size() - n, n, c) == 0; }
   void trim() {}
+  void toLowerCase() { for (char &c : s) c = tolower(c); }
+  int compareTo(const String &o) const { return s.compare(o.s); }
   int toInt() const { return atoi(s.c_str()); }
+  float toFloat() const { return atof(s.c_str()); }
+  const char *begin() const { return s.data(); }
+  const char *end() const { return s.data() + s.size(); }
 };
 inline String operator+(const String &a, const String &b) { String r(a); r += b; return r; }
 inline String operator+(const String &a, const char *b) { String r(a); r += b; return r; }
