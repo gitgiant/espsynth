@@ -55,20 +55,23 @@ static ENGINE_INLINE int16_t store(float v) { v *= SCALE; return (int16_t)(v > 3
 
 float LiveFx::phase(int ticks) const {
   const uint64_t p = (uint64_t)ticks << 32;
-  return (float)((at % p) >> 16) / (float)(p >> 16);
+  return (float)(((ticks > 384 ? farAt : at) % p) >> 16) / (float)(p >> 16);
 }
 uint32_t LiveFx::into(uint32_t from, float length) const {
   const uint64_t p = std::max((uint64_t)(length * 256.0f), (uint64_t)256);
   return (uint32_t)((((uint64_t)(t - from) << 8) % p) >> 8);
 }
 
-ENGINE_HOT void LiveFx::clock(uint64_t pos, uint64_t inc, bool playing) {
+ENGINE_HOT void LiveFx::clock(uint64_t pos, uint64_t total, uint64_t inc, bool playing) {
   if (!ready) return;
   now = playing ? pos : now + inc;
   nowInc = inc;
   if (!on && !armed.load(std::memory_order_acquire) && !wanted()) return;
   if (!on) valid = 0;
   on = true;
+  const uint64_t BAR = 384ull << 32;             // in step with `now` within the bar
+  far = playing ? total + (pos + BAR * 4096 - total % BAR) % BAR : far + inc;
+  beatNow.store((uint32_t)(far >> 24), std::memory_order_relaxed);
   const int to = target.load(std::memory_order_relaxed);
   if (to == aim) return;
   aim = to;                                      // the ring holds another sound
@@ -100,7 +103,7 @@ ENGINE_HOT void LiveFx::process(float *left, float *right) {
     cellWas = -1;
   }
   float *x[2] = {left, right};
-  if (!fill) { from = now; fromInc = nowInc; }
+  if (!fill) { from = now; farFrom = far; fromInc = nowInc; }
   for (int s = 0; s < 2; s++) {
     float *w = work + s * BATCH * BLOCK + fill * BLOCK, *io = x[s];
     if (dry) memcpy(w, io, BLOCK * sizeof(float));
@@ -131,6 +134,7 @@ bool LiveFx::batch() {
     for (int b = 0; b < BATCH; b++) {
       t = t0 + b * BLOCK;
       at = from + b * fromInc;
+      farAt = farFrom + b * fromInc;
       float *x[2] = {work + b * BLOCK, work + (BATCH + b) * BLOCK};
       effect(x);
     }

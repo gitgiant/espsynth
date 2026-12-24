@@ -27,7 +27,8 @@ static void check(const char *what, bool ok, double got = 0) {
 struct Bench {
   LiveFx &fx = *new LiveFx;
   std::vector<float> in, out;
-  uint64_t pos = 0, inc = (uint64_t)(B / SPT * 4294967296.0);
+  uint64_t loop = 0, pos = 0;                    // loop: a pattern's length
+  uint64_t inc = (uint64_t)(B / SPT * 4294967296.0);
   enum { NOISE, SINE, LOUD } kind = NOISE;
   Bench(bool arm = true) { fx.begin(SR); fx.setQuantize(24); fx.arm(arm); }
   void run(float ticks) {
@@ -38,7 +39,7 @@ struct Bench {
         const float v = kind == SINE ? 0.5f * sinf(6.2831853f * 441 * t / SR) : (rand() / (float)RAND_MAX - 0.5f) * (kind == LOUD ? 6 : 1);
         in.push_back(l[i] = r[i] = v);
       }
-      fx.clock(pos, inc, true);
+      fx.clock(loop ? pos % loop : pos, pos, inc, true);
       if (fx.targetNow() != -2) fx.process(l, r);
       pos += inc;
       out.insert(out.end(), l, l + B);
@@ -94,6 +95,9 @@ int main() {
   { Bench b; b.run(96); b.fx.hold(BIT(FILTER)); b.run(200); check("filter: darker", b.level(200, 290) < 0.2 * b.level(10, 90), b.level(200, 290)); b.fx.hold(0); b.run(100); check("and back", b.like(380, 380) > 0.999, b.like(380, 380)); }
   { Bench b; b.kind = Bench::SINE; b.fx.set(LiveFx::CHOP, 4, 100); b.run(96); b.fx.hold(BIT(CHOP)); b.run(96); check("chop 1/16: the first half sounds", b.level(121, 130) > 0.3, b.level(121, 130)); check("the second half does not", b.level(134, 143) < 1e-3, b.level(134, 143)); check("no clicks", b.jump(90, 190) < 0.06, b.jump(90, 190)); }
   { Bench b; b.fx.setDj(-60, 20); b.run(300); check("DJ filter stays", b.level(200, 290) < 0.1, b.level(200, 290)); b.fx.setDj(0, 20); b.run(300); check("and off", b.like(550, 550) > 0.999, b.like(550, 550)); }
+
+  { Bench a, b; a.kind = b.kind = Bench::SINE; b.loop = 384ull << 32; for (Bench *x : {&a, &b}) { x->fx.set(LiveFx::PHASER, 0, 100); x->run(96); x->fx.hold(BIT(PHASER)); x->run(1500); }
+    double d = 0; for (size_t i = 0; i < a.out.size(); i++) d = std::max(d, (double)fabsf(a.out[i] - b.out[i])); check("a sweep of 4 bars goes on over a pattern of one", d < 0.01, d); }
 
   puts("What rings on");
   { Bench b; b.run(96); b.fx.hold(BIT(ECHO)); b.run(24); b.fx.hold(0); b.run(72); check("echo 1/8 dotted", b.out.size() && b.level(172, 188) > 0.3, b.level(172, 188)); }

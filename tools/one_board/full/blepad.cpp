@@ -318,7 +318,7 @@ int blepadBattery() { return linked ? battery : -1; }
 // What the numpad's key lights show (its docs/PROTOCOL.md, "Over Bluetooth"). It keeps the effects and runs them itself.
 // All a host can send a keyboard is its lock lights: Caps Lock is the clock, and the three after it carry a message in six
 // steps. Nothing is answered, so each is sent twice. NOT YET TRIED on the numpad: that its Bluetooth module passes these on.
-enum { LIGHT_CHORDS = 16, LIGHT_TONE, SAID = LIGHT_ROWS + 2 };
+enum { LIGHT_CHORDS = 16, LIGHT_TONE, SAID = LIGHT_ROWS + 9 + LiveFx::COUNT + 11 };
 static uint8_t lights[LIGHT_ROWS] = {2, 9, 4, 5, 6, 7, 15, 9, 10, 14};   // by the numpad's order: notes, chords, M1, Num, / * - +, Enter, 0
 static const uint8_t LIGHT_OF[LIGHT_ROWS] = {0, 1, 9, 8, 7, 3, 4, 5, 6, 2};   // by the menu's: what is used most first
 int lightGet(int row) { return lights[LIGHT_OF[row]]; }
@@ -336,34 +336,88 @@ static void lightSteps(int what, int value, uint8_t *to) {
   for (int i = 0; i < 6; i++) to[i] = (i % 2 ? 0 : 2) | threes[i] << 2;
 }
 static uint8_t said[SAID], sayLeft[SAID];
-// The next thing the numpad has not been told twice. What changes while playing goes first.
+// What each of them is to the numpad, and its value now. The last one is told first. The live effects' lights (its
+// fxlights.h) run by its own keys: it is told what else they go by.
+static int lightNow(int i, const FxState &fx) {
+  if (i < LIGHT_ROWS) return lights[i];
+  i -= LIGHT_ROWS;
+  if (i < 9) return fxComboMask(i / 3) >> i % 3 * 6 & 63;
+  i -= 9;
+  if (i < LiveFx::COUNT) return fx.character[i];
+  const int tempo = constrain((int)lroundf(engine.tempoNow() * 10), 100, 4095);
+  switch (i - LiveFx::COUNT) {
+    case 0: return fxSettingGet(FXS_GLIDE);
+    case 1: return fxSettingGet(FXS_QUANTIZE);
+    case 2: return tempo & 63;
+    case 3: return tempo >> 6;
+    case 4: return padGet(PAD_CHORDS);
+    case 5: return padTone();
+    case 6: return fx.dj / 5 + 20;
+    case 7: case 8: case 9: return fxNotByPad() >> (i - LiveFx::COUNT - 7) * 6 & 63;
+  }
+  return fxOn;
+}
+static int lightWhat(int i) {
+  static const uint8_t REST[] = {39, 38, 36, 35, LIGHT_CHORDS, LIGHT_TONE, 40, 41, 42, 43, 18};
+  if (i < LIGHT_ROWS) return i;
+  i -= LIGHT_ROWS;
+  if (i < 9) return 44 + i;
+  i -= 9;
+  return i < LiveFx::COUNT ? 19 + i : REST[i - LiveFx::COUNT];
+}
+static const int SAY_TEMPO = SAID - 9;            // the low half: it counts once that comes, so it follows the high one
+// The next thing the numpad has not been told twice.
 static bool lightNext(int &what, int &value) {
+  const FxState fx = fxState();
   int now[SAID];
   xSemaphoreTake(lock, portMAX_DELAY);
-  now[LIGHT_ROWS] = padGet(PAD_CHORDS); now[LIGHT_ROWS + 1] = padTone();
+  for (int i = 0; i < SAID; i++) now[i] = lightNow(i, fx);
   xSemaphoreGive(lock);
-  for (int i = 0; i < LIGHT_ROWS; i++) now[i] = lights[i];
-  for (int i = 0; i < SAID; i++) if (now[i] != said[i]) { said[i] = now[i]; sayLeft[i] = 2; }
+  for (int i = 0; i < SAID; i++) if (now[i] != said[i]) {
+    said[i] = now[i]; sayLeft[i] = 2;
+    if (i == SAY_TEMPO + 1) sayLeft[SAY_TEMPO] = 2;
+  }
   for (int i = SAID - 1; i >= 0; i--) if (sayLeft[i]) {
     sayLeft[i]--;
-    what = i < LIGHT_ROWS ? i : LIGHT_CHORDS + i - LIGHT_ROWS; value = said[i];
+    what = lightWhat(i); value = said[i];
     return true;
   }
   return false;
 }
 static NimBLERemoteCharacteristic *lockLights;   // only the Bluetooth task uses it, while linked
-static void lightsLoop() {
-  int what, value;
-  if (!lockLights || !lightNext(what, value)) return;
+static const int STEP_MS = 25;
+// One message, its last step at `end` (millis).
+static bool lightSay(int what, int value, uint32_t end) {
   uint8_t steps[6];
   lightSteps(what, value, steps);
-  for (uint8_t s : steps) {
-    if (!linked) return;
-    if (!lockLights->writeValue(&s, 1, !lockLights->canWriteNoResponse())) { Serial.printf("BLE lights: %d = %d not written\n", what, value); return; }
-    vTaskDelay(pdMS_TO_TICKS(40));
+  for (int i = 0; i < 6; i++) {
+    const int32_t wait = (int32_t)(end - (5 - i) * STEP_MS - millis());
+    if (wait > 0) vTaskDelay(pdMS_TO_TICKS(wait));
+    if (!linked) return false;
+    if (!lockLights->writeValue(&steps[i], 1, !lockLights->canWriteNoResponse())) { Serial.printf("BLE lights: %d = %d not written\n", what, value); return false; }
   }
-  Serial.printf("BLE lights: %d = %d written\n", what, value);
   vTaskDelay(pdMS_TO_TICKS(110));   // the rest between two messages
+  return true;
+}
+// In FX mode, every 4 s and when it has jumped: which 1/16 of four bars it is, sent so that it ends on that 1/16.
+static bool lightBeat() {
+  static uint32_t toldAt, toldBeat;
+  static bool told;
+  if (!fxOn || sayLeft[SAID - 1]) { told = false; return false; }
+  const float perMs = engine.tempoNow() * (96 * 256 / 60000.0f);   // 1/256 ticks
+  const uint32_t now = millis(), beat = engine.fx.beat(), SIXTEENTH = 24 * 256;
+  const int32_t off = (int32_t)(beat - toldBeat - (uint32_t)((now - toldAt) * perMs)) % (64 * (int32_t)SIXTEENTH);
+  if (told && now - toldAt < 4000 && abs(off) < 8 * 256) return false;
+  const uint32_t line = (beat + (uint32_t)(6 * STEP_MS * perMs)) / SIXTEENTH + 1;
+  const uint32_t end = now + (uint32_t)((line * SIXTEENTH - beat) / perMs);
+  told = lightSay(37, line & 63, end);
+  toldAt = end; toldBeat = line * SIXTEENTH;
+  return true;
+}
+static void lightsLoop() {
+  int what, value;
+  if (!lockLights || lightBeat() || !lightNext(what, value)) return;
+  if (lightSay(what, value, millis() + 5 * STEP_MS)) Serial.printf("BLE lights: %d = %d written\n", what, value);
 }
 
 static void readBattery(NimBLEClient *c) {
@@ -504,7 +558,7 @@ static void blepadTask(void *) {
   s->setActiveScan(true); s->setInterval(160); s->setWindow(40); s->setMaxResults(0);   // a quarter of the radio
   s->start(0);
   ramAfter = ram();
-  for (uint32_t last = 0;; vTaskDelay(pdMS_TO_TICKS(100))) {
+  for (uint32_t last = 0;; vTaskDelay(pdMS_TO_TICKS(fxOn ? 20 : 100))) {
     if (found) {
       s->stop();
       linked = join(c) && c->isConnected();

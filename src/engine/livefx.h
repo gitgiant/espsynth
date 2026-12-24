@@ -28,11 +28,13 @@ class LiveFx {
   void setQuantize(int ticks) { quant.store(ticks, std::memory_order_relaxed); }     // 0: at once
   void setGlide(int ticks) { glide.store(ticks, std::memory_order_relaxed); }        // the filter's way there and back
   void setTarget(int channel) { target.store(channel, std::memory_order_relaxed); }  // MIX or 0..7
+  uint32_t beat() const { return beatNow.load(std::memory_order_relaxed); }          // where it is, in 1/256 tick (while FX mode is on)
   uint32_t running() const { return shown.load(std::memory_order_relaxed); }         // heard now, a bit each
 
   // ---- audio thread ----
   // Where the next block starts, in ticks (32.32), and how many it lasts. Not playing: a beat of its own goes on.
-  void clock(uint64_t pos, uint64_t inc, bool playing);
+  // `total`: since play started; in a short pattern, which starts over and over, the slow sweeps go by that.
+  void clock(uint64_t pos, uint64_t total, uint64_t inc, bool playing);
   int targetNow() const { return on ? aim : -2; }          // MIX, a channel, or -2: nothing to do
   void process(float *left, float *right);                 // one block, in place; every 4th does the work of all four
   void ease() { tooMuch = true; }                          // the board can't keep up: lets go of the effect pressed last
@@ -45,10 +47,11 @@ class LiveFx {
   bool ready = false, on = false;
   int aim = MIX;
   std::atomic<bool> armed{false};
-  std::atomic<uint32_t> down{0}, taps{0}, shown{0};
+  std::atomic<uint32_t> down{0}, taps{0}, shown{0}, beatNow{0};
   std::atomic<int> djAt{0}, djRes{20}, quant{24}, glide{48}, target{MIX};
   std::atomic<uint8_t> character[COUNT] = {}, amount[COUNT] = {};
   Run run[COUNT] = {};
+  uint64_t far = 0, farFrom = 0, farAt = 0;      // as now, from and at, but not back to 0 with the pattern
   uint64_t now = 0, nowInc = 0;                  // ticks, 32.32: of the block that comes in, and how many it lasts
   uint64_t from = 0, fromInc = 0, at = 0;        // the same of the batch, and where in it the effects are
   int64_t cellWas = -1;

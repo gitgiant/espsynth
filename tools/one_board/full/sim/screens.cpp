@@ -473,7 +473,7 @@ int main() {
     save = now.substr(0, now.size() - 2); save[row + 2] = 11; save[row + 8] = 8; save[row + 1] = 11; k0Restore(); is(lightGet(2) == 14 && lightGet(8) == 15 && lightGet(1) == 11, "an old save");
     save = now; save[row + 2] = 11; k0Restore(); is(lightGet(2) == 11, "a new one is as it was set"); save[row + 11 - 1] = 1; save[row + 1] = 3; k0Restore(); is(lightGet(2) == 11 && lightGet(1) == 9, "one in between: the chords ripple"); save = now; save[row + 1] = 3; k0Restore(); is(lightGet(1) == 3, "Bloom, chosen since"); save = now; slideSet(0); k0Restore(); is(lightGet(2) == 14 && lightGet(1) == 9 && slideGet() == 4, "back, the slide too"); slideSet(2); }
   { // What the numpad is told, put together again as its firmware does it (lights.c, k0_lights_link).
-    int what, value, heardOf[20], n = 0; uint8_t s[6]; bool ok = true;
+    int what, value, heardOf[64], n = 0; uint8_t s[6]; bool ok = true;
     memset(heardOf, -1, sizeof heardOf); memset(sayLeft, 2, sizeof sayLeft);
     while (lightNext(what, value) && n++ < 99) {
       lightSteps(what, value, s);
@@ -482,8 +482,12 @@ int main() {
       ok &= (got[4] << 3 | got[5]) == ((w * 5 + v * 3 + 42) & 63);
       heardOf[w] = v;
     }
-    is(ok && n == 24, "twelve things, twice each"); is(heardOf[0] == 2 && heardOf[9] == 14 && heardOf[6] == 15 && heardOf[2] == 4 && heardOf[16] == 1 && heardOf[17] == padTone(), "and the right ones");
-    lightSet(0, 5); is(lightNext(what, value) && what == 0 && value == 5 && lightNext(what, value) && !lightNext(what, value), "a change alone"); lightSet(0, 2); }
+    is(ok && n == 2 * SAID, "everything, twice each"); is(heardOf[18] == 0 && heardOf[19] == fxState().character[0] && heardOf[34] == fxState().character[15] && (heardOf[35] << 6 | heardOf[36]) == lroundf(engine.tempoNow() * 10) && heardOf[38] == 2 && heardOf[40] == 20 && heardOf[41] == 0, "the live effects too"); is(heardOf[0] == 2 && heardOf[9] == 14 && heardOf[6] == 15 && heardOf[2] == 4 && heardOf[16] == 1 && heardOf[17] == padTone(), "and the right ones");
+    lightSet(0, 5); is(lightNext(what, value) && what == 0 && value == 5 && lightNext(what, value) && !lightNext(what, value), "a change alone"); lightSet(0, 2);
+    while (lightNext(what, value)) {}
+    fxPut(0, LiveFx::ECHO, 1); is(lightNext(what, value) && what == 19 + LiveFx::ECHO && value == 1, "an effect turned"); fxPut(0, LiveFx::ECHO, 4); while (lightNext(what, value)) {}
+    fxKey(FX_PAGE, LiveFx::HALF, true); is(lightNext(what, value) && what == 43 && value == 8, "held on a page: the numpad can't know"); fxKey(FX_PAGE, LiveFx::HALF, false); while (lightNext(what, value)) {}
+    }
   knob(-6); knob(4); knobPress(); knob(1); is(trails_, "trails"); knob(-1); is(!trails_, "and off"); knobPress(); knob(-6);
   tap(M2); knob(1); is(visual_ == VISUAL_STRIP, "the visualizer"); shot("42b-visualizer"); knobPress(); tap(CROSS); tap(M4); shot("42c-link"); tap(CROSS); knob(1); knobPress(); shot("42-system"); tap(CROSS);
   tap(M2); shot("43-numpad"); tap(M2); shot("44-keys"); knob(30); shot("45-keys-end"); tap(CROSS); tap(CROSS);

@@ -559,7 +559,7 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
     clockPub = {rendered, seqPos, seqInc, len, start, seqTotal, countEnd, seqLoops, swingA, seqOn, seqSong, seqPat};
     clockSeq.store(s + 2, std::memory_order_release);
   }
-  fx.clock(seqPos, seqInc, seqOn && !seqCount && !seqWait);
+  fx.clock(seqPos, seqSong ? seqPos : seqTotal, seqInc, seqOn && !seqCount && !seqWait);
   seqBlock();
   isPlaying.store(seqOn, std::memory_order_relaxed);
   const uint32_t setupTicks = engineTicks() - t0;   // parameters and note starts: left out of the governor's figure

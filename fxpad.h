@@ -30,6 +30,8 @@ void fxKnobPress();                    // tapped, with no effect on: the DJ filt
 void fxTarget(int by);                 // the whole mix, then channels 1 to 8
 void fxPut(int what, int fx, int value);       // from a page: 0 character, 1 amount, 2 DJ filter, 3 its resonance, 4 target (0 the mix)
 FxState fxState();
+uint16_t fxComboMask(int i);           // the effects of a saved combo
+uint16_t fxNotByPad();                 // on, but not by the number pad's keys: kept, or held on a page
 String fxText(int fx, int character);  // "1/16", "2 bars", "Dark 60 %"
 String fxDjText(int at);
 String fxTargetText(int target);

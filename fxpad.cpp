@@ -143,6 +143,8 @@ void fxPut(int what, int fx, int value) {
   }
 }
 
+uint16_t fxComboMask(int i) { std::lock_guard<std::mutex> l(busy); return i >= 0 && i < FX_COMBOS ? now_.combo[i].mask : 0; }
+uint16_t fxNotByPad() { std::lock_guard<std::mutex> l(busy); return stays | downBy[FX_PAGE]; }
 FxState fxState() {
   std::lock_guard<std::mutex> l(busy);
   FxState s = {};
