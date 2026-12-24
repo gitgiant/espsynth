@@ -35,7 +35,7 @@ async def main():
         try:
             for label, values in cases.items():
                 for ch in range(CHANNELS):
-                    await ws.send(setp(ch, **{**DRY, "release": 0.2, **{f"fx{i}": 0 for i in range(1, 7)}, **values}))
+                    await ws.send(setp(ch, **{**DRY, "o1Wave": 2, "release": 0.2, **{f"fx{i}": 0 for i in range(1, 7)}, **values}))
                     await asyncio.sleep(0.03)
                 sums = []
                 for count in (8, 16):
