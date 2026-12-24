@@ -379,7 +379,7 @@ void cardStart(WebServer &http) {
     if (!ready(h.arg("path"), false)) return;
     h.setContentLength(web.size);
     h.send(200, "audio/wav", "");
-    for (size_t at = 0; at < web.size; at += 4096) h.sendContent((const char *)web.file + at, min((size_t)4096, web.size - at));
+    for (size_t at = 0; at < web.size; at += 4096) h.sendContent((const char *)web.file + at, min((size_t)4096, (size_t)(web.size - at)));
     freeFile();
   });
   http.on("/card.load", HTTP_POST, [] {
