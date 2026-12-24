@@ -1,25 +1,32 @@
 // The Keychron K0 Max as a Bluetooth Low Energy keyboard (its switch on BT, in number pad mode:
-// Fn + minus; pairing: Fn + Esc for 4 s, once). Its number keys play notes or chords on
-// the panel's channel (padplay.cpp; + held switches, + tapped moves the root). The knob
-// is the mod wheel on the home screen, its press puts it to 0. Tab opens and closes the menu; in it the knob is the
-// panel's dial (scroll, or turn a value), its press or Enter picks, Esc goes back. M1-M4 (F13-F16) are play / stop, record, channel down and up. Found by name, or by its address once paired (NVS).
+// Fn + minus; pairing: Fn + Esc for 4 s, once). The keys in the middle play notes or chords on the panel's channel
+// (padplay.cpp; + held switches). The top row (Esc, Del, Tab, Backspace) opens the screen's four tabs, again goes back.
+// M1-M4 (F13-F16) choose a row of the open tab; at home they are octave and channel, down and up. The knob scrolls or
+// turns a value, its press picks; at home it is the mod wheel, its press puts it to 0; with Enter held, the chord type. M5 (Fn) tapped sends F17, held
+// alone F18: play / stop and arm recording, as . does. Found by name, or by its address once paired (NVS).
 #include <Arduino.h>
 #include "blepad.h"
+#include "k0.h"
 #include "padplay.h"
 #include "terminal.h"
 #include <NimBLEDevice.h>
 
-bool terminalHome();                                // from terminal.cpp (the same)
+bool terminalHome();                                // from terminal.cpp (lines build.sh adds to its copy)
+void terminalTab(int i);
+void terminalPick(int i);
 void midiInject(uint8_t a, uint8_t b, uint8_t c);   // from midi.cpp (a line build.sh adds to its copy)
 
 static NimBLEAddress target;
 static volatile bool found, linked;
 static volatile uint32_t reports, drops;
 static uint8_t held[6], wheel;
-static volatile uint8_t channel, pressed;     // the panel's channel; M1-M4 pressed, a bit each, until loop() has done them
+static volatile uint8_t channel;              // the panel's channel
+static volatile uint16_t pressed;             // what was pressed, a bit each, until loop() has done it: M1-M4, and
 static volatile bool atHome = true;            // the home screen is open: the knob is the mod wheel
 static volatile int clicks;                    // knob clicks for the menus, clockwise +, until loop() has done them
-enum : uint8_t { DO_OK = 0x10, DO_BACK = 0x20, DO_MENU = 0x40 };   // more bits of `pressed`
+static volatile int types;                     // and with Enter held, for the chord type
+enum : uint16_t { DO_TAB = 0x10 /* and the next three bits */, DO_OK = 0x100, DO_PLAY = 0x200, DO_RECORD = 0x400 };
+static void want(uint16_t what) { __atomic_fetch_or(&pressed, what, __ATOMIC_RELAXED); }
 static unsigned ramBefore, ramAfter;
 
 static unsigned ram() { return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); }
@@ -28,12 +35,13 @@ static SemaphoreHandle_t lock;              // padplay.cpp is used by the Blueto
 void blepadLock(bool on) { if (on) xSemaphoreTake(lock, portMAX_DELAY); else xSemaphoreGive(lock); }
 void k0Restore();                           // from k0_ble.cpp
 void padSend(uint8_t a, uint8_t b, uint8_t c) { midiInject(a, b, c); }
-// For the title bar: what was played and where the knob is.
+void padTransport(bool record) { want(record ? DO_RECORD : DO_PLAY); }
+// For the foot of the screen: what was played.
 String blepadText() {
   if (!linked) return "No numpad";
   char t[96];
   xSemaphoreTake(lock, portMAX_DELAY); padText(t, sizeof t); xSemaphoreGive(lock);
-  return String(t) + " knob " + wheel;
+  return t;
 }
 
 static volatile bool heard;                    // a key has come since the numpad was switched on
@@ -49,18 +57,24 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
   heard = true;
   if (n == 8) {
     const uint8_t *now = d + 2;
-    xSemaphoreTake(lock, portMAX_DELAY); padKeys(now, channel, atHome, millis()); xSemaphoreGive(lock);
+    xSemaphoreTake(lock, portMAX_DELAY); padKeys(now, channel, millis()); xSemaphoreGive(lock);
     for (int i = 0; i < 6; i++) if (now[i] && !in(held, now[i])) {
-      if (now[i] >= 0x68 && now[i] <= 0x6B) __atomic_fetch_or(&pressed, 1 << (now[i] - 0x68), __ATOMIC_RELAXED);
-      const uint8_t menu = now[i] == 0x2B ? DO_MENU : now[i] == 0x29 ? DO_BACK : now[i] == 0x58 ? DO_OK : 0;   // Tab, Esc, Enter
-      if (menu) __atomic_fetch_or(&pressed, menu, __ATOMIC_RELAXED);
+      static const uint8_t TABS[] = {0x29, 0x4C, 0x2B, 0x2A};   // Esc, Del, Tab, Backspace
+      for (int t = 0; t < 4; t++) if (now[i] == TABS[t]) want(DO_TAB << t);
+      if (now[i] >= 0x68 && now[i] <= 0x6B) want(1 << (now[i] - 0x68));
+      if (now[i] == 0x6C) want(DO_PLAY);
+      if (now[i] == 0x6D) want(DO_RECORD);
     }
     memcpy(held, now, 6);
   } else if (n == 2) {
     const uint16_t use = d[0] | d[1] << 8;
+    if (in(held, 0x58)) {   // Enter held: the knob goes through the chord types, on any screen
+      if (use == 0xE9 || use == 0xEA) __atomic_fetch_add(&types, use == 0xE9 ? 1 : -1, __ATOMIC_RELAXED);
+      return;
+    }
     if (!atHome) {
       if (use == 0xE9 || use == 0xEA) __atomic_fetch_add(&clicks, use == 0xE9 ? 1 : -1, __ATOMIC_RELAXED);
-      else if (use == 0xE2) __atomic_fetch_or(&pressed, DO_OK, __ATOMIC_RELAXED);
+      else if (use == 0xE2) want(DO_OK);
       return;
     }
     if (use == 0xE9) wheel = min(127, wheel + 4);
@@ -88,6 +102,7 @@ static class : public NimBLEClientCallbacks {
 
 // The numpad's own battery level, by the standard service: -1 if it has not said.
 static volatile int battery = -1;
+int blepadBattery() { return linked ? battery : -1; }
 static void readBattery(NimBLEClient *c) {
   NimBLERemoteService *b = c->getService("180F");
   NimBLERemoteCharacteristic *l = b ? b->getCharacteristic("2A19") : nullptr;
@@ -118,8 +133,7 @@ static void menuKnob() {
   const int param = terminalEditing() ? terminalCursorParam() : -1;
   const int steps = terminalSteps(param), by = steps < 24 || gap >= 90 ? 1 : steps < 100 ? (gap < 40 ? 3 : 1) : gap < 40 ? 8 : 4;
   if (by > 1) { terminalNudge(param, up ? by : -by); return; }   // spun fast on a long range: further a click
-  // Clockwise is down a list, but more of a value (and of the selected favourite).
-  const bool more = terminalEditing() || !terminalInMenu();
+  const bool more = terminalEditing();   // clockwise is down a list, but more of a value
   terminalKey(up == more ? "up" : "down");
 }
 
@@ -127,15 +141,31 @@ void blepadLoop() {
   atHome = terminalHome();
   if (atHome) clicks = 0;
   menuKnob();
+  if (const int by = __atomic_exchange_n(&types, 0, __ATOMIC_RELAXED)) {
+    // Only the types that follow the scale: the fixed ones (CH_MAJOR on, in the menu) play one shape on every key.
+    const int n = 7, was = k0State().v[K0_CHORD], type = was >= n ? (by > 0 ? 0 : n - 1) : ((was + by) % n + n) % n;
+    if (blepadHelp() == HELP_CHORDS) {
+      k0Set(K0_CHORD, type);
+      terminalNote("Chord type: " + k0Text(K0_CHORD, type));
+    }
+  }
   xSemaphoreTake(lock, portMAX_DELAY); padTick(millis()); xSemaphoreGive(lock);
-  const uint8_t todo = __atomic_exchange_n(&pressed, 0, __ATOMIC_RELAXED);
-  if (todo & 1) terminalPlayStop();
-  if (todo & 2) terminalRecord();
-  if (todo & 4 && terminalChannel() > 0) terminalSetChannel(terminalChannel() - 1);
-  if (todo & 8 && terminalChannel() < 7) terminalSetChannel(terminalChannel() + 1);
-  if (todo & DO_MENU) terminalKey("menu");
-  if (todo & DO_BACK && !atHome) terminalKey("back");
-  if (todo & DO_OK && !atHome) terminalKey("ok");
+  const uint16_t todo = __atomic_exchange_n(&pressed, 0, __ATOMIC_RELAXED);
+  if (todo & DO_PLAY) terminalPlayStop();
+  if (todo & DO_RECORD) terminalRecord();
+  for (int t = 0; t < 4; t++) if (todo & DO_TAB << t) terminalTab(t);
+  if (atHome) {
+    if (todo & 3) {
+      const int octave = k0State().v[K0_OCTAVE] + (todo & 1 ? -1 : 1);
+      if (octave >= k0Min(K0_OCTAVE) && octave <= k0Max(K0_OCTAVE)) k0Set(K0_OCTAVE, octave);
+      terminalNote("Octave " + k0Text(K0_OCTAVE, k0State().v[K0_OCTAVE]));
+    }
+    if (todo & 4 && terminalChannel() > 0) terminalSetChannel(terminalChannel() - 1);
+    if (todo & 8 && terminalChannel() < 7) terminalSetChannel(terminalChannel() + 1);
+  } else {
+    for (int r = 0; r < 4; r++) if (todo & 1 << r) terminalPick(r);
+    if (todo & DO_OK) terminalKey("ok");
+  }
   channel = terminalChannel();
   if (todo) Serial.printf("BLE keys %x: channel %d, record %d\n", todo, channel + 1, terminalRecordOn());
 }

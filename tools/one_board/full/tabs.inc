@@ -1,0 +1,169 @@
+// The panel's screens when the numpad works it: a home screen and four tabs of four, opened by the numpad's top row
+// (○ △ □ ✕), with M1-M4 for the rows (blepad.cpp). build.sh puts this into its copy of terminal.cpp in place of
+// sendBar(), sendStatus() and sendTree(). Keys are called what the user's key caps say: ○ △ □ ✕ are Esc, Del, Tab
+// and Backspace, M5 is Fn. [x] is drawn as a key cap (eink/src/ui/ui.h, "keys" and "tabs").
+
+// Lines that follow the numpad, looked at a few times a second (tabsLoop) and sent when they have changed.
+int hHint[4], nScale, nBattery, nPatternMenu, nTiming;
+struct Watched { int *id; String (*text)(); String was; };
+String hint0(), hint1(), hint2(), hint3();
+String scaleText() { return String(k0Text(K0_ROOT, k0State().v[K0_ROOT])) + ", " + k0Text(K0_SCALE, k0State().v[K0_SCALE]); }
+String batteryText() { const int b = blepadBattery(); return b < 0 ? String("not known") : String(b) + " %"; }
+Watched watched[] = {{&hHint[0], hint0}, {&hHint[1], hint1}, {&hHint[2], hint2}, {&hHint[3], hint3}, {&nScale, scaleText}, {&nBattery, batteryText}};
+String barWas;
+
+const char *hintLine(int line) {
+  static const char *const NONE[] = {"Switch the numpad on, with its side switch on BT.", "It has not been paired yet? Hold [M5] and [○] for 4 seconds.",
+                                     "Paired, but no sound? Press [M5] and [-] together.", ""};
+  static const char *const SILENT = "Keys do nothing? Press [M5] and [-] together: the numpad starts in its other mode.";
+  static const char *const CONTROLS = "[M1] [M2] octave down / up     [M3] [M4] channel down / up     [Knob] mod wheel, press for 0";
+  static const char *const TABS = "[○] [△] [□] [✕] open a tab, again: back     [M5] or [.] play / stop, hold: arm record";
+  static const char *const CHORDS[] = {CONTROLS, "[1-9] chords     while held:  [Num] major / minor   [/] sus   [*] 7th   [-] 9th   [0] sub bass", "hold [+] single notes     hold [Enter] and turn [Knob]: chord type", TABS};
+  static const char *const NOTES[] = {CONTROLS, "[1-9] notes of the scale     [0] the note below", "hold [+] chords", TABS};
+  switch (blepadHelp()) {
+    case HELP_NO_NUMPAD: return NONE[line];
+    case HELP_CHORDS: return CHORDS[line];
+    case HELP_SILENT: return line == 2 ? SILENT : NOTES[line];
+    default: return NOTES[line];
+  }
+}
+String hint0() { return hintLine(0); }
+String hint1() { return hintLine(1); }
+String hint2() { return hintLine(2); }
+String hint3() { return hintLine(3); }
+
+String playText() { return !playing ? (rec & 1 ? "Record armed" : "Stopped") : rec & 4 ? "Recording" : rec & 2 ? "Counting in" : "Playing"; }
+
+// The foot of every screen: what the numpad plays, then the channel, or for a while a note (the SD card, the octave).
+void sendBar() {
+  barWas = blepadText();
+  say("{\"t\":\"bar\",\"l\":" + quoted(barWas) + ",\"x\":" + quoted(cardNote.length() ? cardNote : "Ch " + String(cur + 1) + "   " + playText()) + "}");
+}
+
+void sendStatus() {
+  const String tempo = text(P_tempo, engine.getParam(0, P_tempo)), number = String(pattern + 1);
+  {
+    Batch b;
+    b.line(hSong, storeSongName().length() ? storeSongName() : String("Unsaved song"));
+    b.line(hChannel, "Channel " + String(cur + 1) + ": " + text(P_mode, engine.getParam(cur, P_mode)));
+    b.line(hPlay, songMode ? String("Plays the song") : "Pattern " + number);
+    b.line(hTempo, tempo);
+    b.add(homeChannel, cur, "");
+    b.add(nPlays, songMode, songMode ? "The song" : "The pattern");
+    b.add(nPattern, pattern, number);
+    b.line(nPatternMenu, number + (songMode ? ", plays the song" : ", plays the pattern"));
+    b.line(nTiming, tempo);
+  }
+  sendBar();
+}
+
+void tabsLoop() {
+  static uint32_t at;
+  if (!out || millis() - at < 300) return;
+  at = millis();
+  Batch b;
+  for (Watched &w : watched) {
+    const String t = w.text();
+    if (t == w.was) continue;
+    b.line(*w.id, w.was = t);
+  }
+  b.flush();
+  if (blepadText() != barWas) sendBar();
+}
+
+// Two rows of one name ("Type", "Follow") are told apart by what is put before it.
+void namedParam(int parent, int id, const char *name) {
+  paramNode(parent, id, 0);
+  say("{\"t\":\"v\",\"id\":" + String(nextId - 1) + ",\"n\":" + quoted(name) + "}");
+}
+int menuAbout(int parent, const char *name, const char *about) { return node(parent, ",\"k\":\"m\",\"n\":" + quoted(name) + ",\"x\":" + quoted(about)); }
+void explain(int parent, const char *name, const char *lines) {
+  sendList(node(parent, ",\"k\":\"l\",\"stay\":1,\"keys\":1,\"n\":" + quoted(name)), lines, "");
+}
+
+void sendTree() {
+  nextId = 1;
+  say("{\"t\":\"reset\"}");
+  home = node(0, ",\"k\":\"p\",\"n\":\"Home\"");
+  hSong = textNode(14, 78, 2);
+  hTempo = textNode(600, 78, 2);
+  hChannel = textNode(14, 122, 2);
+  hPlay = textNode(600, 122, 1);
+  for (int i = 0; i < 4; i++) hHint[i] = node(home, ",\"k\":\"t\",\"keys\":1,\"px\":14,\"py\":" + String(150 + 26 * i));
+  // The panel's own dial, which the case hides, still turns the channel at home; its press plays and stops.
+  homeChannel = node(home, ",\"k\":\"v\",\"max\":" + String(CHANNELS - 1));
+  nPlay = node(home, ",\"k\":\"a\"");
+  say("{\"t\":\"page\",\"id\":" + String(home) + ",\"dial\":" + String(homeChannel) + ",\"ok\":" + String(nPlay) + "}");
+  nChannel = nRecord = nK0Save = -1;
+
+  const int sound = menu = menuNode(0, "○ Sound");
+  nFavs = menuAbout(sound, "Favourites", "9 controls");
+  for (int cell = 0; cell < FAVS; cell++) nFav[cell] = valueNode(nFavs, "", 1);
+  favsShown = 0;
+  const int presets = menuAbout(sound, "Presets", "built in, my patches");
+  nPatches = otherNode(presets, 'l', "My patches");
+  for (int g = 0; g < PRESET_GROUP_COUNT; g++) nPresets[g] = otherNode(presets, 'l', PRESET_GROUPS[g]);
+  groupMenus(menuNode(sound, "Edit sound"), CUR, [](const ParamInfo &p) { return p.scope == PS_PATCH; });
+  const int samples = menuNode(sound, "Samples");
+  nCard = node(samples, ",\"k\":\"l\",\"n\":\"Card\",\"stay\":1");
+  nIntoSlot = otherNode(nCard, 'l', "Into slot");
+  nSaveCard = otherNode(samples, 'l', "Save to card");
+
+  const int mix = menuNode(0, "△ Mix");
+  paramNode(mix, P_volume, 0);
+  const int channels = menuAbout(mix, "Channels", "level, pan, mute, solo, sends");
+  for (int ch = 0; ch < CHANNELS; ch++) {
+    const int strip = menuNode(channels, ("Channel " + String(ch + 1)).c_str());
+    for (int i = 0; i < PARAM_COUNT; i++)
+      if (PARAM_INFO[i].scope == PS_MIXER && !strcmp(PARAM_INFO[i].group, "Mixer")) paramNode(strip, i, ch);
+  }
+  groupMenus(menuAbout(mix, "Channel effects", "drive, EQ, compressor, chorus"), CUR, [](const ParamInfo &p) { return p.scope == PS_MIXER && strcmp(p.group, "Mixer"); });
+  groupMenus(menuNode(mix, "Echo and reverb"), 0, [](const ParamInfo &p) { return p.scope == PS_GLOBAL && (!strcmp(p.group, "Echo") || !strcmp(p.group, "Reverb")); });
+
+  const int song = menuNode(0, "□ Song");
+  nPatternMenu = menuNode(song, "Pattern");
+  nPattern = valueNode(nPatternMenu, "Pattern", Song::PATTERNS - 1);
+  nPlays = valueNode(nPatternMenu, "Plays", 1);
+  nTiming = menuNode(song, "Timing");
+  for (int p : {P_tempo, P_swing, P_sigBeats, P_sigUnit}) paramNode(nTiming, p, 0);
+  nK0Menu = nScale = menuNode(song, "Scale and chords");
+  k0Nodes = 0;
+  for (uint8_t what : {K0_ROOT, K0_SCALE, K0_OCTAVE}) k0Node(nK0Menu, what);
+  nK0Chords = menuAbout(nK0Menu, "Chord shape", "type, 7th to 13th, bass");
+  for (uint8_t what : {K0_CHORD, K0_QUALITY, K0_SEVENTH, K0_NINTH, K0_ELEVENTH, K0_THIRTEENTH, K0_SUB, K0_BASS}) k0Node(nK0Chords, what);
+  nSongs = otherNode(song, 'l', "Load song");
+
+  const int setup = menuNode(0, "✕ Setup");
+  nFlip = node(menuAbout(setup, "Screen", "flip"), String(",\"k\":\"v\",\"n\":\"Flip screen\",\"max\":1,") + (panelFlipped() ? "\"v\":1,\"x\":\"On\"" : "\"v\":0,\"x\":\"Off\""));
+  const int outputs = menuNode(setup, "Speaker and headphones");
+  for (int p : {P_outSpeaker, P_outPhones, P_outBrowser}) paramNode(outputs, p, 0);
+  const int numpad = menuAbout(setup, "Numpad", "battery, what the buttons do");
+  nBattery = node(numpad, ",\"k\":\"t\",\"n\":\"Battery\"");
+  explain(numpad, "Buttons: playing", "[1-9]|Notes of the scale, or chords\n[0]|The note below, or a sub bass with chords\n[+]|Hold: notes or chords\n"
+          "[Num]|While held: major becomes minor, minor major\n[/]|While held: sus4\n[*]|While held: add the 7th\n[-]|While held: add the 9th\n"
+          "[M5] or [.]|Play / stop.  Hold: arm record\n[Enter]|Hold and turn the knob: chord type\n");
+  explain(numpad, "Buttons: the screen", "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[M1] to [M4]|In a tab: choose that row\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n"
+          "[M1] [M2]|At home: octave down / up\n[M3] [M4]|At home: channel down / up\n[Knob]|At home: mod wheel.  Press: back to 0\n");
+  explain(numpad, "Buttons: the numpad itself", "[M5] and [-]|Number pad mode: needed after switching it on\n[M5] and [○]|Hold for 4 seconds to pair it\n[M5] and [0]|Its lights on / off\n");
+  nK0Panic = otherNode(numpad, 'a', "All notes off");
+  const int system = menuAbout(setup, "System", "MIDI clock, CPU limit");
+  namedParam(system, P_clockIn, "Follow MIDI clock");
+  namedParam(system, P_clockOut, "Send MIDI clock");
+  paramNode(system, P_cpuLimit, 0);
+
+  say("{\"t\":\"tabs\",\"ids\":[" + String(sound) + "," + String(mix) + "," + String(song) + "," + String(setup) + "],\"keys\":[\"M1\",\"M2\",\"M3\",\"M4\"]}");
+  openId = home;
+  for (int g = 0; g < PRESET_GROUP_COUNT; g++) {
+    String names;
+    for (int i = 0; i < PRESET_COUNT; i++) if (PRESETS[i].group == g) names += String(PRESETS[i].name) + "\n";
+    sendList(nPresets[g], names, "");
+  }
+  sendLists();
+  sendSlotLists();
+  cardShown = "";
+  sendCardList("Reading the card...");
+  for (Watched &w : watched) w.was = "\n";   // all of them again
+  sendStatus();
+  sendFavCells();
+  say("{\"t\":\"ready\",\"home\":" + String(home) + ",\"menu\":" + String(menu) + "}");
+}

@@ -1,0 +1,163 @@
+// The panel's real screens on a computer: build.sh's copies of terminal.cpp, blepad.cpp and the eink library, with key
+// reports as the numpad sends them. Checks what the keys do, and writes the screens as PBM files. sh ../screens.sh
+#include "blepad.cpp"
+#include "board/keys.h"
+#include "board/panel.h"
+#include "link/link.h"
+#include "ui/ui.h"
+#include "audio.h"
+#include "card.h"
+#include "control.h"
+#include "protocol.h"
+#include "samples.h"
+#include "store.h"
+#include "web.h"
+#include <deque>
+
+uint32_t simNow = 1000;
+SimSerial Serial;
+Engine engine;
+
+// ---- the rest of the synth, as far as the screens ask ----
+static bool playing_, recording_, flipped_ = true;
+static std::string sent;   // notes sent, and what else was asked for
+void midiInject(uint8_t a, uint8_t b, uint8_t c) { char t[24]; snprintf(t, sizeof t, "%02x:%d:%d ", a, b, c); sent += t; }
+bool panelFlipped() { return flipped_; }
+void panelFlip(bool on) { flipped_ = on; }
+void webTerminalOpen(bool) {}
+uint8_t webRecFlags() { return recording_; }
+static void playhead() { uint8_t m[21] = {MSG_PLAYHEAD, playing_}; m[20] = recording_; terminalFromSynth(m, sizeof m); }
+void webTerminalMessage(uint8_t *p, size_t n) {
+  if (p[0] == MSG_PARAMS) for (size_t o = 2; o + 5 <= n; o += 5) { float v; memcpy(&v, p + o + 1, 4); engine.setParam(p[1], p[o], v); }
+  if (p[0] == MSG_RECORD) { recording_ = p[2]; sent += recording_ ? "arm " : "disarm "; playhead(); }
+  if (p[0] == MSG_TRANSPORT && p[1] != 2) { playing_ = !playing_; sent += playing_ ? "play " : "stop "; playhead(); }
+  if (p[0] == MSG_K0) k0Set(p[1], p[2]);
+}
+bool storeInPatch(int id) { return PARAM_INFO[id].scope == PS_PATCH; }
+String storeListPatches() { return "Warm bass\nGlass keys\nRain pad\n"; }
+String storeListSongs() { return "First song\nNight drive\n"; }
+const String &storeSongName() { static String s; return s; }
+String sampleName(int slot) { return slot ? "" : "kick"; }
+bool cardBusy() { return false; }
+void cardLoop() {}
+void cardStop() {}
+bool cardList(const String &) { return true; }
+int cardEntries() { return 0; }
+const char *cardEntry(int, bool *) { return ""; }
+bool cardLoad(const String &, int) { return true; }
+bool cardSave(int) { return true; }
+void cardFromTerminal(const uint8_t *, size_t) {}
+bool controlActive() { return false; }
+void controlFavPicked(int) {}
+void controlChannelPicked(int) {}
+
+// ---- the link and the panel ----
+struct Pipe : Stream {
+  std::deque<uint8_t> *in, *out;
+  using Print::write;
+  size_t write(uint8_t c) override { out->push_back(c); return 1; }
+  int available() override { return in->size(); }
+  int read() override { if (in->empty()) return -1; const int c = in->front(); in->pop_front(); return c; }
+  int peek() override { return in->empty() ? -1 : in->front(); }
+};
+static std::deque<uint8_t> up, downward;
+static Pipe host, term;
+Stream &panelHereStart() { host.in = &up; host.out = &downward; term.in = &downward; term.out = &up; return host; }
+namespace eink {
+const int Panel::BYTES;
+void Panel::begin(void (*)()) {}
+uint32_t Panel::show(bool) { partials_ = 0; shownFlip_ = flip_; return 1; }
+}
+static eink::Panel panel;
+static eink::Keys keys_;
+static eink::Link link_;
+static eink::Ui ui;
+static void onFrame(uint8_t ch, const uint8_t *d, int n) { if (ch == eink::CH_UI) ui.onMessage(d, n); }
+
+static void run(int ms = 400) {
+  for (int t = 0; t < ms; t += 5) {
+    simNow += 5;
+    link_.poll();
+    eink::KeyEvent e;
+    while (keys_.poll(e)) ui.onKey(e);
+    ui.tick();
+    terminalLoop();
+    k0Loop();
+    blepadLoop();
+  }
+}
+static void report(std::initializer_list<uint8_t> k, int ms) {
+  uint8_t r[8] = {}; int i = 2;
+  for (uint8_t x : k) r[i++] = x;
+  onReport(nullptr, r, 8, true);
+  run(ms);
+}
+static void tap(uint8_t k, int ms = 60) { report({k}, ms); report({}, 400); }
+static void knob(int clicks) { for (int i = 0; i < abs(clicks); i++) { uint8_t r[2] = {(uint8_t)(clicks > 0 ? 0xE9 : 0xEA), 0}; onReport(nullptr, r, 2, true); run(120); } }
+static void knobPress() { uint8_t r[2] = {0xE2, 0}; onReport(nullptr, r, 2, true); run(); }
+
+static int checks, failed;
+static void is(bool ok, const char *what) { checks++; if (!ok) { failed++; printf("FAIL %s   (sent: %s)\n", what, sent.c_str()); } sent = ""; }
+static void shot(const char *name) {
+  run();
+  FILE *f = fopen((std::string(name) + ".pbm").c_str(), "wb");
+  fprintf(f, "P4\n%d %d\n", eink::W, eink::H);
+  for (int i = 0; i < eink::Panel::BYTES; i++) fputc((uint8_t)~panel.canvas.getBuffer()[i], f);
+  fclose(f);
+}
+static float value(int param) { return engine.getParam(terminalChannel(), param); }
+
+enum : uint8_t { CIRCLE = 0x29, TRIANGLE = 0x4C, SQUARE = 0x2B, CROSS = 0x2A, M1 = 0x68, M2, M3, M4, M5_TAP, M5_HELD,
+                 NUM = 0x53, SLASH, STAR, MINUS, PLUS, ENTER, K1, K2, K3, K4, K5, K6, K7, K8, K9, K0, DOT };
+
+int main() {
+  engine.init(44100);
+  blepadStart();
+  terminalStart();
+  link_.begin(term, onFrame);
+  ui.begin(panel, link_, keys_);
+  run(3000);
+  shot("00-no-numpad");
+  linked = true; battery = 87;
+  run(); shot("01-silent");
+  tap(K1); is(sent.find("90:60:100") == 0, "1 plays a note"); shot("02-home-notes");
+  report({PLUS}, 600); report({}, 100); sent = "";
+  report({K1, STAR}, 300); is(sent.find("90:59") != std::string::npos, "7th with a chord"); shot("03-home-chords"); report({}, 100);
+  tap(M4); is(terminalChannel() == 1, "M4 at home: channel up"); tap(M3); is(terminalChannel() == 0, "M3: down");
+  const int octave = k0State().v[K0_OCTAVE];
+  tap(M2); is(k0State().v[K0_OCTAVE] == octave + 1, "M2 at home: octave up"); shot("04-octave"); tap(M1); is(k0State().v[K0_OCTAVE] == octave, "M1: down");
+  tap(M5_TAP); is(sent == "play ", "M5 tapped: play"); tap(DOT); is(sent == "stop ", ". tapped: stop");
+  tap(DOT, 700); is(sent == "arm ", ". held: arm"); tap(M5_HELD); is(sent == "disarm ", "M5 held: disarm");
+  knob(3); is(sent == "b0:1:4 b0:1:8 b0:1:12 ", "the knob at home: mod wheel"); knobPress(); sent = "";
+  report({ENTER}, 100); knob(2); is(k0State().v[K0_CHORD] == 2 && sent == "", "Enter held: the knob is the chord type"); shot("05-chord-type"); knob(-3);
+  is(k0State().v[K0_CHORD] == 6, "round to the last that follows the scale"); knob(1); report({}, 100); is(k0State().v[K0_CHORD] == 0, "and back");
+  tap(ENTER); is(sent == "" && k0State().v[K0_CHORD] == 0, "Enter tapped: nothing");
+  tap(CIRCLE); is(!terminalHome(), "circle opens Sound"); shot("10-sound");
+  report({K1}, 200); is(sent.find("90:48") != std::string::npos, "the middle plays with a tab open"); report({}, 100); sent = "";
+  tap(M1); shot("11-favourites");
+  const float cut = value(P_cutoff);
+  tap(M1); knob(5); is(terminalEditing() && value(P_cutoff) > cut, "a favourite turned"); shot("12-favourite-turned");
+  tap(M2); is(terminalEditing(), "another row while turning"); tap(M2); is(!terminalEditing(), "the same row again: done");
+  knob(4); shot("13-favourites-scrolled");
+  tap(CIRCLE); tap(M2); shot("14-presets"); tap(M2); tap(M1); is(!terminalHome(), "a preset picked"); shot("15-preset-picked");
+  tap(CIRCLE); tap(M3); shot("16-edit-sound"); knob(9); shot("17-edit-sound-scrolled"); tap(M4); shot("18-edit-group");
+  tap(CIRCLE); tap(CIRCLE); is(!terminalHome(), "back to the tab's top"); tap(CIRCLE); is(terminalHome(), "and home");
+  tap(CIRCLE); tap(M4); shot("19-samples"); tap(M1); shot("19b-card");
+  tap(TRIANGLE); shot("20-mix"); const float vol = engine.getParam(0, P_volume);
+  tap(M1); knob(-4); is(engine.getParam(0, P_volume) < vol, "volume down"); shot("21-volume"); knobPress(); is(!terminalEditing(), "knob press: done");
+  tap(M2); shot("22-channels"); tap(M1); shot("23-channel-1"); tap(TRIANGLE); tap(TRIANGLE); tap(M3); shot("24-effects"); tap(TRIANGLE); tap(M4); shot("25-echo-reverb"); tap(M2); shot("26-reverb");
+  tap(SQUARE); shot("30-song"); tap(M1); shot("31-pattern"); tap(M2); knob(1); is(terminalSongModeOn(), "plays the song"); tap(SQUARE); shot("32-song-mode"); tap(M2); shot("33-timing");
+  tap(SQUARE); tap(M3); shot("34-scale"); tap(M1); knob(2); is(k0State().v[K0_ROOT] == 2, "the root in the menu"); tap(M4); shot("35-chord-shape"); tap(SQUARE); tap(SQUARE); shot("36-song-root"); tap(M4); shot("37-load-song");
+  tap(CROSS); shot("40-setup"); tap(M1); tap(M1); knob(-1); is(!flipped_, "flip screen"); shot("41-screen"); tap(CROSS); tap(M2); shot("42-outputs");
+  tap(CROSS); tap(M3); shot("43-numpad"); tap(M2); shot("44-buttons-playing"); tap(CROSS); tap(M3); shot("45-buttons-screen"); tap(CROSS); tap(CROSS); tap(M4); shot("46-system");
+  tap(CROSS); tap(CROSS); is(terminalHome(), "home from Setup"); tap(DOT); report({K1}, 200); shot("50-playing"); report({}, 100);
+  // Every setting of the synth is somewhere in the tabs, but for the displays this board does not have.
+  sent = "";
+  srand(1);
+  const uint8_t any[] = {CIRCLE, TRIANGLE, SQUARE, CROSS, M1, M2, M3, M4, K1, K5, NUM, STAR, PLUS, DOT, M5_TAP};
+  for (int i = 0; i < 3000; i++) { if (rand() % 4) tap(any[rand() % sizeof any], 20); else if (rand() % 3) knob(rand() % 9 - 4); else knobPress(); }
+  if (!terminalHome()) { tap(CROSS); while (!terminalHome()) tap(CROSS); }
+  is(terminalHome(), "3000 random presses, and home again");
+  printf("%d checks, %d failed\n", checks, failed);
+  return failed != 0;
+}

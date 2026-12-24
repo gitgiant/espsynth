@@ -1,6 +1,7 @@
 #!/bin/sh
 # The whole synth, web page and all, on the CrowPanel's own chip, its screen as the e-ink terminal.
 #   tools/one_board/full/build.sh [/dev/ttyUSB0]      build, and with a port flash
+#   tools/one_board/full/screens.sh                   its screens, pressed through and drawn on this computer
 # The synth's own files are used as they are, from a copy with these changes: pins.h and
 # partitions.csv, panel_here.cpp for led.cpp and display.cpp, and the edits below.
 # Without a secrets.h the synth makes its own network (ESP32-Synth) and looks for no other.
@@ -42,7 +43,6 @@ X=
 if [ -n "$BLEPAD" ]; then
   cp $H/blepad.cpp $H/blepad.h $H/padplay.cpp $H/padplay.h $S/
   cp $H/k0_ble.cpp $S/k0.cpp   # its settings: this board's, not the USB numpad's
-  edit terminal.cpp 's/{K0_PROFILE, K0_LAYOUT, K0_SCALE, K0_ROOT, K0_OCTAVE, K0_CHANNEL, K0_MODE, K0_LATCH}/{K0_SCALE, K0_CHORD, K0_ROOT, K0_OCTAVE}/; s/menuNode(nK0Menu, "Chords")/menuNode(nK0Menu, "Chord shape")/; s/{K0_LAYOUT, K0_CHORD, K0_QUALITY,/{K0_QUALITY,/; s/^  nK0Save = otherNode(.*/  nK0Save = -1;/' 'for (uint8_t what : {K0_SCALE, K0_CHORD, K0_ROOT, K0_OCTAVE})'
   K=keychron/keyboards/keychron/k0_max/keymaps/midi   # the numpad's own chords, by its firmware's engine
   [ -f $K/engine.c ] || git submodule update --init keychron
   cp $K/engine.c $K/engine.h $S/
@@ -50,13 +50,16 @@ if [ -n "$BLEPAD" ]; then
   edit one_board_full.ino 's/WiFi.setSleep(false)/WiFi.setSleep(true)/; s/#include "web.h"/&\n#include "blepad.h"/; s/^  webStart();/&\n  blepadStart();/' 'blepadStart();'
   # The numpad does what the panel's dial and buttons do, which the case hides.
   echo 'bool terminalHome() { return openId == home; }' >> $S/terminal.cpp
-  # What each button does, on the screen (hints.inc).
-  cp $H/hints.inc $S/
-  edit terminal.cpp 's/^void sendTree() {/#include "hints.inc"\n\n&/; s/^  textNode(16, 256, 0, "Dial: .*/  hintHome();/; s/^  nChannel = valueNode(menu, "Channel".*/&\n  hintMenus();/' 'hintMenus();'
-  grep -q '^  hintHome();' $S/terminal.cpp || { echo "terminal.cpp has changed: no hintHome" >&2; exit 1; }
-  # What the numpad plays, on the panel's home screen and in the menus' title bar (looked at every 0.3 s, sent when it changed).
-  edit terminal.cpp 's/^#include "terminal.h"/&\n#include "blepad.h"/; s/: "Ch " + String(cur + 1) + "   "/: blepadText() + "    Ch " + String(cur + 1) + "   "/; s/^  cardLoop();/  blepadLoop();\n  static uint32_t padAt; static String padWas;\n  if (out \&\& millis() - padAt > 300) { padAt = millis(); const String t = blepadText(); if (t != padWas) { padWas = t; { Batch b; b.line(hPad, t); } sendBar(); } hintLoop(); }\n&/' 'hintLoop();'
-  edit terminal.cpp 's/^int home, hSong,/int hPad, home, hSong,/; s/^  hTempo = textNode(.*/&\n  hPad = textNode(16, 184, 1);/; s/^    b.line(hTempo, tempo);/&\n    b.line(hPad, blepadText());/' 'hPad = textNode('
+  # The screens made for it (tabs.inc): a home screen and four tabs, in place of the panel's one menu.
+  cp $H/tabs.inc $S/
+  edit terminal.cpp '/^void sendBar() {/,/^}/c\void sendBar();' 'void sendBar();'
+  edit terminal.cpp '/^void sendStatus() {/,/^}/c\void sendStatus();' 'void sendStatus();'
+  edit terminal.cpp '/^void sendTree() {/,/^}/c\#include "tabs.inc"' '#include "tabs.inc"'
+  edit terminal.cpp 's/^#include "terminal.h"/&\n#include "blepad.h"/; s/^  cardLoop();/  tabsLoop();\n&/' '  tabsLoop();'
+  # Favourites are a menu there, without the pads' numbers.
+  edit terminal.cpp 's/ && openId != nFavs; }$/; }/; s/quoted(String(cell < 3 ?.* favName(param))/quoted(favName(param))/' 'quoted(favName(param))'
+  echo 'void terminalTab(int i) { say("{\"t\":\"tab\",\"i\":" + String(i) + "}"); }' >> $S/terminal.cpp
+  echo 'void terminalPick(int i) { say("{\"t\":\"pick\",\"i\":" + String(i) + "}"); }' >> $S/terminal.cpp
   # Bluetooth takes about 65 KB of internal RAM, so what need not be there goes to PSRAM: mallocs over 256
   # bytes and the panel link's buffers. The USB host (nothing is on its pins here) is not started.
   edit one_board_full.ino 's/^  Serial.begin(115200);/&\n  heap_caps_malloc_extmem_enable(256);/' 'heap_caps_malloc_extmem_enable(256);'
@@ -64,6 +67,7 @@ if [ -n "$BLEPAD" ]; then
   edit terminal.cpp 's/^Line cable, dev;.*/Line \&cable = *new (heap_caps_calloc(1, sizeof(Line), MALLOC_CAP_SPIRAM)) Line(), \&dev = *new (heap_caps_calloc(1, sizeof(Line), MALLOC_CAP_SPIRAM)) Line();/; s/static uint8_t out\[SEND_MAX + 7\];/static uint8_t *const out = (uint8_t *)heap_caps_malloc(SEND_MAX + 7, MALLOC_CAP_SPIRAM);/' 'Line &cable'
   edit card.cpp 's/^uint8_t req\[4096\];/uint8_t *const req = (uint8_t *)heap_caps_calloc(1, 4096, MALLOC_CAP_SPIRAM);/' '*const req'
   edit panel_here.cpp 's/^static eink::Link link_;/static eink::Link \&link_ = *new (heap_caps_calloc(1, sizeof(eink::Link), MALLOC_CAP_SPIRAM)) eink::Link();/' '&link_ = *new'
+  [ -z "$PATCH_ONLY" ] || exit 0   # only the copies, for screens.sh
   # The core's sdkconfig.h wins over -D flags, so NimBLE is built from a copy with its limits set after it:
   # one connection, central only, the host's memory in PSRAM.
   N=tools/out/NimBLE-Arduino

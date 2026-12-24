@@ -24,9 +24,9 @@ A standalone desktop synth in the Teenage Engineering / cassette-futurism style,
 ## Inputs
 | Input | State |
 |---|---|
-| Keychron K0 Max over Bluetooth LE: notes, knob, M1-M4 (play / stop, record, channel down / up) | Built |
-| Numpad works the e-ink's menus (Tab, knob, Enter, Esc) | Built and loaded; the user has not confirmed it yet |
-| Chord mode over Bluetooth, with scale, chord type, root and octave in the menu | Built and loaded; not confirmed with the numpad yet |
+| Keychron K0 Max over Bluetooth LE: notes, knob, M5 (or .) play / stop / arm record | Built |
+| Numpad works the e-ink: four tabs on its top row, M1-M4 for the rows | Built; not tried by the user yet |
+| Chord mode, six keys that work while held; scale, root and chord type under Song | Built; not tried by the user yet, more redesign to come |
 | Wired MIDI controllers and the numpad on a cable (USB host) | Built on the older board; the one-board build has no USB host |
 | 4 knobs, assignable, B10K pots | Planned. Firmware has three (pins 3, 8, 9), none wired; the fourth needs a 74HC4051 |
 | 4 pressure pads (thin-film FSR): velocity and aftertouch | Idea. Sensors are here; no firmware, pins or place in the slim case |
@@ -35,8 +35,8 @@ A standalone desktop synth in the Teenage Engineering / cassette-futurism style,
 | Tilt (MPU-6050), touch strips or pads, ribbon, distance sensor, thumbstick | Idea |
 
 ## Modes
-- **Play and Control (now, layout awaiting the user's choice):** in Play the numpad plays notes and chords; in Control every key works the screens and nothing plays.
-- **Later phases (user, 2026-12-24: noted, not to be built yet).** The mode switch should leave room for them:
+- **None now (the user, 2026-12-24):** the numpad's top row and M keys work the screen, its middle always plays.
+- **Later phases (user, 2026-12-24: noted, not to be built yet).** They will need a way to switch:
   - **Step sequencer:** the keys turn steps on and off in a loop.
   - **Arpeggiator:** holding a chord plays it as a pattern.
   - **Performance:** the keys fire effects (filter sweeps, stutter, pitch drops) while something plays.

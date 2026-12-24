@@ -8,34 +8,51 @@ extern "C" {
 static const uint8_t VELOCITY = 100;
 static const uint32_t HOLD_MS = 400;
 static const char *const NAMES[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-enum { KEY_PLUS = 0x57, KEY_1 = 0x59, KEY_0 = 0x62, KEYS = 6 };
+enum { KEY_PLUS = 0x57, KEY_1 = 0x59, KEY_0 = 0x62, KEY_DOT = 0x63, KEY_FLIP = 0x53, KEYS = 6 };
 
 static uint8_t down[KEYS];
 static bool chords;
 static struct { uint8_t note, channel; bool on; } single[10];   // what 1-9 and 0 are playing as single notes
 static uint32_t plusAt;
 static bool plusDown, plusDone;
+static uint32_t dotAt;
+static bool dotDown, dotDone;
 static uint8_t last[K0_KEY_NOTES], lastCount;                   // the notes last struck
 
 static bool in(const uint8_t *list, uint8_t k) { for (int i = 0; i < KEYS; i++) if (list[i] == k) return true; return false; }
 
-// The engine's key for a key code, as on the numpad, except sus: on Enter, as Tab opens the menu.
+// The engine's key for a key code. The top row and M1-M4 work the screen, so what shapes chords is on the row above
+// 7 8 9 and on 0, and only while it is held (padBegin). The rest (dim, 11th, 13th, bass only) is in the menu.
 static uint8_t slotOf(uint8_t k) {
   static const uint8_t pads[] = {S_P1, S_P2, S_P3, S_P4, S_P5, S_P6, S_P7, S_P8, S_P9};
   if (k >= KEY_1 && k < KEY_1 + 9) return pads[k - KEY_1];
   switch (k) {
-    case 0x29: return S_ESC;    // major
-    case 0x4C: return S_DEL;    // minor
-    case 0x58: return S_TAB;    // sus
-    case 0x2A: return S_BKSP;   // diminished
-    case 0x53: return S_NUM;    // 7th, 9th, 11th, 13th
-    case 0x54: return S_SLASH;
-    case 0x55: return S_STAR;
-    case 0x56: return S_MINUS;
+    case 0x54: return S_TAB;    // sus
+    case 0x55: return S_NUM;    // 7th
+    case 0x56: return S_SLASH;  // 9th
     case KEY_0: return S_P0;    // sub bass
-    case 0x63: return S_DOT;    // bass
   }
   return K0_NO_SLOT;
+}
+
+// Num flips a chord: major becomes minor, anything else major. Which one depends on the pad, so the engine's own
+// major or minor key is pressed for it when a pad is.
+static bool flipDown;
+static uint8_t flipSlot = K0_NO_SLOT, flipBase, lastPad = 0xFF;   // flipBase: the quality set in the menu
+static void flipOff(uint32_t ms) { if (flipSlot != K0_NO_SLOT) k0_key(flipSlot, false, ms); flipSlot = K0_NO_SLOT; }
+static bool majorThird(uint8_t pad) {
+  if (flipBase == 1 || flipBase == 2 || flipBase == 5) return flipBase == 1;
+  const uint8_t type = k0_profile()->chord;
+  if (type >= CH_MAJOR) return type != CH_MINOR && type != CH_DIM && type != CH_MIN7;
+  uint8_t steps[12]; int n = 0;
+  for (int s = 0; s < 12; s++) if (k0_scale_masks[k0_profile()->scale] & 1 << s) steps[n++] = s;
+  return 12 * ((pad + 2) / n) + steps[(pad + 2) % n] - 12 * (pad / n) - steps[pad % n] == 4;
+}
+static void flip(uint8_t pad, uint32_t ms) {
+  const uint8_t want = majorThird(pad) ? S_DEL : S_ESC;
+  if (want == flipSlot) return;
+  flipOff(ms);
+  k0_key(flipSlot = want, true, ms);
 }
 
 static void singleOn(int i, uint8_t channel) {
@@ -58,24 +75,36 @@ static void singleOff(int i) {
 void padSilence() {
   for (int i = 0; i < 10; i++) singleOff(i);
   k0_release_all();
+  flipSlot = K0_NO_SLOT;
 }
 
-static void press(uint8_t k, uint8_t channel, bool home, uint32_t ms) {
+static void press(uint8_t k, uint8_t channel, uint32_t ms) {
   if (k == KEY_PLUS) { plusDown = true; plusDone = false; plusAt = ms; return; }
+  if (k == KEY_DOT) { dotDown = true; dotDone = false; dotAt = ms; return; }
   if (!chords) { if (k >= KEY_1 && k <= KEY_0) singleOn(k - KEY_1, channel); return; }
+  if (k == KEY_FLIP) {
+    flipDown = true;
+    flipBase = padGet(PAD_QUALITY);
+    if (lastPad != 0xFF) flip(lastPad, ms);
+    return;
+  }
   const uint8_t slot = slotOf(k);
-  if (slot == K0_NO_SLOT || (!home && (slot == S_ESC || slot == S_TAB))) return;
+  if (slot == K0_NO_SLOT) return;
+  const bool pad = k >= KEY_1 && k < KEY_1 + 9;
+  if (pad) { lastPad = k - KEY_1; if (flipDown) flip(lastPad, ms); }
   k0_profile()->channel = channel + 1;
   k0_key(slot, true, ms);
-  if (k >= KEY_1 && k < KEY_1 + 9) lastCount = k0_pad_notes(k - KEY_1, last);
+  if (pad) lastCount = k0_pad_notes(k - KEY_1, last);
 }
 
 static void release(uint8_t k, uint32_t ms) {
   if (k == KEY_PLUS) {
-    if (plusDown && !plusDone) k0_profile()->root = (k0_profile()->root + 1) % 12;
-    plusDown = false;
+    plusDown = false;   // a tap does nothing
     return;
   }
+  if (k == KEY_DOT) { if (dotDown && !dotDone) padTransport(false); dotDown = false; return; }
+  if (k == KEY_FLIP) { flipDown = false; flipOff(ms); return; }
+  if (k == KEY_1 + lastPad) lastPad = 0xFF;
   if (k >= KEY_1 && k <= KEY_0) singleOff(k - KEY_1);
   if (const uint8_t slot = slotOf(k); slot != K0_NO_SLOT) k0_key(slot, false, ms);   // nothing if it was not pressed as a chord key
 }
@@ -84,10 +113,11 @@ void padBegin() {
   k0_init();
   k0_select_profile(LAY_CHORD);   // the factory's chord profile
   k0_profile()->velocity = VELOCITY;
+  k0_profile()->hold_10ms = 0;    // no tap leaves a chord key on
   chords = false;
 }
 
-void padKeys(const uint8_t *now, uint8_t channel, bool home, uint32_t ms) {
+void padKeys(const uint8_t *now, uint8_t channel, uint32_t ms) {
   for (int i = 0; i < KEYS; i++) if (now[i] == 1) return;   // more keys than it can say: wait for a real list
   uint8_t was[KEYS];
   memcpy(was, down, KEYS);
@@ -95,10 +125,11 @@ void padKeys(const uint8_t *now, uint8_t channel, bool home, uint32_t ms) {
   for (int i = 0; i < KEYS; i++) if (was[i] && !in(now, was[i])) release(was[i], ms);
   for (int pads = 0; pads < 2; pads++)   // what shapes a chord goes before the chord
     for (int i = 0; i < KEYS; i++)
-      if (now[i] && !in(was, now[i]) && (now[i] >= KEY_1 && now[i] < KEY_1 + 9) == (pads == 1)) press(now[i], channel, home, ms);
+      if (now[i] && !in(was, now[i]) && (now[i] >= KEY_1 && now[i] < KEY_1 + 9) == (pads == 1)) press(now[i], channel, ms);
 }
 
 void padTick(uint32_t ms) {
+  if (dotDown && !dotDone && (int32_t)(ms - dotAt) >= (int32_t)HOLD_MS) { dotDone = true; padTransport(true); }
   if (!plusDown || plusDone || (int32_t)(ms - plusAt) < (int32_t)HOLD_MS) return;   // a press can be later than ms: another task's clock
   plusDone = true;
   padSet(PAD_CHORDS, !chords);
@@ -108,7 +139,8 @@ void padRelease() {
   padSilence();
   for (uint8_t slot = 0; slot < K0_KEYS; slot++) k0_key(slot, false, 0);   // no release will come: be ready for the next press
   memset(down, 0, sizeof down);
-  plusDown = false;
+  plusDown = dotDown = flipDown = false;
+  flipSlot = K0_NO_SLOT; lastPad = 0xFF;
 }
 
 int padGet(int what) {
