@@ -16,9 +16,11 @@ String chordNotes() {
   return chordHome() ? blepadNotes() : String();
 }
 String scaleText() { return String(k0Text(K0_ROOT, k0State().v[K0_ROOT])) + ", " + k0Text(K0_SCALE, k0State().v[K0_SCALE]); }
+String automateText();
+int nAutomate;   // songs.inc
 String batteryText() { const int b = blepadBattery(); return b < 0 ? String("not known") : String(b) + " %"; }
 String voiceText() { return text(P_mode, engine.getParam(cur, P_mode)); }
-Watched watched[] = {{&hHint[0], hint0}, {&hHint[1], hint1}, {&hHint[2], hint2}, {&hHint[3], hint3}, {&nScale, scaleText}, {&nBattery, batteryText}, {&nVoice, voiceText}, {&hChord, chordText}, {&hNotes, chordNotes},
+Watched watched[] = {{&hHint[0], hint0}, {&hHint[1], hint1}, {&hHint[2], hint2}, {&hHint[3], hint3}, {&nScale, scaleText}, {&nBattery, batteryText}, {&nVoice, voiceText}, {&hChord, chordText}, {&nAutomate, automateText}, {&hNotes, chordNotes},
   {&hKey[0], keyText<0>}, {&hKey[1], keyText<1>}, {&hKey[2], keyText<2>}, {&hKey[3], keyText<3>}, {&hKey[4], keyText<4>}, {&hKey[5], keyText<5>}, {&hKey[6], keyText<6>}, {&hKey[7], keyText<7>}, {&hKey[8], keyText<8>}};
 String barWas;
 
@@ -62,7 +64,8 @@ String hint1() { return hintLine(1); }
 String hint2() { return hintLine(2); }
 String hint3() { return hintLine(3); }
 
-String mixLoadText();
+String footHelp();
+String footRight();
 String playText() { return !playing ? (rec & 1 ? "Record armed" : "Stopped") : rec & 4 ? "Recording" : rec & 2 ? "Counting in" : "Playing"; }
 
 // Key, scale and chord type. The notes only where the home screen does not have them larger; not in the menus alone, as
@@ -74,9 +77,9 @@ String barText() {
 
 // The foot of every screen: what the numpad plays, then the channel, or for a while a note (the SD card, the octave).
 void sendBar() {
-  const String help = mixHelp();
+  const String help = footHelp();
   barWas = help + barText();
-  say("{\"t\":\"bar\",\"l\":" + quoted(help.length() ? help : barText()) + ",\"x\":" + quoted(cardNote.length() ? cardNote : help.length() ? mixLoadText() : "Ch " + String(cur + 1) + "   " + playText()) + "}");
+  say("{\"t\":\"bar\",\"l\":" + quoted(help.length() ? help : barText()) + ",\"x\":" + quoted(cardNote.length() ? cardNote : help.length() ? footRight() : "Ch " + String(cur + 1) + "   " + playText()) + "}");
 }
 
 // The sound's name for each channel: what the panel loaded, or the preset that has the same settings. A turned setting
@@ -97,6 +100,11 @@ void soundSeen(int ch) {
 String soundName(int ch) { return soundNames[ch].length() ? soundNames[ch] : text(P_mode, engine.getParam(ch, P_mode)) + " sound"; }
 
 #include "mixer.inc"
+#include "songs.inc"
+#include "help.inc"
+// The foot where a tab has its own: its left, "" where the numpad's scale and chord stand; and its right.
+String footHelp() { return openId == nHelp ? String("Help    ○ + ✕ again: close") : songOpen() ? songHelp() : mixHelp(); }
+String footRight() { return openId == nMix ? mixLoadText() : openId == nLine ? playText() : songOpen() ? (openId == nNotes ? "Ch " + String(cur + 1) + "   " : String()) + playText() : playText(); }
 
 void sendStatus() {
   const String tempo = text(P_tempo, engine.getParam(0, P_tempo)), number = String(pattern + 1);
@@ -137,7 +145,8 @@ void tabsLoop() {
   sendVisual();
   showMode();
   mixLoop();
-  if (mixHelp() + barText() != barWas) sendBar();
+  songShow();
+  if (footHelp() + barText() != barWas) sendBar();
 }
 
 // Two rows of one name ("Type", "Follow") are told apart by what is put before it.
@@ -260,9 +269,9 @@ void sendTree() {
   home = node(0, ",\"k\":\"p\",\"n\":\"Home\"");
   hSong = textNode(14, 78, 2);
   hChannel = textNode(14, 116, 1);
-  hWhere = textNode(660, 66, 1);
-  hPlay = textNode(660, 91, 1);
-  hTempo = textNode(660, 116, 1);
+  hWhere = textNode(648, 66, 1);
+  hPlay = textNode(648, 91, 1);
+  hTempo = textNode(648, 116, 1);
   hSound = node(home, ",\"k\":\"t\",\"keys\":1,\"px\":14,\"py\":166");
   for (int i = 0; i < 4; i++) hHint[i] = node(home, ",\"k\":\"t\",\"keys\":1,\"px\":14,\"py\":" + String(150 + 26 * i));
   hChord = textNode(14, 92, 3);
@@ -290,8 +299,9 @@ nFavs = -1;   // no Favourites here
   soundMenus(sound);
 
   sendMix();   // mixer.inc
-
-  const int song = menuNode(0, "□ Song");
+  sendSong();  // songs.inc
+  sendHelp();  // help.inc
+  const int song = nSongMenu;
   nPatternMenu = menuNode(song, "Pattern");
   nPattern = valueNode(nPatternMenu, "Pattern", Song::PATTERNS - 1);
   nPlays = valueNode(nPatternMenu, "Plays", 1);
@@ -306,6 +316,7 @@ nFavs = -1;   // no Favourites here
   for (int i : {EXTRA_SMOOTH, EXTRA_SLIDE}) extraNode(nK0Chords, i);
   for (uint8_t what : {K0_QUALITY, K0_SEVENTH, K0_NINTH, K0_ELEVENTH, K0_THIRTEENTH, K0_SUB, K0_BASS}) k0Node(nK0Chords, what);
   nSongs = otherNode(song, 'l', "Load song");
+  nAutomate = node(song, ",\"k\":\"a\",\"n\":\"Automate\"");
 
   const int setup = menuNode(0, "✕ Setup");
   const int display = menuAbout(setup, "Display", "key lights, wallpaper, dark mode");
@@ -319,7 +330,7 @@ nFavs = -1;   // no Favourites here
           "[M5]|Play / stop.  Hold: arm record\n[Knob]|With a chord held: rotates it, its notes lower or higher\n[Knob]|Pressed and turned: right 7th, 9th, 13th; left sus, minor, dim\n[M1] and [Knob]|Hold and turn: chord type.  Pressed and turned: scale\n"
           "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[○] and [Knob]|Hold and turn: presets, then my patches\n[△] and [Knob]|Hold and turn: channels\n[□] and [Knob]|Hold and turn: patterns\n[✕] and [Knob]|Hold and turn: volume.  Pressed and turned: tempo\n[○] [△] [□] [✕]|Tap twice quickly: type the number, then [Enter]\n[M1] to [M4]|In a tab: choose that row\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n[Knob]|In a tab, held down: back\n"
           "[M1] [M2]|At home: octave down / up\n[M3] [M4]|At home: channel down / up\n[Knob]|At home: mod wheel.  Press: back to 0\n"
-          "[M5] and [-]|Number pad mode: needed after switching it on\n[M5] and [○]|Hold for 4 seconds to pair it\n[M5] and [0]|Its lights on / off\n");
+          "[○] and [✕]|Together, on any screen: what the keys do there\n[M5] and [-]|Number pad mode: needed after switching it on\n[M5] and [○]|Hold for 4 seconds to pair it\n[M5] and [0]|Its lights on / off\n");
   nK0Panic = otherNode(numpad, 'a', "All notes off");
   const int system = menuAbout(setup, "System", "outputs, MIDI clock, CPU limit");
   for (int p : {P_outSpeaker, P_outPhones, P_outBrowser}) paramNode(system, p, 0);
@@ -327,7 +338,7 @@ nFavs = -1;   // no Favourites here
   namedParam(system, P_clockOut, "Send MIDI clock");
   paramNode(system, P_cpuLimit, 0);
 
-  say("{\"t\":\"tabs\",\"ids\":[" + String(sound) + "," + String(nMix) + "," + String(song) + "," + String(setup) + "],\"keys\":[\"M1\",\"M2\",\"M3\",\"M4\"]}");
+  say("{\"t\":\"tabs\",\"ids\":[" + String(sound) + "," + String(nMix) + "," + String(nSongTab) + "," + String(setup) + "],\"keys\":[\"M1\",\"M2\",\"M3\",\"M4\"]}");
   openId = home;
   for (int g = 0; g < PRESET_GROUP_COUNT; g++) {
     String names;

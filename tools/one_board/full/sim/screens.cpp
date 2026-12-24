@@ -13,6 +13,7 @@
 #include "panel_here.h"
 #include "spectro.h"
 #include "wallpaper.h"
+#include "songview.h"
 #include "store.h"
 #include "web.h"
 #include <Preferences.h>
@@ -41,11 +42,17 @@ bool panelTrails() { return trails_; }
 void panelSetTrails(bool on) { trails_ = on; }
 void webTerminalOpen(bool) {}
 uint8_t webRecFlags() { return recording_; }
-static void playhead() { uint8_t m[21] = {MSG_PLAYHEAD, playing_}; m[20] = recording_; terminalFromSynth(m, sizeof m); }
+static uint32_t playTick_;
+static bool playSong_;
+static void playhead() { uint8_t m[21] = {MSG_PLAYHEAD, playing_}; const uint32_t at = playTick_ << 8; memcpy(m + 3, &at, 4); m[19] = playSong_; m[20] = recording_; terminalFromSynth(m, sizeof m); }
 void webTerminalMessage(uint8_t *p, size_t n) {
   if (p[0] == MSG_PARAMS) for (size_t o = 2; o + 5 <= n; o += 5) { float v; memcpy(&v, p + o + 1, 4); engine.setParam(p[1], p[o], v); }
   if (p[0] == MSG_RECORD) { recording_ = p[2]; sent += recording_ ? "arm " : "disarm "; playhead(); }
-  if (p[0] == MSG_TRANSPORT && p[1] != 2) { playing_ = !playing_; sent += playing_ ? "play " : "stop "; playhead(); }
+  if (p[0] == MSG_PL_EDIT) for (size_t o = 2; o + 13 <= n; o += 13) { Song::ClipOp op; op.add = p[o]; memcpy(&op.c, p + o + 1, 12); engine.song.editList(&op, 1); }
+  if (p[0] == MSG_SEQ_EDIT) for (size_t o = 2; o + 11 <= n; o += 11) { Song::Op op; op.add = p[o]; memcpy(&op.n, p + o + 1, 10); engine.song.edit(p[1], &op, 1); }
+  if (p[0] == MSG_SEQ_LENGTH) engine.song.setLength(p[1], p[2]);
+  if (p[0] == MSG_AUTO) { static Song::Auto a; a.ch = p[2]; a.param = p[3]; a.len = p[4] | p[5] << 8; a.count = (n - 6) / sizeof(AutoPoint); memcpy(a.pts, p + 6, n - 6); engine.song.setAuto(p[1], a); }
+  if (p[0] == MSG_TRANSPORT && p[1] != 2) { playSong_ = p[1] == 3; playTick_ = p[1] == 3 ? p[3] | p[4] << 8 | p[5] << 16 : 0; playing_ = !playing_; sent += playing_ ? "play " : "stop "; playhead(); }
   if (p[0] == MSG_K0) k0Set(p[1], p[2]);
 }
 bool storeInPatch(int id) { return PARAM_INFO[id].scope == PS_PATCH; }
@@ -89,6 +96,8 @@ static eink::Link link_;
 static eink::Ui ui;
 static Spectro spectro;
 static Wallpaper wallpaper;
+static SongView songView;
+void panelSong(const SongLook &look) { songView.show(look); }
 void panelTouched() { wallpaper.touch(); }
 void panelSetVisual(int v) {
   visual_ = v;
@@ -179,6 +188,7 @@ int main() {
   link_.begin(term, onFrame);
   ui.begin(panel, link_, keys_);
   ui.picture(&spectro);
+  ui.picture(&songView, 1);
   spectro.begin();
   run(3000);
   shot("00-no-numpad");
@@ -210,7 +220,7 @@ int main() {
   report({M1}, 100); knob(2); is(k0State().v[K0_CHORD] == 2 && sent == "", "M1 held: the knob is the chord type"); shot("05-chord-type"); knob(-2);
   sent = ""; report({M1, 0x6E}, 700); knob(1); is(k0State().v[K0_SCALE] == 1 && k0State().v[K0_CHORD] == 0 && sent == "", "M1 held, the knob pressed and turned: the scale"); shot("05b-scale"); knob(-2); is(k0State().v[K0_SCALE] > 10, "round to the last"); knob(1); is(k0State().v[K0_SCALE] == 0, "and the first");
   report({M1}, 60); knobPress(); report({}, 100); is(terminalHome() && sent == "" && k0State().v[K0_OCTAVE] == octaveWas, "let go: nothing more, the octave too"); tap(M1); is(k0State().v[K0_OCTAVE] == octaveWas - 1, "M1 tapped: the octave"); tap(M2);
-  tap(SQUARE); tap(M2); { const int open = terminalOpen(); report({M1}, 60); report({M1, 0x6E}, 700); knob(1); is(terminalOpen() == open && k0State().v[K0_SCALE] == 1, "from a menu too, which stays"); knob(-1); report({}, 60); knobPress(); is(terminalOpen() == open && !terminalEditing(), "whichever is let go first"); }
+  tap(SQUARE); tap(SQUARE); tap(M2); { const int open = terminalOpen(); report({M1}, 60); report({M1, 0x6E}, 700); knob(1); is(terminalOpen() == open && k0State().v[K0_SCALE] == 1, "from a menu too, which stays"); knob(-1); report({}, 60); knobPress(); is(terminalOpen() == open && !terminalEditing(), "whichever is let go first"); }
   run(500); tap(SQUARE); run(500); tap(SQUARE); is(terminalHome(), "home"); report({M1}, 100); knob(-1);
   is(k0State().v[K0_CHORD] == 6, "round to the last that follows the scale"); knob(1); report({}, 100); is(k0State().v[K0_CHORD] == 0, "and back");
   report({CIRCLE}, 100); is(terminalHome(), "a tab waits for its key to be let go"); const float mode = value(P_mode); knob(1); shot("06-preset"); knob(2); report({}, 100);
@@ -316,7 +326,42 @@ int main() {
     terminalSetChannel(0); tap(TRIANGLE); shot("29m-mix"); knobPress(); knob(4); tap(M1); shot("29n-send"); knobPress(); tap(TRIANGLE); knob(9); knobPress(); shot("29o-fx2"); tap(TRIANGLE); tap(TRIANGLE);
     for (int ch = 0; ch < Engine::STRIPS; ch++) for (int i = 0; i < PARAM_COUNT; i++) engine.setParam(ch, i, was[ch][i]);
     terminalSetChannel(0); is(terminalHome(), "home from the picture"); }
-  tap(SQUARE); shot("30-song"); tap(M1); shot("31-pattern"); tap(M2); knob(1); is(terminalSongModeOn(), "plays the song"); tap(SQUARE); shot("32-song-mode");
+  { // The Song tab: a small song, seen and edited.
+    for (int p = 0; p < 16; p++) engine.song.clear(p);
+    while (engine.song.list().count) { Song::ClipOp o = {}; o.c = engine.song.list().clips[0]; engine.song.editList(&o, 1); }
+    static float was[8][PARAM_COUNT]; for (int ch = 0; ch < 8; ch++) for (int i = 0; i < PARAM_COUNT; i++) was[ch][i] = engine.getParam(ch, i);
+    static const int SOUND[] = {12, 9, 5, 20, 25};
+    for (int ch = 0; ch < 5; ch++) { terminalSetChannel(ch); twice(CIRCLE); digits(std::to_string(SOUND[ch]).c_str()); tap(ENTER); }
+    auto put = [](int p, int start, int len, int ch, int key) { Song::Op o; o.add = 1; o.n = {(uint16_t)start, (uint16_t)len, (uint8_t)ch, (uint8_t)key, 100, 0, 0, 0}; engine.song.edit(p, &o, 1); };
+    auto clip = [](int t, int kind, int index, int bar, int bars) { Song::ClipOp o; o.add = 1; o.c = {(uint32_t)bar * 384, (uint16_t)(bars * 384), 0, (uint8_t)t, (uint8_t)kind, (uint8_t)index, 0}; engine.song.editList(&o, 1); };
+    auto clips = [](int t) { int n = 0; const Song::List &l = engine.song.list(); for (int i = 0; i < l.count; i++) n += l.clips[i].track == t; return n; };
+    for (int i = 0; i < 4; i++) { put(0, i * 96, 24, 0, 60); put(1, i * 96 + 48, 12, 1, 60); }
+    engine.song.setLength(2, 4); engine.song.setLength(3, 4);
+    static const int BASS[] = {36, 36, 48, 36, 32, 32, 44, 32, 41, 41, 53, 41, 43, 43, 55, 46}, ROOT[] = {60, 56, 53, 55};
+    for (int i = 0; i < 16; i++) { put(2, i * 96 + 24, 60, 2, BASS[i]); }
+    for (int b = 0; b < 4; b++) for (int k : {0, 3, 7, 10}) put(3, b * 384, 360, 3, ROOT[b] + k);
+    static const int LEAD[] = {72, 75, 79, 77, 75, 74, 72, 67}; for (int i = 0; i < 8; i++) put(4, i * 48, 40, 4, LEAD[i]);
+    clip(0, 0, 0, 0, 32); clip(1, 0, 1, 4, 12); clip(1, 0, 1, 20, 12); clip(2, 0, 2, 8, 24); clip(3, 0, 3, 0, 16); clip(3, 0, 3, 24, 8); clip(4, 0, 4, 16, 8);
+    terminalSetChannel(0); tap(SQUARE); shot("30a-song"); knob(2); knobPress(); shot("30b-song-frame"); knobPress(); knobPress(); knobPress(); 
+    is(clips(0) == 1, "the song as it is"); tap(M1); is(clips(0) == 2 && engine.song.list().clips[0].len == 8 * 384, "M1 takes the frame out of a block"); shot("30c-song-cut"); tap(M1); is(clips(0) == 2 && engine.song.list().clips[0].len == 12 * 384, "and puts it back in, joined");
+    report({M2}, 100); knob(1); report({}, 200); { bool ok = false; const Song::List &l = engine.song.list(); for (int i = 0; i < l.count; i++) ok |= l.clips[i].track == 1 && l.clips[i].index == 2 && l.clips[i].start == 8 * 384 && l.clips[i].len == 4 * 384; is(ok, "M2 held and the knob: the next pattern"); } shot("30d-song-other"); report({M2}, 100); knob(-1); report({}, 200);
+    is(sent.find("90:") == std::string::npos, "nothing sounds"); tap(K1); is(sent.find("90:") != std::string::npos, "the keys play");
+    report({0x6E}, 100); knob(1); report({}, 100); shot("30e-song-down");
+    report({M4}, 100); { report({M4, 0x6E}, 60); report({M4}, 5); knobPress(); } report({}, 200); shot("30f-pattern"); { const int notes = engine.song.get(4).count;
+      is(terminalChannel() == 4, "a pattern opened: its channel"); is(clips(4) == 2, "in a block that was put there"); tap(K1); is((int)engine.song.get(4).count == notes + 3, "a chord key puts its notes"); tap(M1); report({0x6E}, 5); report({}, 5); shot("30g-pattern-note");
+      knob(-1); tap(M1); is((int)engine.song.get(4).count == notes - 1, "M1 deletes all of them there"); tap(M4); is(engine.song.get(4).len == 2 * 384, "twice as long"); tap(M4); shot("30h-pattern-long"); }
+    tap(M5_TAP); is(sent.find("play") != std::string::npos, "M5 plays it"); run(600); shot("30i-pattern-plays"); tap(M5_TAP); sent = ""; knobHold(700); run(400);
+    tap(SQUARE); shot("30j-song-menu"); knob(4); knobPress(); shot("30k-line"); is(engine.song.getAuto(0).count == 2, "an automation of the last setting"); { report({0x6E}, 100); knob(-20); report({}, 100); knob(6); knobPress(); report({0x6E}, 100); knob(12); report({}, 100); is(engine.song.getAuto(0).count == 3, "a point by turning"); knob(9); tap(M3); tap(M3); is(engine.song.getAuto(0).count == 4, "or by M3"); shot("30l-line-points"); tap(M1); is(engine.song.getAuto(0).count == 3, "M1 takes it out"); tap(M1); }
+    knobHold(700); run(400); shot("30m-song-line"); is(clips(5) == 1, "on a track of its own"); tap(M5_TAP); run(500); shot("30n-song-plays"); tap(M5_TAP);
+    report({CIRCLE}, 50); report({CIRCLE, CROSS}, 100); report({CROSS}, 50); report({}, 400); shot("30o-help-song"); report({CIRCLE, CROSS}, 100); report({}, 400);
+    tap(SQUARE); tap(SQUARE); is(terminalHome(), "square: the settings, then home");
+    for (int t = 0; t < 16; t++) while (clips(t)) { const Song::List &l = engine.song.list(); Song::ClipOp o = {}; for (int i = 0; i < l.count; i++) if (l.clips[i].track == t) o.c = l.clips[i]; engine.song.editList(&o, 1); }
+    for (int p = 0; p < 16; p++) engine.song.clear(p);
+    tap(SQUARE); shot("30p-song-empty"); tap(M1); is(clips(2) == 1, "a first block"); shot("30q-song-first"); tap(M1); tap(SQUARE); knob(-5); tap(SQUARE);
+    for (bool chords : {false, true}) { if (chords) { report({DOT}, 600); report({}, 100); } report({CIRCLE, CROSS}, 100); report({}, 400); shot(chords ? "38b-help-chords" : "38a-help-home"); knobPress(); is(terminalHome(), "help, and back"); } report({DOT}, 600); report({}, 100);
+    tap(TRIANGLE); report({CROSS, CIRCLE}, 100); report({}, 400); shot("38c-help-mix"); knobHold(700); run(500); tap(CROSS); report({CROSS, CIRCLE}, 100); report({}, 400); shot("38d-help-menu"); knobPress(); tap(CROSS); is(terminalHome(), "home again");
+    for (int ch = 0; ch < 8; ch++) for (int i = 0; i < PARAM_COUNT; i++) engine.setParam(ch, i, was[ch][i]); terminalSetChannel(0); terminalSetPattern(0); run(7000); }
+  tap(SQUARE); tap(SQUARE); shot("30-song"); tap(M1); shot("31-pattern"); tap(M2); knob(1); is(terminalSongModeOn(), "plays the song"); tap(SQUARE); shot("32-song-mode");
   tap(M2); shot("34-scale"); tap(M1); knob(2); is(k0State().v[K0_ROOT] == 2, "the root in the menu"); 
   is(partnerGet() == 2, "major's partner is minor"); tap(M3); knob(3); is(partnerGet() == 5, "now Dorian"); shot("34c-partner"); knobPress(); tap(M2); knob(1); run(400); is(partnerGet() == 1, "minor's own is still major"); shot("34d-partner-minor"); knob(-1); knobPress(); is(partnerGet() == 5, "major's is kept"); tap(M3); knob(-3); knobPress(); tap(M4); knob(3); is(keyChangeGet() == 3, "the key change"); shot("34e-key-change"); knob(-3); knobPress(); knob(1); knobPress(); knob(2); is(downGet() == 2, "a scale for going down"); shot("34b-going-down"); knobPress(); tap(SQUARE); tap(M3); tap(M2); knob(1); is(smoothGet(), "smooth chords on"); shot("35-chord-shape"); knobPress(); tap(M3); is(slideText(slideGet()) == "0.12 s", "the bass slides in an eighth of a second"); knob(2); is(slideText(slideGet()) == "0.30 s", "or slower"); shot("35b-bass-slide"); knobPress(); tap(SQUARE); shot("36-song-root"); tap(M4); shot("37-load-song");
   tap(CROSS); shot("40-setup"); tap(M1); shot("41-display"); knob(4); knobPress(); knob(-1); is(!flipped_, "flip screen"); shot("41-screen"); knobPress(); knob(-4);
@@ -368,8 +413,8 @@ int main() {
     play({48, 60}, 4, 8); is(blepadHelp() == HELP_NO_NUMPAD && ink(140, 236) > 6000, "until there is a sound: the visualizer"); shot("75b-visual-no-numpad"); linked = true;
     // The wallpapers, with the texts over them.
     panel.dark(true);
-    static const char *const NAMES[] = {"moon", "sunset", "ridges", "planets", "beach"};
-    for (int s = 0; s < 5; s++) {
+    static const char *const NAMES[] = {"moon", "sunset", "ridges", "planets", "beach", "flight"};
+    for (int s = 0; s < 6; s++) {
       panelSetVisual(VISUAL_WALL + s); single(true); run(300);
       const std::string name = std::string("77-") + NAMES[s];
       if (wallpaper.hears()) { for (int k : TUNE) play({k - 12, k, k + 7}, 5, 7); play({36, 48, 60, 64, 67, 72}, 20, 24); }
@@ -377,8 +422,8 @@ int main() {
       static uint8_t was[eink::Panel::BYTES]; memcpy(was, panel.canvas.getBuffer(), sizeof was);
       auto same = [&] { return !memcmp(was, panel.canvas.getBuffer(), sizeof was); };
       if (wallpaper.hears()) { for (int i = 0; i < 90; i++) play({}, 0, 1); memcpy(was, panel.canvas.getBuffer(), sizeof was); play({}, 0, 30); is(same(), "silence: it stands still"); play({60, 67}, 10, 14); is(!same(), "and goes on with a sound"); }
-      else { report({}, 100); run(2600); is(!same(), "it moves"); run(s == 4 ? 122000 : 62000); memcpy(was, panel.canvas.getBuffer(), sizeof was); run(9000); is(same(), "and stops a while after the last key");
-        if (s == 4) { report({DOT}, 100); report({}, 100); for (int i = 0; i < 60; i++) { run(2000); char n[24]; snprintf(n, sizeof n, "beach/%02d", i); shot(n); } } }
+      else { report({}, 100); run(2600); is(!same(), "it moves"); run(s == 5 ? 164000 : s == 4 ? 122000 : 62000); memcpy(was, panel.canvas.getBuffer(), sizeof was); run(9000); is(same(), "and stops a while after the last key");
+        if (s >= 4) { report({DOT}, 100); report({}, 100); for (int i = 0; i < (s == 4 ? 60 : 81); i++) { run(1600); char n[24]; snprintf(n, sizeof n, "beach/%c%02d", s == 4 ? 'b' : 'f', i); shot(n); } } }
       single(false); report({K1, STAR}, 300); shot((name + "-chords").c_str()); report({}, 100);
     }
     panel.dark(false); shot("77-beach-light");

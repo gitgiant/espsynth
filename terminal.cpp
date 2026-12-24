@@ -6,6 +6,7 @@
 #if BOARD_NUMPAD
 #include "blepad.h"
 #include "extras.h"
+#include "songview.h"
 #endif
 #include <WiFi.h>
 #include <driver/gpio.h>
@@ -232,6 +233,7 @@ bool editing = false;                       // a menu's value is being turned ("
 int placeOf(int cell) { return (2 - cell / 3) * 3 + cell % 3; }   // cell 0 is pad 7
 int cellOf(int place) { return (2 - place / 3) * 3 + place % 3; }
 
+void toSynth(std::initializer_list<uint8_t> bytes, const String &name = "");   // a message, as a page would send it
 int cur = 0;                                // the channel the terminal is on
 bool playing = false, songMode = false;
 uint8_t rec = 0, pattern = 0;               // rec: as in MSG_PLAYHEAD
@@ -604,7 +606,7 @@ int nodes() { return min(nextId, MAX_NODES); }
 
 // ---------- from the terminal ----------
 
-void toSynth(std::initializer_list<uint8_t> bytes, const String &name = "") {
+void toSynth(std::initializer_list<uint8_t> bytes, const String &name) {
   uint8_t msg[48];
   size_t n = 0;
   for (uint8_t b : bytes) msg[n++] = b;
@@ -650,6 +652,9 @@ void setChannel(int ch) {
 
 void playStop() {
   if (engine.playing()) toSynth({MSG_TRANSPORT, 0, pattern, 0, 0});
+#if BOARD_NUMPAD
+  else if (songPlays()) return;
+#endif
   else if (songMode) toSynth({MSG_TRANSPORT, 3, pattern, 0, 0, 0, 0});
   else toSynth({MSG_TRANSPORT, 1, pattern, 0, 0});
 }
@@ -667,7 +672,7 @@ void fromTerminal(Line &from, const char *json) {
   if (out != &from) { from.send(CH_UI, (const uint8_t *)"{\"t\":\"reset\"}", 13); return; }
   const int id = jsonInt(json, "id", -1);
 #if BOARD_NUMPAD
-  if (jsonIs(json, "t", "d")) return mixKey(json);
+  if (jsonIs(json, "t", "d")) return id == nMix ? mixKey(json) : songKey(json);
 #endif
   if (jsonIs(json, "t", "at")) {
     atId = id;
@@ -680,6 +685,7 @@ void fromTerminal(Line &from, const char *json) {
     }
 #if BOARD_NUMPAD
     mixOpened(id);
+    songOpened(id);
 #endif
     openId = id;
     atId = -1;
@@ -698,6 +704,9 @@ void fromTerminal(Line &from, const char *json) {
       uint8_t msg[7] = {MSG_PARAMS, (uint8_t)rowOf(r), r.param};
       memcpy(msg + 3, &value, 4);
       webTerminalMessage(msg, sizeof msg);
+#if BOARD_NUMPAD
+      songTurned(rowOf(r), r.param);
+#endif
       Batch b;
       b.line(id, text(r.param, engine.getParam(rowOf(r), r.param)));
       b.flush();
@@ -739,6 +748,10 @@ void fromTerminal(Line &from, const char *json) {
     if (id == nPlay) playStop();
     else if (id == nRecord) toSynth({MSG_RECORD, 0, (uint8_t)(rec & 1 ? 0 : 1)});
     else if (id == nK0Save) toSynth({MSG_K0, K0_SAVE, 0});
+#if BOARD_NUMPAD
+    else if (id == nAutomate) songAutomate();
+    else if (id == nHelpClose) helpToggle();
+#endif
     else if (id == nK0Panic) toSynth({MSG_K0, K0_PANIC, 0});
   } else if (jsonIs(json, "t", "p")) {
     const int i = jsonInt(json, "i", -1);
@@ -799,6 +812,7 @@ void terminalFromSynth(const uint8_t *m, size_t len) {
     case MSG_PARAMS: {  // changed on a page or by a MIDI controller
       bool status = false;
 #if BOARD_NUMPAD
+      if (len == 7 && !engine.playing()) songTurned(m[1], m[2]);   // while it plays, an automation may have moved it
       if (len > 200) { status = true; soundSeen(m[1]); }   // a preset picked on a page
 #endif
       Batch b;
@@ -832,6 +846,12 @@ void terminalFromSynth(const uint8_t *m, size_t len) {
       const uint8_t wasRec = rec, wasPattern = pattern;
       playing = m[1];
       rec = m[20];
+#if BOARD_NUMPAD
+      uint32_t pos8;
+      memcpy(&pos8, m + 3, 4);
+      ed.play = pos8 >> 8;
+      ed.playsSong = m[19];
+#endif
       if (playing) songMode = m[19];   // stopped, the choice made on the terminal stands
       if (!m[19]) pattern = m[2];
       if (wasPlaying != playing || wasSong != songMode || wasRec != rec || wasPattern != pattern) sendStatus();
@@ -874,6 +894,7 @@ void terminalLoop() {
   if (out && favsShown != favsKey()) sendFavCells();
 #if BOARD_NUMPAD
   blepadLoop();
+  if (out) songHeard();
   tabsLoop();
 #endif
   cardLoop();
@@ -958,6 +979,9 @@ void terminalNudge(int param, int clicks) {
   uint8_t msg[7] = {MSG_PARAMS, (uint8_t)row, (uint8_t)param};
   memcpy(msg + 3, &value, 4);
   webTerminalMessage(msg, sizeof msg);   // the pages follow; the terminal is the sender, so:
+#if BOARD_NUMPAD
+  songTurned(row, param);
+#endif
   Batch b;
   for (int i = 1; i < nodes(); i++) if (refs[i].param == param && shown(i) && rowOf(refs[i]) == row) b.param(i);
   b.flush();
@@ -1031,7 +1055,26 @@ void terminalBrowseEnd() {
 
 #if BOARD_NUMPAD   // for blepad.cpp and entry.inc: what the numpad does in place of the panel's own dial and buttons
 bool terminalHome() { return openId == home; }
-void terminalTab(int i) { say("{\"t\":\"tab\",\"i\":" + String(i) + "}"); }
+void terminalTab(int i) {
+  if (i == 2 && openId == nSongTab) return songGo(nSongMenu);   // □ again: the tab's settings, then home
+  if (i == 2 && openId == nSongMenu) return songGo(home);
+  say("{\"t\":\"tab\",\"i\":" + String(i) + "}");
+}
+bool terminalSongKeys() { return songOpen(); }
+void terminalSongRow(int row, int by) {
+  if (openId == nSongTab) songChange(ed.top + row, by);
+  else if (row == 3) songSetBars(songBars() + by);
+  songShow();
+}
+void terminalSongOpen(int row) { if (openId == nSongTab) songEnter(ed.top + row); }
+void terminalSongDeep(int by) {
+  if (openId == nSongTab) ed.top = constrain(ed.top + by, 0, Song::TRACKS - 4);
+  else if (openId == nNotes) notesMove(by);
+  else pointEdit(false, 0.02f * by);
+  songShow();
+}
+void terminalHelp() { helpToggle(); }
+bool terminalHelpOver() { const bool on = openId == nHelp; if (on) helpToggle(); return on; }
 void terminalPick(int i) { say("{\"t\":\"pick\",\"i\":" + String(i) + "}"); }
 String terminalText(int param) { return text(param, engine.getParam(0, param)); }
 bool terminalHas(int param) {   // for sim/screens.cpp: is it anywhere in the menus?

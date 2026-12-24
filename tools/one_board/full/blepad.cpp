@@ -27,6 +27,12 @@ bool entryOn();
 bool terminalHome();                                // from terminal.cpp (lines build.sh adds to its copy)
 void terminalTab(int i);
 void terminalPick(int i);
+bool terminalSongKeys();                            // one of the Song tab's screens is open (songs.inc)
+void terminalSongRow(int row, int by);              // M1-M4 held, the knob turned
+void terminalSongOpen(int row);                     // and pressed
+void terminalSongDeep(int by);                      // the knob pressed and turned
+bool terminalHelpOver();                            // closes that page: false if it was not open
+void terminalHelp();                                // ○ and ✕ together: what the keys do here (help.inc)
 void panelTouched();   // panel_here.cpp
 void midiInject(uint8_t a, uint8_t b, uint8_t c);   // from midi.cpp (a line build.sh adds to its copy)
 void midiSlide(uint8_t ch, uint8_t from, uint8_t to);
@@ -57,7 +63,12 @@ static volatile int types, scales;             // and with M1 held, for the chor
 static const uint32_t HOLD_BACK = 400;
 static volatile uint32_t knobAt, knobUpAt;
 static volatile bool knobHeld, knobUsed;       // used: turned, or it has gone back
-enum : uint16_t { DO_TAB = 0x10 /* and the next three bits */, DO_OK = 0x100, DO_PLAY = 0x200, DO_RECORD = 0x400 };
+enum : uint16_t { DO_TAB = 0x10 /* and the next three bits */, DO_OK = 0x100, DO_PLAY = 0x200, DO_RECORD = 0x400, DO_HELP = 0x800, DO_OPEN = 0x1000 /* and the next three */ };
+// On the Song tab's screens M1-M4 act as they are let go, as held they are for the knob: turned rowClicks, pressed DO_OPEN.
+// The knob alone, pressed and turned: deepClicks.
+static volatile bool songKeys;
+static volatile int rowClicks[4], deepClicks;
+static uint8_t rowUsed;                         // a bit for each of M1-M4: nothing more as it is let go
 static void want(uint16_t what) { __atomic_fetch_or(&pressed, what, __ATOMIC_RELAXED); }
 static unsigned ramBefore, ramAfter;
 
@@ -66,7 +77,21 @@ static bool in(const uint8_t *list, uint8_t k) { for (int i = 0; i < 6; i++) if 
 static SemaphoreHandle_t lock;              // padplay.cpp is used by the Bluetooth task and by loop()
 void blepadLock(bool on) { if (on) xSemaphoreTake(lock, portMAX_DELAY); else xSemaphoreGive(lock); }
 void k0Restore();                           // from k0_ble.cpp
-void padSend(uint8_t a, uint8_t b, uint8_t c) { midiInject(a, b, c); }
+// The notes it plays, for a pattern that is open on the Song tab (songs.inc): each key, and 128 when all are up again.
+static volatile uint8_t heardKeys[32], heardIn, heardOut;
+static int keysOn;
+static void hear(uint8_t k) { if ((uint8_t)(heardIn - heardOut) < sizeof heardKeys) { heardKeys[heardIn % sizeof heardKeys] = k; heardIn = heardIn + 1; } }
+int blepadHeard() {
+  if (heardOut == heardIn) return -1;
+  const uint8_t k = heardKeys[heardOut % sizeof heardKeys];
+  heardOut = heardOut + 1;
+  return k;
+}
+void padSend(uint8_t a, uint8_t b, uint8_t c) {
+  if (a >> 4 == 9 && c) { keysOn++; hear(b); }
+  else if (a >> 4 == 8 || a >> 4 == 9) { if (keysOn > 0 && !--keysOn) hear(128); }
+  midiInject(a, b, c);
+}
 void padSlide(uint8_t channel, uint8_t from, uint8_t to) { midiSlide(channel, from, to); }
 void padDrop(uint8_t channel, uint8_t note) { midiDrop(channel, note); }
 // For the foot of the screen: what was played.
@@ -116,7 +141,13 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
       memcpy(held, now, 6);
       return;
     }
-    if (in(now, 0x6E) && !in(held, 0x6E)) { 
+    if (songKeys) for (int k = 0; k < 4; k++) {
+      const uint8_t key = KEY_M1 + k;
+      if (in(now, key) && !in(held, key)) rowUsed &= ~(1 << k);
+      if (!in(now, key) && in(held, key) && !(rowUsed & 1 << k)) want(1 << k);
+    }
+    if (in(now, 0x6E) && !in(held, 0x6E)) {
+      for (int k = 0; k < 4; k++) if (in(now, KEY_M1 + k)) knobUsed = true;
       knobAt = millis(); knobUsed = false; knobHeld = true;
       if (in(now, KEY_M1)) knobUsed = m1Used = true;   // for M1: not back
       if (in(now, 0x57)) knobUsed = true;   // for +
@@ -131,13 +162,17 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
       }
       if (!in(now, TABS[t]) && in(held, TABS[t]) && !tabUsed) { want(DO_TAB << t); tapped = t; tappedAt = millis(); }
     }
+    if (in(now, TABS[0]) && in(now, TABS[3])) {   // ○ and ✕ together
+      if (!in(held, TABS[0]) || !in(held, TABS[3])) want(DO_HELP);
+      tabUsed = true;
+    }
     for (int i = 0; i < 6; i++) if (now[i] && !in(held, now[i])) {
       if (now[i] == KEY_M1) m1Used = in(now, 0x6E);
-      if (now[i] > KEY_M1 && now[i] <= 0x6B) want(1 << (now[i] - 0x68));
+      if (!songKeys && now[i] > KEY_M1 && now[i] <= 0x6B) want(1 << (now[i] - 0x68));
       if (now[i] == 0x6C) want(DO_PLAY);
       if (now[i] == 0x6D) want(DO_RECORD);
     }
-    if (!in(now, KEY_M1) && in(held, KEY_M1) && !m1Used) want(1);
+    if (!songKeys && !in(now, KEY_M1) && in(held, KEY_M1) && !m1Used) want(1);
     memcpy(held, now, 6);
   } else if (n == 2) {
     const uint16_t use = d[0] | d[1] << 8;
@@ -157,6 +192,13 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
       if (by) __atomic_fetch_add(&tabClicks[t == 3 && knobHeld ? 4 : t], by, __ATOMIC_RELAXED);
       return;
     }
+    if (songKeys) for (int k = 0; k < 4; k++) if (in(held, KEY_M1 + k)) {
+      if (use) rowUsed |= 1 << k;
+      m1Used = true;
+      if (by && !knobHeld) __atomic_fetch_add(&rowClicks[k], by, __ATOMIC_RELAXED);
+      else if (use == 0xE2) want(DO_OPEN << k);
+      return;
+    }
     if (in(held, KEY_M1)) {   // held: the knob goes through the chord types, pressed the scales, on any screen
       if (use) m1Used = true;
       if (by) __atomic_fetch_add(knobHeld ? &scales : &types, by, __ATOMIC_RELAXED);
@@ -167,7 +209,8 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
       return;
     }
     if (!atHome) {
-      if (by) __atomic_fetch_add(&clicks, by, __ATOMIC_RELAXED);
+      if (by && songKeys && knobHeld) __atomic_fetch_add(&deepClicks, by, __ATOMIC_RELAXED);
+      else if (by) __atomic_fetch_add(&clicks, by, __ATOMIC_RELAXED);
       else if (use == 0xE2 && !(knobUsed && millis() - knobUpAt < 200)) want(DO_OK);
       return;
     }
@@ -308,8 +351,11 @@ void blepadLoop() {
   atHome = terminalHome();
   if (atHome) clicks = 0;
   menuKnob();
-  if (knobHeld && !knobUsed && !atHome && millis() - knobAt >= HOLD_BACK) { knobUsed = true; terminalKey("back"); }
+  if (knobHeld && !knobUsed && !atHome && millis() - knobAt >= HOLD_BACK) { knobUsed = true; if (!terminalHelpOver()) terminalKey("back"); }
   tabKnob();
+  songKeys = terminalSongKeys();
+  for (int k = 0; k < 4; k++) if (const int by = __atomic_exchange_n(&rowClicks[k], 0, __ATOMIC_RELAXED)) terminalSongRow(k, by);
+  if (const int by = __atomic_exchange_n(&deepClicks, 0, __ATOMIC_RELAXED)) terminalSongDeep(by);
   entryLoop();
   if (const int by = __atomic_exchange_n(&scales, 0, __ATOMIC_RELAXED)) {
     const int n = k0Max(K0_SCALE) + 1, scale = ((k0State().v[K0_SCALE] + by) % n + n) % n;
@@ -328,6 +374,8 @@ void blepadLoop() {
   const uint16_t todo = __atomic_exchange_n(&pressed, 0, __ATOMIC_RELAXED);
   if (todo & DO_PLAY) terminalPlayStop();
   if (todo & DO_RECORD) terminalRecord();
+  if (todo & DO_HELP) terminalHelp();
+  for (int k = 0; k < 4; k++) if (todo & DO_OPEN << k) terminalSongOpen(k);
   static int before;   // what was open before the tap: a second one goes back there when the number is in
   for (int t = 0; t < 4; t++) if (todo & DO_TAB << t) { before = terminalOpen(); terminalTab(t); }
   while (typedOut != typedIn) {

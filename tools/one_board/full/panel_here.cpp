@@ -9,6 +9,7 @@
 #include "audio.h"
 #include "spectro.h"
 #include "wallpaper.h"
+#include "songview.h"
 #include "display.h"
 #include "led.h"
 #include "terminal.h"
@@ -54,11 +55,22 @@ static void onFrame(uint8_t channel, const uint8_t *data, int len) {
 }
 static Spectro spectro;
 static Wallpaper wallpaper;
+static SongView songView;
+void panelSong(const SongLook &look) { songView.show(look); }
 void panelTouched() { wallpaper.touch(); }
 static volatile int visual;
+static volatile bool beats;            // from the synth's meter, 10 times a second: does it play, how far it has come and when
+static volatile uint32_t beatTicks, beatAt;
+static void beatLoop() {            // a step of a wallpaper starts early by the time a refresh takes, so that it is seen on the beat
+  const ParamInfo &p = PARAM_INFO[P_tempo];
+  const float tick = 60000 / ((p.lo + (p.hi - p.lo) * engine.getParam(0, P_tempo)) * Song::TPQ);   // ms
+  const uint32_t ahead = millis() - beatAt + ui.refreshMs();
+  wallpaper.beat(Song::BAR * tick, beats ? (int32_t)((beatTicks + ahead / tick) / (Song::BAR / 2)) : -1);
+}
 static void visualLoop() {           // also while the panel refreshes, so that no sound is missed
   static uint32_t last;
   static int16_t *samples;
+  if (visual >= VISUAL_WALL) beatLoop();
   if (!visual || (visual >= VISUAL_WALL && !wallpaper.hears()) || !ui.pictureShown() || millis() - last < Spectro::SLICE_MS) return;
   last = millis();
   if (!samples && !(samples = (int16_t *)engineBigAlloc(2 * Spectro::HEARD))) return;
@@ -81,6 +93,7 @@ static void panelTask(void *) {
   files.begin();
   link_.begin(term, onFrame);
   ui.begin(panel, link_, keys);
+  ui.picture(&songView, 1);
   panel.begin(pump);
   for (;;) { pump(); ui.tick(); files.tick(); }
 }
@@ -173,6 +186,7 @@ static Meter meter;
 static float cpuTop, secondTop, peakTop, cpuNow;
 void panelMeter(const Meter &m) {   // from web.cpp's sendMeter (a line build.sh adds to its copy)
   meter = m;
+  beats = m.stats.playing; beatTicks = m.stats.playTicks; beatAt = millis();
   cpuNow += (m.stats.cpu - cpuNow) * 0.1f;
   cpuTop = max(cpuTop, m.stats.cpu); secondTop = max(secondTop, m.stats.second); peakTop = max(peakTop, m.stats.peak);
 }

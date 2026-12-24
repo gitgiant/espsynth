@@ -825,7 +825,7 @@ void webStart() {
               ",\"channel\":" + String(terminalChannel() + 1) + "}");
   });
 #if BOARD_PANEL
-  // The visualizer on the panel: /visual tells what it costs, /visual?show=0 to 7 sets it (panel_here.h).
+  // The visualizer on the panel: /visual tells what it costs, /visual?show=0 to 8 sets it (panel_here.h).
   http.on("/visual", [] {
     if (http.hasArg("show")) panelSetVisual(constrain(http.arg("show").toInt(), 0, VISUALS - 1));
     http.sendHeader("Cache-Control", "no-cache");

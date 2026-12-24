@@ -32,8 +32,7 @@ bool Wallpaper::begin() {
 void Wallpaper::sound(const uint8_t *levels) {
   if (!b_) return;
   if (levels) for (int i = 0; i < POINTS; i++) if (levels[i]) { b_->heard[i] = max(b_->heard[i], levels[i]); any_ = true; }
-  if (!any_ || millis() - steppedAt_ < STEP_MS) return;
-  steppedAt_ = millis();
+  if (!any_ || !due(1)) return;
   if (scene_ == RIDGES) {                        // one line after another, from the top down: only that one changes
     memcpy(b_->ridge[line_], b_->heard, POINTS);
     line_ = (line_ + 1) % LINES;
@@ -46,10 +45,21 @@ void Wallpaper::sound(const uint8_t *levels) {
   fresh_ = true;
 }
 
+bool Wallpaper::due(int halves) {
+  const uint32_t now = millis(), gone = now - steppedAt_;
+  const int32_t at = half_ < 0 ? -1 : half_ / halves;
+  if (gone < 900) return false;                  // the panel needs its time
+  if (at < 0 ? gone < barMs_ * halves / 2 : at == stepped_) return false;
+  steppedAt_ = now;
+  stepped_ = at;
+  return true;
+}
+
 bool Wallpaper::fresh() {
   if (!hears()) {
     const uint32_t now = millis(), still = now - touched_;
-    if (now - steppedAt_ >= FRAME_MS && still > AFTER_KEY_MS && still < (scene_ == BEACH ? DAY * FRAME_MS : AWAKE_MS)) { steppedAt_ = now; frame_++; fresh_ = true; }   // not while keys are played: they come first
+    const uint32_t awake = scene_ == BEACH ? DAY * barMs_ : scene_ == FLIGHT ? TRIP * barMs_ : (uint32_t)AWAKE_MS;
+    if (still > AFTER_KEY_MS && still < awake && due(2)) { frame_++; fresh_ = true; }   // not while keys are played: they come first
   }
   return fresh_;
 }
@@ -63,6 +73,7 @@ void Wallpaper::draw(GFXcanvas1 &c, int y, int h) {
   switch (scene_) {
     case MOON: picture(c, y, h, 0, frame_); break;
     case BEACH: if (b_) beach(c, y, h); break;
+    case FLIGHT: flight(c, y, h); break;
     case PLANETS: picture(c, y, h, 2, frame_); break;
     case SUNSET: picture(c, y, h, 1, 0); if (b_) land(c, y); break;
     case RIDGES: if (b_) ridges(c, y, h); break;
@@ -106,13 +117,41 @@ void Wallpaper::beach(GFXcanvas1 &c, int y0, int h) {
   const bool up = way > 0 && way < 1;
   const float R = sunny ? 19 + 11 * powf(fabsf(2 * way - 1), 3) : 16;   // the sun is larger when it is low
   const float cx = 345 + 210 * way, cy = SEA + R - (SEA + R - 34) * sinf((float)M_PI * way), haze = sunny ? 0.55f : 0.22f;
-  const uint8_t *things = WALL_DATA + WALL_BEACH[0], *edges = WALL_DATA + WALL_BEACH[1], *clouds = WALL_DATA + WALL_BEACH[2];
-  const float tide = 3.5f * sinf(frame * (float)M_PI / 5);      // the water's edge comes and goes in 20 s
-  float *shores = b_->shore, *hills = b_->hill;    // by column (the task's stack is small)
+  const uint8_t *clouds = WALL_DATA + WALL_BEACH[2];
+  // The palms sway in the breeze, now more, now less.
+  uint8_t *things = b_->things, *edges = b_->edges;
+  memcpy(things, WALL_DATA + WALL_BEACH[0], WALL_W / 8 * WALL_H);
+  memcpy(edges, WALL_DATA + WALL_BEACH[1], WALL_W / 8 * WALL_H);
+  const float turn = 2 * (float)M_PI * frame / DAY, breeze = 0.35f + (0.35f + 0.3f * sinf(3 * turn)) * sinf(17 * turn);
+  const int box = WALL_PALM_W * WALL_PALM_H;
+  const uint8_t *palm = WALL_DATA + WALL_PALMS + 2 * box * constrain((int)lroundf((breeze + 1) / 2 * (WALL_SWAYS - 1)), 0, WALL_SWAYS - 1);
+  for (int r = 0; r < WALL_PALM_H; r++)
+    for (int i = 0; i < WALL_PALM_W; i++) {
+      const int to = (WALL_PALM_Y + r) * (WALL_W / 8) + WALL_PALM_X + i;
+      things[to] |= palm[r * WALL_PALM_W + i];
+      edges[to] |= palm[box + r * WALL_PALM_W + i];
+    }
+  // Waves: every WAVE frames one breaks on the shore, runs up the sand and drains back; the next two are on their way, each
+  // crest wider and whiter the nearer it is. No two are alike along the shore.
+  static const int WAVE = 6;
+  const int wave = frame / WAVE;
+  const float run = (float)(frame % WAVE) / WAVE;
+  auto uneven = [](float x, int id) { const int k = (id + DAY / WAVE) % (DAY / WAVE); return (sinf(x * 0.012f + k * 1.7f) + 0.7f * sinf(x * 0.027f + k * 4.1f) + 0.4f * sinf(x * 0.061f + k * 2.3f)) / 2.1f; };
+  auto reach = [&](float x, int id) { return 11 + 7 * uneven(x, id); };                    // how far up it runs, at most
+  const float runs = run < 0.34f ? sinf(run / 0.34f * (float)M_PI / 2) : 1 - 0.95f * (run - 0.34f) / 0.66f;   // up fast, back slowly
+  const bool rising = run < 0.3f;
   for (int x = 0; x < W; x++) {
-    shores[x] = 160 - 13 * sinf(x * 0.0061f + 0.5f) + 2.5f * sinf(x * 0.031f) + tide * (0.7f + 0.3f * sinf(x * 0.017f));
-    hills[x] = x > 560 ? SEA - 25 * expf(-(x - 716) * (x - 716) / 2600.0f) - 13 * expf(-(x - 640) * (x - 640) / 1500.0f) : SEA;
+    const float base = 153 - 13 * sinf(x * 0.0061f + 0.5f), most = reach(x, wave);
+    b_->shore[x] = base + most * runs;
+    b_->wet[x] = base + (rising ? max(most * runs, reach(x, wave - 1) * (1 - run)) : most);   // the sand it has left is dark
+    for (int k = 0; k < 3; k++) {
+      const float q = (k + run) / 3;                                                       // 0 far out, 1 on the shore
+      b_->crest[k][x] = SEA + 3 + (base - SEA - 3) * powf(q, 1.35f) + (1 + 3 * q) * uneven(x * 1.6f, wave + 5 - k);
+      b_->force[k][x] = constrain(q * 1.15f + 1.1f * uneven(x * 2.6f, wave + 3 - k) - 0.2f, 0.0f, 1.0f);   // 0: not breaking here
+    }
+    b_->hill[x] = x > 560 ? SEA - 25 * expf(-(x - 716) * (x - 716) / 2600.0f) - 13 * expf(-(x - 640) * (x - 640) / 1500.0f) : SEA;
   }
+  const float *hills = b_->hill;
   for (int y = 0; y < h; y++) {
     uint8_t *line = c.getBuffer() + (y0 + y) * (W / 8);
     const uint8_t *noise = WALL_NOISE + (y & 63) * 64;
@@ -133,20 +172,34 @@ void Wallpaper::beach(GFXcanvas1 &c, int y0, int h) {
         if (clouds[i] & bit && up && d2 < R * R) g = 0.7f;            // in front of the sun or the moon
         if (y > hills[x] && SEA - hills[x] > 1) g = low * 0.42f;
       } else {
-        const float edge = shores[x];
+        const float edge = b_->shore[x], wet = b_->wet[x];
+        const uint32_t speck = scramble(y * 9176u + x) % 100;
         if (y < edge) {
           const float deep = (float)(y - SEA) / (h - SEA);
-          g = sea * (1 - 0.35f * deep);
-          const uint32_t wave = scramble(y * 131071u + (x + 5 * y) / (6 + (int)(20 * deep)));
-          if (wave % 100 < 13) g += 0.35f + 0.25f * sea;             // crests, that stay
-          else if (wave % 100 > 84) g *= 0.4f;
+          g = sea * (1 - 0.3f * deep);
+          const uint32_t ripple = scramble(y * 131071u + (x + 5 * y) / (6 + (int)(20 * deep))) % 100;
+          if (ripple < 7) g += 0.25f + 0.25f * sea;                  // glints, that stay
+          else if (ripple > 86) g *= 0.5f;
           const float wide = R * 0.8f + (y - SEA) * 0.55f, off = fabsf(x - cx) / wide;
           if (up && off < 1.4f && scramble((y >> 1) * 7919u + (x + 3 * y) / (5 + (int)(16 * deep)) + frame * 104729u) % 100 < 85 * (1 - off * 0.7f)) g = 1;
           if (y == SEA) g = max(g, low);
-          if (edge - y < 2.2f) g = 1;                                 // foam
+          const float white = 0.45f + 0.55f * (1 - night);           // foam: dimmer by moonlight
+          for (int k = 0; k < 3; k++) {
+            const float force = b_->force[k][x], thick = 1 + 4 * force * (k + run) / 3, d = y - b_->crest[k][x];
+            if (force < 0.05f || d < -thick - 4 || d > 0.8f * thick) continue;
+            if (d > 0) g *= 0.55f;                                    // the steep front, in its own shade
+            else if (d > -thick) g = white;
+            else if (speck < 30 * force) g = white;                   // spray and foam that it leaves behind
+          }
+          const float in = edge - y;                                  // the thin water on the sand
+          if (in < (rising ? 5.5f : 2)) g = white;
+          else if (in < 16 && scramble(((y + frame) >> 1) * 5171u + (x + 2 * y) / 7) % 100 < (rising ? 50 : 26) * (1 - in / 16)) g = white;
+        } else if (y < wet) {
+          g = sand * (0.4f + 0.12f * (y - edge) / max(wet - edge, 1.0f));     // wet, a little lighter where it dries
+          if (wet - y < 1.6f && speck < 55) g = 0.45f + 0.5f * (1 - night);   // the line of foam where it turned
         } else {
-          g = sand * (y - edge < 5 ? 0.62f : 1);                      // wet, then dry
-          if (scramble(y * 9176u + x) % 60 == 0) g *= 0.3f;
+          g = sand * 0.86f;
+          if (speck < 2) g *= 0.3f;
         }
       }
       if (things[i] & bit) g = (edges[i] & bit) ? night * 0.75f : 0;
@@ -160,15 +213,109 @@ void Wallpaper::beach(GFXcanvas1 &c, int y0, int h) {
     c.drawPixel(x, y0 + y, LIT);
     if (s % 5 == 0) c.drawFastHLine(x, y0 + y, 2, LIT), c.drawFastHLine(x, y0 + y + 1, 2, LIT);
   }
-  // A sailing boat goes by once a day, with a light at night.
-  const int bx = frame * 14 - 16, by = y0 + SEA + 7;
-  const uint16_t hull = night > 0.5f ? LIT : DARK;
-  c.fillTriangle(bx + 1, by - 25, bx + 1, by - 3, bx + 13, by - 3, night > 0.5f ? DARK : LIT);
-  c.drawTriangle(bx + 1, by - 25, bx + 1, by - 3, bx + 13, by - 3, hull);
-  c.fillTriangle(bx - 1, by - 21, bx - 1, by - 3, bx - 9, by - 3, night > 0.5f ? DARK : LIT);
-  c.drawTriangle(bx - 1, by - 21, bx - 1, by - 3, bx - 9, by - 3, hull);
-  c.fillRect(bx - 10, by - 1, 23, 2, hull);
-  c.fillRect(bx - 8, by + 1, 18, 2, hull);
+}
+
+// Through the solar system: the Sun, then Mercury to Neptune, each for SLOT bars. A body comes up from far ahead, passes
+// on one side, the next on the other. Drawn by its surface at each point of the ball, turned a little, lit from one side.
+static float cell(int x, int y, uint32_t seed) { return (scramble(x * 7349u + y * 91193u + seed * 5039u) & 1023) / 1023.0f; }
+static float cloud(float x, float y, uint32_t seed) {   // smooth noise, 0..1
+  const int i = (int)floorf(x), j = (int)floorf(y);
+  float u = x - i, v = y - j;
+  u *= u * (3 - 2 * u); v *= v * (3 - 2 * v);
+  const float a = cell(i, j, seed), b = cell(i + 1, j, seed), d = cell(i, j + 1, seed), e = cell(i + 1, j + 1, seed);
+  return a + (b - a) * u + (d - a) * v + (a - b - d + e) * u * v;
+}
+static float rough(float x, float y, uint32_t seed) { return 0.55f * cloud(x, y, seed) + 0.3f * cloud(2.1f * x, 2.1f * y, seed + 1) + 0.15f * cloud(4.3f * x, 4.3f * y, seed + 2); }
+enum { SUN, MERCURY, VENUS, EARTH, MARS, JUPITER, SATURN, URANUS, NEPTUNE, BODIES };
+static float surface(int body, float lon, float lat) {   // how bright, 0..1; lat -1 (north) to 1
+  switch (body) {
+    case SUN: return 0.86f + 0.4f * (rough(5 * lon, 5 * lat, 3) - 0.35f);
+    case MERCURY: {                    // craters: a dark floor, a bright rim
+      float g = 0.42f + 0.35f * rough(4 * lon, 4 * lat, 11);
+      const float x = lon * 3.2f, y = lat * 3.2f;
+      for (int j = (int)floorf(y) - 1; j <= (int)floorf(y) + 1; j++) for (int i = (int)floorf(x) - 1; i <= (int)floorf(x) + 1; i++) {
+        const float d = hypotf(x - i - cell(i, j, 21), y - j - cell(i, j, 22)), r = 0.16f + 0.3f * cell(i, j, 23);
+        if (d < r) g += d > 0.78f * r ? 0.3f : -0.2f;
+      }
+      return g;
+    }
+    case VENUS: return 0.66f + 0.5f * (rough(1.4f * lon + 1.5f * fabsf(lat), 5 * lat + 1.2f * cloud(2 * lon, 2 * lat, 31), 32) - 0.45f);
+    case EARTH: {
+      if (fabsf(lat) > 0.86f) return 0.95f;
+      const float land = rough(2.1f * lon + 9, 2.4f * lat, 47), clouds = rough(2.6f * lon + 0.8f * lat, 5 * lat, 53);
+      return clouds > 0.62f ? 0.98f : land > 0.52f ? 0.6f + 0.5f * (land - 0.52f) : 0.2f;
+    }
+    case MARS: return lat < -0.86f || lat > 0.93f ? 1 : 0.58f - (rough(2 * lon, 2.6f * lat, 61) > 0.55f ? 0.28f : 0) + 0.2f * (rough(6 * lon, 6 * lat, 62) - 0.5f);
+    case JUPITER: {
+      const float x = (lon - 0.35f) / 0.34f, y = (lat - 0.36f) / 0.13f, spot = x * x + y * y;
+      if (spot < 1) return spot > 0.7f ? 0.9f : 0.34f;
+      return 0.62f + 0.3f * sinf(lat * 17 + 0.9f * (cloud(4 * lon, 9 * lat, 71) - 0.5f)) + 0.25f * (rough(3 * lon, 14 * lat, 72) - 0.5f);
+    }
+    case SATURN: return 0.66f + 0.13f * sinf(lat * 15) + 0.08f * sinf(lat * 31);
+    case URANUS: return 0.7f + 0.06f * sinf(lat * 6);
+    default: {
+      const float x = (lon + 0.2f) / 0.3f, y = (lat - 0.25f) / 0.13f;
+      if (x * x + y * y < 1) return 0.2f;
+      return (rough(1.6f * lon, 13 * lat, 91) > 0.66f ? 0.9f : 0.48f) + 0.1f * sinf(lat * 9);
+    }
+  }
+}
+
+void Wallpaper::flight(GFXcanvas1 &c, int y0, int h) {
+  static const int W = eink::W, CX = W / 2 - 10, CY = 104;
+  static const float SIZE[BODIES] = {1.5f, 0.55f, 0.85f, 0.9f, 0.65f, 1.45f, 1.15f, 0.95f, 0.95f}, TILT[BODIES] = {0, 0, 0.1f, 0.4f, 0.42f, 0.05f, 0.42f, 1.35f, 0.45f};
+  const int frame = (frame_ + 16) % TRIP;           // it starts with the Sun ahead
+  auto put = [&](int x, int y, bool on) { if (x >= 0 && x < W && y >= 0 && y < h) c.drawPixel(x, y0 + y, on ? LIT : DARK); };
+  // Stars: each comes nearer three times on the way, from its own distance.
+  for (int i = 0; i < 420; i++) {
+    const uint32_t s = scramble(i + 501);
+    float z = (float)(s & 1023) / 1024 + 3.0f * frame / TRIP;
+    const int turn = (int)z;
+    z = 1.02f - (z - turn);
+    const uint32_t to = scramble(s + turn % 3 * 77 + 5);
+    const float dx = ((to & 2047) - 1023.5f) / 1023.5f * 420, dy = ((to >> 11 & 2047) - 1023.5f) / 1023.5f * 130;
+    const int x = CX + (int)(dx / z), y = CY + (int)(dy / z);
+    put(x, y, true);
+    if (z < 0.6f) put(x + 1, y, true);
+    if (z < 0.35f) { put(x, y + 1, true); put(x + 1, y + 1, true); }
+  }
+  // Bodies, the farther one first. From one bar to the next a body is a third nearer, in 14 bars from a dot to gone.
+  static const int PASS = 14;
+  for (int back = 0; back < 2; back++) {
+    const int slot = frame / SLOT + 1 - back, body = slot % BODIES, age = frame - (slot - 1) * SLOT + PASS - SLOT - 5;
+    if (age < 0 || age >= PASS) continue;
+    const float z = 7 * powf(0.755f, age), R = 34 * SIZE[body] / z, side = body % 2 ? 1 : -1;
+    const float bx = CX + side * (62 + 34 * SIZE[body]) / z, by = CY + (body % 3 - 1) * 9 / z;
+    const float ct = cosf(TILT[body]), st = sinf(TILT[body]);
+    const bool ringed = body == SATURN || body == URANUS;
+    const float reach = body == SUN ? 1.9f : ringed ? 2.35f : 1.06f, flat = body == SATURN ? 0.3f : 0.22f, spin = 0.16f * age;
+    const int x0 = max((int)(bx - R * reach) - 1, 0), x1 = min((int)(bx + R * reach) + 2, W), ya = max((int)(by - R * reach) - 1, 0), yb = min((int)(by + R * reach) + 2, h);
+    // The light: from the Sun behind us, off to the other side.
+    const float lx = -0.55f * side, ly = -0.35f, lz = 0.76f;
+    for (int y = ya; y < yb; y++) for (int x = x0; x < x1; x++) {
+      const float u = (x - bx) / R, v = (y - by) / R, d2 = u * u + v * v;
+      const uint8_t noise = WALL_NOISE[(y & 63) * 64 + (x & 63)];
+      const float a = u * ct + v * st, b = v * ct - u * st;         // along its equator, and down its axis
+      float g = -1;
+      if (d2 < 1) {
+        const float n = sqrtf(1 - d2);
+        g = surface(body, atan2f(a, n) + spin + body, b);
+        if (body == SUN) g *= 0.75f + 0.35f * n;
+        else g *= constrain(1.25f * (u * lx + v * ly + n * lz) + 0.12f, 0.03f, 1.15f);
+        if (g < 0.02f) g = 0.02f;
+      } else if (body == SUN) {
+        const float f = 1 - (sqrtf(d2) - 1) / 0.9f;
+        if (f > 0) { g = 0.75f * f * f * f; if (g * 256 <= noise) continue; }
+      }
+      if (ringed) {
+        const float r = sqrtf(a * a + b * b / (flat * flat));
+        const bool front = b > 0;
+        const float ring = body == SATURN ? (r > 1.25f && r < 1.72f ? 0.8f - 0.25f * sinf(r * 40) * (r < 1.5f) : r > 1.8f && r < 2.2f ? 0.6f : -1) : (r > 1.72f && r < 1.8f ? 0.75f : -1);
+        if (ring >= 0 && (front || d2 >= 1)) g = !front && a * side > 0 && fabsf(b) < 0.5f && a * side < 1.35f && d2 < 1.9f && body == SATURN ? ring * 0.25f : ring;   // behind it, partly in its shade
+      }
+      if (g >= 0) put(x, y, g * 256 > noise);
+    }
+  }
 }
 
 // Each line hides what is behind it.

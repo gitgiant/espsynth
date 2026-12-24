@@ -19,7 +19,7 @@ cp *.cpp *.h $S/
 cp esp32synth.ino $S/one_board_full.ino
 cp -r src $S/
 rm $S/led.cpp $S/display.cpp
-cp $H/pins.h $H/panel_here.h $H/panel_here.cpp $H/spectro.h $H/spectro.cpp $H/wallpaper.h $H/wallpaper.cpp $H/wallpapers_gen.h tools/one_board/partitions.csv $S/
+cp $H/pins.h $H/panel_here.h $H/panel_here.cpp $H/spectro.h $H/spectro.cpp $H/wallpaper.h $H/wallpaper.cpp $H/songview.h $H/songview.cpp $H/wallpapers_gen.h tools/one_board/partitions.csv $S/
 # board.h: the switches in the shared sources (see the one in the root), set for this board.
 cat > $S/board.h <<EOF
 #pragma once
@@ -40,7 +40,7 @@ if [ -n "$BLEPAD" ]; then
   K=keychron/keyboards/keychron/k0_max/keymaps/midi   # the numpad's own chords, by its firmware's engine
   [ -f $K/engine.c ] || git submodule update --init keychron
   cp $K/engine.c $K/engine.h $S/
-  cp $H/tabs.inc $H/entry.inc $H/mixer.inc $S/
+  cp $H/tabs.inc $H/entry.inc $H/mixer.inc $H/songs.inc $H/help.inc $S/
   [ -z "$PATCH_ONLY" ] || exit 0   # only the copies, for screens.sh
   # The core's sdkconfig.h wins over -D flags, so NimBLE is built from a copy with its limits set after it:
   # one connection, central only, the host's memory in PSRAM.
