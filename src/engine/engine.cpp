@@ -592,7 +592,7 @@ void Engine::updateChannel(int ch, bool steps) {
   if (c.noise > 0 || (targets & (1u << MD_NOISE))) cost++;
   c.fold = p[P_fold];
   c.foldSide = p[P_foldSide];
-  if (c.fold > 0 || (targets & (1u << MD_FOLD))) cost += 2;
+  if (c.fold > 0 || (targets & (1u << MD_FOLD))) cost += 3;
   c.voVowel = p[P_voVowel];
   c.voShift = p[P_voShift] * 2.0f - 1.0f;
   c.grPos = p[P_grPos];
@@ -610,9 +610,9 @@ void Engine::updateChannel(int ch, bool steps) {
   if (c.mode == MODE_FM) cost = 2 + 2 * ops;
   else if (c.mode == MODE_PLUCK) cost = 4;
   else if (c.mode == MODE_SAMPLER || c.mode == MODE_KIT) cost = c.mode == MODE_SAMPLER && c.smpFit == 1 ? 4 : 3;
-  else if (c.mode == MODE_FORMANT) cost += 4;
+  else if (c.mode == MODE_FORMANT) cost += 6;
   else if (c.mode == MODE_MODAL) cost = 6;
-  else if (c.mode == MODE_GRANULAR) cost = 3 + (int)(c.grDensity * 1.5f);
+  else if (c.mode == MODE_GRANULAR) cost = 3 + (int)(c.grDensity * 2.0f);
   c.smpScale = c.ratio[0] / (c.smpRoot * sr);
   c.cost = (uint8_t)cost;
 
