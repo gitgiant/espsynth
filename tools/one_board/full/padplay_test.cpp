@@ -76,6 +76,14 @@ int main() {
   keys({K1}); got = ""; keys({K1, NUM}, 900); is("Num: a dominant 7th", "+58 "); got = padChord(); is("its name", "C7"); keys({K1}); is("and back", "-58 "); keys({}); got = "";
   padSet(PAD_PARTNER, 5); keys({K1, PLUS}); text("Chords C in Dorian | C3 D#3 G3 "); keys({}); padSet(PAD_PARTNER, 0); got = ""; keys({K1, PLUS}); is("no partner", "+48 +52 +55 "); keys({}); padSet(PAD_PARTNER, 22);
   checks++; if (padGet(PAD_PARTNER) != 0 || padGet(PAD_PARTNER + 1) != 1) { failed++; puts("FAIL partners"); } padSet(PAD_PARTNER, 2); got = "";
+  keys({K1, PLUS}); got = ""; padScaleStep(1, t); text("Chords C in Dorian | C3 D#3 G3 "); padScaleStep(1, t); is("Mixolydian: major again", "-51 +52 "); padScaleStep(2, t); text("Chords C in Lydian | C3 E3 G3 ");
+  padScaleStep(1, t); text("Chords C in Lydian | C3 E3 G3 "); padScaleStep(-9, t); text("Chords C in Locrian | C3 D#3 F#3 "); got = ""; keys({K1}); is("+ let go: major", "-51 -54 +52 +55 "); text("Chords C | C3 E3 G3 "); keys({}); keys({PLUS, K1}); text("Chords C in Minor | C3 D#3 G3 "); keys({}); got = "";
+  checks++; if (padScaleStep(1, t)) { failed++; puts("FAIL a step without +"); }
+  for (int s = 0; s < 21; s++) {
+    padSet(PAD_SCALE, s); keys({K1, PLUS}); for (int i = 0; i < 8; i++) padScaleStep(1, t); for (int i = 0; i < 16; i++) padScaleStep(-1, t); keys({K1}); keys({}); silent("stepped"); got = ""; keys({K3});
+    const std::string own = got; keys({}); got = ""; keys({K3}); is("the scale is back", own.c_str()); keys({}); got = "";
+  }
+  padSet(PAD_SCALE, 5); keys({K1, PLUS}); padScaleStep(1, t); text("Chords C in Minor | C3 D#3 G3 "); keys({}); padSet(PAD_SCALE, 0); got = "";   // Phrygian's partner is of another family: from itself
   keys({K2, NUM}); is("on ii", "+50 +54 +57 +60 "); keys({K2, NUM, ENTER}); is("Enter does nothing to it", ""); keys({K2, NUM, SLASH}); is("with sus", "-54 +55 "); keys({}); silent("dominant"); got = "";
   auto dominant = [&](const char *what) {   // whatever is set: 4, 7 and 10 over the root, and nothing left behind
     for (int k = 0; k < 9; k++) {

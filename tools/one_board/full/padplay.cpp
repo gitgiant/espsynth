@@ -37,9 +37,34 @@ static const uint8_t PARTNERS[K0_SCALES] = {
 };
 static uint8_t partners[K0_SCALES];   // as set
 static bool partner;
+static uint8_t stepped = K0_SCALES;    // with + held, the knob: the scale it has gone to
+static uint8_t ownScale() { return goingDown && downScale ? downScale - 1 : upScale; }
 static void useScale() {
-  const uint8_t scale = goingDown && downScale ? downScale - 1 : upScale;
-  k0_profile()->scale = partner && partners[scale] < K0_SCALES ? partners[scale] : scale;
+  const uint8_t scale = ownScale();
+  k0_profile()->scale = partner && stepped < K0_SCALES ? stepped : partner && partners[scale] < K0_SCALES ? partners[scale] : scale;
+}
+// The families the knob steps through, each from bright to dark: the sum of a scale's notes counted in fifths from the root.
+static const uint8_t FAMILIES[][8] = {
+    {SC_LYDIAN, SC_MAJOR, SC_MIXOLYDIAN, SC_DORIAN, SC_MINOR, SC_PHRYGIAN, SC_LOCRIAN, K0_SCALES},   // neighbours differ in one note
+    {SC_MELODIC_MINOR, SC_HUNGARIAN_MINOR, SC_HARMONIC_MINOR, SC_DOUBLE_HARMONIC, SC_PHRYGIAN_DOMINANT, K0_SCALES},
+    {SC_MAJOR_PENTATONIC, SC_KUMOI, SC_HIRAJOSHI, SC_MINOR_PENTATONIC, SC_BLUES, SC_IN, K0_SCALES},
+};
+static int rung(const uint8_t *family, uint8_t scale) {
+  if (scale == SC_BHAIRAV) scale = SC_DOUBLE_HARMONIC;   // the same notes
+  for (int i = 0; family[i] < K0_SCALES; i++) if (family[i] == scale) return i;
+  return -1;
+}
+// From where + has gone, if that is in the family of the scale set, else from the scale set. False at an end, or with no family.
+static bool stepScale(int by) {
+  for (const uint8_t *family : FAMILIES) {
+    const int own = rung(family, ownScale()), now = rung(family, k0_profile()->scale), at = now < 0 ? own : now;
+    if (own < 0) continue;
+    const int to = at - by;   // clockwise: brighter
+    if (to < 0 || family[to] >= K0_SCALES) return false;
+    stepped = family[to];
+    return true;
+  }
+  return false;
 }
 static void direction(int key) {
   if (key != lastKey) goingDown = key < lastKey;
@@ -268,12 +293,25 @@ static void flipHeld(uint32_t ms) {
   if (!flipping()) { flipOff(ms); return; }
   if (lastPad != 0xFF) flip(lastPad, ms);
 }
+static void look();
+static void namePads();
 static void setPartner(bool on, uint32_t ms) {
   if (partner == on) return;
   partner = on;
+  stepped = K0_SCALES;
   useScale();
   follow();
   flipHeld(ms);
+}
+bool padScaleStep(int by, uint32_t ms) {
+  if (!partner) return false;
+  now_ms = ms;
+  for (; by; by -= by > 0 ? 1 : -1) if (!stepScale(by > 0 ? 1 : -1)) break; else useScale();
+  follow();
+  flipHeld(ms);
+  look();
+  namePads();
+  return true;
 }
 static void setBend(int to, uint32_t ms) {
   static const uint8_t keys[][3] = {{S_BKSP}, {}, {S_TAB}, {}, {}, {}, {S_MINUS}};   // the 7th and 9th: shape() is 1: 0 is no key here
@@ -393,6 +431,7 @@ void padSilence() {
   memset(shaped, 0, sizeof shaped);
   flipSlot = K0_NO_SLOT;
   flipBent = susDown = seventhDown = ninthDown = partner = false;
+  stepped = K0_SCALES;
   useScale();
   bend = turn = 0;
   shape();
@@ -551,7 +590,7 @@ void padText(char *to, int size) {
   int n = snprintf(to, size, "%s %s ", chords ? "Chords" : "Notes", NAMES[k0_profile()->root]);
   auto add = [&](const char *t) { if (n < size) n += snprintf(to + n, size - n, "%s ", t); };
   if (goingDown && downScale) add("down");
-  if (partner && k0_profile()->scale != (goingDown && downScale ? downScale - 1 : upScale)) add("in"), add(SCALES[k0_profile()->scale]);
+  if (partner && (stepped < K0_SCALES || k0_profile()->scale != ownScale())) add("in"), add(SCALES[k0_profile()->scale]);
   if (chords) {
     static const char *const mods[K0_CHORD_MODS] = {"major", "minor", "sus4", "dim", "7", "9", "11", "13", "sub", "bass"};
     const uint16_t on = k0_chord_mods();

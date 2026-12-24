@@ -139,6 +139,10 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
       if (by) __atomic_fetch_add(knobHeld ? &scales : &types, by, __ATOMIC_RELAXED);
       return;
     }
+    if (by && !knobHeld) {   // + held: another scale, on any screen
+      xSemaphoreTake(lock, portMAX_DELAY); const bool done = padScaleStep(by, millis()); xSemaphoreGive(lock);
+      if (done) return;
+    }
     if (!atHome) {
       if (by) __atomic_fetch_add(&clicks, by, __ATOMIC_RELAXED);
       else if (use == 0xE2 && !(knobUsed && millis() - knobUpAt < 200)) want(DO_OK);
