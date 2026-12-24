@@ -154,6 +154,7 @@ A value is a number in the unit shown, without the unit, or one of the listed ch
 - An effect is heard when it stands in a slot (fx1 to fx6, in order) and its own switch is On.
 - The filter and its envelope, the amp envelope, the LFOs and the matrix act in every mode.
 - Up to 24 notes sound at once on a small processor, and chords are common: use unison of 3 or 4 and more than three or four effects only where the sound needs them.
+- The player's keys play every note equally hard, so a sound must be complete without velocity: get life from envelopes, LFOs and effects.
 - Keep it about as loud as the built-in sounds, and keep feedback and resonance short of howling unless they ask for that.
 - level, pan, send1 and send2 (the mixer) stay as they are, also under a new sound: set them when they ask, or to balance a song.
 

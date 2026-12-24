@@ -1,0 +1,92 @@
+// Puts Claude's sounds, notes and songs on the synth from a Claude session, without the page's Claude tab or its API key:
+// Claude reads the guide, writes the answer to a file, and this checks it, applies it and reads it back.
+//   node tools/ask.js HOST guide          what an answer may hold: the tab's instructions, then the JSON schema
+//   node tools/ask.js HOST now            the selected channel and pattern, and what the synth holds
+//   node tools/ask.js HOST check FILE     says what an answer (JSON) would change; changes nothing
+//   node tools/ask.js HOST apply FILE     the same, and does it
+//   node tools/ask.js HOST undo [force]   takes back the last apply (10 are kept, in ~/.config/espsynth/ask.json)
+// It runs the script of the synth's own page (web/, the Claude tab: claude.js) with a stand-in for the browser, so
+// the rules, Apply and Undo are the page's, and always those of the firmware that is on the synth. Node 22 or later.
+const fs = require("fs"), os = require("os"), path = require("path"), vm = require("vm");
+const [host, command, arg] = process.argv.slice(2);
+const store = path.join(os.homedir(), ".config", "espsynth", "ask.json");
+const fail = text => { console.error(text); process.exit(1); };
+const wait = ms => new Promise(done => setTimeout(done, ms));
+if (!host || !["guide", "now", "check", "apply", "undo"].includes(command) || (["check", "apply"].includes(command) && !arg)) fail("node tools/ask.js HOST guide | now | check FILE | apply FILE | undo [force]");
+
+// A page element that takes anything: it keeps what is set, lists a few more, and anything else of it is another one.
+function stub() {
+  const kept = {};
+  return new Proxy(function () {}, {
+    get: (_, k) => k === Symbol.toPrimitive ? hint => hint === "number" ? 0 : "" : k === Symbol.iterator ? () => Array.from({length: 8}, stub)[Symbol.iterator]() : k === "then" ? undefined
+      : k === "length" ? 0 : k in kept ? kept[k] : typeof k === "symbol" ? undefined : (kept[k] = stub()),
+    set: (_, k, v) => { kept[k] = v; return true; },
+    apply: () => stub(), construct: () => stub(),
+  });
+}
+const elements = {}, saved = fs.existsSync(store) ? JSON.parse(fs.readFileSync(store, "utf8")) : {};
+const browser = {
+  document: Object.assign(stub(), {getElementById: id => elements[id] ??= stub(), hidden: false}), location: {hostname: host}, navigator: {}, innerWidth: 1280, innerHeight: 800, devicePixelRatio: 1,
+  localStorage: {getItem: k => saved[k] ?? null, removeItem: k => { delete saved[k]; }, setItem: (k, v) => { saved[k] = v; fs.mkdirSync(path.dirname(store), {recursive: true}); fs.writeFileSync(store, JSON.stringify(saved)); }},
+  addEventListener() {}, requestAnimationFrame() {}, cancelAnimationFrame() {}, matchMedia: () => ({matches: false, addEventListener() {}}), getComputedStyle: stub,
+  Option: stub(), Image: stub(), Audio: stub(), AudioContext: stub(), ResizeObserver: stub(), confirm: text => arg === "force" || fail(text + "\nIf so: undo force"), prompt: () => null,
+};
+for (const [k, value] of Object.entries(browser)) Object.defineProperty(globalThis, k, {value, configurable: true, writable: true});
+const page = code => vm.runInThisContext(code);
+
+// Everything the synth holds comes on connecting, the favourites of the last channel at the end; the playhead (the picked pattern) within a second.
+async function read() {
+  globalThis.synced = false;
+  page(`connect(); { const got = ws.onmessage; ws.onmessage = e => { got(e); const d = new Uint8Array(e.data); if (d[0] === MSG.FAVS && d[1] === CHANNELS - 1) synced = true; }; ws.onclose = () => {}; ws.onerror = () => {}; }`);
+  for (let i = 0; i < 100 && !globalThis.synced; i++) await wait(100);
+  if (!globalThis.synced) fail(page("outdated") ? "The synth's page and firmware do not match." : "The synth does not answer. Is it on?");
+  await wait(1200);
+}
+const show = lines => console.log(lines.join("\n"));
+
+(async () => {
+  let board, html;
+  try {
+    html = await (await fetch(`http://${host}/`)).text();
+    board = await (await fetch(`http://${host}/board`)).json();
+  } catch (e) { fail("The synth does not answer. Is it on?"); }
+  const script = html.slice(html.lastIndexOf("<script>") + 8, html.lastIndexOf("</script>")).replace(/connect\(\);\s*$/, "");
+  page(script);
+  globalThis.notice = text => console.log(text);
+  if (command === "guide") { show([page("clSystem()"), "\nThe answer is one JSON object with this schema:", page("JSON.stringify(CL_SCHEMA)")]); process.exit(0); }
+  await read();
+  page(`$("songName").value = songName`);
+  if (command === "now") {
+    if (!board.channel) console.log("This firmware does not say which channel is selected: ask the player, and take no notice of the channel below.");
+    globalThis.askChannel = (board.channel || 1) - 1;
+    show([page(`clLast = null; clRequest("", askChannel, PAT).replace(/\\n\\nThe player asks: $/, "")`), "Undo takes back: " + (page(`clDone.at(-1)?.answer.name`) ?? "nothing")]);
+    process.exit(0);
+  }
+  if (command === "undo") {
+    if (!page("clDone.length")) fail("There is nothing to undo.");
+    globalThis.expected = page("clDone.at(-1).before");
+    console.log("Undoing " + page("clDone.at(-1).answer.name"));
+    page(`$("clUndo").onclick()`);
+  } else {
+    globalThis.answer = JSON.parse(fs.readFileSync(arg, "utf8"));
+    const {wrong, changes, patterns, clips} = page("clBuild(answer)");
+    if (wrong.length) fail("This does not fit the synth:\n" + wrong.join("\n"));
+    globalThis.expected = {values: changes.map(c => [c.ch, c.id, c.to]), patterns, clips};
+    show(page(`expected.values.map(([ch, id, v]) => "channel " + (ch + 1) + " " + PARAMS[id].name + ": " + clText(id, state[rowOf(ch, id)][id]) + " -> " + clText(id, v))`));
+    for (const m of patterns) console.log(`pattern ${m.p + 1}: ${m.bars} bars, ${m.notes.length} notes`);
+    if (clips) console.log(`playlist: ${clips.length} clips`);
+    if (command === "check") process.exit(0);
+    if (!changes.length && !patterns.length && !clips) fail("Nothing to change.");
+    page(`clShown = answer; $("clApply").onclick()`);
+  }
+  while (page("ws.bufferedAmount")) await wait(50);
+  await wait(500);
+  page("ws.close()");
+  await read();                                // again from the synth itself
+  const off = page(`[...expected.values.filter(([ch, id, v]) => Math.abs(state[rowOf(ch, id)][id] - v) > 1e-3).map(([ch, id]) => "channel " + (ch + 1) + " " + PARAMS[id].name),
+    ...expected.patterns.filter(m => patterns[m.p].len !== m.bars * BAR || patterns[m.p].notes.size !== m.notes.length || !m.notes.every(n => sameNote(n, patterns[m.p].notes.get(spot(n))))).map(m => "pattern " + (m.p + 1)),
+    ...expected.clips && (clips.size !== expected.clips.length || !expected.clips.every(c => sameClip(c, clips.get(cspot(c))))) ? ["the playlist"] : []]`);
+  if (off.length) fail("The synth does not hold what was sent: " + off.join(", "));
+  console.log("Done, and read back from the synth.");
+  process.exit(0);
+})().catch(e => fail(e.stack));
