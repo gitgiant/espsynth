@@ -4,7 +4,7 @@
 // and Backspace, M5 is Fn. [x] is drawn as a key cap (eink/src/ui/ui.h, "keys" and "tabs").
 
 // Lines that follow the numpad, looked at a few times a second (tabsLoop) and sent when they have changed.
-int hHint[4], hChord, hNotes, hKey[9], nScale, nBattery, nPatternMenu, nTiming;
+int hHint[4], hChord, hNotes, hKey[9], nScale, nBattery, nVoice, nPatternMenu, nTiming;
 struct Watched { int *id; String (*text)(); String was; };
 String hint0(), hint1(), hint2(), hint3();
 bool chordHome() { return blepadHelp() == HELP_CHORDS; }   // the home screen shows the chords in place of the song and the hints
@@ -19,7 +19,8 @@ String chordNotes() {   // the notes, from the foot's text
 }
 String scaleText() { return String(k0Text(K0_ROOT, k0State().v[K0_ROOT])) + ", " + k0Text(K0_SCALE, k0State().v[K0_SCALE]); }
 String batteryText() { const int b = blepadBattery(); return b < 0 ? String("not known") : String(b) + " %"; }
-Watched watched[] = {{&hHint[0], hint0}, {&hHint[1], hint1}, {&hHint[2], hint2}, {&hHint[3], hint3}, {&nScale, scaleText}, {&nBattery, batteryText}, {&hChord, chordText}, {&hNotes, chordNotes},
+String voiceText() { return text(P_mode, engine.getParam(cur, P_mode)); }
+Watched watched[] = {{&hHint[0], hint0}, {&hHint[1], hint1}, {&hHint[2], hint2}, {&hHint[3], hint3}, {&nScale, scaleText}, {&nBattery, batteryText}, {&nVoice, voiceText}, {&hChord, chordText}, {&hNotes, chordNotes},
   {&hKey[0], keyText<0>}, {&hKey[1], keyText<1>}, {&hKey[2], keyText<2>}, {&hKey[3], keyText<3>}, {&hKey[4], keyText<4>}, {&hKey[5], keyText<5>}, {&hKey[6], keyText<6>}, {&hKey[7], keyText<7>}, {&hKey[8], keyText<8>}};
 String barWas;
 
@@ -96,6 +97,37 @@ void explain(int parent, const char *name, const char *lines) {
   sendList(node(parent, ",\"k\":\"l\",\"stay\":1,\"keys\":1,\"n\":" + quoted(name)), lines, "");
 }
 
+void group(int parent, const char *name) { for (int i = 0; i < PARAM_COUNT; i++) if (PARAM_INFO[i].scope == PS_PATCH && !strcmp(PARAM_INFO[i].group, name)) paramNode(parent, i, CUR); }
+int groupMenu(int parent, const char *name) { const int m = menuNode(parent, name); group(m, name); return m; }
+
+// The sound itself, in three menus beside the presets, what is turned most at the top of each. screens.cpp checks that
+// no parameter of a patch is left out.
+void soundMenus(int sound) {
+  const int voice = nVoice = menuNode(sound, "Voice");
+  paramNode(voice, P_mode, CUR);
+  const int osc = menuAbout(voice, "Oscillators", "1, 2, 3, mix, unison");
+  for (const char *g : {"Oscillator 1", "Oscillator 2", "Oscillator 3", "Mix", "Unison"}) groupMenu(osc, g);
+  paramNode(voice, P_play, CUR);
+  paramNode(voice, P_glide, CUR);
+  const int fm = menuNode(voice, "FM");
+  group(fm, "FM");
+  for (const char *g : {"Operator 1", "Operator 2", "Operator 3", "Operator 4"}) groupMenu(fm, g);
+  groupMenu(voice, "Pluck");
+  groupMenu(voice, "Wavetable");
+  const int sampler = groupMenu(voice, "Sampler"), samples = menuNode(sampler, "Load and save samples");
+  nCard = node(samples, ",\"k\":\"l\",\"n\":\"Card\",\"stay\":1");
+  nIntoSlot = otherNode(nCard, 'l', "Into slot");
+  nSaveCard = otherNode(samples, 'l', "Save to card");
+  groupMenu(voice, "Drum kit");
+
+  const int shape = menuAbout(sound, "Filter and envelope", "cutoff, attack, release");
+  for (int p : {P_cutoff, P_resonance, P_attack, P_release, P_decay, P_sustain, P_filterType, P_keyTrack}) paramNode(shape, p, CUR);
+  groupMenu(shape, "Filter envelope");
+
+  const int movement = menuAbout(sound, "Movement", "LFOs, mod envelopes, matrix");
+  for (const char *g : {"LFO 1", "LFO 2", "Mod envelope 1", "Mod envelope 2", "Mod matrix"}) groupMenu(movement, g);
+}
+
 void sendTree() {
   nextId = 1;
   say("{\"t\":\"reset\"}");
@@ -115,17 +147,12 @@ void sendTree() {
   nChannel = nRecord = nK0Save = -1;
 
   const int sound = menu = menuNode(0, "○ Sound");
-  nFavs = menuAbout(sound, "Favourites", "9 controls");
-  for (int cell = 0; cell < FAVS; cell++) nFav[cell] = valueNode(nFavs, "", 1);
-  favsShown = 0;
+nFavs = -1;   // no Favourites here
+  for (int &f : nFav) f = MAX_NODES;
   const int presets = menuAbout(sound, "Presets", "built in, my patches");
   nPatches = otherNode(presets, 'l', "My patches");
   for (int g = 0; g < PRESET_GROUP_COUNT; g++) nPresets[g] = otherNode(presets, 'l', PRESET_GROUPS[g]);
-  groupMenus(menuNode(sound, "Edit sound"), CUR, [](const ParamInfo &p) { return p.scope == PS_PATCH; });
-  const int samples = menuNode(sound, "Samples");
-  nCard = node(samples, ",\"k\":\"l\",\"n\":\"Card\",\"stay\":1");
-  nIntoSlot = otherNode(nCard, 'l', "Into slot");
-  nSaveCard = otherNode(samples, 'l', "Save to card");
+  soundMenus(sound);
 
   const int mix = menuNode(0, "△ Mix");
   paramNode(mix, P_volume, 0);

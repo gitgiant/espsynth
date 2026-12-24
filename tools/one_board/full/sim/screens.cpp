@@ -109,6 +109,8 @@ static float value(int param) { return engine.getParam(terminalChannel(), param)
 enum : uint8_t { CIRCLE = 0x29, TRIANGLE = 0x4C, SQUARE = 0x2B, CROSS = 0x2A, M1 = 0x68, M2, M3, M4, M5_TAP, M5_HELD,
                  NUM = 0x53, SLASH, STAR, MINUS, PLUS, ENTER, K1, K2, K3, K4, K5, K6, K7, K8, K9, K0, DOT };
 
+bool terminalHas(int param);
+
 int main() {
   engine.init(44100);
   blepadStart();
@@ -135,15 +137,15 @@ int main() {
   tap(ENTER); is(sent == "" && k0State().v[K0_CHORD] == 0, "Enter tapped: nothing");
   tap(CIRCLE); is(!terminalHome(), "circle opens Sound"); shot("10-sound");
   report({K1}, 200); is(sent.find("90:48") != std::string::npos, "the middle plays with a tab open"); report({}, 100); sent = "";
-  tap(M1); shot("11-favourites");
+  tap(M1); shot("14-presets"); tap(M2); tap(M1); is(!terminalHome(), "a preset picked"); shot("15-preset-picked");
+  tap(CIRCLE); is(!terminalHome(), "back to the tab's top"); tap(M2); shot("16-voice"); tap(M2); shot("17-oscillators"); tap(M1); shot("17b-oscillator-1");
+  tap(CIRCLE); tap(CIRCLE); tap(CIRCLE); tap(M3); shot("11-filter-envelope");
   const float cut = value(P_cutoff);
-  tap(M1); knob(5); is(terminalEditing() && value(P_cutoff) > cut, "a favourite turned"); shot("12-favourite-turned");
+  tap(M1); knob(-5); is(terminalEditing() && value(P_cutoff) < cut, "the cutoff turned"); shot("12-cutoff-turned");
   tap(M2); is(terminalEditing(), "another row while turning"); tap(M2); is(!terminalEditing(), "the same row again: done");
-  knob(4); shot("13-favourites-scrolled");
-  tap(CIRCLE); tap(M2); shot("14-presets"); tap(M2); tap(M1); is(!terminalHome(), "a preset picked"); shot("15-preset-picked");
-  tap(CIRCLE); tap(M3); shot("16-edit-sound"); knob(9); shot("17-edit-sound-scrolled"); tap(M4); shot("18-edit-group");
-  tap(CIRCLE); tap(CIRCLE); is(!terminalHome(), "back to the tab's top"); tap(CIRCLE); is(terminalHome(), "and home");
-  tap(CIRCLE); tap(M4); shot("19-samples"); tap(M1); shot("19b-card");
+  knob(4); shot("13-filter-scrolled");
+  tap(CIRCLE); tap(M4); shot("18-movement"); tap(CIRCLE); tap(CIRCLE); is(terminalHome(), "and home");
+  for (int i = 0; i < PARAM_COUNT; i++) if (PARAM_INFO[i].scope == PS_PATCH) is(terminalHas(i), PARAM_INFO[i].label);
   tap(TRIANGLE); shot("20-mix"); const float vol = engine.getParam(0, P_volume);
   tap(M1); knob(-4); is(engine.getParam(0, P_volume) < vol, "volume down"); shot("21-volume"); knobPress(); is(!terminalEditing(), "knob press: done");
   tap(M2); shot("22-channels"); tap(M1); shot("23-channel-1"); tap(TRIANGLE); tap(TRIANGLE); tap(M3); shot("24-effects"); tap(TRIANGLE); tap(M4); shot("25-echo-reverb"); tap(M2); shot("26-reverb");
