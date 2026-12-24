@@ -46,16 +46,14 @@ SD_Z, SD_HOLE = SKIN + 3.9, (17.0, 7.8)      # the card and a fingernail
 BAT_Z, BAT_HOLE = SKIN + 4.4, (8.0, 6.0)     # the battery's plug (SH1.0, 2 pins), pushed in from outside
 DIAL_ROOM = 18.0           # half height kept free at the e-ink's left end for its dial and two buttons. They are
                            # shut in: the numpad does their job (the user, 2026-12-23)
-# The back is open behind the numpad (the user, 2026-12-23): it is pushed out from there, and lies in its pocket by its
-# own weight, no magnets. A hook-and-loop strap can go behind the middle bar (y 59 to 64), its ends on two patches under
-# the numpad. Beside the opening a strip stays, for the amp and the wires: x0, y0, x1, y1, corner.
-WINDOW = (81.0, 14.0, 139.0, 112.0, 5.0)
+# The back is one closed plate, flat outside (the user, 2026-12-24; it was open behind the numpad before). So the numpad
+# comes out towards the front: a ribbon under it with its end out past the top edge, or push it out with the back off.
 # The numpad's bed: one solid plate instead of panel.py's three bars, which were weak and printed badly, 100 in the
 # air (the user, 2026-12-24). Printed in place it would hang in the air just the same, so it is a part of its own,
 # printed flat: from behind, its lower edge goes under two lugs on the bottom wall, its upper end on two M3 x 8 into
 # M3 x 6 inserts. The numpad touches it only on three low ridges, where the bars were, so it sits as high as it did
 # in the test prints; the rest lies drop lower, for whatever feet it has. t: thickness. hole: x, y, diameter, to push
-# the numpad out from behind.
+# the numpad out from behind while the back is off.
 BED = dict(drop=2.3, t=3.2, hole=(102.0, 85.0, 26.0), screws=(-42.0, 42.0), sy=126.6, tab=(17.0, 3.0),
            lugs=((82.0, 94.0), (110.0, 122.0)))
 # The speaker's amp, on the back behind the numpad (the user, 2026-12-23), upright between two of its bars, its
@@ -84,7 +82,7 @@ def layout(displays=False, low=59.0):
                 k0_side=side, displays=displays)
 
 # The DAC board in the holder of the tub printed 2026-12-12, which fitted: parts and jack towards the face, the back
-# with its solder joints (or pins) towards the open back, the jack at the right end. A clamp on two screws holds it:
+# with its solder joints (or pins) towards the back, the jack at the right end. A clamp on two screws holds it:
 # panel.py's key, held by friction, did not (the user, 2026-12-24). In the holder's own coordinates y runs to the
 # jack's wall, z up from the face's inside.
 DAC_CLAMP = dict(x=(-28.0, -12.0), y=-12.0, post=8.0, plate=3.0, pinch=0.3)      # its M3 x 8 screws (holder's x, y) go
@@ -355,8 +353,6 @@ def back(lay):
         for x, y in amp_holes():
             body -= Manifold.cylinder(AMP_INSERT + 0.1, P.INSERT[0] / 2, P.INSERT[0] / 2, 32).translate([x, y, BACK_IN - AMP_STAND - 0.1])
     if not lay["displays"]:
-        x0, y0, x1, y1, c = WINDOW
-        body -= rect(x1 - x0, y1 - y0, (x0 + x1) / 2, (y0 + y1) / 2, c).extrude(BACK_T + 2).translate([0, 0, BACK_IN - 1])
         x, y, d, deep = NFC
         body -= Manifold.cylinder(deep + 1.0, d / 2, d / 2, 96).translate([x, y, BACK_IN - 1.0])
     for x, y, kind in back_screws(lay):
@@ -580,8 +576,6 @@ def draw(lay, inside):
             (ax, ay), (bw, bl, _) = AMP_AT, P.AMP["pcb"]
             r(ax - bw / 2, ay, ax + bw / 2, ay + bl, "#fbe3c8", "#a5641f")
             t(ax, ay + bl / 2 - 1.2, "amp", 3.6)
-            r(*WINDOW[:4], "none", "#444")
-            t((WINDOW[0] + WINDOW[2]) / 2, 60.0, "open back", 3.4, "#444")
         bb = stand_ins(lay)["DAC board"].bounding_box()
         r(bb[0] - 0.5, WALL, w - WALL, WALL + 23.6, "#d3ead0", "#3a7d34")
         t((bb[0] + bb[3]) / 2, 14.5, "DAC", 3.6)
