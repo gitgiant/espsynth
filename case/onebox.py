@@ -46,16 +46,22 @@ SD_Z, SD_HOLE = SKIN + 3.9, (17.0, 7.8)      # the card and a fingernail
 BAT_Z, BAT_HOLE = SKIN + 4.4, (8.0, 6.0)     # the battery's plug (SH1.0, 2 pins), pushed in from outside
 DIAL_ROOM = 18.0           # half height kept free at the e-ink's left end for its dial and two buttons. They are
                            # shut in: the numpad does their job (the user, 2026-12-23)
-# The back is one closed plate, flat outside (the user, 2026-12-24; it was open behind the numpad before). So the numpad
-# comes out towards the front: a ribbon under it with its end out past the top edge, or push it out with the back off.
-# The numpad's bed: one solid plate instead of panel.py's three bars, which were weak and printed badly, 100 in the
-# air (the user, 2026-12-24). Printed in place it would hang in the air just the same, so it is a part of its own,
-# printed flat: from behind, its lower edge goes under two lugs on the bottom wall, its upper end on two M3 x 8 into
-# M3 x 6 inserts. Flat and without openings (the user, 2026-12-24; the first test piece had ridges where the bars were):
-# the numpad stands on its own rubber feet, about 2 high by Keychron's 13.27 against the 11.27 that fitted, not
-# measured. drop: the plate's front behind the numpad's underside. t: thickness.
-BED = dict(drop=2.3, t=3.2, screws=(-42.0, 42.0), sy=126.6, tab=(17.0, 3.0),
-           lugs=((82.0, 94.0), (110.0, 122.0)))
+# The back is one closed plate, flat outside (the user, 2026-12-24; it was open behind the numpad before).
+# The numpad goes in from the front (the user, 2026-12-24): its top edge under a lip, then the bottom drops in. The lip
+# is the face itself, reaching over the numpad's rim and under its keys: along the top, and a little down each side.
+# So the numpad lies LIP["t"] + LIP["gap"] deeper than flush. t: thickness. top, side: how far it reaches over the
+# opening's edge. down: how far down the sides; there its back slopes away by ramp, or the tilted numpad would hit it.
+LIP = dict(t=1.2, gap=0.3, top=2.4, side=1.8, down=9.0, ramp=0.6)
+SINK = LIP["t"] + LIP["gap"]
+# What it lies on: a solid platform, one piece with the case (the user, 2026-12-24, after the three bars, weak and badly
+# printed, and a screwed-on plate). It hangs over the opening when printed, so it needs supports; their marks end up
+# behind the numpad. The numpad stands on it on its rubber feet. drop: its front behind the numpad's underside.
+# hole: x from the middle, y, diameter, to push a stuck numpad out with the back off (the user, 2026-12-24); low
+# down, because the bottom has to come out first.
+BED = dict(drop=2.3, t=3.0, hole=(0.0, 38.0, 28.0))
+# Holes in the wall above the numpad, for its USB-C port and mode switch, reached with the back off (the user,
+# 2026-12-24): width, and depth behind the numpad's rim, from and to. Places: panel.py, from Keychron's model.
+K0_HOLES = ((P.K0_USB, 14.0, 1.0, 9.4), (P.K0_SWITCH, 18.0, 1.0, 12.0))
 # The speaker's amp, on the back behind the e-ink since the numpad's plate is closed (2026-12-24; behind the numpad
 # before), upright, its terminal and speaker plug down, towards the speaker. Place: board's middle x, lower edge y. Heights: the
 # blue terminal 8.8 (LCSC C474892, by its look and 3.5 pitch), the white plugs about 6, board 1.6.
@@ -200,7 +206,7 @@ def posts(lay):
 def numpad(lay, below=-0.05):
     """The K0 Max as a wedge; below: how far its underside reaches past nominal."""
     x, y = lay["size"][0] / 2, WALL + 0.6
-    return Manifold.hull_points([(x + dx, y + dy, z) for dx in (-49.5, 49.5) for dy in (0, 116)
+    return Manifold.hull_points([(x + dx, y + dy, z + SINK) for dx in (-49.5, 49.5) for dy in (0, 116)
                                  for z in (0, P.k0_depth(dy + 0.6) + below)])
 
 def speaker(grow=0.0):
@@ -213,48 +219,30 @@ def speaker(grow=0.0):
 
 def sloped(x0, x1, y0, y1, a, b):
     """A block between two planes parallel to the numpad's underside, a and b behind it."""
-    return Manifold.hull_points([(x, y, P.k0_depth(y - WALL) + d) for x in (x0, x1) for y in (y0, y1) for d in (a, b)])
+    return Manifold.hull_points([(x, y, P.k0_depth(y - WALL) + SINK + d) for x in (x0, x1) for y in (y0, y1) for d in (a, b)])
 
-def bed_screws(lay):
-    return [(lay["size"][0] / 2 + dx, BED["sy"]) for dx in BED["screws"]]
-
-def bed_mounts(lay):
-    """On the case: two posts behind the numpad's upper wall and two lugs on the bottom wall, 45 degrees underneath."""
-    z, (deep, d) = BED["tab"][0], (P.INSERT_DEEP, P.INSERT[0])
-    out = Manifold()
-    for x, y in bed_screws(lay):
-        out += Manifold.cylinder(z - FACE + 0.1, 4.0, 4.0, 48).translate([x, y, FACE - 0.1])
-        out += box3(x - 3.0, x + 3.0, y - 5.0, y, FACE - 0.1, z)
-        out -= Manifold.cylinder(deep + 0.1, d / 2, d / 2, 32).translate([x, y, z - deep])
-    a = P.k0_depth(0.0) + BED["drop"] + BED["t"] - 2.25
-    for x0, x1 in BED["lugs"]:
-        out += Manifold.hull_points([(x, y, q) for x in (x0, x1) for y, q in
-                                     ((WALL - 0.5, a - 0.5), (WALL + 3.2, a + 3.2), (WALL + 3.2, a + 4.2), (WALL - 0.5, a + 6.0))])
-    return out
-
-def bed(lay):
-    """The plate behind the numpad, in its place."""
+def pocket(lay, body):
+    """The numpad's pocket in the case: walls, platform, lip, holes."""
     w = lay["size"][0]
     (pw, ph), kt = PARTS["k0"]["win"], PARTS["k0"]["wall"]
-    x0, x1, y0, y1 = w / 2 - pw / 2 - kt, w / 2 + pw / 2 + kt, WALL + 0.3, WALL + ph + kt
-    b = sloped(x0, x1, y0, y1, BED["drop"], BED["drop"] + BED["t"])
-    e = P.k0_depth(0.0) + BED["drop"] + BED["t"]                       # its lower edge, 45 degrees for the lugs
-    b -= Manifold.hull_points([(x, y, z) for x in (x0 - 1, x1 + 1) for y, z in ((y0 - 1, e - 3.6), (y0 - 1, e + 2), (y0 + 4.6, e + 2))])
-    z, t = BED["tab"]
-    for x, y in bed_screws(lay):
-        rear = BED["drop"] + BED["t"]
-        b += box3(x - 5.0, x + 5.0, y1 + 0.5, y + 4.2, z, 30.0) - sloped(x - 6, x + 6, y1 - 1, y + 6, rear, 30.0)
-        b += sloped(x - 5.0, x + 5.0, y1 - 3.0, y + 4.2, rear - BED["t"], rear)
-        b -= Manifold.cylinder(20.0, 1.7, 1.7, 32).translate([x, y, z - 1]) + Manifold.cylinder(20.0, 3.2, 3.2, 48).translate([x, y, z + t])
-    for x, y, kind in back_screws(lay):
-        if y < 20 and abs(x - w / 2) < pw / 2:      # one of the back's posts stands in a corner
-            b -= box3(x - 5.0, x1 + 1, -1, y + 5.0, 0, 40)
-    return b
-
-def bed_flat(lay):
-    """As printed: its back on the bed."""
-    b = bed(lay).rotate([-P.K0_ANGLE, 0, 0])
-    return front_down(b).rotate([180, 0, 0])
+    x0, x1, ky = w / 2 - pw / 2, w / 2 + pw / 2, WALL + ph
+    room = rect(pw, ph, w / 2, WALL + ph / 2, PARTS["k0"]["r"])
+    block = rect(pw + 2 * kt, ph + 2 * kt, w / 2, WALL + ph / 2, PARTS["k0"]["r"] + kt).extrude(BACK_IN - 0.1).translate([0, 0, 0.1])
+    block -= sloped(x0 - 9, x1 + 9, -9, ky + 9, BED["drop"] + BED["t"], 40.0)
+    body = body - block + block - (room.extrude(BACK_IN) - sloped(x0 - 9, x1 + 9, -9, ky + 9, BED["drop"], 40.0))
+    hx, hy, hd = BED["hole"]
+    body -= Manifold.cylinder(BACK_IN, hd / 2, hd / 2, 96).translate([w / 2 + hx, hy, FACE])
+    lt, top, side, down, ramp = (LIP[k] for k in ("t", "top", "side", "down", "ramp"))
+    lip = box3(x0 - 1, x1 + 1, ky - top, ky + 1, 0, lt)
+    for a, b in ((x0 - 1, x0 + side), (x1 - side, x1 + 1)):
+        lip += Manifold.hull_points([(x, y, z) for x in (a, b) for y, z in
+                                     ((ky, 0), (ky, lt), (ky - top, lt), (ky - down, lt - ramp), (ky - down, 0))])
+    body += lip
+    sx = w / 2 + P.K0_SWITCH                        # the switch's slider sticks out past the numpad's edge
+    body -= box3(sx - 7.0, sx + 7.0, ky - 0.1, ky + 1.2, lt, FACE + 0.1)
+    for dx, wide, a, b in K0_HOLES:
+        body -= rect(wide, b - a, w / 2 + dx, 0, 1.0).extrude(kt + 0.6).rotate([-90, 0, 0]).translate([0, ky - 0.3, SINK + (a + b) / 2]) ^ box3(0, w, 0, H, FACE, BACK_IN)
+    return body
 
 def shell(lay, dac=True, screws=True, spk=True):
     """Face and walls, one piece."""
@@ -265,16 +253,7 @@ def shell(lay, dac=True, screws=True, spk=True):
     window = rect(*P.EINK_CLIP["win"], w / 2, EY)
     body = P.solid(outline - window, lay["parts"], mirror=False)
     body += (outline - rect(w - 2 * WALL, h - 2 * WALL, w / 2, h / 2, 1.0)).extrude(BACK_IN)
-    # panel.py's numpad pocket is open in the middle of its top for a USB-C plug. Here the numpad is wireless,
-    # so that wall is closed again, all but the mode switch's place: the wires run right behind it
-    pw, ph = PARTS["k0"]["win"]
-    body -= rect(pw, ph, w / 2, WALL + ph / 2, 3.0).extrude(BACK_IN).translate([0, 0, FACE])      # no bars: see bed()
-    kt, gap, ky = PARTS["k0"]["wall"], PARTS["k0"]["notch"], WALL + PARTS["k0"]["win"][1]
-    guard = rect(gap + 2, kt, w / 2, ky + kt / 2).extrude(PARTS["k0"]["lip"]).translate([0, 0, FACE])
-    guard -= box3(w / 2 + P.K0_SWITCH - 7, w / 2 + P.K0_SWITCH + 7, ky - 0.1, ky + kt - 0.8, 0, 11.0)
-    body += guard
-    body -= sloped(w / 2 - pw / 2 - kt - 0.1, w / 2 + pw / 2 + kt + 0.1, WALL, ky + kt + 0.1, BED["drop"], 12.0)
-    body += bed_mounts(lay)
+    body = pocket(lay, body)
     # the e-ink's bay: a rail below, a short one at its left end; the top wall is the upper one
     t, rz = RAIL
     rails = rect(x1 - x0 + 2 * t, t, (x0 + x1) / 2, y0 - t / 2)
@@ -302,8 +281,10 @@ def shell(lay, dac=True, screws=True, spk=True):
             body -= c
     if screws:
         s, holes = posts(lay)
-        body += s - numpad(lay, 0.4)                # one post stands behind the numpad
-        body -= spk_turned(speaker(0.4), lay) if spk and not lay["displays"] else Manifold()
+        s -= numpad(lay, 0.4)                       # one post stands behind the numpad
+        if spk and not lay["displays"]:             # and one beside the speaker. Cut only the post: cut from the whole
+            s -= spk_turned(speaker(0.4), lay)      # case, this made the speaker's own pocket 0.8 too wide (front v3)
+        body += s
         for c in holes:
             body -= c
     return body
@@ -380,7 +361,6 @@ def stand_ins(lay):
         if k == "seg":
             out[f"display {n}"] = rect(42.0, 24.0, x, y).extrude(1.6).translate([0, 0, FACE + 3.01])
             out[f"display {n} pins"] = rect(2.6, 11.0, x + 19.0, y).extrude(16.0).translate([0, 0, FACE + 3.01])
-    out["numpad's bed"] = bed(lay)
     if not lay["displays"]:
         out["amp"] = amp()
         out["speaker"] = spk_turned(speaker(), lay)
@@ -490,8 +470,8 @@ def test_pieces(lay, sh):
     pad = shell(lay, dac=False, screws=False, spk=False) ^ box3(w / 2 - side - 2, w / 2 + side + 2, -1, 124.0, -1, 21.0)
     dac = sh ^ box3(w / 2 + side - 1.5, w + 1, -1, 68.0, -1, 40)
     jack = sh ^ box3(154.4 + w - 194.0, w - WALL, -1, 33.5, FACE, 17.0)     # only the holder, without the face and the side wall
-    ring = shell(lay, dac=False, screws=False, spk=False) ^ box3(w / 2 - side - 0.8, w / 2 + side + 0.8, -1, 131.0, -1, 24.0)
-    return dict(eink=eink, numpad=pad, dac_knob=dac, dac=jack, bed=ring)
+    ring = shell(lay, dac=False, screws=False, spk=False) ^ box3(w / 2 - side - 0.8, w / 2 + side + 0.8, -1, WALL + PARTS["k0"]["win"][1] + PARTS["k0"]["wall"] + 2.0, -1, 40.0)
+    return dict(eink=eink, numpad=pad, dac_knob=dac, dac=jack, pocket=ring)
 
 # ---------------------------------------------------------------- the mock-up
 MONO = "font-family=\"'DejaVu Sans Mono', monospace\""
@@ -639,16 +619,13 @@ def main():
         P.save(k, "onebox_dac_clamp")
         P.save_3mf([("onebox_case", at(front_down(sh), 128, 128), 0, 0),
                     ("dac_clamp", at(k, 128, 128 - H / 2 + EY), 0, 0)], "onebox_case")        # the DAC's clamp in the screen's window
-        flat = bed_flat(lay)
-        P.save(flat, "onebox_bed")
-        P.save_3mf([("numpad_bed", at(flat, 128, 128), 0, 0)], "onebox_bed", support=False)
         P.save_3mf([("onebox_back", at(back_down(bk), 128, 128), 0, 0)], "onebox_back", support=False)
         t = {n: front_down(b) for n, b in test_pieces(lay, sh).items()}
         for n, b in t.items():
             P.save(b, f"onebox_test_{n}")
         P.save_3mf([("dac_knob", at(t["dac_knob"], 118, 128), 0, 0), ("dac_clamp", at(k, 160, 128), 0, 0)], "onebox_test_1_dac_knob")
         P.save_3mf([("dac", at(t["dac"], 118, 128), 0, 0), ("dac_clamp", at(k, 165, 128), 0, 0)], "onebox_test_dac")
-        P.save_3mf([("numpad_frame", at(t["bed"], 72, 128), 0, 0), ("numpad_bed", at(flat, 184, 128), 0, 0)], "onebox_test_bed", support=False)
+        P.save_3mf([("numpad_pocket", at(t["pocket"], 128, 128), 0, 0)], "onebox_test_pocket")
         P.save_3mf([("eink", at(t["eink"], 128, 128), 0, 0)], "onebox_test_2_eink")
         P.save_3mf([("numpad", at(t["numpad"], 128, 128), 0, 0)], "onebox_test_3_numpad")
         fl, top = test_top()
