@@ -17,7 +17,7 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present st
 - **New sounds** (Formant, Modal, Granular, Fold; `docs/STATUS.md`, top): on the board, not heard yet; the faster version is not measured. Showcase: 16 sounds, first group in the picker (`PRESETS`, `web/app.js`). New parameters go at the end of `param_list.h`.
 - **Web page is windows now**, FL Studio style, with Arrange (`web/windows.js`, `rack.js`; `docs/STATUS.md`, top). Settings only the e-ink board has: one list, `extras.cpp`, feeds its menus and the page.
 - **Case:** layout H, mock-up A (now 194 mm, for the speaker's cable). Speaker corner fits; DAC holder fits; next prints `onebox_case` and `onebox_back`; `docs/STATUS.md`, "One-board case".
-- **Matrix synth** (the older board): e-ink's visuals over Wi-Fi; not yet run. Case: user picking. `docs/MATRIX.md`.
+- **Matrix synth** (the older board): e-ink's visuals over Wi-Fi; not yet run. Case made, not printed. `docs/MATRIX.md`.
 
 ## Build and check
 - E-ink board: `SPEAKER=1 BLEPAD=1 sh tools/one_board/full/build.sh 192.168.0.61` builds and sends over Wi-Fi (`ota.py`: waits for 10 s of silence, refuses the older board, checks the new build started). If a build does not start: `/dev/ttyUSB0` in place of the address. `http://192.168.0.61/board`: the build it runs. Where the shared sources differ by board they say `#if BOARD_...` (`board.h`). Run `screens.sh` after touching `terminal.cpp` or the `.inc` files.

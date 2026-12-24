@@ -1,6 +1,5 @@
 """The matrix synth's case: the 32x8 matrix in the middle of the front, the ESP32 behind it, the power bank at the
-back (lights only). Superseded the same day, never printed: the speaker stays and a strip screen joins, see docs/MATRIX.md;
-the tray, divider and bank_test() are for reuse. Run like panel.py; writes case/out/matrix_*.
+back back (just the matrix on the face: the user, 2026-12-24). Run like panel.py; writes case/out/matrix_*.
 
 Four printed parts: front (face and walls), divider (the ESP32's holder and pads for the matrix), tray (the power
 bank's bay, open on the left) and the plate of the user's own ESP32 holder, whose lid is built into the divider.
@@ -14,7 +13,7 @@ matrix go to the lower row: CLK moves from GPIO 21 to 12 (pins.h, XSMT the other
 """
 import numpy as np
 import trimesh
-from manifold3d import Manifold, Mesh
+from manifold3d import CrossSection, Manifold, Mesh
 import panel as P
 from panel import rect, circle, box3, INSERT
 
@@ -31,11 +30,12 @@ BACK = 2.4
 D = ZD1 + BANK[2] + FIT + BACK
 MW, ML = P.ESP["module"]
 HX, HY = WL + 0.2 + ML / 2, WL + 0.4 + MW / 2          # the holder's middle
-BX0 = 1.0                                              # the bank's port end
+BX0 = 2.6                                              # the bank's port end
 A_FROM_EDGE, MID, IN_FROM_EDGE = 15.6, 33.8, 51.3      # the ports' middles from the USB-A side, from the user's photo (about 1)
 M3 = [(W - 7.0, 7.5), (W - 7.0, H - 7.5)]              # M3 x 12 into M3 x 6 inserts
 M2 = [(12.0, H - 3.2), (78.0, H - 3.2), (78.0, 3.2)]   # M2 x 12 into M2 x 4 inserts: beside the bank there is no room for M3
 M2_HOLE = 2.8                                          # for the kit's 3.0 (2.7 lead-in) inserts: not tried yet
+TONGUE = dict(y=57.0, w=12.0, long=42.0, slit=0.8, bump=1.2)   # holds the bank in: springs back as it passes; by the unused port
 PADS = [(16, 50), (75, 50), (100, 30), (134, 30), (134, 50)]
 PAD_GAP = 2.0                                          # for foam tape between the pads and the matrix
 
@@ -76,6 +76,11 @@ def tray():
     body = full - box3(-1, x1, CY - by, CY + by, ZD1 - 1, D - BACK)
     body -= box3(x1 + 3, W - WL, CY - 24, CY + 24, ZD1 - 1, D - BACK)         # lighter right of the bank
     body -= box3(x1 - 1, W + 1, CY - 9, CY + 9, ZD1 + 4, D - BACK - 3)        # to push the bank out
+    t = TONGUE
+    y0, y1 = t["y"] - t["w"] / 2, t["y"] + t["w"] / 2
+    for a, b in ((y0 - t["slit"], y0), (y1, y1 + t["slit"])): body -= box3(-1, t["long"], a, b, D - BACK - 1, D + 1)
+    ramp = CrossSection([[(0, 0), (2.2, 0), (1.4, t["bump"]), (0.8, t["bump"])]]).extrude(t["w"])      # x, depth into the bay
+    body += ramp.transform(np.array([[1, 0, 0, 0], [0, 0, 1, y0], [0, -1, 0, D - BACK + 0.01]], float))
     for pts, hole, head in ((M3, 3.4, 6.4), (M2, 2.4, 4.4)):
         for x, y in pts: body -= cyl(hole, x, y, ZD1 - 1, D + 1) + cyl(head, x, y, ZD1 + 3, D + 1)
     return body
@@ -90,8 +95,8 @@ def plugs():   # the lower row's dupont plugs, and the upper row's bare pins
     return {"plugs": box3(HX - 28, HX + 28, HY - 14.0, HY - 11.4, ZF - 15.0, ZF), "pins": box3(HX - 28, HX + 28, HY + 11.4, HY + 14.0, ZF - 8.5, ZF)}
 
 def bank_test():
-    """The tray's left 22 mm: does the bank slide in, and do its plugs go in?"""
-    return tray() ^ box3(-1, 22, -1, H + 1, ZD1 - 1, D + 1)
+    """The tray's left 46 mm: does the bank slide in, and do its plugs go in?"""
+    return tray() ^ box3(-1, 46, -1, H + 1, ZD1 - 1, D + 1)
 
 def main():
     parts = {"front": front(), "divider": divider(), "tray": tray()}
@@ -115,8 +120,8 @@ def main():
     t = trimesh.load(P.REF / "esp_holder_plate.stl"); t.merge_vertices()
     pl = Manifold(Mesh(t.vertices.astype(np.float32), t.faces.astype(np.uint32))).translate([0, 0, 3.5])
     P.save_3mf([("matrix_front", on_bed["front"], 90, 212), ("matrix_divider", on_bed["divider"], 90, 128), ("matrix_tray", on_bed["tray"], 90, 44),
-                ("esp_holder_plate", pl.rotate([0, 0, 90]), 200, 128)], "matrix_case")
-    P.save_3mf([("matrix_bank_test", on_bed["bank_test"], 128, 128)], "matrix_bank_test")
+                ("esp_holder_plate", pl.rotate([0, 0, 90]), 200, 128)], "matrix_synth_case_v1")
+    P.save_3mf([("matrix_bank_test", on_bed["bank_test"], 128, 128)], "matrix_bank_test_v1")
     return everything
 
 if __name__ == "__main__":
