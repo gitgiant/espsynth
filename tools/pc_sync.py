@@ -41,10 +41,10 @@ async def tempo_kit(tab, check, size="wide"):
     await asyncio.sleep(1.5)
     got = await tab.js("[BAR, BEAT, [...$('snap').options].find(o => o.text === 'Bar').value, [...$('plSnap').options].find(o => o.text === 'Beat').value]")
     check(f"{size}: 7/8: bar 336, beat 48, and the Snap lists follow", got == [336, 48, "336", "48"], got)
-    await tab.js("document.getElementById('tabRoll').click()")
+    await tab.js("openWin('Roll')")
     await asyncio.sleep(0.4)
     await tab.shot("sig78_" + size)
-    await tab.js("document.getElementById('tabSynth').click()")
+    await tab.js("openWin('Synth')")
     await tab.js(f"setParam(0, ID.sigBeats, {was[2]}); setParam(0, ID.sigUnit, {was[3]}); flush()")
     await asyncio.sleep(1.5)
     await reload(tab)
@@ -61,13 +61,13 @@ async def tempo_kit(tab, check, size="wide"):
     await asyncio.sleep(0.5)
 
     # ---- the drum kit, on channel 8 ----
-    await tab.js("document.getElementById('tabSynth').click()")
+    await tab.js("openWin('Synth')")
     await tab.js("selectChannel(7)")
-    await tab.js("pageButtons['Oscillators'].click()")
+    await tab.js("openWin('Synth')")
     before = await tab.js("[state[7][ID.mode], state[7][ID.kitKey], JSON.stringify(kits[7])]")
     await tab.js("setParam(7, ID.mode, 5); flush()")
     await asyncio.sleep(0.5)
-    shown = await tab.js("Object.keys(patchBoxes).filter(k => PAGES['Oscillators'].includes(k) && !patchBoxes[k].hidden).join()")
+    shown = await tab.js("Object.keys(patchBoxes).filter(k => MODE_BOXES.includes(k) && !patchBoxes[k].hidden).join()")
     check(f"{size}: Drum kit mode shows the Voice and Drum kit boxes only", shown == "Voice,Drum kit", shown)
     rows = await tab.js("[kitRows.length, kitRows[0].play.textContent, kitRows[15].play.textContent, kitRows[0].slot.options.length]")
     key = await tab.js("Math.round(realValue(PARAMS[ID.kitKey], state[7][ID.kitKey]))")
@@ -91,7 +91,7 @@ async def tempo_kit(tab, check, size="wide"):
     check(f"{size}: the board kept the pad across a reload, and only that pad", got == [want, 5, '{"slot":3,"tune":0,"level":100,"decay":0,"choke":0}',
           '{"slot":2,"tune":0,"level":100,"decay":0,"choke":0}'] or got[:3] == [want, 5, '{"slot":3,"tune":0,"level":100,"decay":0,"choke":0}'], got)
     await tab.js("selectChannel(7)")
-    await tab.js("document.getElementById('tabSynth').click(); pageButtons['Oscillators'].click()")
+    await tab.js("openWin('Synth')")
     text = await tab.js("[kitRows[2].tune.value, kitRows[2].levelOut.textContent, kitRows[2].decayOut.textContent, kitRows[2].choke.value]")
     check(f"{size}: the reloaded page shows it", text[0] == "5" and text[1] == "60%" and text[3] == "2", text)
     # Put channel 8 back.

@@ -6,6 +6,11 @@
 
 #include "engine_dsp.h"
 
+// The chip divides, rounds and makes 64-bit numbers of floats in functions that lie in flash, where they
+// cost a voice more than all its arithmetic. So the code that runs every block goes without: what needs a
+// division is worked out beforehand (invSr, ChanCoefs, or when the note or a grain starts).
+static ENGINE_INLINE float wrapped(float x) { x -= (float)(int)x; return x < 0 ? x + 1.0f : x; }   // into 0..1
+
 // sin(x) for x within +/-pi/2, exact enough for the lowest notes (the 16-bit table is not).
 static ENGINE_INLINE float smallSin(float x) {
   const float q = x * x;
@@ -27,21 +32,20 @@ static ENGINE_INLINE void resonance(float inc, float loss, float &keep, float &p
 // between two neighbouring samples (sin of the middle, times sinc of half the step) instead of its value
 // at one keeps the aliasing down.
 ENGINE_HOT void Engine::foldBlock(Voice &v, float fold, float offset, float *x) {
-  const float PER_SAMPLE = 1.0f / BLOCK, TO_PHASE = 4294967296.0f / (2.0f * (float)M_PI);
+  const float PER_SAMPLE = 1.0f / BLOCK, TO_CYCLES = 0.5f / (float)M_PI;
   const float driveEnd = fastExp2(fold * 4.0f), wetEnd = fold < 0.125f ? fold * 8.0f : 1.0f, sideEnd = offset * (0.5f * (float)M_PI);
   if (!v.primed || v.foldWet == 0) {           // the note starts, or its Fold comes up from nothing
     v.foldDrive = driveEnd; v.foldSide = sideEnd;
     if (!v.primed) v.foldWet = wetEnd;
     v.foldLast = x[0] * driveEnd + sideEnd;
-    v.foldDc = tabRead(sineTab, (uint32_t)(int32_t)(sideEnd * TO_PHASE)) * (1.0f / TAB_AMP);
+    v.foldDc = tabRead(sineTab, cyclesToPhase(sideEnd * TO_CYCLES)) * (1.0f / TAB_AMP);
   }
   float drive = v.foldDrive, wet = v.foldWet, side = v.foldSide, last = v.foldLast, dc = v.foldDc;
   const float dDrive = (driveEnd - drive) * PER_SAMPLE, dWet = (wetEnd - wet) * PER_SAMPLE, dSide = (sideEnd - side) * PER_SAMPLE;
   for (int i = 0; i < BLOCK; i++) {
     const float u = x[i] * drive + side, h = 0.5f * (u - last), q = h * h;
     const float mean = q < 9.0f ? 1.0f - q * (1.0f / 6.0f) * (1.0f - q * (1.0f / 20.0f) * (1.0f - q * (1.0f / 42.0f))) : 0.0f;
-    // (Up to about 50 cycles, so the phase goes by way of 64 bits.)
-    const float s = tabRead(sineTab, (uint32_t)(int64_t)((u - h) * TO_PHASE)) * (1.0f / TAB_AMP) * mean;
+    const float s = tabRead(sineTab, cyclesToPhase((u - h) * TO_CYCLES)) * (1.0f / TAB_AMP) * mean;
     dc += (s - dc) * 0.0007f;                  // the offset's steady part, taken out (5 Hz)
     x[i] += (s - dc - x[i]) * wet;
     last = u;
@@ -74,10 +78,10 @@ ENGINE_HOT void Engine::formantBlock(Voice &v, const ChanCoefs &c, float base, c
   for (int i = 0; i < BLOCK; i++) { in[i] = x[i] - x2; x2 = x1; x1 = x[i]; out[i] = 0; }
   m.x1 = x1; m.x2 = x2;
   for (int k = 0; k < FORMANTS; k++) {
-    float inc = fastExp2(VOWEL_LOG[a][k] + (VOWEL_LOG[a + 1][k] - VOWEL_LOG[a][k]) * f + c.voShift) / sr;
+    float inc = fastExp2(VOWEL_LOG[a][k] + (VOWEL_LOG[a + 1][k] - VOWEL_LOG[a][k]) * f + c.voShift) * invSr;
     if (k == 0 && inc < base * c.ratio[0]) inc = base * c.ratio[0];   // as singers do on high notes: else hardly anything is left
     if (inc > 0.4f) inc = 0.4f;
-    const float loss = (float)M_PI * FORMANT_WIDTH[k] / sr;
+    const float loss = (float)M_PI * FORMANT_WIDTH[k] * invSr;
     float keep, pull;
     resonance(inc, loss, keep, pull);
     const float g = 2.2f * loss * (VOWEL_AMP[a][k] + (VOWEL_AMP[a + 1][k] - VOWEL_AMP[a][k]) * f);
@@ -104,7 +108,7 @@ static const Material MATERIAL[] = {
   {{1, 1.594f, 2.136f, 2.296f, 2.653f, 2.918f, 3.156f, 3.5f}, {1, 0.7f, 0.55f, 0.4f, 0.4f, 0.3f, 0.25f, 0.2f}},    // Skin: a drum's head
   {{1, 1.47f, 2.09f, 2.56f, 3.24f, 4.13f, 5.23f, 6.79f}, {0.8f, 0.9f, 1, 0.8f, 0.8f, 0.7f, 0.6f, 0.5f}},         // Plate: a gong
 };
-struct Struck { float y[PARTIALS], d[PARTIALS], keep[PARTIALS], pull[PARTIALS], base, decay, damp, click; int material; };
+struct Struck { float y[PARTIALS], d[PARTIALS], keep[PARTIALS], pull[PARTIALS], base, loss, damp, click; int material; };
 static_assert(sizeof(Struck) <= Engine::EXTRA_BYTES, "EXTRA_BYTES");
 
 // A note starts: the blow sets every partial swinging. A hard mallet, or a hard blow, reaches the high ones.
@@ -128,14 +132,14 @@ void Engine::modalStrike(Voice &v, const ChanCoefs &c) {
 ENGINE_HOT void Engine::modalSource(Voice &v, const ChanCoefs &c, float base, float *tmp) {
   Struck &s = *(Struck *)v.extra;
   base *= c.ratio[0];                          // oscillator 1's octave, semitone and fine tune it
-  if (base != s.base || c.moDecay != s.decay || c.moDamp != s.damp || c.moMat != s.material) {
-    s.base = base; s.decay = c.moDecay; s.damp = c.moDamp; s.material = c.moMat;
+  if (base != s.base || c.moLoss != s.loss || c.moDamp != s.damp || c.moMat != s.material) {
+    s.base = base; s.loss = c.moLoss; s.damp = c.moDamp; s.material = c.moMat;
     const Material &m = MATERIAL[c.moMat];
     for (int k = 0; k < PARTIALS; k++) {
       const float inc = base * m.ratio[k];
       if (inc >= MAX_INC) { s.y[k] = s.d[k] = s.keep[k] = s.pull[k] = 0; continue; }
       // Damping: the higher a partial, the sooner it is gone. The time is that to fall 60 dB.
-      const float over = m.ratio[k] > 1 ? m.ratio[k] - 1 : 0, loss = 6.9f * (1.0f + c.moDamp * over) / (c.moDecay * sr);
+      const float over = m.ratio[k] > 1 ? m.ratio[k] - 1 : 0, loss = c.moLoss * (1.0f + c.moDamp * over);
       resonance(inc, loss < 0.02f ? loss : 0.02f, s.keep[k], s.pull[k]);
     }
   }
@@ -169,7 +173,7 @@ ENGINE_HOT void Engine::modalSource(Voice &v, const ChanCoefs &c, float base, fl
 // Position, which wanders on at Speed and is scattered by Spray; their pitch is the key's. So a sound can
 // be stretched, frozen or smeared without changing its pitch.
 static const int GRAINS = 6;
-struct Cloud { struct { uint64_t pos; float at, step; } g[GRAINS]; float head, wait; };   // at: how far through the grain, 0..1 (1: free)
+struct Cloud { struct { uint64_t pos; float at, step; } g[GRAINS]; float head, wait, pace; const void *of; };   // at: how far through the grain, 0..1 (1: free)
 static_assert(sizeof(Cloud) <= Engine::EXTRA_BYTES, "EXTRA_BYTES");
 
 ENGINE_HOT void Engine::grainSource(Voice &v, const ChanCoefs &c, float base, const float *mod, float *tmp) {
@@ -179,12 +183,13 @@ ENGINE_HOT void Engine::grainSource(Voice &v, const ChanCoefs &c, float base, co
   const float last = (float)(s->len - 1);
   float f = base * c.smpScale * s->rate;
   if (f > 16.0f) f = 16.0f;
-  const uint64_t step = (uint64_t)(f * 4294967296.0f);
+  const uint32_t whole = (uint32_t)f;
+  const uint64_t step = (uint64_t)whole << 32 | (uint32_t)((f - (float)whole) * 4294967040.0f);
   if (!v.primed) { for (auto &g : q.g) g.at = 1; q.head = q.wait = 0; }
+  if (q.of != s) { q.of = s; q.pace = BLOCK * s->rate * invSr / last; }
   auto random = [&]() { v.noise = v.noise * 1664525u + 1013904223u; return (float)(int32_t)v.noise * (1.0f / 2147483648.0f); };
 
-  q.head += c.grSpeed * BLOCK * s->rate / (sr * last);
-  q.head -= floorf(q.head);
+  q.head = wrapped(q.head + c.grSpeed * q.pace);
   q.wait -= BLOCK;
   if (q.wait <= 0) {
     for (auto &g : q.g) {
@@ -192,8 +197,7 @@ ENGINE_HOT void Engine::grainSource(Voice &v, const ChanCoefs &c, float base, co
       float size = c.grSize * sr;              // in samples of the output
       if (size * f > last * 0.9f) size = last * 0.9f / f;   // a short sound: the grain has to fit in it
       if (size < 2 * BLOCK) size = 2 * BLOCK;
-      float from = clamp(c.grPos + mod[MD_TABLE], 0.0f, 1.0f) + q.head + 0.5f * c.grSpray * random();
-      from -= floorf(from);
+      const float from = wrapped(clamp(c.grPos + mod[MD_TABLE], 0.0f, 1.0f) + q.head + 0.5f * c.grSpray * random());
       const float room = last - size * f - 1;
       g.pos = (uint64_t)(uint32_t)(from * (room > 0 ? room : 0)) << 32;
       g.at = 0;
@@ -205,7 +209,6 @@ ENGINE_HOT void Engine::grainSource(Voice &v, const ChanCoefs &c, float base, co
   }
   const int16_t *d = s->data;
   const uint64_t end = (uint64_t)(s->len - 1) << 32;
-  const float gain = (c.grDensity > 1 ? 1.6f / sqrtf(c.grDensity) : 1.6f) * (1.0f / 32768.0f);
   for (auto &g : q.g) {
     float at = g.at;
     if (at >= 1) continue;
@@ -214,7 +217,7 @@ ENGINE_HOT void Engine::grainSource(Voice &v, const ChanCoefs &c, float base, co
       if (pos >= end) { at = 1; break; }       // (a bend upwards can take it past the end)
       const uint32_t k = (uint32_t)(pos >> 32);
       const float x0 = d[k], x1 = d[k + 1], w = 4.0f * at * (1.0f - at);
-      tmp[i] += (x0 + (x1 - x0) * ((uint32_t)pos * (1.0f / 4294967296.0f))) * w * w * gain;
+      tmp[i] += (x0 + (x1 - x0) * ((uint32_t)pos * (1.0f / 4294967296.0f))) * w * w * c.grGain;
       pos += step;
       at += g.step;
     }

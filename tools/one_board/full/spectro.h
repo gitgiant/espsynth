@@ -11,6 +11,7 @@ class Spectro : public eink::Picture {
   bool begin();                                  // takes its memory, about 44 KB of PSRAM; false: there is none
   void slice(const int16_t *samples, float sampleRate);   // the newest HEARD samples, mono, oldest first
   bool fresh() override { return fresh_; }
+  const uint8_t *newest() const { return b_ && quiet_ <= 1 ? b_->level[(at_ + SLICES - 1) % SLICES] : nullptr; }   // ROWS levels; nullptr: silence
   void draw(GFXcanvas1 &c, int y, int h) override;        // all of the canvas from y on, h rows
  private:
   struct Buffers { uint8_t level[SLICES][ROWS]; float re[N], im[N]; };

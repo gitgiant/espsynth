@@ -30,8 +30,8 @@
 // times as long): the engine reads them by position (SYNC_TICKS in engine_dsp.h).
 // "key" as the unit of a LIN parameter means a MIDI key (whole steps), shown as a note name.
 // Glide is the one knob whose position 0 means Off (the page says so) rather than its lowest time.
-// The order here is the wire order. Saved patches use the id names, not the numbers, so new
-// parameters can go anywhere, except inside a block that the engine reads by position:
+// The order here is the wire order. Saved patches use the id names, not the numbers. New parameters
+// go at the end all the same (see there), and never inside a block that the engine reads by position:
 // an oscillator's six lines, an envelope's attack/decay/sustain/release, an LFO's three
 // lines, a matrix slot's three lines and an FM operator's seven lines must stay together
 // and in this order. Choices are stored by position, so add new ones at the end of a list.

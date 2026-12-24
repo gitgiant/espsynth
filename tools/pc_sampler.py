@@ -50,10 +50,10 @@ async def wavetable_import(tab, check):
 async def sampler_box(tab, check):
     print("Sampler box (channel 8, slot 16)")
     await tab.js("selectChannel(7)")
-    await tab.js("pageButtons['Oscillators'].click()")
+    await tab.js("openWin('Synth')")
     await tab.js("setParam(7, ID.mode, 4); setParam(7, ID.smpSlot, 15)")
     await asyncio.sleep(0.3)
-    got = await tab.js("[...pageEls['Oscillators'].children].filter(f => !f.hidden).map(f => f.firstChild.textContent).join()")
+    got = await tab.js("[...document.querySelectorAll('#sound .card')].filter(f => f.offsetParent).map(f => f.firstChild.textContent).join()")
     check("Mode Sampler: Voice, Sampler and Tuning show", got == "Voice,Sampler,Tuning", got)
     keys = await tab.js("[...patchBoxes['Sampler'].querySelectorAll('output')].map(o => o.textContent).join()")
     check("Root key shows as a note name (C4)", "C4" in keys, keys)

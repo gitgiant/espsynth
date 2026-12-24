@@ -24,7 +24,7 @@ async def click(tab, x, y, count=1):
 
 async def editing4c(tab, check):
     old_pat = await tab.js("PAT")
-    await tab.js("send(Uint8Array.of(7, 1)); document.getElementById('tabRoll').click(); selectChannel(7); "
+    await tab.js("send(Uint8Array.of(7, 1)); openWin('Roll'); selectChannel(7); "
                  "{ const ps = document.getElementById('patSel'); ps.value = 15; ps.onchange(); }")
     await asyncio.sleep(1.5)
     ok = await tab.js("PAT === 15 && !play.on")

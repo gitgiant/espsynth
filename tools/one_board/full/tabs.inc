@@ -33,7 +33,7 @@ void sendVisual() {
   if (help == HELP_NO_NUMPAD && help != helpWas) visualHeard = false;
   helpWas = help;
   if ((help != HELP_NO_NUMPAD && help != HELP_SILENT) || !engine.quiet()) visualHeard = true;
-  const int now = !visualOn() ? 0 : chordHome() ? 1 : panelVisual() == VISUAL_WHOLE ? 2 : 3;
+  const int now = !visualOn() ? 0 : panelVisual() >= VISUAL_WALL ? 2 : chordHome() ? 1 : panelVisual() == VISUAL_WHOLE ? 2 : 3;
   static const int TOP[] = {0, 178, 36, 132};
   if (now == visualWas) return;
   visualWas = now;
@@ -308,7 +308,7 @@ nFavs = -1;   // no Favourites here
   nSongs = otherNode(song, 'l', "Load song");
 
   const int setup = menuNode(0, "✕ Setup");
-  const int display = menuAbout(setup, "Display", "key lights, visualizer, dark mode");
+  const int display = menuAbout(setup, "Display", "key lights, wallpaper, dark mode");
   const int keyLights = menuAbout(display, "Key lights", "notes, chords, M1, modifiers");
   for (int i = EXTRA_LIGHTS; i < extraCount(); i++) extraNode(keyLights, i);
   for (int i : {EXTRA_VISUAL, EXTRA_DARK, EXTRA_TRAILS, EXTRA_FLIP}) extraNode(display, i);

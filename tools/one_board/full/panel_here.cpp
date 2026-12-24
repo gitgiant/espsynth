@@ -8,6 +8,7 @@
 #include <freertos/idf_additions.h>
 #include "audio.h"
 #include "spectro.h"
+#include "wallpaper.h"
 #include "display.h"
 #include "led.h"
 #include "terminal.h"
@@ -52,16 +53,19 @@ static void onFrame(uint8_t channel, const uint8_t *data, int len) {
   else if (channel == eink::CH_UI) ui.onMessage(data, len);
 }
 static Spectro spectro;
+static Wallpaper wallpaper;
+void panelTouched() { wallpaper.touch(); }
 static volatile int visual;
 static void visualLoop() {           // also while the panel refreshes, so that no sound is missed
   static uint32_t last;
   static int16_t *samples;
-  if (!visual || !ui.pictureShown() || millis() - last < Spectro::SLICE_MS) return;
+  if (!visual || (visual >= VISUAL_WALL && !wallpaper.hears()) || !ui.pictureShown() || millis() - last < Spectro::SLICE_MS) return;
   last = millis();
   if (!samples && !(samples = (int16_t *)engineBigAlloc(2 * Spectro::HEARD))) return;
   audioTapRead(-1, samples, Spectro::HEARD);
   const int64_t t = esp_timer_get_time();
   spectro.slice(samples, AUDIO_SAMPLE_RATE);
+  if (visual >= VISUAL_WALL) wallpaper.sound(spectro.newest());
   slices = slices + 1;
   sliceTop = max((uint32_t)sliceTop, (uint32_t)(esp_timer_get_time() - t));
 }
@@ -77,7 +81,6 @@ static void panelTask(void *) {
   files.begin();
   link_.begin(term, onFrame);
   ui.begin(panel, link_, keys);
-  ui.picture(&spectro);
   panel.begin(pump);
   for (;;) { pump(); ui.tick(); files.tick(); }
 }
@@ -97,8 +100,10 @@ bool panelTrails() { return ui.trails(); }
 void panelSetTrails(bool on) { ui.trails(on); lookAt = millis(); }
 int panelVisual() { return visual; }
 static void setVisual(int v) {
-  if (v && !spectro.begin()) v = VISUAL_OFF;
-  audioTap(v != VISUAL_OFF);
+  if (v && (!spectro.begin() || !wallpaper.begin())) v = VISUAL_OFF;
+  if (v >= VISUAL_WALL) wallpaper.scene((Wallpaper::Scene)(v - VISUAL_WALL));
+  ui.picture(v >= VISUAL_WALL ? (eink::Picture *)&wallpaper : &spectro);
+  audioTap(v && (v < VISUAL_WALL || wallpaper.hears()));
   visual = v;
 }
 void panelSetVisual(int v) { setVisual(v); lookAt = millis(); }

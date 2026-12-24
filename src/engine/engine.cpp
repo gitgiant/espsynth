@@ -9,6 +9,7 @@
 
 void Engine::init(float sampleRate, void (*wait)()) {
   sr = sampleRate;
+  invSr = 1.0f / sr;
   incA4 = 440.0f / sr;
   clickDecay = expf(-1.0f / (0.012f * sr));   // the metronome's click dies away in about 12 ms
   song.init(wait);
@@ -509,12 +510,13 @@ void Engine::updateChannel(int ch, bool steps) {
     c.plTone = 0.02f + 0.98f * p[P_plTone] * p[P_plTone];
     c.plGain = 1.2f * sqrtf((2.0f - c.plTone) / c.plTone);        // the filtered noise is quieter: turn it back up
     c.moMat = (uint8_t)p[P_moMat] % 6;
-    c.moDecay = paramReal(P_moDecay, p[P_moDecay]);
+    c.moLoss = 6.9f / (paramReal(P_moDecay, p[P_moDecay]) * sr);
     c.moDamp = p[P_moDamp] * p[P_moDamp];
     c.moHard = p[P_moHard];
     c.grSize = paramReal(P_grSize, p[P_grSize]);
     c.grDensity = paramReal(P_grDensity, p[P_grDensity]);
     c.grSpray = p[P_grSpray];
+    c.grGain = (c.grDensity > 1 ? 1.6f / sqrtf(c.grDensity) : 1.6f) * (1.0f / 32768.0f);
     c.sync = p[P_o2Sync] >= 0.5f;
     c.subWave = p[P_subWave] >= 0.5f;
     c.unison = 1 + (uint8_t)p[P_unison];

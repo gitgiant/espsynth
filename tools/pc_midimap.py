@@ -22,12 +22,12 @@ CUTOFF_SLIDER = "document.querySelector('[data-param=cutoff] input')"
 
 async def midi_learn(tab, check, board_map):
     """board_map(): the board's MIDI mapping table as bytes (a new connection's MSG_MIDI_MAP)."""
-    await tab.js("document.getElementById('tabSynth').click(); selectChannel(7)")
+    await tab.js("openWin('Synth'); selectChannel(7)")
     orig = await tab.js("JSON.stringify(maps)")
     cutoff_before = await tab.js("state[7][ID.cutoff]")
     await tab.js("window.__sent = []; { const o = send; send = b => { __sent.push(Array.from(new Uint8Array(b.buffer || b).slice(0, 3))); o(b); }; }")
     x, y = await tab.js(f"""(() => {{ const e = {CUTOFF_SLIDER};
-      selectPage(Object.keys(pageEls).find(k => pageEls[k].contains(e))); e.scrollIntoView({{block: 'center'}});
+      openWin(e.closest('.win')?.dataset.win ?? tab); e.scrollIntoView({{block: 'center'}});
       const b = e.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; }})()""")
     for t in ("mousePressed", "mouseReleased"):
         await tab.call("Input.dispatchMouseEvent", type=t, x=x, y=y, button="right", clickCount=1)

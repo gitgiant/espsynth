@@ -21,7 +21,7 @@ async def alt_m(tab, shift=False):
 async def seeing4d(tab, check):
     old_pat = await tab.js("PAT")
     old_scale = await tab.js("JSON.stringify([scaleRoot, $('scale').value, scaleLock])")
-    await tab.js("send(Uint8Array.of(7, 1)); document.getElementById('tabRoll').click(); selectChannel(7); "
+    await tab.js("send(Uint8Array.of(7, 1)); openWin('Roll'); selectChannel(7); "
                  "{ const ps = document.getElementById('patSel'); ps.value = 15; ps.onchange(); }")
     await asyncio.sleep(1.5)
     ok = await tab.js("PAT === 15 && !play.on")
@@ -148,7 +148,7 @@ async def seeing4d(tab, check):
     check("4d: ... and on D it becomes D F A (in the scale)", got == "[62,65,69]", got)
     await tab.js("$('chord').value = 0; $('chord').onchange()")
     await clear()
-    await tab.js(f"{{ const [r, s, l] = {old_scale}; $('scaleRoot').value = r; $('scale').value = s; scaleRoot = +r; scale = SCALES[+s][1]; scaleLock = l; showScale(); }}")
+    await tab.js(f"{{ const [r, s, l] = {old_scale}; scaleLock = l; setScale(+r, +s); showScale(); }}")
 
     # Note names on notes wide enough; brightness from velocity.
     await put((0, 96, 60, 127, 0), (192, 6, 62, 127, 0), (96, 96, 64, 20, 0))

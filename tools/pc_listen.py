@@ -14,9 +14,9 @@ async def click(tab, param, choice):
 
 
 async def browser_output(tab, check):
-    await tab.js("document.getElementById('tabMixer').click()")
+    await tab.js("openWin('Mixer')")
     await tab.wait("ws && ws.readyState === 1 && !outdated")
-    rows = await tab.js(f"[...{BOX}.querySelectorAll('.choice')].map(r => r.firstChild.textContent + ':' + [...r.querySelectorAll('button')].map(b => b.textContent).join('/')).join()")
+    rows = await tab.js(f"[...{BOX}.querySelectorAll('.field')].map(r => r.firstChild.textContent + ':' + [...r.querySelectorAll('button')].map(b => b.textContent).join('/')).join()")
     check("the Output box has a switch each for Speaker, Headphones and Browser", rows == "Speaker:Off/On,Headphones:Off/On,Browser:Off/On", rows)
     was = await tab.js("state[0][ID.outBrowser]")
     await tab.js(f"{BOX}.scrollIntoView({{block: 'center'}})")

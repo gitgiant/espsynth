@@ -17,7 +17,7 @@ async def choose_mode(tab, name):
 
 
 async def displays(tab, check, host, size="wide"):
-    await tab.js("document.getElementById('tabDisplay').click()")
+    await tab.js("openWin('Display')")
     await tab.wait("ws && ws.readyState === 1 && !outdated")
     rows = await tab.js(f"{BOX} ? [...{BOX}.querySelectorAll('[data-param]')].map(r => r.dataset.param).join() : ''")
     check("the Display tab has the LED matrix's box", rows == "dspMatrix,dspMatrixSource,dspMatrixLight,dspMatrixIdle,dspMatrixTurn,dspMatrixFps,dspMatrixShades,dspMatrixPulse,dspMatrixPeek,dspMatrixShuffle,dspMatrixEvery", rows)
@@ -91,7 +91,7 @@ async def displays(tab, check, host, size="wide"):
         check(f"Show: {choice} reaches the board", fine, state)
     await tab.js(f"setParam(0, ID.dspSeg, {was_seg})")
 
-    await tab.js("document.getElementById('tabPins').click()")
+    await tab.js("openWin('Pins')")
     ok = await tab.wait("document.querySelectorAll('#pinBoard .pin').length > 0", 10)
     n = await tab.js("document.querySelectorAll('#pinBoard .pin').length")
     check("the Pins tab draws both headers (44 pins)", ok and n == 44, n)
@@ -106,4 +106,4 @@ async def displays(tab, check, host, size="wide"):
     check("the number displays' six wires are labelled", labels.count("Number displays") == 6, labels)
     await tab.shot("pins_" + size)
     await tab.js("[...document.querySelectorAll('#pinParts button')][0].click()")
-    await tab.js("document.getElementById('tabSynth').click()")
+    await tab.js("openWin('Synth')")

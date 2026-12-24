@@ -24,7 +24,7 @@ async def drag(tab, x0, y0, x1, y1, button="left", mods=0, steps=8):
 
 async def navigation(tab, check):
     old_pat = await tab.js("PAT")
-    await tab.js("send(Uint8Array.of(7, 1)); document.getElementById('tabRoll').click(); selectChannel(7); "
+    await tab.js("send(Uint8Array.of(7, 1)); openWin('Roll'); selectChannel(7); "
                  "{ const ps = document.getElementById('patSel'); ps.value = 15; ps.onchange(); } "
                  "history[15].undo.length = history[15].redo.length = 0; showUndo()")
     await asyncio.sleep(1.5)

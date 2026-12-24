@@ -5,7 +5,7 @@
 #include "panel_here.h"
 
 static String onOff(int v) { return v ? "On" : "Off"; }
-static String visualText(int v) { static const char *const T[] = {"Off", "Strip", "Whole screen"}; return T[constrain(v, 0, VISUALS - 1)]; }
+static String visualText(int v) { static const char *const T[] = {"Off", "Spectrogram strip", "Spectrogram", "Moon", "Sunset", "Sound ridges", "Planets"}; return T[constrain(v, 0, VISUALS - 1)]; }
 // In the order of the enum.
 static const struct Row { const char *group, *name; int most; int (*get)(); void (*set)(int); String (*text)(int); } ROWS[EXTRA_LIGHTS] = {
   {"Scale", "Partner for +", -1, partnerGet, partnerSet, partnerText},   // -1: a scale
@@ -13,7 +13,7 @@ static const struct Row { const char *group, *name; int most; int (*get)(); void
   {"Scale", "Going down", -1, downGet, downSet, downText},
   {"Chords", "Smooth chords", 1, [] { return (int)smoothGet(); }, [](int v) { smoothSet(v); }, onOff},
   {"Chords", "Bass slide", SLIDE_MOST, slideGet, slideSet, slideText},
-  {"Screen", "Visualizer", VISUALS - 1, panelVisual, panelSetVisual, visualText},
+  {"Screen", "Wallpaper", VISUALS - 1, panelVisual, panelSetVisual, visualText},
   {"Screen", "Dark mode", 1, [] { return (int)panelDark(); }, [](int v) { panelSetDark(v); }, onOff},
   {"Screen", "Trails", 1, [] { return (int)panelTrails(); }, [](int v) { panelSetTrails(v); }, onOff},
   {"Screen", "Flip screen", 1, [] { return (int)panelFlipped(); }, [](int v) { panelFlip(v); }, onOff},

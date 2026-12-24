@@ -22,7 +22,7 @@ async def recording(tab, check):
     # Pattern 16 picked as a user does (the selector tells the board; showPattern alone would not, and the
     # page would follow the board back to the pattern it plays, which may be the user's).
     old_pat = await tab.js("PAT")
-    await tab.js("send(Uint8Array.of(7, 1)); document.getElementById('tabRoll').click(); selectChannel(7); "
+    await tab.js("send(Uint8Array.of(7, 1)); openWin('Roll'); selectChannel(7); "
                  "{ const ps = document.getElementById('patSel'); ps.value = 15; ps.onchange(); } "
                  "history[15].undo.length = history[15].redo.length = 0; showUndo()")
     await asyncio.sleep(1.5)                                # a playhead or two from the board

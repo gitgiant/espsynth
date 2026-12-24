@@ -1,4 +1,4 @@
-"""page_check.py's checks of the Synth tab's number pad row (web/k0.js, k0.cpp): with a K0 Max in
+"""page_check.py's checks of the number pad's settings (Scale and Setup windows; web/k0.js, k0.cpp): with a K0 Max in
 the board's USB port, the layout, the chord, the chord quality, a chord modifier and latch are
 changed from the page and put back (nothing is saved on the numpad, and no note is played); with none, the row says so.
 Saves tools/out/page_numpad_*.png."""
@@ -8,14 +8,13 @@ PICK = "(n, v) => { const s = k0Selects[n]; s.value = v; s.dispatchEvent(new Eve
 
 
 async def numpad(tab, check, size="wide"):
-    await tab.js("document.getElementById('tabSynth').click()")
-    await tab.js("[...document.querySelectorAll('#pageTabs button')].find(b => b.textContent === 'Patch').click()")
+    await tab.js("openWin('Scale')")
     await tab.wait("ws && ws.readyState === 1 && !outdated")
     await asyncio.sleep(1)
     names = await tab.js("Object.keys(k0Selects).join()")
     names += " / " + await tab.js("Object.keys(k0Buttons).join()")
     check("the number pad rows have their settings, All notes off and Save",
-          names == "profile,layout,root,scale,octave,channel,keys,chord,quality / latch,seventh,ninth,eleventh,thirteenth,sub,bass"
+          names == "root,scale,octave,layout,chord,quality,channel,profile,keys / seventh,ninth,eleventh,thirteenth,sub,bass,latch"
           and await tab.js("!!document.getElementById('k0Save') && !!document.getElementById('k0Panic')"), names)
     if await tab.js("document.getElementById('k0Box').hidden"):
         text = await tab.js("document.getElementById('k0Status').textContent")
@@ -32,8 +31,7 @@ async def numpad(tab, check, size="wide"):
     quality = await tab.js("+k0Selects.quality.value")
     check("the profile list has the profiles' names", await tab.js("[...k0Selects.profile.options].filter(o => o.textContent.includes(': ')).length") == 8,
           await tab.js("[...k0Selects.profile.options].map(o => o.textContent).join(', ')"))
-    note = await tab.js("document.getElementById('k0ChordNote').textContent")
-    check("the Chords row says when the layout is not Chord", (note == "") == (layout == 3), note)
+    check("the chord settings are faint when the keys play no chords", await tab.js("k0Fields.chord.classList.contains('faint')") == (layout != 3))
     for name, value, back in (("layout", 0 if layout == 3 else 3, layout), ("chord", 0 if chord == 13 else 13, chord),
                               ("quality", 0 if quality == 4 else 4, quality)):
         await tab.js(f"({PICK})('{name}', {value})")

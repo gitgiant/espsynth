@@ -1,0 +1,44 @@
+// Tests the page's windows, Channels steps, sound browser, every Mode's settings and the phone layout. No board needed.
+//   python3 tools/build.py page && node tools/windows_check.js     (needs Playwright; about 10 s)
+const fs = require("fs"), path = require("path"), zlib = require("zlib");
+const header = fs.readFileSync(path.join(__dirname, "..", "page_gz.h"), "utf8");
+const page_html = zlib.gunzipSync(Buffer.from(header.split("PROGMEM = {")[1].match(/\d+/g).map(Number))).toString();
+const {chromium}=require('playwright');
+(async()=>{const b=await chromium.launch();const ctx=await b.newContext({viewport:{width:1280,height:800}});const p=await ctx.newPage();
+p.on('pageerror',e=>console.log('ERR',e.message,(e.stack||'').split('\n')[1]));let fails=0;const ok=(n,v,x='')=>{if(!v)fails++;if(!v)console.log('FAIL',n,JSON.stringify(x))};
+await ctx.addInitScript(()=>{window.sent=[];window.WebSocket=class{static OPEN=1;constructor(){this.readyState=1}send(d){sent.push([...new Uint8Array(d.buffer||d)])}close(){}}});
+await ctx.route('http://s/',r=>r.fulfill({body:page_html,contentType:'text/html'}));await p.goto('http://s/');
+const at=n=>p.evaluate(n=>{const r=wins[n].w.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round)},n);
+const drag=async(x,y,dx,dy)=>{await p.mouse.move(x,y);await p.mouse.down();await p.mouse.move(x+dx/2,y+dy/2);await p.mouse.move(x+dx,y+dy);await p.mouse.up()};
+const open=()=>p.evaluate(()=>Object.values(wins).filter(o=>o.open).map(o=>o.name).join());
+ok('default',await open()==='Rack,Roll,Playlist,Mixer',await open());
+let a=await at('Mixer');await drag(a[0]+150,a[1]+12,-100,-60);let c=await at('Mixer');ok('move',Math.abs(c[0]-a[0]+100)<10&&Math.abs(c[1]-a[1]+60)<10,[a,c]);
+a=c;await drag(a[0]+a[2]-4,a[1]+a[3]-4,-120,-80);c=await at('Mixer');ok('size',Math.abs(c[2]-a[2]+120)<10&&Math.abs(c[3]-a[3]+80)<10,[a,c]);
+await drag(c[0]+150,c[1]+12,-3000,-3000);c=await at('Mixer');ok('stays in',c[0]>=172&&c[1]>=40,c);
+await p.mouse.dblclick(c[0]+150,c[1]+12);let f=await at('Mixer');ok('fill',f[2]>1090&&f[3]>740,f);await p.mouse.dblclick(f[0]+150,f[1]+12);ok('unfill',(await at('Mixer'))[2]===c[2]);
+await p.click('#tabSynth');await p.click('#tabRack');await p.click('#tabRack');ok('close on 2nd click',!(await open()).includes('Rack'));
+await p.reload();ok('kept',(await open())==='Synth,Roll,Playlist,Mixer',await open());ok('kept place',''+await at('Mixer')===''+c,await at('Mixer'));
+await p.selectOption('#arrange','tile');for(const n of ['Synth','Roll','Playlist','Mixer'])ok('tile '+n,(await at(n))[2]>530,await at(n));
+await p.selectOption('#arrange','write');
+// steps
+const lane=await p.evaluate(()=>{const r=rackRows[2].lane.getBoundingClientRect();return [r.x,r.y+10,r.width/16]});
+const notes=()=>p.evaluate(()=>[...patterns[PAT].notes.values()].map(n=>[n.ch,n.key,n.start,n.len].join()).sort().join(' '));
+await p.mouse.click(lane[0]+lane[2]*4.5,lane[1]);ok('step',await notes()==='2,60,96,24',await notes());ok('sent',await p.evaluate(()=>sent.some(m=>m[0]===MSG.SEQ_EDIT||m.length===2+13||m.length>=12)));
+ok('chan',await p.evaluate(()=>CH)===2);
+await drag(lane[0]+lane[2]*8.5,lane[1],lane[2]*3,0);let nn=(await notes()).split(' ').length;ok('paint',nn>=3,nn);
+await p.waitForTimeout(100);await p.mouse.click(lane[0]+lane[2]*4.5,lane[1]);ok('step off',!(await notes()).includes('2,60,96,'),await notes());
+await p.waitForTimeout(100);ok('lit',await p.evaluate(()=>rackRows[2].lane.querySelectorAll('.on').length)===nn-1);
+await p.evaluate(()=>$('undo').click());ok('undo',(await notes()).split(' ').length===nn);
+// browser
+await p.click('#browser summary');await p.click('#browser details button');ok('pick',await p.evaluate(()=>source[CH]&&soundName(CH)===document.querySelector('#browser button.sel').textContent));
+// modes: every setting in use shows, nothing overflows
+await p.evaluate(()=>{arrange('sound');document.body.offsetWidth});
+for(let m=0;m<9;m++){const o=await p.evaluate(m=>{setParam(CH,ID.mode,m);const v=$('viewSynth');return {m,name:PARAMS[ID.mode].choices[m],sw:v.scrollWidth-v.clientWidth,over:[...v.querySelectorAll('.card *')].filter(e=>e.offsetParent&&e.scrollWidth>e.clientWidth+1&&!['SELECT','OPTION','SPAN','INPUT'].includes(e.tagName)).map(e=>e.className+'|'+e.textContent.slice(0,20)).slice(0,3),h:v.scrollHeight}},m);ok('mode '+m,o.sw<=0&&!o.over.length,o)}
+await p.evaluate(()=>setParam(CH,ID.mode,0));
+for(const [w,h] of [[1024,700],[1920,1080],[800,600]]){await p.setViewportSize({width:w,height:h});await p.evaluate(()=>{for(const n in wins)openWin(n)});await p.waitForTimeout(100);
+ const o=await p.evaluate(()=>[document.documentElement.scrollWidth-innerWidth,...Object.values(wins).filter(o=>{const r=o.w.getBoundingClientRect();return r.right>innerWidth+1||r.bottom>innerHeight+1}).map(o=>o.name)]);ok('fits '+w,o.length===1&&o[0]<=0,o)}
+// phone
+await p.setViewportSize({width:390,height:844});await p.waitForTimeout(100);
+for(const n of ['Rack','Synth','Roll','Playlist','Mixer','Scale','Song','Setup','Claude','Pins','Keys']){await p.evaluate(n=>openWin(n),n);await p.waitForTimeout(40);const o=await p.evaluate(n=>{const v=$('view'+n);return [Object.values(wins).filter(o=>!o.w.hidden).map(o=>o.name).join(),v.scrollWidth-v.clientWidth,document.documentElement.scrollWidth]},n);ok('phone '+n,o[1]<=0&&o[2]<=390&&o[0].startsWith(n),o)}
+await p.setViewportSize({width:1280,height:800});await p.waitForTimeout(100);ok('back',(await open()).split(',').length>5);
+console.log(fails?fails+' failed':'all passed');await b.close();process.exit(fails?1:0)})()

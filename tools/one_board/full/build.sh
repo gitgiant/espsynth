@@ -19,7 +19,7 @@ cp *.cpp *.h $S/
 cp esp32synth.ino $S/one_board_full.ino
 cp -r src $S/
 rm $S/led.cpp $S/display.cpp
-cp $H/pins.h $H/panel_here.h $H/panel_here.cpp $H/spectro.h $H/spectro.cpp tools/one_board/partitions.csv $S/
+cp $H/pins.h $H/panel_here.h $H/panel_here.cpp $H/spectro.h $H/spectro.cpp $H/wallpaper.h $H/wallpaper.cpp $H/wallpapers_gen.h tools/one_board/partitions.csv $S/
 # board.h: the switches in the shared sources (see the one in the root), set for this board.
 cat > $S/board.h <<EOF
 #pragma once
