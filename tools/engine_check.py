@@ -404,6 +404,11 @@ def inserts():
     alone = render(**note, send1=1, **{"9.reverbOn": 1, "9.reverbSend": 1, "9.fx1": 6}) - base
     z = render(**note, **busy) - base
     check("and with one on FX 1", rms(z - alone - chan) < 0.02 * rms(z), f"{rms(z - alone - chan) / rms(z):.4f}")
+    z = render(**{**note, **busy, "9.level": 0.4}) - base
+    check("FX 1's level then works on what it sends", rms(z - 0.25 * alone - chan) < 0.02 * rms(z), f"{rms(z - 0.25 * alone - chan) / rms(z):.4f}")
+    two = lambda **v: render(**note, send1=1, send2=1, **{f"{n}.{k}": x for n in (9, 10) for k, x in dict(reverbOn=1, reverbSend=1, fx1=6).items()}, **v) - base
+    z, m = two(), two(**{"9.mute": 1})
+    check("a reverb on both FX channels: both are heard, and each still when the other is muted", rms(z - 2 * alone) < 0.02 * rms(z) and rms(m - alone) < 0.02 * rms(m), f"{rms(z - 2 * alone) / rms(z):.4f} {rms(m - alone) / rms(m):.4f}")
     x = render(69, hold=0.1, seconds=20, release=0, **sine, reverbSize=1, reverbType=6, reverbOn=1, reverbSend=1, fx1=6, **busy)
     check("the longest shimmer on all three dies away", rms(part(x, 18, 1.5)) < 0.5 * rms(part(x, 1, 1.5)), f"{rms(part(x, 1, 1.5)):.5f} then {rms(part(x, 18, 1.5)):.5f}")
     wet = lambda **v: render(**note, reverbOn=1, reverbSend=1, fx1=6, **v)

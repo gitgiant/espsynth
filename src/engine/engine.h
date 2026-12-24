@@ -391,10 +391,11 @@ class Engine {
   void effectBlock(int ch, InsState &s, uint8_t fx, bool first, float *x, const float *keys, float link);
   void insertBlock(int ch, float *x, const float *keys);
   void masterBlock(float *left, float *right, const float *keys, bool revOn);
+  float reverbSendOf(int ch) const;
   void masterReverb(float *left, float *right);
   bool chainBlock(int ch, bool fed, const float *keys);        // the chain with its tail; false when there is nothing to hear
   void mixStrip(int ch, float *left, float *right);
-  int revBus = -1;                             // the strip that the reverb comes back on: the master, else an FX channel; -1: straight into the mix
+  int revBus = -1;                             // the strip that the reverb comes back on: the master, else the one FX channel that has it; -1: straight into the mix
   int echoLength(int ch) const;                // in samples, from its Sync or Time
   float gAt(float idx) const;
   void analogSource(Voice &v, const ChanCoefs &c, float base, const float *mod, float *tmp);

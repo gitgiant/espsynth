@@ -560,9 +560,7 @@ function showChain() {
     };
     const move = by => { const c = [...chain]; c.splice(i, 1); c.splice(i + by, 0, n); setChain(strip, c); };
     button("\u25c2", "Earlier in the chain", () => move(-1), i === 0);
-    // One reverb for all: with one on the master it is heard there.
-    const there = FX_NAMES[n] === "Reverb" && strip !== MASTER && chainOf(MASTER).includes(n) && state[MASTER][fxOn(n)] >= .5;
-    button(FX_NAMES[n] + (there ? " (on the master)" : ""), on ? "Turn it off (it stays in the chain)" : "Turn it on", () => setParam(strip, fxOn(n), on ? 0 : 1)).classList.toggle("sel", on);
+    button(FX_NAMES[n], on ? "Turn it off (it stays in the chain)" : "Turn it on", () => setParam(strip, fxOn(n), on ? 0 : 1)).classList.toggle("sel", on);
     button("\u25b8", "Later in the chain", () => move(1), i === chain.length - 1);
     button("\u2715", "Remove " + FX_NAMES[n], () => { setParam(strip, fxOn(n), 0); setChain(strip, chain.filter(x => x !== n)); });
     box.append(chip);

@@ -15,6 +15,13 @@ static inline float blockPeak(const float *x) {
   return peak;
 }
 
+// How much of a strip goes to the reverb. An FX channel's fader works on the reverb when it comes back there,
+// else (it comes back on the master, or two FX channels have one) on what is sent.
+inline float Engine::reverbSendOf(int ch) const {
+  const ChanCoefs &c = cc[ch];
+  return ch >= NUM_CHANNELS && ch < MASTER && ch != revBus ? c.revSend * 0.5f * (c.gainL + c.gainR) : c.revSend;
+}
+
 // One effect of strip ch, in place on one block of sound. Every setting moves in a straight line across
 // the block from where the last block left it. `first`: it did not run in the last block, so it starts
 // from rest. keys: how loud each channel's voices are in this block, for the compressor's Follows.
@@ -175,10 +182,10 @@ ENGINE_HOT void Engine::effectBlock(int ch, InsState &s, uint8_t fx, bool first,
   // On an FX channel the reverb takes the sound's place.
   case FX_REVERB: {
     float gv = mix[ch].rev;
-    const float dv = (cc[ch].revSend - gv) * PER_SAMPLE;
-    if (gv != 0 || cc[ch].revSend != 0) revFed = true;
+    const float to = reverbSendOf(ch), dv = (to - gv) * PER_SAMPLE;
+    if (gv != 0 || to != 0) revFed = true;
     for (int i = 0; i < BLOCK; i++) { gv += dv; revIn[i] += x[i] * gv; }
-    mix[ch].rev = cc[ch].revSend;
+    mix[ch].rev = to;
     if (ch == revBus) memcpy(x, revWork, sizeof(float) * BLOCK);          // and comes back here, for the rest of the chain
     else if (bus) memset(x, 0, sizeof(float) * BLOCK);
   } break;
@@ -390,7 +397,7 @@ ENGINE_HOT bool Engine::chainBlock(int ch, bool fed, const float *keys) {
     if (st.was & on & (1u << FX_CHORUS)) st.choDirty = false;   // it ran on through silence: its line is empty again
     if (st.was & on & (1u << FX_FLANGER)) st.flDirty = false;
     st.was = 0;
-    mix[ch].rev = cc[ch].revSend;
+    mix[ch].rev = reverbSendOf(ch);
     return false;
   }
   insertBlock(ch, x, keys);
@@ -605,7 +612,9 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
     if (keyed & used & (1u << ch)) for (int i = 0; i < BLOCK; i++) { const float mag = fabsf(chanBuf[ch][i]); if (mag > keys[ch]) keys[ch] = mag; }
   }
   revBus = -1;
-  for (int ch = MASTER - 1; ch >= NUM_CHANNELS; ch--) if (cc[ch].ins.on & (1u << FX_REVERB)) revBus = ch;
+  int revBuses = 0;
+  for (int ch = NUM_CHANNELS; ch < MASTER; ch++) if (cc[ch].ins.on & (1u << FX_REVERB)) { revBus = ch; revBuses++; }
+  if (revBuses > 1) revBus = -1;
   if (cc[MASTER].ins.on & (1u << FX_REVERB)) revBus = MASTER;
   for (int ch = 0; ch < NUM_CHANNELS; ch++) if (chainBlock(ch, used & (1u << ch), keys)) used |= 1u << ch;
   ticksInserts += engineTicks() - ti;

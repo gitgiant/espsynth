@@ -217,14 +217,14 @@ int main() {
   knob(3); shot("29-send"); tap(M1); knob(10); is(par(2, P_send1) > 0.04f && par(2, P_send2) == 0, "how much goes to FX 1"); knobPress(); knob(1); tap(M1); knob(4); is(par(2, P_send2) > 0, "and to FX 2"); knobPress();
   tap(TRIANGLE); is(!terminalHome(), "triangle: out of the effects first"); knob(6); is(terminalChannel() == 7, "on the FX channels the numpad's channel stays");
   knobPress(); tap(M1); shot("29b-add-to-fx"); for (int i = 0; i < 5; i++) knob(1); knobPress(); is(chain(8) == "600000" && par(8, P_reverbSend) == 1, "a reverb on FX 1, all of it"); shot("29c-fx1");
-  tap(TRIANGLE); knob(1); knobPress(); tap(M1); shot("29d-one-reverb"); tap(TRIANGLE); tap(TRIANGLE); tap(M1); knob(-5); is(par(9, P_level) < 0.8f && par(7, P_level) == PARAM_INFO[P_level].def, "an FX channel's own level"); knobPress();
+  tap(TRIANGLE); knob(1); knobPress(); tap(M1); for (int i = 0; i < 5; i++) knob(1); knobPress(); is(chain(9) == "600000", "and one on FX 2"); shot("29d-two-reverbs"); tap(M4); is(chain(9) == "000000", "off it"); tap(TRIANGLE); tap(M1); knob(-5); is(par(9, P_level) < 0.8f && par(7, P_level) == PARAM_INFO[P_level].def, "an FX channel's own level"); knobPress();
   tap(M4); is(par(9, P_solo) == 0, "no solo there");
   knob(3); const float vol = par(0, P_volume); tap(M1); knob(-4); is(par(0, P_volume) < vol, "the master"); shot("29e-master"); knobPress();
   knobPress(); tap(M1); shot("29e-add-to-master"); for (int i = 0; i < 10; i++) knob(1); knobPress(); is(chain(10) == "1100000" && par(10, P_limOn) == 1 && par(0, P_limOn) == 0, "a limiter on the master");
   knob(1); tap(M1); knob(1); knobPress(); is(chain(10) == "1120000", "and an EQ"); tap(M3); knob(-1); knobPress(); is(chain(10) == "2110000", "moved before it"); shot("29e-master-chain");
   tap(M1); tap(M1); const float low = par(10, P_eqLow); knob(4); is(par(10, P_eqLow) > low && par(7, P_eqLow) == PARAM_INFO[P_eqLow].def, "the master's own settings"); knobPress(); tap(TRIANGLE);
   tap(M4); is(chain(10) == "1100000", "removed"); knob(1); tap(M1); for (int i = 0; i < 5; i++) knob(1); knobPress(); is(chain(10) == "1160000" && par(10, P_reverbOn) == 1, "a reverb on the master"); shot("29e-master-reverb");
-  tap(TRIANGLE); knob(-2); knobPress(); shot("29e-fx1-to-master"); tap(TRIANGLE); knob(2); knobPress(); knob(1); tap(M4); is(chain(10) == "1100000", "and off it"); tap(TRIANGLE);
+  tap(TRIANGLE); knob(-2); knobPress(); shot("29e-fx1"); tap(TRIANGLE); knob(2); knobPress(); knob(1); tap(M4); is(chain(10) == "1100000", "and off it"); tap(TRIANGLE);
   report({TRIANGLE}, 100); knob(-5); report({}, 100); is(!terminalHome() && terminalChannel() == 2, "triangle held: the channel, also here"); shot("29f-channel");
   tap(TRIANGLE); is(terminalHome(), "triangle: home");
   for (int i = 0; i < PARAM_COUNT; i++) if (PARAM_INFO[i].scope == PS_MIXER && strcmp(PARAM_INFO[i].group, "Mixer") && strcmp(PARAM_INFO[i].group, "Chain") && strcmp(PARAM_INFO[i].label, "Effect")) is(terminalHas(i), PARAM_INFO[i].name);

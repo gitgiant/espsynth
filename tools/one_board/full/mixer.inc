@@ -67,8 +67,6 @@ String fxShows(int strip, int type) {
   }
   if (type == FX_COMP && engine.getParam(strip, P_cpKey) >= 0.5f) return "under " + value(P_cpKey);
   if (type == FX_TREMOLO && engine.getParam(strip, P_trmSync) >= 0.5f) return value(P_trmSync);
-  if (type == FX_REVERB && strip != MASTER && engine.getParam(MASTER, P_reverbOn) >= 0.5f)   // then all of it is heard there
-    for (int i = P_fx1; i <= P_fx6; i++) if (engine.getParam(MASTER, i) == FX_REVERB) return "> Master " + value(P_reverbSend);
   return value(FX[type].shows);
 }
 String stripName(int strip);
@@ -142,15 +140,13 @@ void mixGo(int id) {
   if (id != nAddFx) say("{\"t\":\"v\",\"id\":" + String(id) + ",\"n\":" + quoted(stripShort(mixStrip()) + ": " + fxName(chainOf(mixStrip()).fx[mixer.slot])) + "}");
   say("{\"t\":\"go\",\"id\":" + String(id) + "}");
 }
-void mixOffer() {   // the effects that are not in the chain yet; the reverb is one for all, so an FX channel has it only when no other has, nor the master
+void mixOffer() {   // the effects that are not in the chain yet
   const Chain c = chainOf(mixStrip());
   String lines;
   int n = 0;
   for (int t = 1; t < FX_TYPES; t++) {
     bool has = false;
     for (int i = 0; i < c.n; i++) has |= c.fx[i] == t;
-    if (t == FX_REVERB && mixBus())
-      for (int bus = CHANNELS; bus <= MASTER; bus++) { const Chain b = chainOf(bus); for (int i = 0; i < b.n; i++) has |= b.fx[i] == t; }
     if (has) continue;
     mixer.offered[n++] = t;
     lines += fxName(t) + ":  " + FX[t].about + "\n";
