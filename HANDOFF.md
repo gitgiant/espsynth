@@ -1,6 +1,6 @@
 # espsynth: Handoff
 
-_Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): the present state only. Detail on each piece of work: `docs/STATUS.md` (search it, don't read it whole). Designs and measurements: `PLAN.md`. Product and parts: `docs/PRD.md`._
+_Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present state only. Detail: `docs/STATUS.md` (search it, don't read it whole). Designs and measurements: `PLAN.md`. Product and parts: `docs/PRD.md`._
 
 ## Rules from the user
 - Commit and push straight to main, submodules (`eink/`, `keychron/`) first. Pull first, commit your own files by path. `secrets.h` stays out of git.
