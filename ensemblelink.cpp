@@ -68,7 +68,11 @@ static void linkTask(void *) {
   }
 }
 
-void ensembleLinkStart() {   // above the picture's link: notes have to be on time
+// Nothing is made until Ensemble is switched on: the task and its socket take internal RAM, the tight spot.
+void ensembleLinkLoop() {
+  static bool made;
+  if (made || !on()) return;
+  made = true;               // above the picture's link: notes have to be on time
   if (xTaskCreatePinnedToCoreWithCaps(linkTask, "ensemble", 4096, nullptr, 3, nullptr, 0, MALLOC_CAP_SPIRAM) != pdPASS)
     xTaskCreatePinnedToCore(linkTask, "ensemble", 4096, nullptr, 3, nullptr, 0);
 }

@@ -3,6 +3,6 @@
 #pragma once
 #include <Arduino.h>
 
-void ensembleLinkStart();       // after Wi-Fi was started
+void ensembleLinkLoop();        // from loop(), after Wi-Fi was started: starts it once it is wanted
 String ensembleLinkState();     // for the settings
 String ensembleLinkText();      // for /link: that, and a line of figures

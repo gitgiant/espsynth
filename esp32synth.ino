@@ -150,7 +150,6 @@ void setup() {
   MDNS.addService("http", "tcp", 80);
   webStart();
   matrixLinkStart();
-  ensembleLinkStart();
 #if BOARD_NUMPAD
   blepadStart();
 #endif
@@ -170,6 +169,7 @@ void loop() {
   knobsLoop();
   keepWifiUp();
   webLoop();
+  ensembleLinkLoop();
   ledLoop();
   delay(1);
 }

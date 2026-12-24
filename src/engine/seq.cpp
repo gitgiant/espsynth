@@ -144,7 +144,8 @@ void Engine::seqAwayStart() {
 
 // The other synth's part of a block. After it, the distance to seqPos plus the blocks still to wait
 // is awayLead blocks at the tempo of now, or on its way there.
-ENGINE_HOT void Engine::seqAhead(uint64_t start, uint64_t len) {
+// (Not ENGINE_HOT, and kept out of seqBlock, which is: 1.4 KB of internal RAM for something used now and then.)
+__attribute__((noinline)) void Engine::seqAhead(uint64_t start, uint64_t len) {
   const uint64_t wait = seqWait + seqCount, before = awayLag + wait * seqInc, want = (uint64_t)(awayLead + 1) * seqInc;
   const uint64_t step = before >= want ? 0 : std::min(want - before, 2 * seqInc);
   if (!step) return;
