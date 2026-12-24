@@ -28,11 +28,11 @@ HEAD = (6.2, 3.2)     # counterbore: diameter, depth
 PAD = 2.0
 PAD_R, PAD_FIT = 4.2, 0.3
 POST_TOP = BACK_IN - PAD
-CLEAR = 0.25          # round the e-ink; 0.5 (0.3 above) let it slide in the second print (the user, 2026-12-23)
+CLEAR = 0.2           # round the e-ink, each side: the best of 0.1-0.4 in the fit test, "very snug" (the user, 2026-12-24)
 SKIN = 1.2            # face in front of the e-ink
 CASE_W, CASE_H = P.EINK["case"]
 EINK_T = 9.1          # with its back cover on
-TOP_WALL, TOP_CLEAR = 1.2, 0.25  # the top wall over the e-ink is thin, so that its ports sit about 1.7 behind the
+TOP_WALL, TOP_CLEAR = 1.2, 0.2  # the top wall over the e-ink is thin, so that its ports sit about 1.7 behind the
                       # outside (the user, 2026-12-23: flush; the gap below the e-ink gets the room instead)
 RAIL = (1.6, 8.0)     # locating rails round the e-ink: thickness, z
 EY = H - TOP_WALL - TOP_CLEAR - CASE_H / 2              # the e-ink's centre
