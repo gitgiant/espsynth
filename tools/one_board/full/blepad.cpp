@@ -3,7 +3,7 @@
 // (padplay.cpp; . held switches). The top row (Esc, Del, Tab, Backspace) opens the screen's four tabs, again goes back;
 // held, the knob is the preset, the channel, the pattern or the volume; with ✕, pressed and turned, the tempo.
 // M1-M4 (F13-F16) choose a row of the open tab; at home they are octave and channel, down and up. The knob scrolls or
-// turns a value, its press picks, held down it goes back; at home it is the mod wheel, its press puts it to 0; with 0 held, the chord type, pressed the scale. M5 (Fn) tapped sends F17, held
+// turns a value, its press picks, held down it goes back; at home it is the mod wheel, its press puts it to 0; with M1 held, the chord type, pressed the scale (so M1 acts as it is let go). M5 (Fn) tapped sends F17, held
 // alone F18: play / stop and arm recording, as . does. Found by name, or by its address once paired (NVS).
 #include <Arduino.h>
 #include "audio.h"
@@ -48,7 +48,7 @@ static int tapped = -1;
 static uint8_t typed[16];                      // key codes; a tab's number + 1 opens the entry
 static volatile uint8_t typedIn, typedOut;
 static void type(uint8_t k) { if ((uint8_t)(typedIn - typedOut) < sizeof typed) { typed[typedIn % sizeof typed] = k; typedIn = typedIn + 1; } }
-static volatile int types, scales;             // and with 0 held, for the chord type; pressed and turned: the scale
+static volatile int types, scales;             // and with M1 held, for the chord type; pressed and turned: the scale
 // The knob held down, 0x6E (F19): for HOLD_BACK without being turned it goes back a level in a tab. The mute that the
 // numpad sends as it is let go is then not a press.
 static const uint32_t HOLD_BACK = 400;
@@ -92,7 +92,8 @@ int blepadHelp() {
 }
 
 static const uint8_t TABS[] = {0x29, 0x4C, 0x2B, 0x2A};   // ○ △ □ ✕: Esc, Del, Tab, Backspace
-static void zeroUsed() { xSemaphoreTake(lock, portMAX_DELAY); padZeroUsed(); xSemaphoreGive(lock); }
+static const uint8_t KEY_M1 = 0x68;
+static bool m1Used;                             // for the knob: nothing more as it is let go
 static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
   reports = reports + 1;
   heard = true;
@@ -111,7 +112,7 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
     }
     if (in(now, 0x6E) && !in(held, 0x6E)) { 
       knobAt = millis(); knobUsed = false; knobHeld = true;
-      if (in(now, 0x62)) { knobUsed = true; zeroUsed(); }   // for 0: not back
+      if (in(now, KEY_M1)) knobUsed = m1Used = true;   // for M1: not back
       if (in(now, 0x57)) knobUsed = true;   // for +
       for (uint8_t t : TABS) if (in(now, t)) knobUsed = tabUsed = true;   // for the tab's key: neither back nor the tab
     }
@@ -125,23 +126,31 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
       if (!in(now, TABS[t]) && in(held, TABS[t]) && !tabUsed) { want(DO_TAB << t); tapped = t; tappedAt = millis(); }
     }
     for (int i = 0; i < 6; i++) if (now[i] && !in(held, now[i])) {
-      if (now[i] >= 0x68 && now[i] <= 0x6B) want(1 << (now[i] - 0x68));
+      if (now[i] == KEY_M1) m1Used = in(now, 0x6E);
+      if (now[i] > KEY_M1 && now[i] <= 0x6B) want(1 << (now[i] - 0x68));
       if (now[i] == 0x6C) want(DO_PLAY);
       if (now[i] == 0x6D) want(DO_RECORD);
     }
+    if (!in(now, KEY_M1) && in(held, KEY_M1) && !m1Used) want(1);
     memcpy(held, now, 6);
   } else if (n == 2) {
     const uint16_t use = d[0] | d[1] << 8;
     const int by = use == 0xE9 ? 1 : use == 0xEA ? -1 : 0;   // the knob: volume up and down
     if (knobHeld && use) knobUsed = true;
     if (typing) return;
+    if (by && atHome && !knobHeld && in(held, 0x62)) {   // 0 held: the bass moves, whatever else is held
+      if (in(held, KEY_M1)) m1Used = true;
+      for (uint8_t t : TABS) if (in(held, t)) tabUsed = true;
+      xSemaphoreTake(lock, portMAX_DELAY); padBass(by, millis()); xSemaphoreGive(lock);
+      return;
+    }
     for (int t = 0; t < 4; t++) if (in(held, TABS[t])) {
       if (use) tabUsed = true;
       if (by) __atomic_fetch_add(&tabClicks[t == 3 && knobHeld ? 4 : t], by, __ATOMIC_RELAXED);
       return;
     }
-    if (in(held, 0x62)) {   // 0 held: the knob goes through the chord types, pressed the scales, on any screen
-      zeroUsed();
+    if (in(held, KEY_M1)) {   // held: the knob goes through the chord types, pressed the scales, on any screen
+      if (use) m1Used = true;
       if (by) __atomic_fetch_add(knobHeld ? &scales : &types, by, __ATOMIC_RELAXED);
       return;
     }

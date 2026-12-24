@@ -88,8 +88,8 @@ static void direction(int key) {
 // What each of the engine's notes sounds as. Smooth chords (an inversion close to the chord before) and the voicing
 // move it by octaves. Kept until the note ends, so all of it can change under a chord.
 static bool smooth;
-struct Moved { int8_t base, shift; };                           // base: before the voicing
-struct Voice { uint8_t channel, note; Moved by; bool sub; };   // a sub bass stays where it is
+struct Moved { int8_t base, shift; };                           // base: before the voicing; of a sub bass, its steps along the scale
+struct Voice { uint8_t channel, note; Moved by; bool sub; };   // a sub bass moves only by padBass()
 static Voice voices[64];
 static int voiceCount;
 static struct { uint8_t note; Moved by; } plan[K0_KEY_NOTES], ended[K0_KEY_NOTES];   // the chord about to start; what this key has just ended
@@ -162,6 +162,37 @@ static bool revoice(uint8_t c) {
     sound(c, notes[i] + by[i]->shift, VELOCITY);
   }
   return fits;
+}
+
+// The scale a bass walks along under a chord, a bit per note from C: where the chord has a note from outside the scale
+// (flipped, dominant, sus), it stands in for the scale's own. notes[0] is the chord's sub bass, an octave under its root.
+static uint16_t scaleNotes(const uint8_t *notes = nullptr, int count = 0) {
+  static const uint8_t insteadOf[12] = {0, 2, 1, 4, 3, 6, 7, 6, 7, 8, 11, 10};   // semitones over the chord's root
+  uint16_t scale = 0, chord = 0;
+  for (int s = 0; s < 12; s++) if (k0_scale_masks[k0_profile()->scale] >> s & 1) scale |= 1 << (s + k0_profile()->root) % 12;
+  for (int i = 0; i < count; i++) chord |= 1 << notes[i] % 12;
+  uint16_t to = scale | chord;
+  for (int s = 1; s < 12; s++) {
+    const uint16_t note = 1 << (notes ? notes[0] + s : 0) % 12, own = 1 << (notes ? notes[0] + insteadOf[s] : 0) % 12;
+    if (chord & note && !(scale & note) && !(chord & own)) to &= ~own;
+  }
+  return to;
+}
+// The note so many steps along them from this one, or -1 past MIDI's ends.
+static int walk(int note, int steps, uint16_t mask) {
+  for (; steps; steps -= steps > 0 ? 1 : -1)
+    do note += steps > 0 ? 1 : -1; while (!(mask >> (note + 12) % 12 & 1) && note >= 0);
+  return note < 0 || note > 127 ? -1 : note;
+}
+// Moves a sub bass to so many steps from its chord's root. False if there is no such note.
+static bool moveBass(Voice &v, int steps, uint16_t mask) {
+  const int to = walk(v.note, steps, mask), was = v.note + v.by.shift;
+  if (to < 0) return false;
+  v.by = {(int8_t)steps, (int8_t)(to - v.note)};
+  if (to == was) return true;
+  hush(v.channel, was);
+  sound(v.channel, to, VELOCITY);
+  return true;
 }
 
 // Plans the chord of a pad about to be pressed. Smooth: of its inversions that start within half an octave of the root
@@ -244,7 +275,7 @@ static uint8_t slotOf(uint8_t k) {
   return isPad(k) ? pads[k - KEY_1] : k == KEY_0 ? S_P0 : K0_NO_SLOT;   // 0: a sub bass
 }
 
-// / * and -: sus, the 7th and the 9th. They add it to the chord, or take it out where the chord type (0
+// / * and -: sus, the 7th and the 9th. They add it to the chord, or take it out where the chord type (M1
 // and the knob) or the bend has it already: a key that does nothing seems broken. So the engine gets the type without its
 // 7th and 9th, and those as its own keys held.
 static uint8_t type;                                      // the chord type set, as PAD_CHORD
@@ -399,7 +430,12 @@ static void look() {
   if (!chords || lastPad == 0xFF) return;
   const int count = k0_pad_notes(lastPad, last), first = count > 1 ? k0_chord_mods() >> CM_SUB & 1 : 0;
   nameOf(last + first, count - first, name, sizeof name);
-  for (int i = first; i < count; i++) if (const Voice *v = voiceOf(k0_profile()->channel - 1, last[i])) last[i] += v->by.shift;
+  if (Voice *v = first ? voiceOf(k0_profile()->channel - 1, last[0]) : nullptr; v && v->sub) {
+    if (v->by.base) moveBass(*v, v->by.base, scaleNotes(last, count));   // what shapes the chord may have changed
+    const size_t n = strlen(name);
+    if (v->by.shift % 12) snprintf(name + n, sizeof name - n, "/%s", NAMES[(v->note + v->by.shift) % 12]);   // C/E
+  }
+  for (int i = 0; i < count; i++) if (const Voice *v = voiceOf(k0_profile()->channel - 1, last[i])) last[i] += v->by.shift;
   lastCount = count;
   for (int i = 1; i < lastCount; i++)   // from the lowest up, to be read
     for (int j = i; j && last[j] < last[j - 1]; j--) { const uint8_t t = last[j]; last[j] = last[j - 1]; last[j - 1] = t; }
@@ -451,6 +487,31 @@ static void singleOff(int i) {
   single[i].on = false;
   for (const auto &o : single) if (o.on && o.note == single[i].note && o.channel == single[i].channel) return;   // the root was moved under it
   padSend(0x80 | single[i].channel, single[i].note, 0);
+}
+
+bool padBass(int by, uint32_t ms) {
+  if (!in(down, KEY_0)) return false;
+  now_ms = ms;
+  const int one = by > 0 ? 1 : -1;
+  if (!chords) {
+    for (; by && single[9].on; by -= one) {
+      const int to = walk(single[9].note, one, scaleNotes());
+      if (to < 0) break;
+      singleOff(9);
+      single[9].note = to; single[9].on = true;
+      padSend(0x90 | single[9].channel, to, VELOCITY);
+      last[0] = to; lastCount = 1;
+    }
+    return true;
+  }
+  uint8_t notes[K0_KEY_NOTES];
+  const int count = lastPad != 0xFF ? k0_pad_notes(lastPad, notes) : 0;
+  Voice *bass = count > 1 ? voiceOf(k0_profile()->channel - 1, notes[0]) : nullptr;
+  for (int i = 0; i < voiceCount && !(bass && bass->sub); i++) bass = &voices[i];   // of a chord held longer
+  const uint16_t mask = scaleNotes(notes, count);
+  if (bass && bass->sub) for (; by; by -= one) if (!moveBass(*bass, bass->by.base + one, mask)) break;
+  look();
+  return true;
 }
 
 void padSilence() {
@@ -556,7 +617,6 @@ void padTick(uint32_t ms) {
   padSet(PAD_CHORDS, !chords);
 }
 
-void padZeroUsed() { if (!chords) singleOff(9); }
 
 void padRelease() {
   padSilence();

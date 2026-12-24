@@ -72,6 +72,18 @@ int main() {
   padSet(PAD_SCALE, 0); got = "";
   keys({SLASH, K1}); is("sus4", "+48 +53 +55 "); keys({SLASH}, 300); keys({}); got = "";
   keys({K0, K1}); is("sub bass", "+36 +48 +52 +55 "); keys({}); got = "";
+  auto bass = [&](int by) { checks++; if (!padBass(by, t)) { failed++; printf("FAIL 0 is held\n"); } };
+  auto over = [&](const char *want) { got = padChord(); is("the chord with its bass", want); };
+  keys({K1}); checks++; if (padBass(1, t)) { failed++; printf("FAIL 0 is not held\n"); }
+  got = ""; keys({K1, K0}); is("0 with the chord held", "+36 "); bass(1); is("the bass, a step up", "-36 +38 "); over("C/D"); bass(1); is("and another", "-38 +40 "); over("C/E"); text("C Major | Triad sub | E2 C3 E3 G3");
+  bass(5); got = ""; over("C"); bass(2); is("onto a note of the chord", "+50 -50 +52 "); got = ""; bass(1); is("which goes on sounding", "+53 "); bass(-12); got = ""; over("C/A");
+  keys({K1}); is("0 let go", "-33 "); over("C"); got = ""; keys({K1, K0}); is("from the root again", "+36 "); bass(2); got = ""; keys({K1, K0, PLUS}); is("+: the bass goes along", "-52 +51 -40 +39 "); over("Cm/D#"); keys({K1, K0}); got = ""; over("C/E");
+  keys({K0}); is("the chord let go", "-40 -48 -52 -55 "); bass(1); is("nothing to move", ""); keys({K0, K4}); is("the next chord: its root", "+41 +53 +57 +60 "); bass(-1); is("a step down", "-41 +40 "); over("F/E"); keys({}); silent("a moved bass");
+  keys({K1, K0}); bass(99); bass(-99); keys({}); silent("to both ends"); got = "";
+  keys({K1, K0, ENTER}); got = ""; bass(2); is("flipped to minor: E flat, not E", "-36 +38 -38 +39 "); over("Cm/D#"); keys({K1, K0}); got = ""; over("C/E"); keys({}); got = "";
+  keys({K1, K0, NUM}); got = ""; bass(-1); is("dominant: B flat, not B", "-36 +34 "); keys({}); keys({K2, K0, ENTER}); got = ""; bass(2); is("D major: F sharp", "-38 +40 -40 +42 "); over("D/F#"); keys({}); got = "";
+  keys({K1, K0, PLUS}); got = ""; bass(5); is("+: along the partner scale", "-36 +38 -38 +39 -39 +41 -41 +43 -43 +44 "); keys({}); silent("a bass under other keys"); got = "";
+  padSet(PAD_CHORDS, 0); keys({K0}); bass(2); is("notes: 0 moves too", "+59 -59 +60 -60 +62 "); text("C Major | Notes | D4"); keys({K0, K2}); got = ""; keys({K2}); is("another key may hold it", ""); keys({}); is("until it goes", "-62 "); keys({K0}); is("from the start again", "+59 "); keys({}); silent("notes"); padSet(PAD_CHORDS, 1); got = "";
   keys({MINUS, K1}); text("C Major | Triad +9 | C3 E3 G3 D4"); keys({}); got = "";
   padSet(PAD_QUALITY, 2); keys({ENTER, K1}); is("flip of a minor set in the menu", "+48 +52 +55 "); keys({}); padSet(PAD_QUALITY, 0); got = "";
   keys({DOT}); keys({}); keys({DOT}, 300); keys({}); keys({K1}); is(". tapped: still chords", "+48 +52 +55 "); keys({}); got = "";
@@ -98,8 +110,7 @@ int main() {
     const std::string own = got; keys({}); got = ""; keys({K3}); is("the scale is back", own.c_str()); keys({}); got = "";
   }
   padSet(PAD_SCALE, 5); keys({K1, PLUS}); padScaleStep(1, t); text("C Minor | Triad | C3 D#3 G3"); keys({}); padSet(PAD_SCALE, 0); got = "";   // Phrygian's partner is of another family: from itself
-  padSet(PAD_CHORDS, 0); keys({K0}); padZeroUsed(); is("0 for the knob: its note ends", "+59 -59 "); keys({}); is("once", ""); padSet(PAD_CHORDS, 1);
-  keys({K0}); padZeroUsed(); padSet(PAD_CHORD, 1); got = padName(0); is("the names follow with 0 held", "Cmaj7"); padSet(PAD_CHORD, 0); keys({}); got = "";
+  keys({K0}); padSet(PAD_CHORD, 1); got = padName(0); is("the names follow with 0 held", "Cmaj7"); padSet(PAD_CHORD, 0); keys({}); got = "";
   keys({K2, NUM}); is("on ii", "+50 +54 +57 +60 "); keys({K2, NUM, ENTER}); is("Enter does nothing to it", ""); keys({K2, NUM, SLASH}); is("with sus", "-54 +55 "); keys({}); silent("dominant"); got = "";
   auto dominant = [&](const char *what) {   // whatever is set: 4, 7 and 10 over the root, and nothing left behind
     for (int k = 0; k < 9; k++) {
