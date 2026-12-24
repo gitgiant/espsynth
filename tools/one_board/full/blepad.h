@@ -17,6 +17,10 @@ String partnerText(int v);
 int keyChangeGet();      // how + and the knob pressed change the key (PAD_KEY_CHANGE), 0-3
 void keyChangeSet(int v);
 String keyChangeText(int v);
+const int SLIDE_MOST = 7;
+int slideGet();          // how long the bass slides (0 held, knob pressed), 0-SLIDE_MOST
+void slideSet(int v);
+String slideText(int v);
 // The effects of the numpad's key lights: which for what (LIGHT_ROWS of them, in the menu's order), as in its firmware.
 const int LIGHT_ROWS = 10, LIGHT_EFFECTS = 16;
 int lightGet(int row);

@@ -212,7 +212,7 @@ uint32_t cardNoteAt = 0;
 // The number pad on the USB port (k0.h): its menu, and Chords inside it. A node for each setting
 // shown (the layout is in both menus).
 #if BOARD_NUMPAD
-int nLights = -1, nDown, nSmooth, nKeyChange, nPartner, partnerWas;
+int nLights = -1, nDown, nSmooth, nSlide, nKeyChange, nPartner, partnerWas;
 #endif
 #if BOARD_PANEL
 int nFlip, nDark, nTrails, nVisual;
@@ -737,6 +737,10 @@ void fromTerminal(Line &from, const char *json) {
       keyChangeSet(v);
       Batch b;
       b.line(id, keyChangeText(keyChangeGet()));
+    } else if (id == nSlide) {
+      slideSet(v);
+      Batch b;
+      b.line(id, slideText(slideGet()));
     } else if (id == nPartner) {
       partnerSet(v);
       Batch b;

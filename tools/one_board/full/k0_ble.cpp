@@ -11,7 +11,8 @@
 static K0State st;
 static uint32_t version = 1;
 const int KEEP_PADS = 7, KEEP_KEY = KEEP_PADS + sizeof SCALES / sizeof *SCALES,   // and each scale's partner, the key change,
-  KEEP_LIGHTS = KEEP_KEY + 1, KEEP = KEEP_LIGHTS + LIGHT_ROWS + 1;   // and the key lights, and which light defaults they are from
+  KEEP_LIGHTS = KEEP_KEY + 1, KEEP_FROM = KEEP_LIGHTS + LIGHT_ROWS,   // and the key lights, which light defaults they are from,
+  KEEP_SLIDE = KEEP_FROM + 1, KEEP = KEEP_SLIDE + 1;   // and how long the bass slides
 static uint8_t saved[KEEP];
 static uint32_t changedAt, soundAt;
 static const uint8_t KEPT[KEEP_PADS] = {PAD_SCALE, PAD_ROOT, PAD_OCTAVE, PAD_CHORD, PAD_CHORDS, PAD_DOWN, PAD_SMOOTH};   // new ones last: an older save is shorter
@@ -95,6 +96,13 @@ int keyChangeGet() { blepadLock(true); const int v = padGet(PAD_KEY_CHANGE); ble
 void keyChangeSet(int v) { blepadLock(true); padSet(PAD_KEY_CHANGE, v); blepadLock(false); }
 String keyChangeText(int v) { static const char *const by[] = {"Fifths", "Semitones", "Thirds", "Relative"}; return by[constrain(v, 0, 3)]; }
 
+// How long the bass takes from note to note with 0 held and the knob pressed.
+static const uint16_t SLIDES[SLIDE_MOST + 1] = {30, 60, 120, 200, 300, 500, 800, 1200};   // ms
+static uint8_t slideAt = 2;
+int slideGet() { return slideAt; }
+void slideSet(int v) { slideAt = constrain(v, 0, SLIDE_MOST); engine.setSlideTime(SLIDES[slideAt] * 0.001f); }
+String slideText(int v) { return String(SLIDES[constrain(v, 0, SLIDE_MOST)] * 0.001f, 2) + " s"; }
+
 void k0Save() {}   // by itself, below
 void k0Panic() {
   blepadLock(true); padSilence(); blepadLock(false);
@@ -103,7 +111,7 @@ void k0Panic() {
 bool k0Hosting() { return false; }
 bool k0Light(uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t) { return true; }
 
-static void kept(uint8_t *v) { blepadLock(true); for (int i = 0; i < KEEP_LIGHTS; i++) v[i] = padGet(keptWhat(i)); blepadLock(false); for (int i = 0; i < LIGHT_ROWS; i++) v[KEEP_LIGHTS + i] = lightGet(i); v[KEEP - 1] = 2; }
+static void kept(uint8_t *v) { blepadLock(true); for (int i = 0; i < KEEP_LIGHTS; i++) v[i] = padGet(keptWhat(i)); blepadLock(false); for (int i = 0; i < LIGHT_ROWS; i++) v[KEEP_LIGHTS + i] = lightGet(i); v[KEEP_FROM] = 2; v[KEEP_SLIDE] = slideAt; }
 
 void k0Restore() {   // from blepadStart()
   uint8_t v[KEEP];
@@ -113,8 +121,9 @@ void k0Restore() {   // from blepadStart()
   if (p.begin("numpad", true) && (had = p.getBytes("set", v, KEEP)) >= 5) {
     blepadLock(true); for (int i = 0; i < KEEP_LIGHTS; i++) padSet(keptWhat(i), v[i]); blepadLock(false);
     for (int i = 0; i < LIGHT_ROWS; i++) lightSet(i, v[KEEP_LIGHTS + i]);
+    slideSet(v[KEEP_SLIDE]);
     // Defaults that have changed since: the bass (row 2) and the lead (8), then the chords (1). What was chosen stays.
-    const int from = had < KEEP ? 0 : v[KEEP - 1];
+    const int from = had <= KEEP_FROM ? 0 : v[KEEP_FROM];
     if (from < 1 && lightGet(2) == 11) lightSet(2, 14);
     if (from < 1 && lightGet(8) == 8) lightSet(8, 15);
     if (from < 2 && lightGet(1) == 3) lightSet(1, 9);

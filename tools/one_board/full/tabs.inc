@@ -295,6 +295,7 @@ nFavs = -1;   // no Favourites here
   nK0Chords = menuAbout(song, "Chords", "type, smooth, 7th, bass");
   k0Node(nK0Chords, K0_CHORD);
   nSmooth = switchNode(nK0Chords, "Smooth chords", smoothGet());
+  nSlide = node(nK0Chords, ",\"k\":\"v\",\"n\":\"Bass slide\",\"max\":" + String(SLIDE_MOST) + ",\"v\":" + String(slideGet()) + ",\"x\":" + quoted(slideText(slideGet())));
   for (uint8_t what : {K0_QUALITY, K0_SEVENTH, K0_NINTH, K0_ELEVENTH, K0_THIRTEENTH, K0_SUB, K0_BASS}) k0Node(nK0Chords, what);
   nSongs = otherNode(song, 'l', "Load song");
 

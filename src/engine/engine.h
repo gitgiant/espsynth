@@ -44,6 +44,7 @@ class Engine {
   void noteOn(int channel, uint8_t note, uint8_t velocity);
   void noteOff(int channel, uint8_t note);
   void noteSlide(int channel, uint8_t from, uint8_t to);   // a held key becomes another one: its note glides there, the rest stay
+  void setSlideTime(float seconds) { slideTime.store(seconds, std::memory_order_relaxed); }   // of noteSlide
   void noteDrop(int channel, uint8_t note);    // two notes have slid onto one key: one of them ends
   void allNotesOff(int channel = -1);          // -1 = every channel
   void setBend(int channel, float semitones);
@@ -431,6 +432,7 @@ class Engine {
   KitPad kit[NUM_CHANNELS][KIT_PADS];
   // Tempo: the Tempo parameter, or the clock's (setClockTempo). syncInc is an LFO's phase step a
   // block for each Sync choice; an echo's length follows its own Sync choice.
+  std::atomic<float> slideTime{0.12f};
   std::atomic<int> clockMilli{0}, tempoMilli{120000};
   int clockSeen = 0, echoMilli = 0;
   uint32_t syncInc[16] = {};

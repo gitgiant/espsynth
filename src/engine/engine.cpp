@@ -379,11 +379,10 @@ void Engine::noteEnd(int ch, int key) {
   releaseNote(ch, key);
 }
 
-// One held key turns into another: its voice carries on and only its pitch moves, over the channel's
-// Glide time, or SLIDE_TIME where Glide is off. The channel's other notes stay as they are. A drum
+// One held key turns into another: its voice carries on and only its pitch moves, over
+// setSlideTime()'s time (not the channel's Glide). The channel's other notes stay as they are. A drum
 // kit has nothing to bend, and a voice that was stolen meanwhile is gone: the new key is then struck.
 void Engine::noteMove(int ch, uint8_t from, uint8_t to) {
-  static const float SLIDE_TIME = 0.12f;
   static const uint8_t VELOCITY = 100;
   Voice *v = nullptr;
   for (auto &x : voices)
@@ -396,7 +395,7 @@ void Engine::noteMove(int ch, uint8_t from, uint8_t to) {
   for (int i = 0; i < n; i++) if (keys[i].key == from) keys[i] = {to, (float)to};
   v->note = to;
   lastPitch[ch] = to;
-  glideTo(*v, to, cc[ch].glideBlocks > 0 ? cc[ch].glideBlocks : (int)(SLIDE_TIME * sr / BLOCK));
+  glideTo(*v, to, (int)(slideTime.load(std::memory_order_relaxed) * sr / BLOCK));
 }
 
 void Engine::dropOne(int ch, uint8_t key) {
