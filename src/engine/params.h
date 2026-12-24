@@ -16,6 +16,7 @@ enum ParamId : uint8_t {
 #undef G
   PARAM_COUNT
 };
+static_assert(PARAM_COUNT < 255, "a parameter's number is one byte in messages and files, and 255 means none");
 
 // The effects of a channel's chain, as the slots' choices count them (param_list.h).
 enum : uint8_t { FX_NONE, FX_DRIVE, FX_EQ, FX_COMP, FX_CHORUS, FX_ECHO, FX_REVERB, FX_FILTER, FX_PHASER, FX_FLANGER, FX_CRUSH, FX_LIMITER, FX_TREMOLO, FX_TYPES };

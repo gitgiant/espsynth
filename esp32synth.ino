@@ -14,7 +14,7 @@
 // Board settings are in sketch.yaml: OPI PSRAM, 16 MB flash. The native USB port is a USB host
 // for a MIDI controller (usb_midi_host.*).
 //
-// Wiring: the DAC and amp pins are at the top of audio.cpp, the knobs in knobs.cpp.
+// Wiring: every pin is in pins.h.
 //
 // Wi-Fi credentials live in secrets.h (see secrets.example.h), which is private.
 // If Wi-Fi fails, the board starts its own network "ESP32-Synth" (password synth1234);

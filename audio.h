@@ -16,7 +16,7 @@ bool audioMeter(Meter &m);     // true when a new reading is ready (about 10 a s
 // Silence at the amp only: the engine renders as usual, so snapshots, meters and the CPU
 // figures are the same as when it is heard. For tests that should not make a sound.
 void audioSilent(bool on);
-void audioMute(bool mute);
+void audioMute(bool mute);     // fade the output out (or back in), e.g. while new firmware is written
 // The browser output (web.cpp sends it to the pages that asked). While it is on, the audio task
 // keeps a copy of the last 0.19 s it rendered (silence in Silent mode). Frames are counted from
 // when the board started; a frame is two int16 (left, right).
@@ -33,7 +33,7 @@ uint32_t audioStreamNow();    // the count of the frame rendered next
 bool audioStreamRead(uint32_t &at, int16_t *dst, uint32_t frames);
 // The engine sample (Engine::samplesRendered's count) heard at the amp at that moment (esp_timer
 // microseconds), give or take a fraction of a millisecond. For recording.
-int64_t audioHeardSample(int64_t micros);     // fade the output out (or back in), e.g. while new firmware is written
+int64_t audioHeardSample(int64_t micros);
 
 // Writing to flash stops both cores for longer than the audio buffer lasts. Wrap a write in
 // these: Begin fades the sound out; End fades it back in, forgets the dropouts the write

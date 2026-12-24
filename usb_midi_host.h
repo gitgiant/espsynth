@@ -8,9 +8,9 @@
 // Starts the host. `onMessage` gets each channel message (status and two data bytes) and each
 // real-time byte (clock, start, continue, stop: the status alone) as it
 // arrives, on the host's own task. Plugging in and pulling out are handled and logged on serial.
+void usbMidiHostStart(void (*onMessage)(uint8_t status, uint8_t d1, uint8_t d2));
 // What is plugged in now, in words ("MIDI device 3434:0b10", "Nothing plugged in", ...).
 const char *usbMidiHostState();
-void usbMidiHostStart(void (*onMessage)(uint8_t status, uint8_t d1, uint8_t d2));
 
 // System exclusive messages, both ways (the number pad's settings: k0.cpp). For loop().
 bool usbMidiHostConnected();                 // a MIDI device is plugged in

@@ -35,7 +35,7 @@ bool storeNameOk(const String &name) {
 }
 
 // Adds a channel's "name=value" lines. With changedOnly, values still at their default are
-// left out (the settings file: 8 channels of 80 parameters would be 11 KB otherwise).
+// left out, which keeps the settings file small.
 // forSong leaves out what belongs to this board rather than to a song (the Output box).
 // The board's own settings, which a song does not carry: the outputs, the MIDI clock switches, and the displays ("dsp").
 static bool boardsOwn(int id) {
