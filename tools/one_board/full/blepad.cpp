@@ -138,11 +138,13 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
     const int by = use == 0xE9 ? 1 : use == 0xEA ? -1 : 0;   // the knob: volume up and down
     if (knobHeld && use) knobUsed = true;
     if (typing) return;
-    if (by && atHome && !knobHeld && in(held, 0x62)) {   // 0 held: the bass moves, whatever else is held
-      if (in(held, KEY_M1)) m1Used = true;
-      for (uint8_t t : TABS) if (in(held, t)) tabUsed = true;
-      xSemaphoreTake(lock, portMAX_DELAY); padBass(by, millis()); xSemaphoreGive(lock);
-      return;
+    if (by && atHome) {   // 0 or - held: the bass or the lead moves, whatever else is held
+      xSemaphoreTake(lock, portMAX_DELAY); const bool walked = padWalk(by, knobHeld, millis()); xSemaphoreGive(lock);
+      if (walked) {
+        if (in(held, KEY_M1)) m1Used = true;
+        for (uint8_t t : TABS) if (in(held, t)) tabUsed = true;
+        return;
+      }
     }
     for (int t = 0; t < 4; t++) if (in(held, TABS[t])) {
       if (use) tabUsed = true;
@@ -202,7 +204,7 @@ static const uint8_t LIGHT_OF[LIGHT_ROWS] = {0, 1, 9, 8, 7, 3, 4, 5, 6, 2};   //
 int lightGet(int row) { return lights[LIGHT_OF[row]]; }
 void lightSet(int row, int effect) { lights[LIGHT_OF[row]] = constrain(effect, 0, LIGHT_EFFECTS - 1); }
 const char *lightName(int row) {
-  static const char *const names[LIGHT_ROWS] = {"Notes", "Chords", "0: bass", "Enter: flip", "+: partner", "Num: dominant", "/: sus", "*: 7th", "-: 9th", "M1: type"};
+  static const char *const names[LIGHT_ROWS] = {"Notes", "Chords", "0: bass", "Enter: flip", "+: partner", "Num: dominant", "/: sus", "*: 7th", "-: lead", "M1: type"};
   return names[row];
 }
 const char *lightText(int effect) {

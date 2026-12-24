@@ -11,7 +11,7 @@ extern "C" {
 static const uint8_t VELOCITY = 100;
 static const uint32_t HOLD_MS = 400;
 static const char *const NAMES[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-enum { KEY_PLUS = 0x57, KEY_ENTER, KEY_1 = 0x59, KEY_0 = 0x62, KEY_MODE = 0x63, KEY_NUM = 0x53, KEY_SUS, KEY_SEVENTH, KEY_NINTH, KEYS = 6 };
+enum { KEY_PLUS = 0x57, KEY_ENTER, KEY_1 = 0x59, KEY_0 = 0x62, KEY_MODE = 0x63, KEY_NUM = 0x53, KEY_SUS, KEY_SEVENTH, KEY_LEAD, KEYS = 6 };
 
 static uint8_t down[KEYS];
 static bool chords;
@@ -109,9 +109,12 @@ static void sound(uint8_t c, int note, uint8_t velocity) {
   lit[c][note / 8] |= 1 << note % 8;
   padSend(0x90 | c, note, velocity);
 }
-static struct { bool wanted, struck, on; uint8_t channel, note; int steps; } bass;   // see bassTo()
+struct Walker { bool wanted, struck, on; uint8_t channel, note; int from, steps; };   // see walkTo(). from: its start, over the chord's root
+static Walker walkers[2], &bass = walkers[0], &lead = walkers[1];
+static bool latest;                                             // of the two, the one asked for last
+static uint8_t chordRoot;                                       // of the chord struck last
 static bool sounds(uint8_t c, int note) {
-  if (bass.on && bass.channel == c && bass.note == note) return true;
+  for (const Walker &w : walkers) if (w.on && w.channel == c && w.note == note) return true;
   for (int i = 0; i < voiceCount; i++) {
     const Voice &v = voices[i];
     if (v.channel == c && v.note + v.by.shift == note) return true;
@@ -187,17 +190,18 @@ static int walk(int note, int steps, uint16_t mask) {
     do note += steps > 0 ? 1 : -1; while (!(mask >> (note + 12) % 12 & 1) && note >= 0);
   return note < 0 || note > 127 ? -1 : note;
 }
-// 0 held: a bass note of its own, an octave under the root of the chord struck last, and the knob walks it along the
-// scale. It goes on when the chord is let go, until 0 is, and the next chord takes it to its own root.
-static void bassTo(int to, bool again = false) {   // -1: off
-  if (bass.on && to == bass.note && !again) return;
-  const bool was = bass.on;
-  bass.on = false;
-  if (was) hush(bass.channel, bass.note);
+// 0 held: a bass note of its own, an octave under the root of the chord struck last; - held: a lead, on the root above
+// that chord. The knob walks them along the scale. They go on when the chord is let go, until their key is, and the next
+// chord takes them to its own root.
+static void walkTo(Walker &w, int to, bool again = false) {   // -1: off
+  if (w.on && to == w.note && !again) return;
+  const bool was = w.on;
+  w.on = false;
+  if (was) hush(w.channel, w.note);
   if (to < 0) return;
-  bass.on = true;
-  bass.note = to;
-  sound(bass.channel = k0_profile()->channel - 1, to, VELOCITY);
+  w.on = true;
+  w.note = to;
+  sound(w.channel = k0_profile()->channel - 1, to, VELOCITY);
 }
 
 // Plans the chord of a pad about to be pressed. Smooth: of its inversions that start within half an octave of the root
@@ -271,7 +275,7 @@ static void engineKey(uint8_t slot, bool on, uint32_t ms) {
 static bool in(const uint8_t *list, uint8_t k) { for (int i = 0; i < KEYS; i++) if (list[i] == k) return true; return false; }
 
 // The engine's key for a key code. The top row and M1-M4 work the screen, so what shapes chords is on the row above
-// 7 8 9 (Num / * -, see setDominant() and shape()), and only while it is held (padBegin); 0 is bassTo(). The rest (dim, 11th, 13th, bass
+// 7 8 9 (Num / *, see setDominant() and shape()), and only while it is held (padBegin); 0 and - are walkTo(). The rest (dim, 11th, 13th, bass
 // only) is on the knob or in the menu. The chords are on 1 to 9: a scale's seven, and the first two an octave up.
 static bool isPad(uint8_t k) { return k >= KEY_1 && k < KEY_1 + PAD_COUNT; }
 static uint8_t slotOf(uint8_t k) {
@@ -286,8 +290,8 @@ static uint8_t type;                                      // the chord type set,
 static bool set7, set9;                                   // PAD_7, PAD_9
 static bool numDown;                                      // Num: see setDominant
 static uint8_t typeNow() { return numDown ? (uint8_t)CH_DOM7 : type; }
-static bool susDown, seventhDown, ninthDown;              // the keys
-static bool without7, without9;                           // held, they take it out
+static bool susDown, seventhDown;              // the keys
+static bool without7;                                     // held, it takes it out
 static int bend;                                          // see setBend
 static bool shaped[3];                                    // what this holds of the engine's sus, 7th and 9th
 static bool has7() { const uint8_t t = typeNow(); return set7 || bend > 0 || t == CH_SEVENTH || t == CH_NINTH || t == CH_MAJ7 || t == CH_MIN7 || t == CH_DOM7; }
@@ -302,7 +306,7 @@ static void shape() {
   const bool sus = type == CH_SUS2 || type == CH_SUS4;
   const bool seventh = seventhDown ? !without7 : has7();
   const bool want[3] = {susDown && !sus, seventh && !(numDown && !susDown),   // the engine's dominant chord has its own
-                        ninthDown ? !without9 : has9()};
+                        has9()};
   uint8_t plain = type;
   if (type == CH_SEVENTH || type == CH_NINTH || type == CH_ADD9 || (sus && susDown)) plain = CH_TRIAD;
   if (type == CH_MAJ7 || (type == CH_DOM7 && !seventh)) plain = CH_MAJOR;
@@ -430,25 +434,37 @@ static void nameOf(const uint8_t *notes, int count, char *to, int size) {
   else if (*top != '7') snprintf(to, size, "%s%s%sadd%s", root, third, sus, top);
   else snprintf(to, size, "%s%s%s", root, third, sus);
 }
-// The bass as the chord has it now. notes: the chord's; root: which of them is its root.
-static void bassFollow(const uint8_t *notes, int count, int root) {
-  if (!bass.wanted) return;
-  const int from = notes[root] - 12, to = from < 0 ? -1 : walk(from, bass.steps, scaleNotes(notes, count));
-  bassTo(to, bass.struck);
-  bass.struck = false;
+// The bass and the lead as the chord has them now. notes: the chord's; root: which of them is its root.
+static void walkersFollow(const uint8_t *notes, int count, int root) {
+  const uint16_t mask = scaleNotes(notes, count);
+  chordRoot = notes[root];
+  for (Walker &w : walkers) {
+    if (!w.wanted) continue;
+    if (w.struck) {
+      w.from = -12;
+      if (&w == &lead) {   // over the chord as it sounds
+        int top = 0;
+        for (int i = 0; i < count; i++) if (const Voice *v = voiceOf(k0_profile()->channel - 1, notes[i]); v && v->note + v->by.shift > top) top = v->note + v->by.shift;
+        for (w.from = 12; chordRoot + w.from <= top; ) w.from += 12;
+      }
+    }
+    const int from = chordRoot + w.from;
+    walkTo(w, from < 0 || from > 127 ? -1 : walk(from, w.steps, mask), w.struck);
+    w.struck = false;
+  }
 }
 static void look() {
   if (!chords || lastPad == 0xFF) return;
   const int count = k0_pad_notes(lastPad, last), first = count > 1 ? k0_chord_mods() >> CM_SUB & 1 : 0;
   nameOf(last + first, count - first, name, sizeof name);
-  bassFollow(last, count, first);
+  walkersFollow(last, count, first);
   if (bass.on && (bass.note - last[first]) % 12) {   // C/E
     const size_t n = strlen(name);
     snprintf(name + n, sizeof name - n, "/%s", NAMES[bass.note % 12]);
   }
   for (int i = 0; i < count; i++) if (const Voice *v = voiceOf(k0_profile()->channel - 1, last[i])) last[i] += v->by.shift;
   lastCount = count;
-  if (bass.on && lastCount < K0_KEY_NOTES) last[lastCount++] = bass.note;
+  for (const Walker &w : walkers) if (w.on && lastCount < K0_KEY_NOTES) last[lastCount++] = w.note;
   for (int i = 1; i < lastCount; i++)   // from the lowest up, to be read
     for (int j = i; j && last[j] < last[j - 1]; j--) { const uint8_t t = last[j]; last[j] = last[j - 1]; last[j - 1] = t; }
 }
@@ -459,7 +475,7 @@ static bool padHeld() { for (uint8_t k : down) if (isPad(k)) return true; return
 // The names on the keys, as they are with nothing held.
 static char padNames[PAD_COUNT][12];
 static void namePads() {
-  if (bend || enterDown || numDown || susDown || seventhDown || ninthDown || padHeld()) return;
+  if (bend || enterDown || numDown || susDown || seventhDown || padHeld()) return;
   flipBase = padGet(PAD_QUALITY);
   for (int i = 0; i < PAD_COUNT; i++) {
     uint8_t notes[K0_KEY_NOTES];
@@ -501,8 +517,9 @@ static void singleOff(int i) {
   padSend(0x80 | single[i].channel, single[i].note, 0);
 }
 
-bool padBass(int by, uint32_t ms) {
-  if (!in(down, KEY_0)) return false;
+bool padWalk(int by, bool pressed, uint32_t ms) {
+  const bool zero = in(down, KEY_0), both = bass.wanted && lead.wanted;
+  if (pressed ? !both : !zero && !lead.on) return false;
   now_ms = ms;
   const int one = by > 0 ? 1 : -1;
   if (!chords) {
@@ -516,38 +533,37 @@ bool padBass(int by, uint32_t ms) {
     }
     return true;
   }
-  if (!bass.on) return true;
+  Walker &w = both ? walkers[latest ^ pressed] : lead.wanted ? lead : bass;
+  if (!w.on) return true;
   if (lastPad != 0xFF) {
     uint8_t notes[K0_KEY_NOTES];
-    const int count = k0_pad_notes(lastPad, notes), root = count > 1 ? k0_chord_mods() >> CM_SUB & 1 : 0;
-    const uint16_t mask = scaleNotes(notes, count);
-    for (; by && walk(notes[root] - 12, bass.steps + one, mask) >= 0; by -= one) { bass.steps += one; look(); }
+    const uint16_t mask = scaleNotes(notes, k0_pad_notes(lastPad, notes));
+    for (; by && walk(chordRoot + w.from, w.steps + one, mask) >= 0; by -= one) { w.steps += one; look(); }
     return true;
   }
-  for (; by; by -= one) if (const int to = walk(bass.note, one, scaleNotes()); to >= 0) bassTo(to); else break;   // the chord is gone
-  snprintf(name, sizeof name, "%s", NAMES[bass.note % 12]);
-  last[0] = bass.note; lastCount = 1;
+  for (; by; by -= one) if (const int to = walk(w.note, one, scaleNotes()); to >= 0) walkTo(w, to); else break;   // the chord is gone
+  snprintf(name, sizeof name, "%s", NAMES[w.note % 12]);
+  lastCount = 0;
+  for (const Walker &o : walkers) if (o.on) last[lastCount++] = o.note;
   return true;
 }
-
 void padSilence() {
   for (int i = 0; i < 10; i++) singleOff(i);
-  bass.wanted = false;
-  bassTo(-1);
+  for (Walker &w : walkers) { w.wanted = false; walkTo(w, -1); }
   k0_release_all();
   for (uint8_t slot = 0; slot < K0_KEYS; slot++) k0_key(slot, false, 0);   // keys still down count for nothing now
   memset(holds, 0, sizeof holds);
   memset(holding, 0, sizeof holding);
   memset(shaped, 0, sizeof shaped);
   flipSlot = K0_NO_SLOT;
-  flipBent = susDown = seventhDown = ninthDown = partner = false;
+  flipBent = susDown = seventhDown = partner = false;
   stepped = K0_SCALES;
   useScale();
   bend = turn = 0;
   shape();
 }
 
-static bool *shaper(uint8_t k) { return k == KEY_SUS ? &susDown : k == KEY_SEVENTH ? &seventhDown : k == KEY_NINTH ? &ninthDown : nullptr; }
+static bool *shaper(uint8_t k) { return k == KEY_SUS ? &susDown : k == KEY_SEVENTH ? &seventhDown : nullptr; }
 
 static void press(uint8_t k, uint8_t channel, uint32_t ms) {
   if (k == KEY_MODE) { modeDown = true; modeDone = false; modeAt = ms; return; }
@@ -557,16 +573,18 @@ static void press(uint8_t k, uint8_t channel, uint32_t ms) {
     return;
   }
   if (k == KEY_ENTER) { enterDown = true; flipHeld(ms); return; }
-  if (k == KEY_0) {
+  if (k == KEY_0 || k == KEY_LEAD) {
+    latest = k == KEY_LEAD;
+    Walker &w = walkers[latest];
     for (uint8_t held : down) if (lastPad == 0xFF && isPad(held)) lastPad = held - KEY_1;
-    bass.wanted = bass.struck = true;
-    bass.steps = 0;
+    w.wanted = w.struck = true;
+    w.steps = 0;
+    if (lastPad == 0xFF && walkers[!latest].on) walkTo(w, chordRoot + (latest ? 12 : -12));   // no chord, but the other one still sounds
     return;
   }
   if (k == KEY_NUM) { setDominant(true, ms); return; }
   if (bool *key = shaper(k)) {
     if (key == &seventhDown) without7 = has7();
-    if (key == &ninthDown) without9 = has9();
     *key = true;
     shape();
     return;
@@ -578,8 +596,7 @@ static void press(uint8_t k, uint8_t channel, uint32_t ms) {
   if (pad) {
     direction(k - KEY_1);
     lastPad = k - KEY_1;
-    bass.struck = true;
-    bass.steps = 0;
+    for (Walker &w : walkers) { w.struck = true; w.steps = 0; }
     if (flipping()) flip(lastPad, ms);
   }
   k0_profile()->channel = channel + 1;
@@ -596,7 +613,7 @@ static void release(uint8_t k, uint32_t ms) {
   if (bool *key = shaper(k)) { *key = false; shape(); return; }
   if (k == KEY_1 + lastPad) lastPad = 0xFF;
   if (k >= KEY_1 && k <= KEY_0) singleOff(k - KEY_1);
-  if (k == KEY_0) { bass.wanted = false; bassTo(-1); }
+  if (k == KEY_0 || k == KEY_LEAD) { Walker &w = walkers[k == KEY_LEAD]; w.wanted = false; walkTo(w, -1); }
   if (const uint8_t slot = slotOf(k); slot != K0_NO_SLOT && holding[slot]) { holding[slot] = false; engineKey(slot, false, ms); }
 }
 
@@ -728,11 +745,12 @@ void padText(char *to, int size) {
   const uint16_t on = k0_chord_mods();
   for (int i = CM_MAJOR; i <= CM_DIM; i++) if (on & 1 << i) add(i == CM_SUS && on & K0_MOD_SUS2 ? "sus2" : mods[i]);
   const bool own7 = t == CH_SEVENTH || t == CH_NINTH || t == CH_MAJ7 || t == CH_MIN7 || t == CH_DOM7, own9 = t == CH_NINTH || t == CH_ADD9;
-  const bool now7 = seventhDown ? !without7 : has7(), now9 = ninthDown ? !without9 : has9();
+  const bool now7 = seventhDown ? !without7 : has7(), now9 = has9();
   if (now7 != own7) add(now7 ? "+7" : "no 7");
   if (now9 != own9) add(now9 ? "+9" : "no 9");
   for (int i = CM_NINTH + 1; i < K0_CHORD_MODS; i++) if (on & 1 << i) add(mods[i]);
   if (bass.on) add("bass");
+  if (lead.on) add("lead");
 }
 void padNotes(char *to, int size) {
   int n = 0;

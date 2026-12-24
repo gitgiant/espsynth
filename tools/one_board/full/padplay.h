@@ -23,8 +23,9 @@ const int PAD_COUNT = 9;          // chords: 1-9
 // The knob, `by` clicks clockwise, with `pressed` if it is held down: bends the chord that is held (turned: its
 // voicing; pressed and turned: its colour or how rich it is) until it is let go. False if none is held.
 bool padBend(int by, bool pressed, uint32_t ms);
-// The knob while 0 is held: its bass note walks along the scale, with the chord's own notes, until 0 is let go or the next chord. False if 0 is not held.
-bool padBass(int by, uint32_t ms);
+// The knob while 0 or - is held: the bass or the lead walks along the scale, with the chord's own notes. With both held
+// it is the one pressed last, and with the knob pressed the other one. False if this is not for them.
+bool padWalk(int by, bool pressed, uint32_t ms);
 // The knob while + is held: a brighter scale clockwise, a darker one back, until + is let go. False if + is not held.
 bool padScaleStep(int by, uint32_t ms);
 // And pressed and turned: another key, up clockwise, down back, by PAD_KEY_CHANGE. It stays.

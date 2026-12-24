@@ -72,9 +72,9 @@ int main() {
   padSet(PAD_SCALE, 0); got = "";
   keys({SLASH, K1}); is("sus4", "+48 +53 +55 "); keys({SLASH}, 300); keys({}); got = "";
   keys({K0, K1}); is("bass", "+48 +52 +55 +36 "); keys({}); got = "";
-  auto bass = [&](int by) { checks++; if (!padBass(by, t)) { failed++; printf("FAIL 0 is held\n"); } };
+  auto bass = [&](int by) { checks++; if (!padWalk(by, false, t)) { failed++; printf("FAIL 0 is held\n"); } };
   auto over = [&](const char *want) { got = padChord(); is("the chord with its bass", want); };
-  keys({K1}); checks++; if (padBass(1, t)) { failed++; printf("FAIL 0 is not held\n"); }
+  keys({K1}); checks++; if (padWalk(1, false, t)) { failed++; printf("FAIL 0 is not held\n"); }
   got = ""; keys({K1, K0}); is("0 with the chord held", "+36 "); bass(1); is("the bass, a step up", "-36 +38 "); over("C/D"); bass(1); is("and another", "-38 +40 "); over("C/E"); text("C Major | Triad bass | E2 C3 E3 G3");
   bass(5); got = ""; over("C"); bass(2); is("onto a note of the chord", "+50 -50 +52 "); got = ""; bass(1); is("which goes on sounding", "+53 "); bass(-12); got = ""; over("C/A");
   keys({K1}); is("0 let go", "-33 "); over("C"); got = ""; keys({K1, K0}); is("from the root again", "+36 "); bass(2); got = ""; keys({K1, K0, PLUS}); is("+: the bass goes along", "-52 +51 -40 +39 "); over("Cm/D#"); keys({K1, K0}); got = ""; over("C/E");
@@ -82,6 +82,12 @@ int main() {
   keys({K1, K0}); bass(2); keys({K1, K0, K5}); got = ""; keys({K0, K5}); is("one chord into the next", "-48 -52 "); bass(1); is("one bass", "-43 +45 "); keys({K5}); is("0 goes first", "-45 "); keys({}); got = "";
   keys({K1, K0}); keys({K0}); got = ""; keys({K0, K1}); is("the same chord again strikes it again", "+48 +52 +55 -36 +36 "); keys({K0}); got = ""; keys({}); is("0 last", "-36 ");
   keys({K1, K0}); keys({K0}); padSilence(); silent("stopped"); got = ""; keys({K0, PLUS}); keys({}); is("and it stays so", "");
+  keys({MINUS}); is("- alone plays nothing", ""); checks++; if (padWalk(1, false, t)) { failed++; printf("FAIL no lead yet\n"); } keys({});
+  keys({K1}); got = ""; keys({K1, MINUS}); is("the lead, over the chord", "+60 "); bass(2); is("up the scale", "-60 +62 -62 +64 "); over("C"); text("C Major | Triad lead | C3 E3 G3 E4"); keys({K1, MINUS, ENTER}); is("flipped: E flat", "-52 +51 -64 +63 "); keys({K1, MINUS});
+  got = ""; keys({MINUS}); is("it goes on without the chord", "-48 -52 -55 "); bass(1); is("and walks", "-64 +65 "); over("F"); keys({MINUS, K5}); is("the next chord: over its root", "+55 +59 +62 -65 +67 "); keys({}); silent("a lead"); got = "";
+  keys({K1, K0}); keys({K1, K0, MINUS}); got = ""; bass(1); is("both: the last one", "-60 +62 "); padWalk(1, true, t); is("knob pressed: the other", "-36 +38 "); text("C Major | Triad bass lead | D2 C3 E3 G3 D4"); keys({K0, MINUS}); got = ""; padWalk(1, true, t); bass(1); is("without the chord too", "-38 +40 -62 +64 "); text("C Major | Triad bass lead | E2 E4");
+  keys({MINUS}); got = ""; bass(-1); is("one is left", "-64 +62 "); keys({MINUS, K0}); is("the bass again", "+36 "); bass(1); is("which has the knob", "-36 +38 "); keys({}); silent("bass and lead"); got = "";
+  padSet(PAD_9, 1); keys({K1, MINUS}); is("over a 9th", "+48 +52 +55 +62 +72 "); checks++; if (padWalk(1, true, t)) { failed++; printf("FAIL knob pressed: the chord's\n"); } bass(99); bass(-99); keys({}); padSet(PAD_9, 0); silent("a lead to both ends"); got = "";
   keys({K1, K0}); bass(99); bass(-99); keys({}); silent("to both ends"); got = "";
   keys({K1, K0, ENTER}); got = ""; bass(2); is("flipped to minor: E flat, not E", "-36 +38 -38 +39 "); over("Cm/D#"); keys({K1, K0}); got = ""; over("C/E"); keys({}); got = "";
   keys({K1, K0, NUM}); got = ""; bass(-1); is("dominant: B flat, not B", "-36 +34 "); keys({}); keys({K2, K0, ENTER}); got = ""; bass(2); is("D major: F sharp", "-38 +40 -40 +42 "); over("D/F#"); keys({}); got = "";
@@ -90,7 +96,7 @@ int main() {
   tone("major", 11); for (auto [scale, want] : {std::pair{6, 13}, {7, 9}, {4, 7}, {1, 5}, {5, 3}, {8, 1}}) { padSet(PAD_SCALE, scale); tone(SCALES[scale], want); padSet(PAD_ROOT, 7); tone("on G", want); padSet(PAD_ROOT, 0); } padSet(PAD_SCALE, 0);
   keys({K1}); tone("its chord", 11); keys({K1, K0}); tone("with the bass", 11); keys({K1, ENTER}); tone("flipped", 9); keys({K1, PLUS}); tone("the partner", 5); keys({K1}); padBend(1, true, t); tone("richer", 12); padBend(-1, true, t); keys({}); keys({K2, ENTER}); tone("ii flipped to major", 13); keys({}); got = "";
   padSet(PAD_CHORDS, 0); keys({K0}); bass(2); is("notes: 0 moves too", "+59 -59 +60 -60 +62 "); text("C Major | Notes | D4"); keys({K0, K2}); got = ""; keys({K2}); is("another key may hold it", ""); keys({}); is("until it goes", "-62 "); keys({K0}); is("from the start again", "+59 "); keys({}); silent("notes"); padSet(PAD_CHORDS, 1); got = "";
-  keys({MINUS, K1}); text("C Major | Triad +9 | C3 E3 G3 D4"); keys({}); got = "";
+  padSet(PAD_9, 1); keys({K1}); text("C Major | Triad +9 | C3 E3 G3 D4"); keys({}); padSet(PAD_9, 0); got = "";
   padSet(PAD_QUALITY, 2); keys({ENTER, K1}); is("flip of a minor set in the menu", "+48 +52 +55 "); keys({}); padSet(PAD_QUALITY, 0); got = "";
   keys({DOT}); keys({}); keys({DOT}, 300); keys({}); keys({K1}); is(". tapped: still chords", "+48 +52 +55 "); keys({}); got = "";
   keys({K1}); got = ""; keys({K1, NUM}, 900); is("Num: a dominant 7th", "+58 "); got = padChord(); is("its name", "C7"); keys({K1}); is("and back", "-58 "); keys({}); got = "";
@@ -192,9 +198,9 @@ int main() {
   keys({K8}); is("8: I an octave up", "+60 +64 +67 "); named("C"); keys({}); got = ""; keys({K9}); is("9: ii", "+62 +65 +69 "); named("Dm"); keys({K9, STAR}); is("with its 7th", "+72 "); keys({}); got = "";
   // a chord type that has the 7th or the 9th: the key takes it out
   padSet(PAD_CHORD, 1); keys({K1}); is("type 7th", "+48 +52 +55 +59 "); keys({K1, STAR}); is("* takes it out", "-59 "); named("C"); keys({K1}); is("and it is back", "+59 ");
-  keys({K1, MINUS}); is("- adds the 9th", "+62 "); keys({K1}); got = ""; keys({K1, ENTER}); is("Enter keeps the 7th", "-52 -59 +51 +58 "); named("Cm7"); keys({}); got = "";
+  keys({K1}); got = ""; keys({K1, ENTER}); is("Enter keeps the 7th", "-52 -59 +51 +58 "); named("Cm7"); keys({}); got = "";
   keys({STAR, K5}); is("* first", "+55 +59 +62 "); keys({K5}); is("then let go", "+65 "); keys({}); got = "";
-  padSet(PAD_CHORD, 6); keys({K1}); is("type 9th", "+48 +52 +55 +59 +62 "); keys({K1, MINUS}); is("- takes it out", "-62 "); keys({K1, MINUS, STAR}); is("and * the 7th", "-59 "); keys({}); got = "";
+  padSet(PAD_CHORD, 6); keys({K1}); is("type 9th", "+48 +52 +55 +59 +62 "); keys({K1, STAR}); is("* takes the 7th out", "-59 "); keys({}); got = "";
   padSet(PAD_CHORD, 3); keys({K1}); is("type sus4", "+48 +53 +55 "); keys({K1, SLASH}); is("/ takes it out", "-53 +52 "); keys({}); got = "";
   padSet(PAD_CHORD, 13); keys({K1}); is("type dominant 7th", "+48 +52 +55 +58 "); keys({K1, STAR}); is("* takes it out", "-58 "); keys({K1}); is("and back", "+58 "); keys({}); got = "";
   padSet(PAD_CHORD, 0); keys({K1}); got = ""; padSet(PAD_CHORD, 1); is("the type under a chord", "+59 "); padSet(PAD_CHORD, 0); is("and back", "-59 "); keys({}); got = "";
@@ -208,7 +214,7 @@ int main() {
     padBend(-way, false, t); checks++; if (!got.length()) { failed++; printf("FAIL stuck at the end\n"); }
     named("C"); keys({}); silent("far voicing"); got = "";
   }
-  keys({STAR, K5}); named("G7"); keys({STAR, K7}); named("Bm7b5"); keys({MINUS, K4}); named("Fadd9"); keys({SLASH, STAR, K5}); named("G7sus4"); keys({}); got = "";
+  keys({STAR, K5}); named("G7"); keys({STAR, K7}); named("Bm7b5"); padSet(PAD_9, 1); keys({K4}); named("Fadd9"); padSet(PAD_9, 0); keys({SLASH, STAR, K5}); named("G7sus4"); keys({}); got = "";
   padSet(PAD_CHORD, 4); keys({K1}); named("C5"); keys({}); padSet(PAD_CHORD, 0); got = "";
   padSet(PAD_CHORDS, 0); padSet(PAD_SCALE, 9);
   for (int w = PAD_SCALE; w <= PAD_SMOOTH; w++) for (int pass = 0; pass < 2; pass++) for (int v = 0; v < 22; v++) {
