@@ -10,13 +10,18 @@ void Engine::setSample(int slot, int16_t *data, uint32_t len, float rate, float 
     if (data) engineBigFree(data);
     return;
   }
-  Sample *s = data ? new Sample{data, len, rate, loopFind(data, len, rate, said)} : nullptr;
+  Sample *s = data ? new Sample{data, len, rate, loopFind(data, len, rate, said), nullptr, 0} : nullptr;
+  if (s) {
+    s->hits = (SoundHit *)engineBigAlloc(HITS_MAX * sizeof(SoundHit));
+    if (s->hits) s->hitCount = hitsFind(data, len, rate, s->hits);
+  }
   Sample *old = smp[slot].exchange(s, std::memory_order_acq_rel);
   if (!old) return;
   // A block that started before the exchange may still be reading the old sound; one that
   // starts after it sees that its voice's sound has gone and stops the voice.
   song.waitBlocks(2);
   engineBigFree(old->data);
+  if (old->hits) engineBigFree(old->hits);
   delete old;
 }
 
@@ -70,12 +75,14 @@ struct SamplePlay {
   uint64_t songStep, sixteenth;                // the song's way in a block; a sixteenth
   uint32_t fade, fadeIn;                       // samples
   float perFade, seam;                         // 1 / fade; the step at the loop's end that is smoothed out
+  bool cut;                                    // one slice of the sound: from `start`, `first` long, for as long as it plays
   bool cross;                                  // there is enough sound before the loop to fade it in under the loop's end
 };
 static_assert(sizeof(SamplePlay) <= Engine::EXTRA_BYTES, "EXTRA_BYTES");
 
 bool Engine::sampleLoops(const Voice &v) const {
   const ChanCoefs &c = cc[v.ch];
+  if (c.smpSlice && c.smpLoop == LOOP_AUTO) return false;   // a slice plays once
   if (c.smpLoop != LOOP_AUTO) return c.smpLoop != LOOP_OFF;
   const Sample *s = smp[v.smpSlot].load(std::memory_order_acquire);
   return s && s == v.smp && (s->loop.bpm > 0 || c.smpBeats);
@@ -91,6 +98,32 @@ void Engine::sampleStart(Voice &v, const Sample *before) {
   if (cross) { q.old = was; q.left = CROSS; }
 }
 
+// The cuts of a sound as a channel has it sliced; returns how many slices. at: SLICES_MAX + 1.
+int Engine::sampleSlices(const ChanCoefs &c, const Sample *s, uint32_t *at) const {
+  LoopInfo loop = s->loop;
+  if (c.smpBeats) { loop.beats = c.smpBeats; loop.bpm = c.smpBeats * 60.0f * s->rate / s->len; }
+  return slicesFind(s->hits, s->hitCount, s->len, s->rate, loop, c.smpSlice, c.smpDetail, at);
+}
+
+// A key of a sliced sound: from the root key up, each plays the next slice, at the sound's own pitch, to its
+// end. It cuts off the slice before it, as in the sound itself; slices struck together sound together.
+bool Engine::sliceStart(int ch, uint8_t key, uint8_t velocity, float fine) {
+  const ChanCoefs &c = cc[ch];
+  const Sample *s = smp[c.smpSlot].load(std::memory_order_acquire);
+  const int n = key - c.smpKey;
+  uint32_t at[SLICES_MAX + 1];
+  if (!s || n < 0 || n >= sampleSlices(c, s, at)) return false;
+  for (auto &x : voices)
+    if (x.active && x.ch == ch && x.mode == MODE_SAMPLER && x.stage != CHOKE && (x.note == key || ((SamplePlay *)x.extra)->way >> 32 > s->rate * 0.01f)) { x.stage = CHOKE; x.note = 255; }
+  Voice *v = startNote(ch, key, velocity, c.smpKey + fine);
+  SamplePlay &q = *(SamplePlay *)v->extra;
+  q.cut = true;
+  q.left = 0;
+  q.start = (uint64_t)at[n] << 32;
+  q.first = (uint64_t)(at[n + 1] - at[n]) << 32;
+  return true;
+}
+
 void Engine::samplePlan(Voice &v, const ChanCoefs &c) {
   SamplePlay &q = *(SamplePlay *)v.extra;
   const Sample *s = v.smp;
@@ -103,14 +136,15 @@ void Engine::samplePlan(Voice &v, const ChanCoefs &c) {
   q.of = s; q.rev = c.smpRev; q.inc = seqInc;
   q.loops = !kit && sampleLoops(v);
   q.both = q.loops && c.smpLoop == LOOP_BOTH;
-  q.fits = beat > 0 && c.smpFit != FIT_OFF && !kit;
+  q.fits = beat > 0 && !kit && (q.cut ? c.smpFit == FIT_SPEED : c.smpFit != FIT_OFF);   // (a slice is short enough to be in time by its start)
   uint64_t a = kit ? 0 : (uint64_t)((double)c.smpStart * len), b = kit ? len : (uint64_t)((double)c.smpEnd * len);
-  if (beat > 0 && (q.fits || q.loops) && beats * beat * 4294967296.0 < b) b = (uint64_t)(beats * beat * 4294967296.0);
+  if (q.cut) { a = q.start; b = a + q.first; }
+  else if (beat > 0 && (q.fits || q.loops) && beats * beat * 4294967296.0 < b) b = (uint64_t)(beats * beat * 4294967296.0);
   q.sixteenth = q.fits ? (uint64_t)(beat * (beat * 90 > s->rate * 60 ? 0.125 : 0.25) * 4294967296.0) : 0;   // under 90 bpm: thirty-seconds
-  auto snap = [&](uint64_t x) { return q.fits ? (x + q.sixteenth / 2) / q.sixteenth * q.sixteenth : x; };   // Start, End and Loop from go to the nearest sixteenth
+  auto snap = [&](uint64_t x) { return q.fits && !q.cut ? (x + q.sixteenth / 2) / q.sixteenth * q.sixteenth : x; };   // Start, End and Loop from go to the nearest sixteenth
   a = snap(a); b = snap(b);
-  const uint64_t least = q.fits ? q.sixteenth : 2 * one;
-  if (b > len) b = q.fits ? len / q.sixteenth * q.sixteenth : len;
+  const uint64_t least = q.fits && !q.cut ? q.sixteenth : 2 * one;
+  if (b > len) b = q.fits && !q.cut ? len / q.sixteenth * q.sixteenth : len;
   if (b < least) b = least;
   if (a > b - least) a = b - least;
   uint64_t l = a + snap((uint64_t)((double)c.smpLoopAt * (b - a)));
@@ -127,7 +161,7 @@ void Engine::samplePlan(Voice &v, const ChanCoefs &c) {
   if (fade > quarter) fade = quarter;
   if (q.loops && (loop >> 32) < 256) fade = 0;
   q.fade = fade;
-  q.fadeIn = a > 0 ? fade : 0;                 // from its very beginning a sound keeps its attack
+  q.fadeIn = a > 0 && !(q.cut && c.smpSlice == SLICE_HITS) ? fade : 0;   // from its very beginning, or a hit, a sound keeps its attack
   q.perFade = fade ? 1.0f / fade : 0;
   q.cross = fade && (l >> 32) > fade;
   const uint32_t e = (uint32_t)((b - 1) >> 32), k = (uint32_t)(l >> 32);
@@ -268,7 +302,7 @@ ENGINE_HOT void Engine::samplerSource(Voice &v, const ChanCoefs &c, float base, 
     if (q.way >= q.first && !q.left && (!q.fits || q.song >= q.first)) { q.ended = true; }   // silent from here
   } else if (!q.fits) {                        // back by whole rounds, so that the way never gets long
     if (q.way >= q.first + 2 * q.round && !q.left) q.way -= (q.way - q.first) / q.round * q.round;
-  } else if (q.song >= q.first + 4 * q.round && !q.left && q.round % q.sixteenth == 0) {
+  } else if (q.song >= q.first + 4 * q.round && !q.left && (q.cut || q.round % q.sixteenth == 0)) {
     const uint64_t rounds = 3 * q.round;
     if (q.way >= q.first + rounds) { q.way -= rounds; q.song -= rounds; q.slice -= (uint32_t)(rounds / q.sixteenth); }
   }

@@ -4,7 +4,7 @@
 // and the side list), the piano roll (roll*.js), the playlist (playlist*.js, auto.js), files, sampler, drum kit, MIDI mappings,
 // browser output, pins, k0.js and extras.js (the numpad, scales, chords, the e-ink board), rack.js (the channels and the
 // sound browser), claude.js, then start.js. Function declarations are shared by all of them from the start; consts are not.
-const PROTOCOL = 23;
+const PROTOCOL = 24;
 const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, LISTEN:8, AUDIO:0x97, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12, SONG_SAVE:0x13, SONG_LOAD:0x14, SONG_DELETE:0x15, SONG_NEW:0x16, AUTO:0x25, EXTRAS:0x2D, UNDONE:0x2E, EXTRA_NAMES:0x89,
              SEQ_EDIT:0x20, SEQ_LENGTH:0x21, TRANSPORT:0x22, PL_EDIT:0x23, PL_MUTE:0x24, RECORD:0x26, PING:0x27, PONG:0x93, REC_NOTES:0x94, MIDI_MAP:0x28, MIDI_LEARN:0x29, MIDI_HEARD:0x95, MIDI_ACTION:0x96, K0:0x2A,
              HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, PATTERN:0x84, PLAYLIST:0x85, SONG_LIST:0x86, SAMPLE_LIST:0x87, KIT:0x2B, FAVS:0x2C, TABLE_LIST:0x88, METER:0x90, SCOPE_DATA:0x91, PLAYHEAD:0x92};
@@ -706,7 +706,7 @@ const MODES = [
   {boxes: ["Mix", "Unison"], osc: 3}, {boxes: ["FM"], osc: 0}, {boxes: ["Pluck"], osc: 1, unused: ONE},
   {boxes: ["Wavetable", "Mix", "Unison"], osc: 3, unused: WAVES}, {boxes: ["Sampler"], osc: 1, unused: ONE}, {boxes: ["Drum kit"], osc: 0},
   {boxes: ["Formant", "Mix", "Unison"], osc: 3}, {boxes: ["Modal"], osc: 1, unused: ONE},
-  {boxes: ["Granular", "Sampler"], osc: 1, unused: [...ONE, "smpStart", "smpEnd", "smpLoop", "smpLoopAt", "smpPlay", "smpFit", "smpBeats", "smpFade"]}];
+  {boxes: ["Granular", "Sampler"], osc: 1, unused: [...ONE, "smpStart", "smpEnd", "smpLoop", "smpLoopAt", "smpPlay", "smpFit", "smpBeats", "smpFade", "smpSlice", "smpDetail"]}];
 const MODE_BOXES = [...new Set(MODES.flatMap(m => m.boxes))].filter(g => g !== "FM");
 function showMode(mode) {
   const m = MODES[Math.round(mode)] || MODES[0], unused = m.unused || [], fm = m.boxes.includes("FM");

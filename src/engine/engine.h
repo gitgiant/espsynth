@@ -177,7 +177,7 @@ class Engine {
   // Control thread; it waits a block or two for the audio thread to let go of the old sound.
   static const int SAMPLE_SLOTS = 16;
   // A loop's tempo and length in beats are found here (loopfind.h); `said` is the tempo its name or file gives.
-  struct Sample { int16_t *data; uint32_t len; float rate; LoopInfo loop; };
+  struct Sample { int16_t *data; uint32_t len; float rate; LoopInfo loop; SoundHit *hits; int hitCount; };
   void setSample(int slot, int16_t *data, uint32_t len, float rate, float said = 0);
   const Sample *sample(int slot) const;
   // Imported wavetables: the Wavetable mode's tables User 1 to User 4 (`user` 0..3; see wavetables.h).
@@ -329,6 +329,8 @@ class Engine {
     uint8_t smpSlot, smpLoop, smpToEnd, smpFit, smpBeats;   // smpBeats: 0 = as found
     uint32_t smpRev;                           // counts up when a stepped parameter moves: SamplePlay is worked out again
     float smpFade;                             // seconds
+    uint8_t smpSlice, smpKey;                  // SLICE_...; the root key: the first slice's
+    float smpDetail;
     float fold, foldSide, voVowel, voShift;    // voShift in octaves
     uint8_t moMat;
     float moLoss, moDamp, moHard;              // moLoss: what the lowest partial loses a sample
@@ -463,6 +465,8 @@ class Engine {
   void pluckSource(Voice &v, const ChanCoefs &c, float base, float *tmp);
   void samplerSource(Voice &v, const ChanCoefs &c, float base, float *tmp);
   void sampleStart(Voice &v, const Sample *before);
+  bool sliceStart(int ch, uint8_t key, uint8_t velocity, float fine);
+  int sampleSlices(const ChanCoefs &c, const Sample *s, uint32_t *at) const;
   void samplePlan(Voice &v, const ChanCoefs &c);
   bool sampleLoops(const Voice &v) const;
   static void bendRun(int wave, float *out, uint32_t &phase, uint32_t inc, int32_t dinc, float g, float dg, const int16_t *tab,

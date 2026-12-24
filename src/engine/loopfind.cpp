@@ -141,3 +141,75 @@ LoopInfo loopFind(const int16_t *d, uint32_t len, float rate, float said) {
   engineBigFree(hit);
   return out;
 }
+
+int hitsFind(const int16_t *d, uint32_t len, float rate, SoundHit *hits) {
+  const int hop = (int)(rate * 0.003f), n = (int)(len / hop);
+  if (n < 8) return 0;
+  float *level = (float *)engineBigAlloc(n * sizeof(float));
+  if (!level) return 0;
+  float peak = 0;
+  for (int i = 0; i < n; i++) {                  // of the difference between samples (hi-hats) and a little of the sound itself (bass)
+    const int16_t *x = d + i * hop;
+    float sum = 0;
+    for (int k = 1; k < hop; k++) { const float y = (float)(x[k] - x[k - 1]); sum += y * y + 0.002f * x[k] * x[k]; }
+    level[i] = sum / hop;
+    if (level[i] > peak) peak = level[i];
+  }
+  if (peak <= 0) { engineBigFree(level); return 0; }
+  for (int i = 0; i < n; i++) level[i] = 10.0f * log10f(level[i] / peak + 1e-6f);
+  const int near = 13;                           // 40 ms: two hits closer than that are one
+  int count = 0, last = -near;
+  for (int i = 3; i + 2 < n; i++) {
+    float before = -60;
+    for (int k = i > 8 ? i - 8 : 0; k < i; k++) if (level[k] > before) before = level[k];
+    if (level[i] - before < 1.5f) continue;
+    float top = level[i];                        // it may take a few steps to get up there
+    for (int k = i + 1; k <= i + 4 && k < n; k++) if (level[k] > top) top = level[k];
+    const float up = top - before;
+    if (up < 3 || top < -45) continue;
+    float s = (up < 24 ? up / 24 : 1) * (1 + top / 50) * 255;
+    const uint8_t strength = s < 1 ? 1 : s > 255 ? 255 : (uint8_t)s;
+    // To the sample: the first of its steps of 16 that is well on its way up, then back to where the sound crosses zero.
+    const int64_t from = (int64_t)(i - 1) * hop, to = (int64_t)(i + 3) * hop;
+    float most = 0, was = 0;
+    auto step = [&](int64_t a) { float m = 0; for (int k = 0; k < 16 && a + k + 1 < len; k++) { const float y = fabsf((float)(d[a + k + 1] - d[a + k])) + 0.03f * fabsf((float)d[a + k]); if (y > m) m = y; } return m; };
+    for (int64_t a = from; a < to; a += 16) { const float m = step(a); if (m > most) most = m; if (a < from + hop && m > was) was = m; }
+    const float over = was < 0.5f * most ? (was > 0.12f * most ? was * 1.2f : 0.12f * most) : 0.5f * most;
+    int64_t at = from;
+    while (at < to && step(at) <= over) at += 16;
+    for (int k = 0; k < 64 && at > 1; k++, at--) if ((d[at] >= 0) != (d[at - 1] >= 0) || d[at] == 0) break;
+    if (at < rate * 0.03f) continue;             // the first slice starts at the sound's own start
+    if (i - last < near) {
+      if (count && strength > hits[count - 1].strength * 2) { hits[count - 1] = {(uint32_t)at, strength}; last = i; }
+      continue;
+    }
+    if (count == HITS_MAX) break;
+    hits[count++] = {(uint32_t)at, strength};
+    last = i;
+  }
+  engineBigFree(level);
+  return count;
+}
+
+int slicesFind(const SoundHit *hits, int count, uint32_t len, float rate, const LoopInfo &loop, int how, float detail, uint32_t *at) {
+  if (how == SLICE_OFF || len < 2) return 0;
+  int n = 0;
+  at[n++] = 0;
+  if (how == SLICE_HITS) {
+    int least = (int)(1 + 160 * (1 - detail) * (1 - detail)), total = 0;
+    uint16_t with[256] = {};                     // how many hits have each strength
+    for (int i = 0; i < count; i++) with[hits[i].strength]++;
+    for (int k = 255; k >= least; k--) if ((total += with[k]) >= SLICES_MAX) { least = k + 1; break; }   // too many: only the stronger ones
+    for (int i = 0; i < count; i++) if (hits[i].strength >= least && hits[i].at < len) at[n++] = hits[i].at;
+  } else {
+    const int parts = how == SLICE_4 ? 1 : how == SLICE_8 ? 2 : 4;
+    const bool timed = loop.bpm > 0 && loop.beats > 0;
+    const double step = timed ? rate * 60.0 / loop.bpm / parts : len / (4.0 * parts);
+    int total = timed ? (int)(loop.beats * parts + 0.5f) : 4 * parts;
+    if (total > SLICES_MAX) total = SLICES_MAX;
+    for (int i = 1; i < total && step * i < len - 1; i++) at[n++] = (uint32_t)(step * i);
+    if (timed && step * total < len) len = (uint32_t)(step * total);   // (what rings on, or is past the 64th, is left out)
+  }
+  at[n] = len;
+  return n;
+}

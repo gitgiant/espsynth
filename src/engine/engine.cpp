@@ -359,6 +359,7 @@ void Engine::noteStart(int ch, uint8_t key, uint8_t velocity, float pitch) {
     v->vel *= lv * lv;
     return;
   }
+  if (c.mode == MODE_SAMPLER && c.smpSlice) { sliceStart(ch, key, velocity, pitch - key); return; }
   const float from = lastPitch[ch];
   lastPitch[ch] = pitch;
   const int glide = from >= 0 ? c.glideBlocks : 0;
@@ -392,7 +393,7 @@ void Engine::noteStart(int ch, uint8_t key, uint8_t velocity, float pitch) {
 void Engine::noteEnd(int ch, int key) {
   if (isAway(ch)) { sendAway(AW_OFF, ch, key); return; }
   if (cc[ch].mode == MODE_KIT) return;        // a drum plays to its end
-  if (cc[ch].play != PLAY_POLY) {
+  if (cc[ch].play != PLAY_POLY && !(cc[ch].mode == MODE_SAMPLER && cc[ch].smpSlice)) {
     MonoKey *keys = monoKeys[ch];
     int &n = monoN[ch];
     for (int i = 0; i < n; i++) if (keys[i].key == key) { for (int j = i + 1; j < n; j++) keys[j - 1] = keys[j]; n--; break; }
@@ -416,7 +417,7 @@ void Engine::noteMove(int ch, uint8_t from, uint8_t to) {
   Voice *v = nullptr;
   for (auto &x : voices)
     if (x.active && x.ch == ch && x.note == from && x.stage < RELEASE && (!v || x.started > v->started)) v = &x;
-  if (!v || cc[ch].mode == MODE_KIT) { noteEnd(ch, from); noteStart(ch, to, VELOCITY, to); return; }
+  if (!v || cc[ch].mode == MODE_KIT || (cc[ch].mode == MODE_SAMPLER && cc[ch].smpSlice)) { noteEnd(ch, from); noteStart(ch, to, VELOCITY, to); return; }
   MonoKey *keys = monoKeys[ch];
   int n = 0;   // each key once
   for (int i = 0; i < monoN[ch]; i++) if (keys[i].key != to) keys[n++] = keys[i];
@@ -533,6 +534,9 @@ void Engine::updateChannel(int ch, bool steps) {
     static const uint8_t BEATS[] = {0, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 128};
     c.smpBeats = BEATS[(uint8_t)p[P_smpBeats] % sizeof(BEATS)];
     c.smpFade = paramReal(P_smpFade, p[P_smpFade]) * 0.001f;
+    c.smpSlice = (uint8_t)p[P_smpSlice];
+    c.smpDetail = p[P_smpDetail];
+    c.smpKey = (uint8_t)roundf(paramReal(P_smpRoot, p[P_smpRoot]));
     c.smpRev++;
     c.kitKey = (uint8_t)roundf(paramReal(P_kitKey, p[P_kitKey]));
     c.smpToEnd = p[P_smpPlay] >= 0.5f;
