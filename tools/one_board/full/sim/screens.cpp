@@ -15,6 +15,7 @@
 #include "wallpaper.h"
 #include "songview.h"
 #include "store.h"
+#include "src/engine/history.h"
 #include "web.h"
 #include <Preferences.h>
 #include <deque>
@@ -51,7 +52,15 @@ uint8_t webRecFlags() { return recording_; }
 static uint32_t playTick_;
 static bool playSong_;
 static void playhead() { uint8_t m[21] = {MSG_PLAYHEAD, playing_}; const uint32_t at = playTick_ << 8; memcpy(m + 3, &at, 4); m[19] = playSong_; m[20] = recording_; terminalFromSynth(m, sizeof m); }
+static History history_;
+static std::string asked;   // MSG_HISTORY's, in order
 void webTerminalMessage(uint8_t *p, size_t n) {
+  history_.tick(simNow);
+  if (p[0] == MSG_HISTORY) {
+    asked += '0' + p[2];
+    const int did = p[2] == 0 ? history_.toggle() : p[2] == 1 ? history_.undo() : p[2] == 2 && history_.redo() ? 2 : 0;
+    if (did) terminalUndone(did == 1); else terminalNote(p[2] == 3 ? "Kept 14 notes in pattern 3" : "Nothing to undo");
+  }
   if (p[0] == MSG_PARAMS) for (size_t o = 2; o + 5 <= n; o += 5) { float v; memcpy(&v, p + o + 1, 4); engine.setParam(p[1], p[o], v); }
   if (p[0] == MSG_RECORD) { recording_ = p[2]; sent += recording_ ? "arm " : "disarm "; playhead(); }
   if (p[0] == MSG_PL_EDIT) for (size_t o = 2; o + 13 <= n; o += 13) { Song::ClipOp op; op.add = p[o]; memcpy(&op.c, p + o + 1, 12); engine.song.editList(&op, 1); }
@@ -202,6 +211,7 @@ String terminalText(int param);
 
 int main() {
   engine.init(44100);
+  history_.init(&engine.song);
   blepadStart();
   terminalStart();
   link_.begin(term, onFrame);
@@ -232,6 +242,18 @@ int main() {
   tap(M2); is(k0State().v[K0_OCTAVE] == octave + 1, "M2 at home: octave up"); shot("04-octave"); tap(M1); is(k0State().v[K0_OCTAVE] == octave, "M1: down");
   tap(M5_TAP); is(sent == "play ", "M5 tapped: play"); tap(DOT); is(sent == "", ". tapped: nothing"); tap(M5_TAP); is(sent == "stop ", "M5 again: stop");
   tap(M5_HELD); is(sent == "arm ", "M5 held: arm"); tap(M5_HELD); is(sent == "disarm ", "M5 held: disarm");
+  // □ with ✕ and with M5: undo and keep.
+  { Song::Op o{1, {0, 24, 0, 60, 100, 0, 0, 0}}; history_.tick(simNow); engine.song.edit(9, &o, 1); run(900); history_.tick(simNow); o.n.start = 96; engine.song.edit(9, &o, 1); run(900); sent = "";
+    auto count = [] { return (int)engine.song.get(9).count; };
+    const float bpm = value(P_tempo), loud = value(P_volume); const int at = terminalPattern();
+    report({SQUARE}, 60); report({SQUARE, CROSS}, 100); is(asked == "0" && count() == 1, "square and X: undo"); shot("04b-undone"); report({SQUARE}, 60); report({SQUARE, CROSS}, 100); is(asked == "00" && count() == 2, "X again with square held: back");
+    knob(-2); is(asked == "0011" && count() == 0, "the knob with both held: further back"); knob(2); is(asked == "001122" && count() == 2, "and forward");
+    report({CROSS}, 60); report({}, 200); is(terminalHome() && terminalPattern() == at && value(P_tempo) == bpm && value(P_volume) == loud && sent == "", "no tab opens, nothing else changes");
+    asked = ""; report({CROSS}, 60); report({CROSS, SQUARE}, 60); report({}, 200); is(asked == "0" && terminalHome(), "X first is the same"); run(500);
+    asked = ""; report({SQUARE}, 60); report({SQUARE, M5_TAP}, 60); report({SQUARE}, 60); report({}, 200); is(asked == "3" && sent == "" && terminalHome(), "square and M5: keep, play goes on"); shot("04c-kept");
+    asked = ""; report({SQUARE}, 60); report({SQUARE, M5_HELD}, 60); report({}, 200); is(asked == "3" && sent == "", "M5 held long: the same"); run(7000);
+    report({CIRCLE}, 60); report({CIRCLE, CROSS}, 60); report({}, 200); is(asked == "3" && !terminalHome(), "circle and X is still help"); report({CIRCLE}, 60); report({CIRCLE, CROSS}, 60); report({}, 500); is(terminalHome(), "and closes");
+    engine.song.clear(9); history_.clear(); asked = ""; sent = ""; }
   knob(3); is(sent == "b0:1:4 b0:1:8 b0:1:12 ", "the knob at home: mod wheel"); knobPress(); sent = "";
   const int octaveWas = k0State().v[K0_OCTAVE];
   report({K5, STAR}, 100); knob(1); run(400); is(blepadChord(-1) == "G9", "* and the knob: the 9th"); shot("03l-star"); report({}, 100); sent = "";
@@ -399,7 +421,7 @@ int main() {
     report({0x6E}, 100); knob(1); report({}, 100); shot("30e-song-down");
     report({M4}, 100); { report({M4, 0x6E}, 60); report({M4}, 5); knobPress(); } report({}, 200); shot("30f-pattern"); { const int notes = engine.song.get(4).count;
       is(terminalChannel() == 4, "a pattern opened: its channel"); is(clips(4) == 2, "in a block that was put there"); tap(K1); is((int)engine.song.get(4).count == notes + 3, "a chord key puts its notes"); tap(M1); report({0x6E}, 5); report({}, 5); shot("30g-pattern-note");
-      knob(-1); tap(M1); is((int)engine.song.get(4).count == notes - 1, "M1 deletes all of them there"); tap(M4); is(engine.song.get(4).len == 2 * 384, "twice as long"); tap(M4); shot("30h-pattern-long"); }
+      knob(-1); tap(M1); is((int)engine.song.get(4).count == notes - 1, "M1 deletes all of them there"); tap(M4); is(engine.song.get(4).len == 2 * 384, "twice as long"); terminalTake(3); shot("30g2-take"); report({SQUARE}, 60); report({SQUARE, CROSS}, 60); report({}, 200); shot("30g3-undone"); report({SQUARE}, 60); report({SQUARE, CROSS}, 60); report({}, 200); run(7000); tap(M4); shot("30h-pattern-long"); }
     tap(M5_TAP); is(sent.find("play") != std::string::npos, "M5 plays it"); run(600); shot("30i-pattern-plays"); tap(M5_TAP); sent = ""; knobHold(700); run(400);
     tap(SQUARE); shot("30j-song-menu"); knob(4); knobPress(); shot("30k-line"); is(engine.song.getAuto(0).count == 2, "an automation of the last setting"); { report({0x6E}, 100); knob(-20); report({}, 100); knob(6); knobPress(); report({0x6E}, 100); knob(12); report({}, 100); is(engine.song.getAuto(0).count == 3, "a point by turning"); knob(9); tap(M3); tap(M3); is(engine.song.getAuto(0).count == 4, "or by M3"); shot("30l-line-points"); knob(-4); report({M1}, 100); knob(6); report({}, 200); shot("30la-line-bent"); { bool bent = false; const Song::Auto &a = engine.song.getAuto(0); for (int i = 0; i < a.count; i++) bent |= a.pts[i].tension == 60; is(bent, "M1 held and the knob: bent"); }
     report({M1}, 100); { report({M1, 0x6E}, 60); report({M1}, 5); knobPress(); } report({}, 200); shot("30lb-line-double"); is(engine.song.getAuto(0).count == 4, "no point was put in"); knob(4); tap(M1); is(engine.song.getAuto(0).count == 3, "M1 takes it out"); tap(M1); }

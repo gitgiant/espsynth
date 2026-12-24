@@ -126,6 +126,13 @@ class Song {
   bool setAuto(int index, const Auto &a);
   const Auto &getAuto(int index) const { return *aut[index].load(std::memory_order_relaxed); }
   uint32_t changes() const { return changeCount; }   // counts edits, for saving
+  // Whole pieces put back, for undo (history.h). The clips only: muted tracks stay as they are.
+  bool putPattern(int pattern, const Buf &b);
+  bool putClips(const List &l);
+  // Told just before anything but the muted tracks changes (control thread). `tag`: watchTag, 0 or the take's.
+  enum { A_PATTERN, THE_LIST, AN_AUTO };
+  struct Watch { virtual void before(int kind, int index, uint32_t tag) = 0; } *watch = nullptr;
+  uint32_t watchTag = 0;
 
   // ---- audio thread ----
   const Buf *live(int pattern) const { return pat[pattern].load(std::memory_order_acquire); }
@@ -144,6 +151,7 @@ class Song {
   }
 
  private:
+  void tell(int kind, int index) { if (watch) watch->before(kind, index, watchTag); }
   Buf *takeSpare(int pattern);                 // the spare, ready to write, holding a copy of the pattern
   void publish(int pattern, Buf *b);
   void waitFor(uint32_t freeAt);               // until the audio thread has let go of a spare

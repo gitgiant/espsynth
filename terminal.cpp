@@ -218,6 +218,8 @@ String cardDir = CARD_ROOT, cardShown, cardFile;   // the folder, the one on the
 bool cardHasItems = false;                          // the list shows cardEntries(), not a message
 String cardNote;
 uint32_t cardNoteAt = 0;
+String takeNote;               // a take, or undo: at the left of the foot on the Song tab's screens (tabs.inc)
+uint32_t takeNoteAt = 0;
 // The number pad on the USB port (k0.h): its menu, and Chords inside it. A node for each setting
 // shown (the layout is in both menus).
 #if BOARD_NUMPAD
@@ -556,6 +558,7 @@ void sendTree() {
   nPattern = valueNode(transport, "Pattern", Song::PATTERNS - 1);
   paramNode(transport, P_tempo, 0);
   paramNode(transport, P_swing, 0);
+  paramNode(transport, P_recGrid, 0);
   paramNode(transport, P_sigBeats, 0);
   paramNode(transport, P_sigUnit, 0);
   const int presets = menuNode(menu, "Presets");
@@ -912,6 +915,7 @@ void terminalLoop() {
   blepadLoop();
   if (out) songHeard();
   tabsLoop();
+  if (takeNote.length() && millis() - takeNoteAt > 6000) { takeNote = ""; if (out) sendBar(); }
 #endif
   cardLoop();
   if (cardNote.length() && !cardBusy() && millis() - cardNoteAt > 6000) {
@@ -1006,6 +1010,22 @@ void terminalNudge(int param, int clicks) {
 
 void terminalPlayStop() { playStop(); }
 void terminalRecord() { toSynth({MSG_RECORD, 0, (uint8_t)(webRecFlags() & 1 ? 0 : 1)}); }
+void terminalHistory(uint8_t what) { toSynth({MSG_HISTORY, 0, what}); }
+// On the Song tab's screens with the keys that go with it, elsewhere as a note.
+static void sayTake(const String &text, const char *key) {
+#if BOARD_NUMPAD
+  takeNote = text + "   " + key;
+  takeNoteAt = millis();
+  cardNote = "";                 // what was said before is out of date
+  if (songOpen()) { sendStatus(); return; }
+#endif
+  note(text);
+}
+void terminalTake(int number) {
+  const int grid = (int)engine.getParam(0, P_recGrid);
+  sayTake("Take " + String(number) + (grid ? ", on " + text(P_recGrid, grid) : String()), "□ + ✕ undo");
+}
+void terminalUndone(bool undone) { sayTake(undone ? "Undone" : "Done again", undone ? "□ + ✕ again: back" : "□ + ✕ undo"); }
 void terminalSongMode() { songMode = !songMode; sendStatus(); note(songMode ? "Play: the song" : "Play: the pattern"); }
 bool terminalSongModeOn() { return songMode; }
 bool terminalRecordOn() { return webRecFlags() & 1; }
