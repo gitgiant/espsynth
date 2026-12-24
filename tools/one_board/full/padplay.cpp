@@ -9,7 +9,7 @@ extern "C" {
 static const uint8_t VELOCITY = 100;
 static const uint32_t HOLD_MS = 400;
 static const char *const NAMES[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-enum { KEY_PLUS = 0x57, KEY_1 = 0x59, KEY_0 = 0x62, KEY_DOT = 0x63, KEY_FLIP = 0x53, KEY_SUS, KEY_SEVENTH, KEY_NINTH, KEYS = 6 };
+enum { KEY_PLUS = 0x57, KEY_ENTER, KEY_1 = 0x59, KEY_0 = 0x62, KEY_DOT = 0x63, KEY_FLIP = 0x53, KEY_SUS, KEY_SEVENTH, KEY_NINTH, KEYS = 6 };
 
 static uint8_t down[KEYS];
 static bool chords;
@@ -219,9 +219,10 @@ static void shape() {
   for (int i = 0; i < 3; i++) if (want[i] && !shaped[i]) engineKey(slots[i], shaped[i] = true, now_ms);
 }
 
-// Num flips a chord: major becomes minor, anything else major. Which one depends on the pad, so the engine's own
+// Enter or Num flips a chord: major becomes minor, anything else major. Which one depends on the pad, so the engine's own
 // major or minor key is pressed for it when a pad is.
-static bool flipDown, flipBent;   // by its key, by the knob
+static bool flipDown, enterDown, flipBent;   // by Num, by Enter, by the knob
+static bool flipping() { return flipDown || enterDown || flipBent; }
 static uint8_t flipSlot = K0_NO_SLOT, flipBase, lastPad = 0xFF;   // flipBase: the quality set in the menu
 static void flipOff(uint32_t ms) { if (flipSlot != K0_NO_SLOT) engineKey(flipSlot, false, ms); flipSlot = K0_NO_SLOT; }
 static bool majorThird(uint8_t pad) {
@@ -241,7 +242,7 @@ static void flip(uint8_t pad, uint32_t ms) {
 // The knob while a chord is held, as a joystick would do it: - changes the chord's colour, + makes it richer. Every
 // step is the engine's own keys held; the new ones go down before the old ones come up, so nothing is struck between.
 static void flipHeld(uint32_t ms) {
-  if (!flipDown && !flipBent) { flipOff(ms); return; }
+  if (!flipping()) { flipOff(ms); return; }
   if (lastPad != 0xFF) flip(lastPad, ms);
 }
 static void setBend(int to, uint32_t ms) {
@@ -291,7 +292,7 @@ static bool padHeld() { for (uint8_t k : down) if (isPad(k)) return true; return
 // The names on the keys, as they are with nothing held.
 static char padNames[PAD_COUNT][12];
 static void namePads() {
-  if (bend || flipDown || susDown || seventhDown || ninthDown || holds[S_P0] || padHeld()) return;
+  if (bend || flipDown || enterDown || susDown || seventhDown || ninthDown || holds[S_P0] || padHeld()) return;
   flipBase = padGet(PAD_QUALITY);
   for (int i = 0; i < PAD_COUNT; i++) {
     uint8_t notes[K0_KEY_NOTES];
@@ -355,7 +356,7 @@ static void press(uint8_t k, uint8_t channel, uint32_t ms) {
     if (k >= KEY_1 && k <= KEY_0) { direction(k == KEY_0 ? -1 : k - KEY_1); singleOn(k - KEY_1, channel); }
     return;
   }
-  if (k == KEY_FLIP) { flipDown = true; flipHeld(ms); return; }
+  if (k == KEY_FLIP || k == KEY_ENTER) { (k == KEY_FLIP ? flipDown : enterDown) = true; flipHeld(ms); return; }
   if (bool *key = shaper(k)) {
     if (key == &seventhDown) without7 = has7();
     if (key == &ninthDown) without9 = has9();
@@ -370,7 +371,7 @@ static void press(uint8_t k, uint8_t channel, uint32_t ms) {
   if (pad) {
     direction(k - KEY_1);
     lastPad = k - KEY_1;
-    if (flipDown || flipBent) flip(lastPad, ms);
+    if (flipping()) flip(lastPad, ms);
   }
   k0_profile()->channel = channel + 1;
   if (pad) { planChord(k - KEY_1); subKey = !planCount; }   // a lone bass note is not moved either
@@ -384,7 +385,7 @@ static void release(uint8_t k, uint32_t ms) {
     return;
   }
   if (k == KEY_DOT) { if (dotDown && !dotDone) padTransport(false); dotDown = false; return; }
-  if (k == KEY_FLIP) { flipDown = false; flipHeld(ms); return; }
+  if (k == KEY_FLIP || k == KEY_ENTER) { (k == KEY_FLIP ? flipDown : enterDown) = false; flipHeld(ms); return; }
   if (bool *key = shaper(k)) { *key = false; shape(); return; }
   if (k == KEY_1 + lastPad) lastPad = 0xFF;
   if (k >= KEY_1 && k <= KEY_0) singleOff(k - KEY_1);
@@ -433,10 +434,18 @@ void padTick(uint32_t ms) {
   padSet(PAD_CHORDS, !chords);
 }
 
+void padEnterUsed(uint32_t ms) {
+  if (!enterDown) return;
+  enterDown = false;
+  flipHeld(ms);
+  look();
+  namePads();
+}
+
 void padRelease() {
   padSilence();
   memset(down, 0, sizeof down);
-  plusDown = dotDown = flipDown = false;
+  plusDown = dotDown = flipDown = enterDown = false;
   lastPad = 0xFF;
 }
 

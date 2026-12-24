@@ -3,7 +3,7 @@
 // (padplay.cpp; + held switches). The top row (Esc, Del, Tab, Backspace) opens the screen's four tabs, again goes back;
 // held, the knob is the preset, the channel, the pattern or the volume; with ✕, pressed and turned, the tempo.
 // M1-M4 (F13-F16) choose a row of the open tab; at home they are octave and channel, down and up. The knob scrolls or
-// turns a value, its press picks, held down it goes back; at home it is the mod wheel, its press puts it to 0; with Enter held, the chord type. M5 (Fn) tapped sends F17, held
+// turns a value, its press picks, held down it goes back; at home it is the mod wheel, its press puts it to 0; with Enter held, the chord type (Enter alone flips a chord: padplay.cpp). M5 (Fn) tapped sends F17, held
 // alone F18: play / stop and arm recording, as . does. Found by name, or by its address once paired (NVS).
 #include <Arduino.h>
 #include "audio.h"
@@ -88,6 +88,7 @@ int blepadHelp() {
 }
 
 static const uint8_t TABS[] = {0x29, 0x4C, 0x2B, 0x2A};   // ○ △ □ ✕: Esc, Del, Tab, Backspace
+static void enterUsed() { xSemaphoreTake(lock, portMAX_DELAY); padEnterUsed(millis()); xSemaphoreGive(lock); }
 static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
   reports = reports + 1;
   heard = true;
@@ -106,7 +107,7 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
     }
     if (in(now, 0x6E) && !in(held, 0x6E)) { 
       knobAt = millis(); knobUsed = false; knobHeld = true;
-      if (in(now, 0x58)) knobUsed = true;   // for Enter: not back
+      if (in(now, 0x58)) { knobUsed = true; enterUsed(); }   // for Enter: not back
       for (uint8_t t : TABS) if (in(now, t)) knobUsed = tabUsed = true;   // for the tab's key: neither back nor the tab
     }
     if (!in(now, 0x6E) && knobHeld) { knobHeld = false; knobUpAt = millis(); }
@@ -135,6 +136,7 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
       return;
     }
     if (in(held, 0x58)) {   // Enter held: the knob goes through the chord types, pressed the scales, on any screen
+      enterUsed();
       if (by) __atomic_fetch_add(knobHeld ? &scales : &types, by, __ATOMIC_RELAXED);
       return;
     }

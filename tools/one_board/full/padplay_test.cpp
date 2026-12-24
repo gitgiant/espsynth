@@ -54,6 +54,8 @@ int main() {
   keys({K1}); got = ""; keys({K1, NUM}, 300); is("flip: minor while it sounds", "-52 +51 "); keys({K1}); is("and back", "-51 +52 "); keys({}); got = "";
   keys({NUM, K2}); is("flip on ii: major", "+50 +54 +57 "); keys({NUM}); keys({NUM, K1}); got = ""; keys({}); got = "";
   keys({NUM}); keys({NUM, K1}); is("flip, next pad: minor", "+48 +51 +55 "); keys({}); got = "";
+  keys({K1}); got = ""; keys({K1, ENTER}, 300); is("Enter flips too", "-52 +51 "); keys({K1, ENTER, NUM}); keys({K1, NUM}); is("with Num, once", ""); keys({K1}); is("and back", "-51 +52 "); keys({}); got = "";
+  keys({ENTER}); keys({ENTER, K2}); is("Enter first, then ii: major", "+50 +54 +57 "); got = ""; padEnterUsed(t); is("used for the knob: as it was", "-54 +53 "); keys({ENTER}); keys({ENTER, K1}); got = ""; keys({}); keys({K1}); is("not flipped after", "-48 -52 -55 +48 +52 +55 "); keys({}); got = "";
   keys({SLASH, K1}); is("sus4", "+48 +53 +55 "); keys({SLASH}, 300); keys({}); got = "";
   keys({K0, K1}); is("sub bass", "+36 +48 +52 +55 "); keys({}); got = "";
   keys({MINUS, K1}); text("Chords C 9 | C3 E3 G3 D4 "); keys({}); got = "";
