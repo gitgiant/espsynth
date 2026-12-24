@@ -15,8 +15,9 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present st
 - **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. `synth.local`: the older DevKit board, same sources.
 - **Claude tab** (`web/claude.js`, on the synth's page): asks the Claude API from the browser (key kept there), checks the answer, Apply / Undo. Check: `node tools/claude_check.js` (stand-ins); the windows: `node tools/windows_check.js`. `tools/ask.js` does the same from a Claude session on the VM, no key: `now`, `check`, `apply`, `undo`.
 - **Sample loops in time** (`loopfind.cpp`, `sampler.cpp`; `docs/STATUS.md`, top).
-- **New sounds** (Formant, Modal, Granular, Fold, Showcase): not heard yet.
-- **Web page is windows now**, FL Studio style, with Arrange (`web/windows.js`, `rack.js`; `docs/STATUS.md`, top). Settings only the e-ink board has: one list, `extras.cpp`, feeds its menus and the page.
+- **Takes on the beat, undo (□ + ✕), Keep (□ + M5):** `rec.cpp`, `history.cpp`; `docs/STATUS.md`, top. Not heard yet.
+- **New sounds** (Formant to Fold, Showcase): not heard yet.
+- **Web page is windows now**, FL Studio style (`web/windows.js`, `rack.js`; `docs/STATUS.md`, top). Settings only the e-ink board has: one list, `extras.cpp`, feeds its menus and the page.
 - **Case:** layout H, mock-up A (now 194 mm, for the speaker's cable). Speaker corner fits; DAC holder fits; next prints `onebox_case` and `onebox_back`; `docs/STATUS.md`, "One-board case".
 - **Ensemble** (two synths, one song): not yet on the boards; load both from one commit. `docs/MATRIX.md`.
 - **Matrix synth** (the older board): e-ink's visuals; link works. Case: print next. `docs/MATRIX.md`.
@@ -34,6 +35,6 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present st
 
 ## Good to know
 - Internal RAM is the tight spot (lowest about 25 KB): big buffers go through `engineBig<T>()` (`platform.h`).
-- `ParamId` is one byte: 12 numbers left; new ones go at the end of `param_list.h`.
+- `ParamId` is one byte: 11 numbers left; new ones go at the end of `param_list.h`.
 - USB SysEx from the synth: at most 48 bytes, 16 queued. The K0 Max needs `chooseConfiguration` in `usb_midi_host.cpp`.
 - Test scripts keep reading their WebSocket.

@@ -8,6 +8,25 @@
 static const int64_t HALF = 1ll << 31;        // half a tick, in 32.32
 static inline int64_t nearestTick(uint64_t pos) { return (int64_t)((pos + HALF) >> 32); }
 
+void Recorder::init(Engine *e, Out *o) { eng = e; out = o; big = &engineBig<Big>(); }
+
+// The song's changes made while this lives are one undo step (History).
+struct StepTag {
+  Song &s;
+  StepTag(Song &song, uint32_t tag) : s(song) { s.watchTag = tag; }
+  ~StepTag() { s.watchTag = 0; }
+};
+
+int Recorder::gridTicks(int setting) {
+  static const uint8_t T[] = {0, Song::TPQ, Song::TPQ / 2, Song::TPQ / 3, Song::TPQ / 4, Song::TPQ / 6, Song::TPQ / 8};
+  return setting > 0 && setting < (int)sizeof(T) ? T[setting] : 0;
+}
+int64_t Recorder::onGrid(uint64_t pos) const {
+  const int64_t g = gridTicks((int)eng->getParam(0, P_recGrid));
+  if (!g) return nearestTick(pos);
+  return (int64_t)((pos + ((uint64_t)g << 31)) / ((uint64_t)g << 32)) * g;
+}
+
 void Recorder::arm(bool on) {
   isArmed = on;
   eng->setMetronome(on);
@@ -42,18 +61,22 @@ bool Recorder::where(int64_t sample, Where &w) {
 void Recorder::update() {
   Engine::SeqClock c;
   eng->seqClock(c);
+  if (c.on && !wasOn) run++;
+  wasOn = c.on;
   if (take && (!isArmed || !c.on || c.song != songTake || (!songTake && c.pat != pattern))) endTake();
   if (!take && isArmed && c.on) startTake(c);
 }
 
 void Recorder::poll(int64_t now) {
   Where w;
+  release(false);
   const bool on = take && where(now, w);
   if (on && !w.counting) { lastPos = w.pos; lastPass = w.pass; }
   update();
   if (!take) return;
   if (songTake && !dead && on && !w.counting) {
     const uint32_t at = (uint32_t)(w.pos >> 32);
+    const StepTag step(eng->song, tag());
     if (at + Song::BAR / 4 >= clipStart + clipLen && clipLen + Song::BAR <= Song::maxBars() * Song::BAR) growClip(clipLen + Song::BAR);
   }
   if (now - sentAt >= 4410 || now < sentAt) { sentAt = now; sendAutos(); }
@@ -83,6 +106,7 @@ void Recorder::startTake(const Engine::SeqClock &c) {
   dead = told = false;
   songTake = c.song;
   pattern = c.pat;
+  takes++;
   curPass = INT32_MIN;                         // the first note starts a group of its own
   heldN = autoN = 0;
   autoPlaced = false;
@@ -90,30 +114,38 @@ void Recorder::startTake(const Engine::SeqClock &c) {
   lastPos = c.pos;
   lastPass = c.loops;
   if (!songTake) return;
-  // Song mode: an empty pattern that no clip plays, and a clip for it where the take starts.
+  const StepTag step(eng->song, tag());
+  if (!newPattern((uint32_t)(c.pos >> 32) / Song::BAR * Song::BAR)) { dead = true; return; }   // the bar it starts in (a count-in has not moved it yet)
+  eng->setSongRecording(true);
+  growClip(Song::BAR);
+}
+
+// Song mode: an empty pattern that no clip plays, and room for a clip of it from `start` on.
+bool Recorder::newPattern(uint32_t start) {
   const Song &s = eng->song;
   const Song::List &l = s.list();
   int p = -1;
   for (int i = 0; i < Song::PATTERNS && p < 0; i++) {
     bool used = s.get(i).count != 0;
     for (int k = 0; k < l.count && !used; k++) used = l.clips[k].kind == CLIP_PATTERN && l.clips[k].index == i;
+    for (int k = 0; k < waitingN && !used; k++) used = big->waiting[k].pattern == i;
     if (!used) p = i;
   }
-  if (p < 0) { dead = true; say("Recording: no empty pattern left for the take"); return; }
-  clipStart = (uint32_t)(c.pos >> 32) / Song::BAR * Song::BAR;   // the bar it starts in (a count-in has not moved it yet)
-  int t = freeTrack(clipStart, 0, true);
-  if (t < 0) t = freeTrack(clipStart, clipStart + Song::BAR, false);
-  if (t < 0) { dead = true; say("Recording: no free track"); return; }
+  if (p < 0) { say("Recording: no empty pattern left for the take"); return false; }
+  int t = freeTrack(start, 0, true);
+  if (t < 0) t = freeTrack(start, start + Song::BAR, false);
+  if (t < 0) { say("Recording: no free track"); return false; }
   pattern = p;
+  clipStart = start;
   clipTrack = t;
   clipLen = 0;
-  eng->setSongRecording(true);
-  growClip(Song::BAR);
+  return true;
 }
 
 void Recorder::endTake() {
   while (heldN) finish(heldN - 1, lastPos, lastPass);   // notes still held end where it stopped
   if (songTake && !dead) {
+    const StepTag step(eng->song, tag());
     if (!lastEnd && !autoN) {                  // nothing recorded: take the clip away again
       Song::ClipOp op{0, {clipStart, (uint16_t)clipLen, 0, clipTrack, CLIP_PATTERN, (uint8_t)pattern, 0}};
       eng->song.editList(&op, 1);
@@ -126,6 +158,9 @@ void Recorder::endTake() {
     eng->setSongRecording(false);
   }
   sendAutos();
+  Engine::SeqClock c;
+  eng->seqClock(c);
+  if (!c.on) release(true);                    // nothing plays them twice now
   eng->setAutoSkip(0);
   take = false;
 }
@@ -151,9 +186,14 @@ void Recorder::growClip(uint32_t len) {
 
 void Recorder::noteOn(int ch, int key, int vel, int64_t sample) {
   update();
-  if (!take || dead || ch < 0 || ch >= Engine::NUM_CHANNELS) return;
   Where w;
-  if (!where(sample, w)) return;
+  if (ch < 0 || ch >= Engine::NUM_CHANNELS || !where(sample, w)) return;
+  if (!w.counting) {
+    Engine::SeqClock c;
+    eng->seqClock(c);
+    big->played[playedN++ % PLAYED] = {w.pos, w.pass, 0, run, (uint8_t)ch, (uint8_t)key, (uint8_t)vel, c.pat, c.song, !take || dead};
+  }
+  if (!take || dead) return;
   if (w.counting && w.early > ((int64_t)EARLY << 32)) return;   // too early in the count-in: not recorded
   for (int h = 0; h < heldN; h++)
     if (held[h].ch == ch && held[h].key == key) { finish(h, w.pos, w.pass); break; }
@@ -162,8 +202,23 @@ void Recorder::noteOn(int ch, int key, int vel, int64_t sample) {
   held[heldN++] = {(uint8_t)ch, (uint8_t)key, (uint8_t)vel, group, w.pos, w.pass};
 }
 
+// Ticks from one place to another, loops counted.
+static int64_t ticksBetween(uint64_t from, int32_t pass, uint64_t to, int32_t toPass, int64_t loop) {
+  return ((toPass - pass) * (loop << 32) + (int64_t)to - (int64_t)from + HALF) >> 32;
+}
+
 void Recorder::noteOff(int ch, int key, int64_t sample) {
   update();
+  for (uint32_t i = playedN; i-- > 0 && playedN - i <= PLAYED;) {
+    Played &p = big->played[i % PLAYED];
+    if (p.len || p.ch != ch || p.key != key) continue;
+    Where w;
+    Engine::SeqClock c;
+    eng->seqClock(c);
+    const bool on = p.run == run && where(sample, w);
+    p.len = on ? (uint32_t)std::min<int64_t>(65535, std::max<int64_t>(1, ticksBetween(p.pos, p.pass, w.pos, w.pass, (int64_t)(c.len - c.start) >> 32))) : Song::TPQ / 4;
+    break;
+  }
   int h = 0;
   while (h < heldN && !(held[h].ch == ch && held[h].key == key)) h++;
   if (h == heldN) return;
@@ -179,7 +234,7 @@ void Recorder::finish(int h, uint64_t endPos, int32_t endPass) {
   held[h] = held[--heldN];
   SeqNote notes[2];
   int count = 0;
-  int64_t s = nearestTick(n.pos);
+  int64_t s = onGrid(n.pos), at;               // at: that place, loops counted, as in the sequencer's clock
   int32_t exact8;
   auto make = [&](int64_t start, int64_t len) {
     notes[count++] = {(uint16_t)start, (uint16_t)len, n.ch, n.key, n.vel, 0, 0, 0};
@@ -196,11 +251,14 @@ void Recorder::finish(int h, uint64_t endPos, int32_t endPass) {
     int64_t dur = (to - from + HALF) >> 32;
     dur = std::max<int64_t>(1, std::min(dur, L));
     exact8 = (int32_t)(n.pos >> 24);
-    if (s >= E) { s -= L; exact8 -= (int32_t)(L << 8); }
+    at = n.pass * L + s;
+    if (s >= E) { s = S; at = (n.pass + 1) * L + S; exact8 -= (int32_t)(L << 8); }   // the loop's end is its start
+    if (s < S) s = S;
     const int64_t first = std::min(dur, E - s);
     make(s, first);
     if (dur > first && s > S) make(S, std::min(dur - first, s - S));
   } else {
+    at = s;
     s -= clipStart;
     exact8 = (int32_t)(n.pos >> 24) - (int32_t)(clipStart << 8);
     const int64_t room = (int64_t)Song::maxBars() * Song::BAR - s;
@@ -210,10 +268,125 @@ void Recorder::finish(int h, uint64_t endPos, int32_t endPass) {
     make(s, dur);
     lastEnd = std::max(lastEnd, (uint32_t)(s + dur));
   }
-  Song::Op ops[2];
-  for (int i = 0; i < count; i++) ops[i] = {1, notes[i]};
-  if (!eng->song.edit(pattern, ops, count)) { say("Recording: the pattern is full"); return; }
-  out->notes(pattern, n.group, exact8, notes, count);
+  // Played before its place on the grid, and the sequencer (which is ahead of what is heard) not there yet: it waits.
+  Engine::SeqClock c;
+  eng->seqClock(c);
+  const int64_t L = (int64_t)(c.len - c.start);
+  if (c.on && !(!songTake && c.pat != pattern) && (songTake ? 0 : c.loops * L) + (int64_t)c.pos <= at << 32) {
+    if (waitingN == HELD) release(true);
+    Waiting &w = big->waiting[waitingN++];
+    w = {(uint8_t)pattern, (uint8_t)count, songTake, n.group, exact8, tag(n.group), at, {}};
+    memcpy(w.n, notes, sizeof(w.n));
+    return;
+  }
+  const StepTag step(eng->song, tag(n.group));
+  put(pattern, n.group, exact8, notes, count);
+}
+
+void Recorder::put(int to, uint16_t g, int32_t exact8, const SeqNote *n, int count) {
+  Song::Op ops[NOTES];
+  for (int i = 0; i < count; i++) ops[i] = {1, n[i]};
+  if (!eng->song.edit(to, ops, count)) { say("Recording: the pattern is full"); return; }
+  out->notes(to, g, exact8, n, count);
+}
+
+void Recorder::release(bool all) {
+  if (!waitingN) return;
+  Engine::SeqClock c;
+  eng->seqClock(c);
+  int kept = 0;
+  for (int i = 0; i < waitingN; i++) {
+    const Waiting w = big->waiting[i];
+    const int64_t is = (w.song ? 0 : c.loops * (int64_t)(c.len - c.start)) + (int64_t)c.pos;
+    if (!all && c.on && c.song == w.song && (w.song || c.pat == w.pattern) && is <= w.at << 32 && (w.at << 32) - is < (int64_t)Song::TPQ << 32) {
+      big->waiting[kept++] = w;
+      continue;
+    }
+    const StepTag step(eng->song, w.tag);
+    put(w.pattern, w.group, w.exact8, w.n, w.count);
+  }
+  waitingN = kept;
+}
+
+void Recorder::settle() {
+  if (take && songTake) arm(false);
+  else if (take) endTake();
+  release(true);
+}
+
+int Recorder::keep(int64_t sampleNow, int &into) {
+  told = false;
+  update();
+  if (take && !dead) { say("Already recording"); return -1; }
+  // The last note no take has, and what belongs with it.
+  const uint32_t first = playedN > PLAYED ? playedN - PLAYED : 0;
+  auto at = [&](uint32_t i) -> Played & { return big->played[i % PLAYED]; };
+  uint32_t last = playedN;
+  while (last > first && !(at(last - 1).free && at(last - 1).run == run)) last--;
+  if (last-- == first) return 0;
+  const Played ref = at(last);
+  Engine::SeqClock c;
+  eng->seqClock(c);
+  Where now;
+  const bool on = c.on && where(sampleNow, now);
+  const int64_t P = eng->song.get(ref.pat).len;
+  int64_t S = 0, E = P;                        // Pattern mode: the loop, as it is now
+  if (!ref.song && c.on && c.pat == ref.pat && !c.song) { S = (int64_t)(c.start >> 32); E = std::min(P, (int64_t)(c.len >> 32)); }
+  const int64_t L = E - S;
+  if (L <= 0) return 0;
+  uint32_t from = last;
+  int64_t start = (int64_t)ref.pos;            // Song mode: the first note's place so far
+  for (uint32_t i = last; i-- > first;) {
+    const Played &p = at(i);
+    if (!p.free || p.run != ref.run || p.song != ref.song || (!ref.song && p.pat != ref.pat)) break;
+    if (ref.song) {
+      const int64_t gap = start - (int64_t)p.pos - ((int64_t)p.len << 32);
+      if (p.pass != ref.pass || (int64_t)p.pos > start || gap > (int64_t)(2 * Song::BAR) << 32) break;
+      if ((int64_t)ref.pos - (int64_t)p.pos > (int64_t)((Song::maxBars() - 1) * Song::BAR) << 32) break;
+      start = (int64_t)p.pos;
+    } else if ((ref.pass - p.pass) * (L << 32) + (int64_t)ref.pos - (int64_t)p.pos >= L << 32) break;
+    from = i;
+  }
+  takes++;
+  group++;
+  const StepTag step(eng->song, tag());
+  into = ref.pat;
+  uint32_t end = 0;
+  const uint32_t bar = (uint32_t)(start >> 32) / Song::BAR * Song::BAR;
+  if (ref.song) {
+    if (!newPattern(bar)) return -1;
+    into = pattern;
+    autoN = 0;
+  }
+  static auto &ops = engineBig<Song::Op[PLAYED + 1]>();
+  int n = 0;
+  for (uint32_t i = from; i <= last; i++) {
+    Played &p = at(i);
+    int64_t s = onGrid(p.pos), len = p.len;
+    if (!len) len = on ? std::max<int64_t>(1, ticksBetween(p.pos, p.pass, now.pos, now.pass, L)) : Song::TPQ / 4;   // still held
+    if (ref.song) {
+      s = std::max<int64_t>(0, s - bar);
+      len = std::min<int64_t>(len, Song::maxBars() * Song::BAR - s);
+      end = std::max<uint32_t>(end, s + 1);
+    } else {
+      if (s >= E || s < S) s = S;
+      len = std::min(len, E - s);
+    }
+    if (len < 1) continue;
+    p.free = false;
+    ops[n++] = {1, {(uint16_t)s, (uint16_t)len, p.ch, p.key, p.vel, 0, 0, 0}};
+  }
+  if (!n) return 0;
+  for (uint32_t i = first; i < last; i++) at(i).free = false;   // the ones before are let go: the next keep() is of what comes now
+  if (ref.song) growClip((end + Song::BAR - 1) / Song::BAR * Song::BAR);
+  if (!eng->song.edit(into, ops, n)) { say("Recording: the pattern is full"); return -1; }
+  for (int i = 0; i < n; i += NOTES) {
+    SeqNote some[NOTES];
+    const int k = std::min<int>(NOTES, n - i);
+    for (int j = 0; j < k; j++) some[j] = ops[i + j].n;
+    out->notes(into, group, some[0].start << 8, some, k);
+  }
+  return n;
 }
 
 void Recorder::param(int ch, int id, float value, int64_t sample) {
@@ -223,6 +396,7 @@ void Recorder::param(int ch, int id, float value, int64_t sample) {
   if (!where(sample, w) || w.counting) return;
   const ParamInfo &p = PARAM_INFO[id];
   if (p.scope == PS_GLOBAL) ch = 0;
+  const StepTag step(eng->song, tag());
   int a = 0;
   while (a < autoN && !(autos[a].ch == ch && autos[a].id == id)) a++;
   if (a == autoN && (a = newAuto(ch, id)) < 0) return;

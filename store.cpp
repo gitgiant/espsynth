@@ -5,6 +5,7 @@
 #include "audio.h"
 #include "favs.h"
 #include "midimap.h"
+#include "web.h"
 #include "src/engine/platform.h"
 
 static const char *STATE_FILE = "/state.txt", *STATE_TMP = "/state.tmp", *PATCH_DIR = "/patches";
@@ -368,7 +369,7 @@ static void loadSong() {
   SongInfo info;
   if (!readBytes(SONG_FILE, data, SONG_MAX)) return;
   if (!songParse(data.data(), data.size(), false, info)) { Serial.println("song.bin is not a whole song file; left alone"); return; }
-  songParse(data.data(), data.size(), true, info);
+  { const HistoryOff off(history); songParse(data.data(), data.size(), true, info); }
   Serial.printf("Song loaded from flash: %d notes, %d clips, %d automations\n", info.notes, info.clips, info.autos);
 }
 
@@ -443,7 +444,7 @@ bool storeSongSave(const String &name) {
 bool storeSongLoad(const String &name, SongInfo &info) {
   std::vector<uint8_t> data;
   if (!storeNameOk(name) || !readBytes(songPath(name), data, SONG_MAX) || !songParse(data.data(), data.size(), false, info)) return false;
-  songParse(data.data(), data.size(), true, info);
+  { const HistoryOff off(history); songParse(data.data(), data.size(), true, info); }
   currentSong = name;
   cleanSong = songMark();
   return true;
@@ -458,7 +459,7 @@ bool storeSongDelete(const String &name) {
   return ok;
 }
 
-void storeSongNew() { songClear(); currentSong = ""; }
+void storeSongNew() { const HistoryOff off(history); songClear(); currentSong = ""; }
 const String &storeSongName() { return currentSong; }
 
 bool storeSongFile(const String &name, std::vector<uint8_t> &data) {

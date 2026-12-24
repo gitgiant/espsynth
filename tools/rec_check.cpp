@@ -18,6 +18,7 @@
 #include "../src/engine/modes.cpp"
 #include "../src/engine/wav.cpp"
 #include "../src/engine/rec.cpp"
+#include "../src/engine/history.cpp"
 
 static Engine eng;
 static Recorder rec;
@@ -48,18 +49,21 @@ struct Log : Recorder::Out {
 } logOut;
 
 // Renders until `sample` (whole blocks), polling the recorder after each; keeps the output.
+static History history;
 static std::vector<float> heard;
 static void run(int64_t sample) {
   int16_t buf[Engine::BLOCK * 2];
   while ((int64_t)eng.samplesRendered() < sample) {
     eng.render(buf, Engine::BLOCK);
     for (int i = 0; i < Engine::BLOCK; i++) heard.push_back(buf[2 * i] / 30000.0f);
+    history.tick((uint32_t)(eng.samplesRendered() * 1000 / 44100));
     rec.poll(eng.samplesRendered());
   }
 }
 static int64_t now() { return eng.samplesRendered(); }
 
 static void reset() {
+  eng.setParam(0, P_recGrid, 0);
   eng.seqStop();
   rec.arm(false);
   run(now() + 256);
@@ -72,6 +76,7 @@ static void reset() {
   empty.len = Song::BAR;
   for (int i = 0; i < Song::AUTOS; i++) eng.song.setAuto(i, empty);
   logOut.got.clear();
+  history.clear();
 }
 
 // A note played from `on` to `off` (samples).
@@ -312,9 +317,162 @@ static void loopRegion() {
   check("a region can be cleared", !eng.loopRegion(p, f, t));
 }
 
+static std::vector<SeqNote> notesOf(int p) { const Song::Buf &b = eng.song.get(p); return std::vector<SeqNote>(b.notes, b.notes + b.count); }
+static bool same(const std::vector<SeqNote> &a, const std::vector<SeqNote> &b) { return a.size() == b.size() && !memcmp(a.data(), b.data(), a.size() * sizeof(SeqNote)); }
+
+static void grid() {
+  printf("Record grid\n");
+  reset();
+  eng.setParam(0, P_recGrid, 4);               // 1/16: 24 ticks
+  rec.arm(true);
+  eng.seqPlay(0);
+  run(now() + Engine::BLOCK);
+  const int64_t t0 = now() - Engine::BLOCK;
+  auto at = [&](double tick) { return t0 + (int64_t)llround(tick * SPT); };
+  eng.takeStats();
+  play(1, 60, at(33), at(60));                 // late: to 24
+  play(1, 61, at(88), at(90));                 // early and let go before its place at 96
+  check("an early note waits for its place to pass", !find(0, 61, 96));
+  run(at(110));
+  check("then it is in", find(0, 61, 96) != nullptr);
+  play(1, 62, at(190), at(230));               // early, held past it: to 192
+  play(1, 63, at(376), at(380));               // nearest is the loop's end: its start
+  run(at(383));
+  check("a note at the loop's end waits for the start to pass", !find(0, 63, 0));
+  run(at(383.9));
+  const uint32_t twice = eng.takeStats().seqNotes;
+  check("no note is heard twice in the pass it was played in", twice == 0, "%u played again", twice);
+  run(at(384 + 370));
+  const uint32_t next = eng.takeStats().seqNotes;
+  check("the next time round each plays once", next == 3, "%u (the fourth went in after the start)", next);
+  const SeqNote *a = find(0, 60, 24), *b = find(0, 61, 96), *c = find(0, 62, 192), *d = find(0, 63, 0);
+  check("starts are on sixteenths, lengths as played", a && a->len == 27 && b && b->len == 2 && c && c->len == 40 && d && d->len == 4 && eng.song.get(0).count == 4);
+  eng.setParam(0, P_recGrid, 3);               // 1/8 triplets: 32 ticks
+  play(1, 70, at(768 + 50), at(768 + 70));
+  eng.seqStop();
+  run(now() + 256);
+  check("triplets", find(0, 70, 64) != nullptr);
+  rec.arm(false);
+}
+
+static void undo() {
+  printf("Undo\n");
+  reset();
+  Song::Op op{1, {48, 20, 1, 40, 100, 0, 0, 0}};
+  eng.song.edit(0, &op, 1);
+  const auto before = notesOf(0);
+  run(now() + 44100);
+  rec.arm(true);
+  eng.seqPlay(0);
+  run(now() + Engine::BLOCK);
+  int64_t t0 = now() - Engine::BLOCK;
+  auto at = [&](double tick) { return t0 + (int64_t)llround(tick * SPT); };
+  play(1, 60, at(10), at(30)); play(1, 61, at(200), at(230));
+  run(at(384 + 5));
+  const auto one = notesOf(0);
+  play(1, 62, at(384 + 100), at(384 + 130)); play(1, 63, at(384 + 300), at(384 + 320));
+  const auto two = notesOf(0);
+  rec.settle();
+  check("undo takes out the last time round, all of it", history.toggle() == 1 && same(notesOf(0), one) && history.changed == 1);
+  check("the same again brings it back", history.toggle() == 2 && same(notesOf(0), two));
+  check("and again", history.toggle() == 1 && same(notesOf(0), one));
+  check("further back: the first time round, then the edit", history.undo() && same(notesOf(0), before) && history.undo() && notesOf(0).empty() && !history.undo());
+  check("forward to the end", history.redo() && history.redo() && history.redo() && same(notesOf(0), two) && !history.redo());
+  history.undo();
+  play(1, 64, at(768 + 50), at(768 + 70));     // still recording
+  check("recording goes on after an undo, and ends what could be done again", notesOf(0).size() == one.size() + 1 && !history.redo());
+  eng.seqStop();
+  run(now() + 256);
+  rec.arm(false);
+
+  reset();                                     // Song mode: the take's clip goes with it
+  const Song::ClipOp clip{1, {0, (uint16_t)(2 * Song::BAR), 0, 0, CLIP_PATTERN, 0, 0}};
+  eng.song.edit(0, &op, 1);
+  eng.song.editList(&clip, 1);
+  run(now() + 44100);
+  rec.arm(true);
+  eng.seqPlaySong(0);
+  run(now() + Engine::BLOCK);
+  t0 = now() - Engine::BLOCK;
+  play(2, 60, at(400), at(450)); play(2, 61, at(900), at(950));
+  for (int i = 0; i < 10; i++) { run(at(960 + i * 20)); rec.param(2, P_cutoff, i / 10.0f, at(960 + i * 20)); }
+  rec.arm(false);
+  eng.seqStop();
+  run(now() + 256);
+  check("a take in Song mode: a clip, and one for the knob", eng.song.list().count == 3, "%d", eng.song.list().count);
+  eng.song.setTrackMute(2);
+  check("undone in one step", history.toggle() == 1 && eng.song.list().count == 1 && !eng.song.get(1).count && eng.song.get(1).len == Song::BAR && !eng.song.getAuto(0).count);
+  check("muted tracks stay as they are", eng.song.list().mute == 2);
+  check("and back", history.toggle() == 2 && eng.song.list().count == 3 && eng.song.get(1).count == 2 && eng.song.getAuto(0).count > 4 && eng.song.list().end == 3 * (uint32_t)Song::BAR);
+  eng.song.setTrackMute(0);
+
+  history.clear();                             // many big steps: the oldest go, nothing breaks
+  std::vector<Song::Op> many;
+  for (int i = 0; i < 1500; i++) many.push_back({1, {(uint16_t)(i % 384), 5, (uint8_t)(i / 384), (uint8_t)(i % 100), 90, 0, 0, 0}});
+  for (int i = 0; i < 60; i++) { for (auto &o : many) o.n.vel = 1 + i; eng.song.edit(i % 16, many.data(), 1500); run(now() + 44100); }
+  int back = 0;
+  while (history.undo()) back++;
+  check("steps are dropped from the oldest on", back > 8 && back <= History::STEPS, "%d steps", back);
+}
+
+static void keep() {
+  printf("Keep what was played\n");
+  reset();
+  int into = -1;
+  check("nothing played: nothing kept", rec.keep(now(), into) == 0);
+  eng.seqPlay(0);
+  run(now() + Engine::BLOCK);
+  int64_t t0 = now() - Engine::BLOCK;
+  auto at = [&](double tick) { return t0 + (int64_t)llround(tick * SPT); };
+  play(1, 50, at(100), at(120));               // more than a loop before the last note
+  play(1, 60, at(384 + 200), at(384 + 230)); play(1, 61, at(384 + 370), at(768 + 20)); play(1, 62, at(768 + 100), at(768 + 140));
+  check("nothing is in the song before", !eng.song.get(0).count);
+  run(at(768 + 300));
+  int n = rec.keep(now(), into);
+  check("the last time round the loop is kept", n == 3 && into == 0 && find(0, 60, 200) && find(0, 61, 370) && find(0, 62, 100) && eng.song.get(0).count == 3, "%d", n);
+  check("again: nothing new", rec.keep(now(), into) == 0);
+  check("it can be undone", history.toggle() == 1 && !eng.song.get(0).count && history.toggle() == 2);
+  play(1, 65, at(1152 + 40), at(1152 + 60));
+  eng.seqStop();
+  run(now() + 4410);
+  n = rec.keep(now(), into);
+  check("also after stop", n == 1 && find(0, 65, 40), "%d", n);
+
+  reset();
+  eng.setParam(0, P_recGrid, 4);
+  const Song::ClipOp clip{1, {0, (uint16_t)(16 * Song::BAR), 0, 0, CLIP_PATTERN, 0, 0}};
+  Song::Op op{1, {48, 20, 1, 40, 100, 0, 0, 0}};
+  eng.song.edit(0, &op, 1);
+  eng.song.editList(&clip, 1);
+  run(now() + 44100);
+  eng.seqPlaySong(0);
+  run(now() + Engine::BLOCK);
+  t0 = now() - Engine::BLOCK;
+  play(2, 50, at(10), at(30));                 // a phrase of its own, long before
+  play(2, 60, at(5 * 384 + 100), at(5 * 384 + 150)); play(2, 61, at(6 * 384 + 180), at(6 * 384 + 250));
+  run(at(7 * 384 + 200));
+  n = rec.keep(now(), into);
+  const Song::List &l = eng.song.list();
+  check("Song mode: the last phrase, as a pattern and a clip where it was played", n == 2 && into == 1 && find(1, 60, 96) && find(1, 61, 384 + 192) && l.count == 2 &&
+        l.clips[1].start == 5u * Song::BAR && l.clips[1].len == 2 * Song::BAR && l.clips[1].track == 1, "%d notes", n);
+  check("undone in one step", history.toggle() == 1 && eng.song.list().count == 1 && !eng.song.get(1).count);
+  eng.seqStop();
+  run(now() + 256);
+  rec.arm(true);
+  eng.seqPlay(0);
+  run(now() + Engine::BLOCK);
+  t0 = now() - Engine::BLOCK;
+  play(1, 60, at(50), at(70));
+  rec.arm(false);
+  check("what a take has is not kept again", rec.keep(now(), into) == 0);
+  eng.seqStop();
+  run(now() + 256);
+}
+
 int main() {
   eng.init(SR);
   rec.init(&eng, &logOut);
+  history.init(&eng.song);
   const ParamInfo &t = PARAM_INFO[P_tempo];
   eng.setParam(0, P_tempo, (BPM - t.lo) / (t.hi - t.lo));
   run(4410);
@@ -323,6 +481,9 @@ int main() {
   knobs();
   songMode();
   loopRegion();
+  grid();
+  undo();
+  keep();
   printf(failures ? "\n%d recording checks FAILED\n" : "\nAll recording checks passed.\n", failures);
   return failures ? 1 : 0;
 }

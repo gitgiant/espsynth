@@ -104,11 +104,15 @@ void webSendParam(int channel, int id, float value, int exceptClient) {
 
 // What the recorder changes goes to every page.
 static struct : Recorder::Out {
+  int takes = 0;                               // times round recorded in this pattern, for the panel
   void notes(int pattern, uint16_t group, int32_t exact8, const SeqNote *n, int count) override {
-    uint8_t msg[8 + 2 * sizeof(SeqNote)] = {MSG_REC_NOTES, (uint8_t)pattern};
+    static int lastPattern = -1, lastGroup = -1;
+    if (pattern != lastPattern) { lastPattern = pattern; takes = 0; }
+    if (group != lastGroup) { lastGroup = group; takes++; if (recorder.recording()) terminalTake(takes); }
+    uint8_t msg[8 + Recorder::NOTES * sizeof(SeqNote)] = {MSG_REC_NOTES, (uint8_t)pattern};
     memcpy(msg + 2, &group, 2);
     memcpy(msg + 4, &exact8, 4);
-    count = min(count, 2);
+    count = min(count, (int)Recorder::NOTES);
     memcpy(msg + 8, n, count * sizeof(SeqNote));
     toAll(msg, 8 + count * sizeof(SeqNote));
   }
@@ -129,6 +133,7 @@ static struct : Recorder::Out {
   void notice(const char *text) override { sendNotice(-1, text, true); }
 } recOut;
 Recorder recorder;
+History history;
 
 // A page's stamp (the board's microseconds, the low 32 bits) as a sample heard; the moment the
 // message came if it has none or it makes no sense (more than 2 s old or over 100 ms ahead). A
@@ -390,6 +395,7 @@ static void followSignature() {
   storeSignature(beats, eighths);
   const int old = Song::BAR;
   if (!Song::setBar(beats, eighths)) return;
+  const HistoryOff off(history);               // the steps before are in the old bars
   engine.song.rebar(old);
   for (int p = 0; p < Song::PATTERNS; p++) recOut.length(p);
 }
@@ -444,6 +450,25 @@ static void onSeqEdit(uint8_t client, uint8_t *p, size_t len) {
   if (ok) { sendToOthers(p, len, client); return; }
   sendNotice(client, "Pattern " + String(pattern + 1) + " is full (" + String(Song::MAX_NOTES) + " notes)", true);
   sendPattern(-1, pattern);
+}
+
+// Undo, redo and Keep (MSG_HISTORY). The pages get the pieces that changed, whole.
+static void onHistory(uint8_t what) {
+  if (what == 3) {
+    int pattern = 0;
+    const int n = recorder.keep(audioHeardSample(esp_timer_get_time()), pattern);
+    if (n > 0) sendNotice(-1, "Kept " + String(n) + (n == 1 ? " note" : " notes") + " in pattern " + String(pattern + 1));
+    else if (!n) sendNotice(-1, "Nothing to keep: play along first");
+    return;
+  }
+  recorder.settle();
+  sendPlayhead();
+  const int did = what == 0 ? history.toggle() : what == 1 ? history.undo() : history.redo() ? 2 : 0;
+  if (!did) { terminalNote(what == 2 ? "Nothing to do again" : "Nothing to undo"); return; }
+  for (int p = 0; p < Song::PATTERNS; p++) if (history.changed >> p & 1) sendPattern(-1, p);
+  if (history.changed & History::LIST) sendPlaylist(-1);
+  for (int i = 0; i < Song::AUTOS; i++) if (history.changedAutos >> i & 1) sendAuto(-1 - 255, i);
+  terminalUndone(did == 1);
 }
 
 static void onPatchMessage(uint8_t client, uint8_t *p, size_t len) {
@@ -584,6 +609,9 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
       break;
     case MSG_UNDONE:
       if (len >= 3) terminalNote(p[2] ? "Undone" : "Done again");
+      break;
+    case MSG_HISTORY:
+      if (len >= 3) onHistory(p[2]);
       break;
     case MSG_AUTO:
       onAuto(client, p, len);
@@ -875,6 +903,7 @@ void webStart() {
   ws.begin();
   ws.onEvent(onWs);
   recorder.init(&engine, &recOut);
+  history.init(&engine.song);
   // Drop pages that vanished without saying goodbye (phone asleep, Wi-Fi lost), so they
   // do not use up the few connection slots: ping every 5 s, give up after 2 missed replies.
   ws.enableHeartbeat(5000, 3000, 2);
@@ -884,6 +913,7 @@ void webStart() {
 void webLoop() {
   http.handleClient();
   ws.loop();
+  history.tick(millis());
   recorder.poll(audioHeardSample(esp_timer_get_time()));
   sendMeter();
   sendScope();

@@ -1,4 +1,5 @@
 #include "song.h"
+#include <stddef.h>
 #include <string.h>
 #include <algorithm>
 #include <math.h>
@@ -109,6 +110,7 @@ bool Song::edit(int pattern, const Op *ops, int count) {
   for (int j = 0; j < n; j++) if (b->notes[j].vel) b->notes[kept++] = b->notes[j];
   b->count = kept;
   if (n > sorted) std::sort(b->notes, b->notes + kept, before);
+  tell(A_PATTERN, pattern);
   publish(pattern, b);
   return true;
 }
@@ -122,6 +124,7 @@ bool Song::setTicks(int pattern, int ticks) {
   if (get(pattern).len == ticks) return true;
   Buf *b = takeSpare(pattern);
   b->len = ticks;
+  tell(A_PATTERN, pattern);
   publish(pattern, b);
   return true;
 }
@@ -139,6 +142,16 @@ bool Song::clear(int pattern) {
   if (pattern < 0 || pattern >= PATTERNS) return false;
   Buf *b = takeSpare(pattern);
   b->count = 0;
+  tell(A_PATTERN, pattern);
+  publish(pattern, b);
+  return true;
+}
+
+bool Song::putPattern(int pattern, const Buf &from) {
+  if (pattern < 0 || pattern >= PATTERNS) return false;
+  Buf *b = takeSpare(pattern);
+  memcpy(b, &from, offsetof(Buf, notes) + from.count * sizeof(SeqNote));
+  tell(A_PATTERN, pattern);
   publish(pattern, b);
   return true;
 }
@@ -168,6 +181,14 @@ static inline bool clipBefore(const Clip &a, const Clip &b) {
 }
 static inline bool sameClipSpot(const Clip &a, const Clip &b) { return a.start == b.start && a.track == b.track; }
 
+// In order, and the song's end: the last clip's, in whole bars.
+static void sortClips(Song::List *l) {
+  std::sort(l->clips, l->clips + l->count, clipBefore);
+  uint32_t end = 0;
+  for (int j = 0; j < l->count; j++) end = std::max(end, l->clips[j].start + l->clips[j].len);
+  l->end = (end + Song::BAR - 1) / Song::BAR * Song::BAR;
+}
+
 // At most 512 clips: a plain search is quick enough, and the list is sorted once at the end.
 bool Song::editList(const ClipOp *ops, int count) {
   List *l = takeSpareList();
@@ -187,10 +208,18 @@ bool Song::editList(const ClipOp *ops, int count) {
     }
   }
   l->count = n;
-  std::sort(l->clips, l->clips + n, clipBefore);
-  uint32_t end = 0;
-  for (int j = 0; j < n; j++) if (l->clips[j].start + l->clips[j].len > end) end = l->clips[j].start + l->clips[j].len;
-  l->end = (end + BAR - 1) / BAR * BAR;
+  tell(THE_LIST, 0);
+  sortClips(l);
+  publishList(l);
+  return true;
+}
+
+bool Song::putClips(const List &from) {
+  List *l = takeSpareList();
+  l->count = from.count;
+  memcpy(l->clips, from.clips, from.count * sizeof(Clip));
+  tell(THE_LIST, 0);
+  sortClips(l);
   publishList(l);
   return true;
 }
@@ -217,6 +246,7 @@ bool Song::setAuto(int index, const Auto &a) {
   }
   std::stable_sort(s->pts, s->pts + n, [](const AutoPoint &x, const AutoPoint &y) { return x.tick < y.tick; });
   s->count = n;
+  tell(AN_AUTO, index);
   spareAuto = aut[index].exchange(s, std::memory_order_acq_rel);
   spareAutoFreeAt = blocks.load(std::memory_order_acquire) + 2;
   changeCount++;

@@ -3,6 +3,8 @@
 #include <stdint.h>
 #include "src/engine/rec.h"
 
+#include "src/engine/history.h"
+extern History history;     // the song's undo
 extern Recorder recorder;   // recording (web.cpp passes what it changes on to the pages)
 
 void webStart();

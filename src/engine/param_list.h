@@ -281,3 +281,4 @@ P(smpBeats, "Beats", "Sampler", 0, ENUM, 0, 13, "Auto|1|2|3|4|6|8|12|16|24|32|48
 P(smpFade, "Fade", "Sampler", 0.05f, LIN, 0, 100, "ms", STEP, -1)
 G(ensOn, "Ensemble", "Synth link", 0, ENUM, 0, 1, "Off|On", STEP, -1)
 M(ensCh, "Plays on", "Mixer", 0, ENUM, 0, 1, "This synth|Second synth", STEP, -1)
+G(recGrid, "Record grid", "Transport", 4, ENUM, 0, 6, "Off|1/4|1/8|1/8 triplet|1/16|1/16 triplet|1/32", STEP, -1)

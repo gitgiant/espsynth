@@ -225,6 +225,7 @@ learnable($("play"), 1, [0]);
 function recordToggle() { send(Uint8Array.of(MSG.RECORD, 0, play.rec & 1 ? 0 : 1)); }
 $("rec").onclick = recordToggle;
 learnable($("rec"), 1, [1]);
+$("keep").onclick = () => send(Uint8Array.of(MSG.HISTORY, 0, 3));   // the board remembers what was played
 // Pattern or Song: what Play plays.
 function setSongMode(on) {
   songMode = on;

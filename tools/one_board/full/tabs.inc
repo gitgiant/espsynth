@@ -117,7 +117,7 @@ String soundName(int ch) { return soundNames[ch].length() ? soundNames[ch] : tex
 #include "songs.inc"
 #include "help.inc"
 // The foot where a tab has its own: its left, "" where the numpad's scale and chord stand; and its right.
-String footHelp() { return openId == nHelp ? String("Help    ○ + ✕ again: close") : songOpen() ? songHelp() : mixHelp(); }
+String footHelp() { return openId == nHelp ? String("Help    ○ + ✕ again: close") : songOpen() ? (takeNote.length() ? takeNote : songHelp()) : mixHelp(); }
 String footRight() { return openId == nMix ? mixLoadText() : openId == nLine ? playText() : songOpen() ? (openId == nNotes ? "Ch " + String(cur + 1) + "   " : String()) + playText() : playText(); }
 
 void sendStatus() {
@@ -322,7 +322,7 @@ nFavs = -1;   // no Favourites here
   nPattern = valueNode(nPatternMenu, "Pattern", Song::PATTERNS - 1);
   nPlays = valueNode(nPatternMenu, "Plays", 1);
   // The tempo and the beat, with the pattern: half of them are on the knob too.
-  for (int p : {P_tempo, P_swing, P_sigBeats, P_sigUnit}) paramNode(nPatternMenu, p, 0);
+  for (int p : {P_tempo, P_swing, P_recGrid, P_sigBeats, P_sigUnit}) paramNode(nPatternMenu, p, 0);
   nK0Menu = nScale = menuNode(song, "Scale");
   k0Nodes = 0;
   for (uint8_t what : {K0_ROOT, K0_SCALE}) k0Node(nK0Menu, what);   // the octave is on M1 and M2 at home
@@ -343,7 +343,7 @@ nFavs = -1;   // no Favourites here
   nBattery = node(numpad, ",\"k\":\"t\",\"n\":\"Battery\"");
   explain(numpad, "Keys", "[1-9]|Notes of the scale.  Chords: 8 and 9 are 1 and 2, higher\n[0]|The note below, or a sub bass with chords\n[0] and [Knob]|Hold and turn: the bass walks along the scale.  Pressed: it slides\n[-]|With a chord held: a lead note above it.  [Knob] walks it\n[-] and [Knob]|Pressed and turned: the lead jumps along the chord\n[0] and [-]|Both: [Knob] walks the last one, pressed the other\n[+]|While held: the partner scale.  Song, Scale sets it\n[+] and [Knob]|Hold and turn: right to brighter scales, left to darker\n[+] and [Knob]|Pressed and turned: another key, by Song, Scale, Key change\n[.]|Hold: notes or chords\n"
           "[Enter]|While held: major becomes minor, minor major\n[Num]|While held: a dominant 7th\n[/]|While held: sus4\n[*]|While held: add the 7th.  [Knob]: 9th, 11th, 13th, octaves\n"
-          "[M5]|Play / stop.  Hold: arm record\n[Knob]|With a chord held: rotates it, its notes lower or higher\n[Knob]|Pressed and turned: right 7th, 9th, 13th; left sus, minor, dim\n[M1] and [Knob]|Hold and turn: chord type.  Pressed and turned: scale\n"
+          "[M5]|Play / stop.  Hold: arm record\n[□] and [M5]|Keeps what you just played, if record was off\n[□] and [✕]|Undo.  Again: do it again.  With [Knob]: further back, forward\n[Knob]|With a chord held: rotates it, its notes lower or higher\n[Knob]|Pressed and turned: right 7th, 9th, 13th; left sus, minor, dim\n[M1] and [Knob]|Hold and turn: chord type.  Pressed and turned: scale\n"
           "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[○] and [Knob]|Hold and turn: presets, then my patches\n[△] and [Knob]|Hold and turn: channels\n[□] and [Knob]|Hold and turn: patterns\n[✕] and [Knob]|Hold and turn: volume.  Pressed and turned: tempo\n[○] [△] [□] [✕]|Tap twice quickly: type the number, then [Enter]\n[M1] to [M4]|In a tab: choose that row\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n[Knob]|In a tab, held down: back\n"
           "[M1] [M2]|At home: octave down / up\n[M3] [M4]|At home: channel down / up\n[Knob]|At home: mod wheel.  Press: back to 0\n"
           "[○] and [✕]|Together, on any screen: what the keys do there\n[M5] and [-]|Number pad mode: needed after switching it on\n[M5] and [○]|Hold for 4 seconds to pair it\n[M5] and [0]|Its lights on / off\n");

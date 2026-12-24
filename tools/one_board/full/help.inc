@@ -4,25 +4,25 @@ int nHelp, nHelpClose, nHelpLine[14], helpBack;
 
 const char *helpLines() {
   static const char *const NOTES =
-      "[1-9] the notes of the scale\n[0] the note below, + [Knob]: moves it\n[.] hold: chords instead of notes\n[Knob] mod wheel, press: back to 0\n[M1] [M2] octave down, up\n[M3] [M4] channel down, up\n[M1] + [Knob] chord type, pressed: scale\n"
-      "[+] + [Knob] brighter, darker; pressed: key\n[M5] play / stop, hold: record\n[○] + [Knob] preset     [△] + [Knob] channel\n[□] + [Knob] pattern\n[✕] + [Knob] volume, pressed: tempo\n[○] [△] [□] [✕] open Sound, Mix, Song, Setup\nthe same tapped twice: type its number";
+      "[1-9] the notes of the scale\n[0] the note below, + [Knob]: moves it\n[.] hold: chords instead of notes\n[Knob] mod wheel, press: back to 0\n[M1] to [M4] octave, channel\n[M1] + [Knob] chord type, pressed: scale\n[+] + [Knob] brighter, darker; pressed: key\n"
+      "[M5] play / stop, hold: record\n[□] + [✕] undo     [□] + [M5] keep last notes\n[○] + [Knob] preset     [△] + [Knob] channel\n[□] + [Knob] pattern\n[✕] + [Knob] volume, pressed: tempo\n[○] [△] [□] [✕] open Sound, Mix, Song, Setup\nthe same tapped twice: type its number";
   static const char *const CHORDS =
       "[1-9] the chords, hold for the keys below\n[Knob] rotates it, pressed: its color\n[Enter] major / minor     [/] sus\n[Num] dominant 7th\n[*] 7th, + [Knob]: 9th, 11th, 13th\n[+] partner scale, + [Knob]: brighter\n[+] + [Knob] pressed: another key\n"
-      "[0] bass, + [Knob]: walks, pressed: slides\n[-] lead, + [Knob]: walks, pressed: jumps\n[M1] + [Knob] chord type, pressed: scale\n[.] hold: notes instead of chords\n[M1] to [M4] octave, channel\n[M5] play / stop, hold: record\n[○] [△] [□] [✕] tabs, + [Knob]: quick change";
+      "[0] bass, + [Knob]: walks, pressed: slides\n[-] lead, + [Knob]: walks, pressed: jumps\n[M1] + [Knob] chord type, pressed: scale\n[.] hold: notes     [M1] to [M4] octave, channel\n[M5] play / stop, hold: record\n[□] + [✕] undo     [□] + [M5] keep last notes\n[○] [△] [□] [✕] tabs, + [Knob]: quick change";
   static const char *const SONG =
       "[Knob] moves the frame along the song\n[Knob] press: frame of 1, 2, 4 or 8 bars\n[Knob] pressed and turned: other tracks\n[Knob] held down: back\n[M1] to [M4] tap: block in or out\n[M1] to [M4] + [Knob]: which pattern\n[M1] to [M4] held, [Knob] pressed: open it\n"
-      "[M5] play from the frame, stop\n[M5] hold: record\n[1-9] play as always\n[□] again: tempo, scale, chords, load song,\nand Automate: a line for the last setting\nthat you turned";
+      "[M5] play from the frame, stop\n[M5] hold: record\n[1-9] play as always\n[□] again: tempo, scale, chords, load song,\nand Automate: a line for the last setting\nthat you turned\n[□] + [✕] undo     [□] + [M5] keep last notes";
   static const char *const PATTERN =
       "[Knob] moves the cursor\n[Knob] press: steps of 1/4 to 1/32\n[Knob] pressed and turned: note up, down\n[Knob] held down: back to the song\n[1-9] put their note or chord at the cursor\n[M1] deletes the notes at the cursor\n[M2] [M3] shorter, longer\n"
-      "[M4] how many bars, or hold + [Knob]\n[M5] play this pattern, stop\n[M5] hold: record into it\n[△] + [Knob] another channel's notes";
+      "[M4] how many bars, or hold + [Knob]\n[M5] play this pattern, stop\n[M5] hold: record into it\n[△] + [Knob] another channel's notes\n[□] + [✕] undo     [□] + [M5] keep last notes";
   static const char *const AUTOMATION =
-      "[Knob] moves the cursor\n[Knob] press: steps of 1/4 to 1/32\n[Knob] pressed and turned: value up, down\n[Knob] held down: back to the song\n[M1] puts a point in or takes it out\n[M1] + [Knob] bends the line, pressed: its shape\n[M2] [M3] lower, higher\n[M4] how many bars, or hold + [Knob]\n[M5] play the song from the frame, stop";
+      "[Knob] moves the cursor\n[Knob] press: steps of 1/4 to 1/32\n[Knob] pressed and turned: value up, down\n[Knob] held down: back to the song\n[M1] puts a point in or takes it out\n[M1] + [Knob] bends the line, pressed: its shape\n[M2] [M3] lower, higher\n[M4] how many bars, or hold + [Knob]\n[M5] play the song from the frame, stop\n[□] + [✕] undo";
   static const char *const MIXER =
       "[Knob] picks the channel, or an effect\n[Knob] press: into its effects, or done\n[Knob] held down: back\n[M1] to [M4] what stands beside them\n[1-9] play as always\n[M5] play / stop, hold: record\n"
-      "\n[○] [△] [□] [✕] other tabs; again: back\n[△] + [Knob] channel\n[✕] + [Knob] volume, pressed: tempo";
+      "\n[○] [△] [□] [✕] other tabs; again: back\n[△] + [Knob] channel\n[✕] + [Knob] volume, pressed: tempo\n[□] + [✕] undo     [□] + [M5] keep last notes";
   static const char *const MENU =
       "[M1] to [M4] choose that row\n[Knob] scrolls, or changes a value\n[Knob] press: choose, or done\n[Knob] held down: back\n[1-9] play as always, to hear a change\n[M5] play / stop, hold: record\n"
-      "\n[○] [△] [□] [✕] other tabs; again: back\n[○] + [Knob] preset     [△] + [Knob] channel\n[□] + [Knob] pattern\n[✕] + [Knob] volume, pressed: tempo\n[M1] + [Knob] chord type, pressed: scale";
+      "\n[○] [△] [□] [✕] other tabs; again: back\n[○] + [Knob] preset     [△] + [Knob] channel\n[□] + [Knob] pattern\n[✕] + [Knob] volume, pressed: tempo\n[M1] + [Knob] chord type, pressed: scale\n[□] + [✕] undo     [□] + [M5] keep last notes";
   if (helpBack == home) return chordHome() ? CHORDS : NOTES;
   return helpBack == nSongTab ? SONG : helpBack == nNotes ? PATTERN : helpBack == nLine ? AUTOMATION : helpBack == nMix ? MIXER : MENU;
 }
