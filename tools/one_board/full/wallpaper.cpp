@@ -40,7 +40,8 @@ void Wallpaper::sound(const uint8_t *levels) {
 
 uint32_t Wallpaper::stepMs() const {
   uint32_t ms = max((uint32_t)(hears() ? barMs_ / 2 : barMs_), (uint32_t)50);
-  while (ms < SHORTEST_MS) ms *= 2;
+  const uint32_t least = max((int)SHORTEST_MS, min((int)art_, 5000) + 100 - (EARLY_MS - LATE_MS));   // the next one is begun as this one is shown: every second bar rather than now and then
+  while (ms < least) ms *= 2;
   return ms;
 }
 
@@ -66,6 +67,7 @@ void Wallpaper::work() {
   if (!asked_) return;
   struct Sheet : GFXcanvas1 { Sheet(uint8_t *to) : GFXcanvas1(eink::W, eink::H, false) { buffer = to; } } c(next_);
   const Job j = job_;
+  const uint32_t from = millis();
   c.fillRect(0, j.y, eink::W, j.h, DARK);
   switch (j.scene) {
     case MOON: picture(c, j.y, j.h, 0, j.frame); break;
@@ -75,6 +77,8 @@ void Wallpaper::work() {
     case SUNSET: picture(c, j.y, j.h, 1, 0); land(c, j.y); break;
     case RIDGES: ridges(c, j.y, j.h); break;
   }
+  const uint32_t took = millis() - from;
+  art_ = max(took, (art_ * 7 + took) / 8);
   asked_ = false;
 }
 
@@ -114,7 +118,7 @@ bool Wallpaper::fresh() {
   if (!fits(job_)) ready_ = false;                // the scene was changed meanwhile
   else if (!fits(shown_)) take();   // a new scene: at once
   else if (step) {
-    const uint32_t still = now - touched_, awake = scene_ == BEACH ? DAY * barMs_ : scene_ == FLIGHT ? TRIP * barMs_ : (uint32_t)AWAKE_MS;
+    const uint32_t still = now - touched_, awake = scene_ == BEACH ? DAY * stepMs() : scene_ == FLIGHT ? TRIP * stepMs() : (uint32_t)AWAKE_MS;
     if (hears() || (still > AFTER_KEY_MS && still < awake)) { take(); steps_++; steppedAt_ = now; seenAt_ = target_ = beatAt_; }   // not while keys are played: they come first
   }
   return fresh_;
