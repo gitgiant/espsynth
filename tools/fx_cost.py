@@ -9,7 +9,7 @@ import asyncio
 import websockets
 from dt_common import CHANNELS, DRY, HOST, avg_meter, recv_until, setp, state_of
 
-STRIPS = 10
+STRIPS = 11
 EFFECTS = ["drvOn", "eqOn", "cpOn", "choOn", "echoOn", "reverbOn", "fltOn", "phsOn", "flgOn", "crsOn", "limOn", "trmOn"]
 NAMES = ["Distortion", "EQ", "Compressor", "Chorus", "Echo", "Reverb", "Filter", "Phaser", "Flanger", "Bitcrusher", "Limiter", "Tremolo"]
 SENDS = dict(echoSend=0.3, reverbSend=0.3)
@@ -29,12 +29,13 @@ async def main():
             before[m[1]] = state_of(m)
         await ws.send(bytes([7, 1]))           # silence
         try:
-            async def play(label, voices=8, fx=(), **values):
+            async def play(label, voices=8, fx=(), master=(), **values):
                 for ch in range(CHANNELS):
                     await ws.send(setp(ch, **{**DRY, "o1Wave": 2, "release": 0.2, **chain(), **values}))
                     await asyncio.sleep(0.03)
                 for strip in (8, 9):
                     await ws.send(setp(strip, **chain(*fx[strip - 8:strip - 7])))
+                await ws.send(setp(10, **chain(*master)))
                 for i in range(voices):
                     await ws.send(bytes([1, i % CHANNELS, 40 + 3 * i, 100]))
                 await asyncio.sleep(0.6)
@@ -47,6 +48,8 @@ async def main():
             for n, name in enumerate(NAMES, 1):
                 await play(f"{name} on 8 channels", **chain(n))
             await play("sends to echo and reverb on FX", fx=(5, 6), send1=0.5, send2=0.5)
+            await play("Limiter on the master", master=(11,))
+            await play("EQ, compressor, limiter on it", master=(2, 3, 11))
             for count in (2, 3, 4, 6):
                 await play(f"{count} effects on 8 channels", voices=16, fx=(5, 6), send1=0.5, send2=0.5, **chain(*(1, 2, 3, 4, 8, 9)[:count]))
         finally:

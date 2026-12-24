@@ -3,7 +3,7 @@
 // and says which keys were pressed, all the rest is here. The knob picks the channel; pressed, it goes into the
 // effects; M1-M4 do what stands beside them. tabs.inc includes this.
 
-const int FX_SLOTS = P_fx6 - P_fx1 + 1, STRIPS = Engine::STRIPS, MASTER = STRIPS;
+const int FX_SLOTS = P_fx6 - P_fx1 + 1, STRIPS = Engine::STRIPS, MASTER = Engine::MASTER;
 struct FxType { const char *about; uint8_t shows; };   // a line for the list, the setting that a slot shows
 // In the order of FX_... (src/engine/params.h) and of the slots' choices, whose names are the parameters' groups too.
 const FxType FX[FX_TYPES] = {{"", 0}, {"warm to dirty", P_drvAmt}, {"low, mid, high", P_eqLow}, {"evens out, or ducks under a kick", P_cpThresh},
@@ -22,7 +22,7 @@ struct {
 int mixTurning() { return mixer.turning; }
 String fxName(int type) { return choice(PARAM_INFO[P_fx1].unit, type); }
 bool mixBus() { return mixer.at >= CHANNELS && mixer.at < MASTER; }
-int mixStrip() { return mixer.at < MASTER ? mixer.at : cur; }
+int mixStrip() { return mixer.at; }
 
 // Is one of the Mix tab's screens open? Its settings are then the picked strip's, not always the panel's channel's.
 bool mixOpen() {
@@ -71,7 +71,7 @@ String fxShows(int strip, int type) {
 }
 String stripName(int strip);
 String stripShort(int strip) { return strip < CHANNELS ? String(strip + 1) : stripName(strip); }   // for the name in a tab
-String stripName(int strip) { return strip < CHANNELS ? String(strip + 1) + "  " + soundName(strip) : "FX " + String(strip - CHANNELS + 1); }
+String stripName(int strip) { return strip < CHANNELS ? String(strip + 1) + "  " + soundName(strip) : strip == MASTER ? String("Master") : "FX " + String(strip - CHANNELS + 1); }
 
 String mixText() {
   const int strip = mixStrip();
@@ -99,13 +99,12 @@ String mixText() {
     const int p = i == MASTER ? P_volume : P_level;
     const float v = engine.getParam(i == MASTER ? 0 : i, p);
     const bool muted = i < MASTER && engine.getParam(i, P_mute) >= 0.5f, solo = i < CHANNELS && engine.getParam(i, P_solo) >= 0.5f;
-    String name = i == MASTER ? String("Master") : i < CHANNELS ? soundName(i) : "FX " + String(i - CHANNELS + 1);
-    if (i >= CHANNELS && i < MASTER) { const Chain b = chainOf(i); for (int k = 0; k < b.n; k++) name += (k ? ", " : ": ") + fxName(b.fx[k]); }
+    String name = i < CHANNELS ? soundName(i) : stripName(i);
+    if (i >= CHANNELS) { const Chain b = chainOf(i); for (int k = 0; k < b.n; k++) name += (k ? ", " : ": ") + fxName(b.fx[k]); }
     s += (i ? ",[" : "[") + quoted(i < CHANNELS ? String(i + 1) : String()) + "," + quoted(name) + "," + String(muted || solo ? -1 : (int)lroundf(v * 1000)) + "," +
          quoted(muted ? String("muted") : (solo ? "solo   " : "") + text(p, v)) + "]";
   }
   s += "],\"at\":" + String(mixer.at) + ",\"deep\":" + String(in || mixer.turning >= 0);
-  if (master) return s + ",\"h\":\"The whole mix\"}";
   s += ",\"h\":" + quoted(stripName(strip)) + ",\"n\":" + String(FX_SLOTS) + ",\"s\":[";
   for (int i = 0; i < c.n; i++) s += (i ? ",[" : "[") + String((int)on(FX_ON[c.fx[i]])) + "," + quoted(fxName(c.fx[i])) + "," + quoted(fxShows(strip, c.fx[i])) + "]";
   if (c.n < FX_SLOTS) s += String(c.n ? "," : "") + "[-1,\"+ add effect\"]";
@@ -125,7 +124,7 @@ String mixHelp() {
   if (mixer.turning >= 0) return "Turn, then press: done";
   if (mixer.where == MOVING) return "Turn to move it, press: done";
   if (mixer.where == IN_EFFECTS) return "Turn: pick.  Hold: back";
-  return mixer.at == MASTER ? "Turn: channel" : "Turn: channel.  Press: its effects";
+  return "Turn: channel.  Press: its effects";
 }
 
 void mixShow(bool anyway = false) {
@@ -148,6 +147,7 @@ void mixOffer() {   // the effects that are not in the chain yet; the reverb is 
   for (int t = 1; t < FX_TYPES; t++) {
     bool has = false;
     for (int i = 0; i < c.n; i++) has |= c.fx[i] == t;
+    has |= t == FX_REVERB && mixer.at == MASTER;   // the reverb is in what the master gets
     if (t == FX_REVERB && mixBus())
       for (int bus = CHANNELS; bus < MASTER; bus++) { const Chain b = chainOf(bus); for (int i = 0; i < b.n; i++) has |= b.fx[i] == t; }
     if (has) continue;
@@ -237,7 +237,7 @@ void mixKey(const char *json) {
   else if (jsonIs(json, "k", "back")) mixer.where = IN_ROWS;
   else if (jsonIs(json, "k", "ok")) {
     if (mixer.where == IN_EFFECTS) mixPick(0);
-    else if (mixer.at != MASTER) { mixer.where = IN_EFFECTS; mixer.slot = 0; }
+    else { mixer.where = IN_EFFECTS; mixer.slot = 0; }
   }
   mixShow();
 }

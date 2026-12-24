@@ -1,16 +1,17 @@
 // The synth's page. PARAMS (the parameter table) is put in front of this file by
 // tools/build.py, straight from src/engine/param_list.h. Messages mirror protocol.h.
 // The page's script is this file, then the piano roll (roll.js, roll_tools.js, roll_view.js, roll_pointer.js), the playlist (playlist.js, playlist_view.js, auto.js), the Song tab (midifile.js, files.js), the Sampler box (sampler.js), the drum kit (kit.js), the Favourites row (favs.js), the MIDI mappings (midimap.js), the browser output (listen.js), the Pins tab (pins.js), the number pad row (k0.js), then start.js (the order is in tools/build.py).
-const PROTOCOL = 17;
+const PROTOCOL = 18;
 const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, LISTEN:8, AUDIO:0x97, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12, SONG_SAVE:0x13, SONG_LOAD:0x14, SONG_DELETE:0x15, SONG_NEW:0x16, AUTO:0x25,
              SEQ_EDIT:0x20, SEQ_LENGTH:0x21, TRANSPORT:0x22, PL_EDIT:0x23, PL_MUTE:0x24, RECORD:0x26, PING:0x27, PONG:0x93, REC_NOTES:0x94, MIDI_MAP:0x28, MIDI_LEARN:0x29, MIDI_HEARD:0x95, MIDI_ACTION:0x96, K0:0x2A,
              HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, PATTERN:0x84, PLAYLIST:0x85, SONG_LIST:0x86, SAMPLE_LIST:0x87, KIT:0x2B, FAVS:0x2C, TABLE_LIST:0x88, METER:0x90, SCOPE_DATA:0x91, PLAYHEAD:0x92};
 const CHANNELS = 8;
-const STRIPS = 10;                             // the mixer's: the channels, then FX 1 and FX 2, which they send to
+const STRIPS = 11;                             // the mixer's: the channels, FX 1 and FX 2, which they send to, and the master
+const MASTER = STRIPS - 1;
 let CH = 0;                                    // the channel being played and edited
 let STRIP = 0;                                 // the mixer strip whose effects show: the channel, or an FX strip
 const MIXED = -1;                              // a control's `ch` when it shows STRIP
-const stripName = ch => ch < CHANNELS ? String(ch + 1) : "FX " + (ch - CHANNELS + 1);
+const stripName = ch => ch < CHANNELS ? String(ch + 1) : ch === MASTER ? "Master" : "FX " + (ch - CHANNELS + 1);
 const ID = {};                                 // parameter name -> number
 PARAMS.forEach((p, i) => ID[p.name] = i);
 // A copy of the board's settings (the board is in charge): state[channel][parameter].
@@ -568,7 +569,7 @@ function showChain() {
     const add = el("select");
     add.id = "fxAdd";
     add.add(new Option("+ Add effect", 0));
-    FX_NAMES.forEach((name, n) => { if (n && !chain.includes(n)) add.add(new Option(name, n)); });
+    FX_NAMES.forEach((name, n) => { if (n && !chain.includes(n) && !(name === "Reverb" && strip === MASTER)) add.add(new Option(name, n)); });
     add.onchange = () => { const n = +add.value; if (n) { setParam(strip, fxOn(n), 1); setChain(strip, [...chain, n]); } };
     box.append(add);
   }
@@ -636,7 +637,7 @@ for (let ch = 0; ch < CHANNELS; ch++) {
   $("strips").appendChild(s); strips.push(s);
   levelBars[ch] = [q(".bar i"), b.querySelector("i"), q(".name i")];
 }
-for (let ch = CHANNELS; ch < STRIPS; ch++) {   // FX 1 and FX 2: what the channels send to them, through their own chain
+for (let ch = CHANNELS; ch < MASTER; ch++) {   // FX 1 and FX 2: what the channels send to them, through their own chain
   const s = el("div", "strip fxStrip",
     `<button class="name">${stripName(ch)}</button>` +
     `<div class="fader"><input type="range" class="level"></div><output class="levelOut"></output>` +
@@ -647,6 +648,13 @@ for (let ch = CHANNELS; ch < STRIPS; ch++) {   // FX 1 and FX 2: what the channe
   bindSlider(q(".level"), q(".levelOut"), ID.level, ch);
   bindSlider(q(".pan"), q(".panOut"), ID.pan, ch).host = q(".pan").previousElementSibling;
   bindToggle(q(".m"), ID.mute, ch);
+  $("strips").appendChild(s); strips.push(s);
+}
+{                                              // the master: its fader is the synth's Volume
+  const s = el("div", "strip fxStrip",
+    `<button class="name">Master</button><div class="fader"><input type="range" class="level"></div><output class="levelOut"></output>`);
+  s.querySelector(".name").onclick = () => selectStrip(MASTER);
+  bindSlider(s.querySelector(".level"), s.querySelector(".levelOut"), ID.volume, 0);
   $("strips").appendChild(s); strips.push(s);
 }
 function selectStrip(strip) {                  // whose effects show

@@ -33,7 +33,7 @@ class Engine {
   static const int NUM_CHANNELS = 8;
   // The mixer's strips: the channels, then the FX channels, which play no notes but what the channels
   // send them. setParam and getParam take a strip where they say channel.
-  static const int BUSES = 2, STRIPS = NUM_CHANNELS + BUSES;
+  static const int BUSES = 2, MASTER = NUM_CHANNELS + BUSES, STRIPS = MASTER + 1;   // the mixer: channels, FX channels, master
   static_assert(STRIPS == Song::STRIPS, "song.h counts the strips too");
 
   // Call once, before anything else. `wait` sleeps about a millisecond on the control thread
@@ -388,7 +388,9 @@ class Engine {
   void updateChannel(int ch, bool steps);
   void renderVoice(Voice &v, float *out);
   void workVoices(float (*bufs)[BLOCK], uint32_t &usedMask, uint32_t &ticks);
+  void effectBlock(int ch, InsState &s, uint8_t fx, bool first, float *x, const float *keys, float link);
   void insertBlock(int ch, float *x, const float *keys);
+  void masterBlock(float *left, float *right, const float *keys);
   bool chainBlock(int ch, bool fed, const float *keys);        // the chain with its tail; false when there is nothing to hear
   void mixStrip(int ch, float *left, float *right);
   int revBus = -1;                             // the FX channel that the reverb comes back on, -1: straight into the mix
@@ -471,7 +473,8 @@ class Engine {
   int gtN = 0;
 
   float chanBuf[STRIPS][BLOCK];
-  InsState ins[STRIPS];
+  InsState ins[STRIPS + 1];                     // the master's left side is ins[MASTER], its right side the one after it
+  float mastL = 1, mastR = 1;                  // the master's auto-pan
   static const int CHO_LEN = 1024;             // a chorus delay line (23 ms at 44.1 kHz), a power of two
   int16_t *choBuf = nullptr;                   // every channel's chorus line, then every flanger line, allocated in init
   float choBase[2] = {0, 0};                   // the chorus's two delays at rest, in samples

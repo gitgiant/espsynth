@@ -14,6 +14,7 @@
 //    channels (its room is global): a channel's Reverb sends it the sound as it is at that slot.
 //    The FX channels (Engine::BUSES, after the 8 channels) have these too, and none of P: they take
 //    what the channels send them (To FX 1, To FX 2) through a chain of their own.
+//    The master (Engine::MASTER) uses only the chain and the effects; its level is the global Volume.
 // G: global, one value for the whole synth (shared effects and master).
 //    Ids starting "dsp" are the displays' settings (display.cpp): the page puts them on its Display
 //    tab, a box per display (the group), and they belong to the board, not to songs (store.cpp).

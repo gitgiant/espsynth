@@ -378,6 +378,31 @@ def inserts():
     check("as loud as the same reverb on the channel itself", abs(db(rms(part(one, 0.3, 0.5)) / r[0])) < 0.5, f"{db(rms(part(one, 0.3, 0.5)) / r[0]):+.2f} dB")
     check("a muted channel sends nothing", np.abs(render(**note, send1=1, mute=1)).max() == 0)
 
+    # ---- the master (strip 11): a chain for the whole mix, in stereo, before the master volume ----
+    def sides(**v):
+        render(**note, **{k.replace("m_", "11."): x for k, x in v.items()})
+        with wave.open(str(OUT / "check.wav")) as w:
+            x = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").reshape(-1, 2) / 32768
+        return x[:, 0], x[:, 1]
+    limit = dict(m_limOn=1, m_limGain=1, m_limCeil=0.5, m_fx1=11)      # 24 dB up, then no more than -12 dB
+    top = 10 ** (-12 / 20) * 0.6 ** 2 * 1.4 * 30000 / 32768
+    l, r = sides(pan=0.25, **limit)
+    check("a limiter on the master holds the mix at its Ceiling", 0.9 * top < np.abs(l).max() < 1.02 * top, f"{np.abs(l).max():.4f} of {top:.4f}")
+    check("and leaves the sound where it was panned", abs(rms(part(l, 0.02, 0.07)) / rms(part(r, 0.02, 0.07)) - 3) < 0.1, f"{rms(part(l, 0.02, 0.07)) / rms(part(r, 0.02, 0.07)):.2f} to 1")
+    l, r = sides(pan=0, m_drvOn=1, m_drvAmt=1, m_choOn=1, m_fx1=1, m_fx2=4)
+    check("its effects keep the sides apart", rms(l) > 0.01 and np.abs(r).max() == 0)
+    z = render(**note, **{"11.echoOn": 1, "11.echoSend": 1, "11.echoFeedback": 0, "11.echoSync": 7, "11.fx1": 5})
+    e = [rms(part(z, t, 0.08)) / rms(part(base, 0.01, 0.08)) for t in (0.01, 0.51, 1.01)]
+    check("an echo on the master comes on top of the sound, also after the last note", abs(e[0] - 1) < 0.02 and abs(e[1] - 0.7) < 0.03 and e[2] < 1e-2, " ".join(f"{v:.3f}" for v in e))
+    check("a reverb there does nothing: it would feed itself", same(base, render(**note, **{"11.reverbOn": 1, "11.reverbSend": 1, "11.fx1": 6})))
+    wet = lambda **v: render(**note, reverbOn=1, reverbSend=1, fx1=6, **v)
+    a, b = wet(), wet(**{"11.fltOn": 1, "11.fltCut": 0.95, "11.fltType": 1, "11.fx1": 7})
+    check("the reverb goes through the master's effects too", rms(part(b, 0.3, 0.5)) < 0.1 * rms(part(a, 0.3, 0.5)), f"{rms(part(a, 0.3, 0.5)):.5f} {rms(part(b, 0.3, 0.5)):.5f}")
+    note = dict(note=69, hold=1.9, seconds=2, release=0, **sine)
+    l, r = sides(m_trmOn=1, m_trmMode=1, m_trmDepth=1, m_trmRate=0.5, m_fx1=12)
+    lr = [(rms(part(l, t, 0.05)), rms(part(r, t, 0.05))) for t in np.arange(0.05, 1.8, 0.05)]
+    check("auto-pan on the master goes from side to side", max(a / (b + 1e-6) for a, b in lr) > 5 and max(b / (a + 1e-6) for a, b in lr) > 5)
+
     # The sends, and an FX channel's own settings, follow automation clips as any setting does.
     song = ["bars 1", "0 380 1 69 100", "clip 1 0 384 1", "auto 1 1 send1 384", "point 0 0", "point 384 1", "aclip 2 0 384 1"]
     x, _ = seq_render(song, 1.9)

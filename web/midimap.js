@@ -144,7 +144,7 @@ document.addEventListener("visibilitychange", () => { if (document.hidden && pop
 
 function learnOpen(r, x, y) {
   if (!pop.el.hidden && pop.r === r) return;
-  if (r.kind === 0 && chOf(r) >= CHANNELS) { notice("MIDI learn is for the eight channels, not FX 1 and FX 2"); return; }
+  if (r.kind === 0 && chOf(r) >= CHANNELS) { notice("MIDI learn is for the eight channels, not FX 1, FX 2 and the master"); return; }
   if (pop.listening) mmListen(false);
   Object.assign(pop, {r, pin: chOf(r), list: false, fresh: null, x, y});
   mmListen(true);

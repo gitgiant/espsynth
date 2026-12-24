@@ -67,7 +67,7 @@ class Song {
   static const int TRACKS = 16;
   static const int MAX_CLIPS = 512;
   static const uint32_t MAX_SONG = 999 * 4 * TPQ; // no clip ends later than this (999 bars of 4/4)
-  static const int STRIPS = 10;                // an automation is for one of these (Engine::STRIPS)
+  static const int STRIPS = 11;                // an automation is for one of these (Engine::STRIPS)
   static const int AUTOS = 32;
   static const int MAX_POINTS = 128;           // per automation
 

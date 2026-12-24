@@ -44,7 +44,7 @@ void Engine::init(float sampleRate, void (*wait)()) {
     gTab[gtN++] = tanf((float)M_PI * f / sr);
   }
 
-  if (!echoBuf) echoBuf = (int16_t *)engineBigAlloc(STRIPS * DELAY_MAX * sizeof(int16_t));   // read only where the echo has written (InsState::fill)
+  if (!echoBuf) echoBuf = (int16_t *)engineBigAlloc((STRIPS + 1) * DELAY_MAX * sizeof(int16_t));   // read only where the echo has written (InsState::fill)
   for (auto b : combBuf) memset(b, 0, COMB_MAX * sizeof(float));
   for (auto b : apBuf) memset(b, 0, AP_MAX * sizeof(float));
   memset(preBuf, 0, PRE_MAX * sizeof(float));
@@ -63,12 +63,12 @@ void Engine::init(float sampleRate, void (*wait)()) {
   if (!scopeBuf) scopeBuf = (int16_t *)engineBigAlloc(SCOPE_LEN * sizeof(int16_t));
   if (!ksBuf) ksBuf = (float *)engineBigAlloc(NUM_VOICES * KS_LEN * sizeof(float));
   for (int i = 0; i < NUM_VOICES; i++) voices[i].ks = ksBuf + i * KS_LEN;
-  if (!choBuf) choBuf = (int16_t *)engineBigAlloc(2 * STRIPS * CHO_LEN * sizeof(int16_t));
-  memset(choBuf, 0, 2 * STRIPS * CHO_LEN * sizeof(int16_t));
-  for (int ch = 0; ch < STRIPS; ch++) {
+  if (!choBuf) choBuf = (int16_t *)engineBigAlloc(2 * (STRIPS + 1) * CHO_LEN * sizeof(int16_t));
+  memset(choBuf, 0, 2 * (STRIPS + 1) * CHO_LEN * sizeof(int16_t));
+  for (int ch = 0; ch <= STRIPS; ch++) {
     ins[ch] = InsState();
     ins[ch].cho = choBuf + ch * CHO_LEN;
-    ins[ch].fl = choBuf + (STRIPS + ch) * CHO_LEN;
+    ins[ch].fl = choBuf + (STRIPS + 1 + ch) * CHO_LEN;
     ins[ch].echo = echoBuf + ch * DELAY_MAX;
   }
   if (!wtBuf) {
@@ -544,6 +544,7 @@ void Engine::updateChannel(int ch, bool steps) {
     for (int slot = P_fx1; slot <= P_fx6; slot++) {
       const int fx = (int)p[slot];
       if (fx <= FX_NONE || fx >= FX_TYPES || p[FX_ON[fx]] < 0.5f || (n.on & (1u << fx))) continue;
+      if (ch == MASTER && fx == FX_REVERB) continue;                // the reverb is part of what the master gets: it would feed itself
       n.on |= 1u << fx;
       n.order[n.n++] = (uint8_t)fx;
     }

@@ -9,20 +9,20 @@
 #include <initializer_list>
 
 
-// A channel's effects, in place on one block of its buffer, in the chain's order. Every setting moves
-// in a straight line across the block from where the last block left it. An effect that did not run
-// in the last block starts from rest. keys: how loud each channel's voices are in this block, for
-// the compressor's Follows.
-ENGINE_HOT void Engine::insertBlock(int ch, float *x, const float *keys) {
+static inline float blockPeak(const float *x) {
+  float peak = 0;
+  for (int i = 0; i < Engine::BLOCK; i++) { const float mag = fabsf(x[i]); if (mag > peak) peak = mag; }
+  return peak;
+}
+
+// One effect of strip ch, in place on one block of sound. Every setting moves in a straight line across
+// the block from where the last block left it. `first`: it did not run in the last block, so it starts
+// from rest. keys: how loud each channel's voices are in this block, for the compressor's Follows.
+// link: the loudness that the compressor and the limiter go by, when it is not x's own (-1).
+ENGINE_HOT void Engine::effectBlock(int ch, InsState &s, uint8_t fx, bool first, float *x, const float *keys, float link) {
   const auto &c = cc[ch].ins;
-  InsState &s = ins[ch];
   const float PER_SAMPLE = 1.0f / BLOCK;
-  const uint16_t fresh = c.on & ~s.was;
-  s.was = c.on;
-  if (!(c.on & (1u << FX_TREMOLO))) s.pan = 0;
-  for (int at = 0; at < c.n; at++) {
-  const uint8_t fx = c.order[at];
-  const bool first = fresh & (1u << fx);
+  const bool bus = ch >= NUM_CHANNELS && ch < MASTER;
   switch (fx) {
 
   // Drive: gain into a soft clipper, then a 6 dB low-pass (Tone) to take the edge off.
@@ -97,8 +97,7 @@ ENGINE_HOT void Engine::insertBlock(int ch, float *x, const float *keys) {
   // release speeds and is ramped across the block.
   case FX_COMP: {
     if (first) { s.cpGr = 0; s.cpGain = c.cpMakeup; }
-    float peak = 0;
-    for (int i = 0; i < BLOCK; i++) { const float mag = fabsf(x[i]); if (mag > peak) peak = mag; }
+    float peak = link >= 0 ? link : blockPeak(x);
     if (c.cpKey) peak = keys[c.cpKey - 1];      // ducks under another channel (a kick, say)
     const float over = fastLog2(peak + 1e-9f) - c.cpThr;
     const float want = over > 0 ? -over * c.cpSlope : 0.0f;
@@ -147,7 +146,6 @@ ENGINE_HOT void Engine::insertBlock(int ch, float *x, const float *keys) {
   // Echo: the sound, and what came out of the line, go into the line; the line is added to the sound.
   case FX_ECHO: {
     if (first) { s.fill = s.quiet = 0; s.echoFb = c.echoFb; s.echoAmt = c.echoAmt; }
-    const bool bus = ch >= NUM_CHANNELS;
     const float SCALE = 8000.0f;                // the line holds 16-bit numbers: up to 4 times full scale
     int w = s.echoPos, r = w - c.echoLen;
     if (r < 0) r += DELAY_MAX;
@@ -182,7 +180,7 @@ ENGINE_HOT void Engine::insertBlock(int ch, float *x, const float *keys) {
     for (int i = 0; i < BLOCK; i++) { gv += dv; revIn[i] += x[i] * gv; }
     mix[ch].rev = cc[ch].revSend;
     if (ch == revBus) memcpy(x, revWork, sizeof(float) * BLOCK);          // and comes back here, for the rest of the chain
-    else if (ch >= NUM_CHANNELS) memset(x, 0, sizeof(float) * BLOCK);
+    else if (bus) memset(x, 0, sizeof(float) * BLOCK);
   } break;
 
   case FX_FILTER: {
@@ -277,8 +275,7 @@ ENGINE_HOT void Engine::insertBlock(int ch, float *x, const float *keys) {
   // the release speed. What the first moment still lets through is cut off at the Ceiling.
   case FX_LIMITER: {
     if (first) s.limGr = c.limGain;
-    float peak = 0;
-    for (int i = 0; i < BLOCK; i++) { const float mag = fabsf(x[i]); if (mag > peak) peak = mag; }
+    const float peak = link >= 0 ? link : blockPeak(x);
     const float want = peak * c.limGain > c.limCeil ? c.limCeil / peak : c.limGain;
     const float end = want < s.limGr ? want : s.limGr + (want - s.limGr) * c.limRel;
     const int ramp = want < s.limGr ? BLOCK / 4 : BLOCK;
@@ -305,7 +302,58 @@ ENGINE_HOT void Engine::insertBlock(int ch, float *x, const float *keys) {
     s.trmGain = end;
   } break;
   }
+}
+
+// A strip's effects on its block, in the chain's order.
+ENGINE_HOT void Engine::insertBlock(int ch, float *x, const float *keys) {
+  const auto &c = cc[ch].ins;
+  InsState &s = ins[ch];
+  const uint16_t fresh = c.on & ~s.was;
+  s.was = c.on;
+  if (!(c.on & (1u << FX_TREMOLO))) s.pan = 0;
+  for (int at = 0; at < c.n; at++) effectBlock(ch, s, c.order[at], fresh & (1u << c.order[at]), x, keys, -1);
+}
+
+// The master's effects, on both sides of the mix, before the master volume. The compressor and the limiter
+// turn both sides down by the louder one, so that the sound stays where it is. As with a strip (chainBlock)
+// they stop some time after the last sound.
+ENGINE_HOT void Engine::masterBlock(float *left, float *right, const float *keys) {
+  const auto &c = cc[MASTER].ins;
+  InsState &l = ins[MASTER], &r = ins[MASTER + 1];
+  if (!c.on) { l.was = r.was = 0; l.tail = 0; mastL = mastR = 1; return; }
+  if (blockPeak(left) > INS_SILENT || blockPeak(right) > INS_SILENT) l.tail = INS_TAIL;
+  else if (l.tail > 0) l.tail--;
+  else {
+    for (InsState *s : {&l, &r}) {
+      if (s->was & c.on & (1u << FX_CHORUS)) s->choDirty = false;
+      if (s->was & c.on & (1u << FX_FLANGER)) s->flDirty = false;
+      s->was = 0;
+    }
+    return;
   }
+  const uint16_t fresh = c.on & ~l.was;
+  l.was = r.was = c.on;
+  if (!(c.on & (1u << FX_TREMOLO))) l.pan = 0;
+  for (int at = 0; at < c.n; at++) {
+    const uint8_t fx = c.order[at];
+    const bool first = fresh & (1u << fx);
+    if (first) { r.choPhase = l.choPhase; r.phPhase = l.phPhase; r.flPhase = l.flPhase; r.trmPhase = l.trmPhase; }   // the sides move together
+    float link = -1;
+    if (fx == FX_COMP || fx == FX_LIMITER) link = std::max(blockPeak(left), blockPeak(right));
+    effectBlock(MASTER, l, fx, first, left, keys, link);
+    effectBlock(MASTER, r, fx, first, right, keys, link);
+  }
+  const float toL = l.pan > 0 ? 1.0f - l.pan : 1.0f, toR = l.pan < 0 ? 1.0f + l.pan : 1.0f;   // auto-pan: the other side goes down
+  if (toL != 1 || toR != 1 || mastL != 1 || mastR != 1) {
+    const float dl = (toL - mastL) * (1.0f / BLOCK), dr = (toR - mastR) * (1.0f / BLOCK);
+    for (int i = 0; i < BLOCK; i++) {
+      mastL += dl; mastR += dr;
+      left[i] *= mastL;
+      right[i] *= mastR;
+    }
+    mastL = toL; mastR = toR;
+  }
+  if ((c.on & (1u << FX_ECHO)) && std::min(l.quiet, r.quiet) <= c.echoLen) l.tail = INS_TAIL;   // echoes to come
 }
 
 // A strip's chain on its buffer. After the last sound that comes in (`fed`) it runs on until what it still
@@ -539,7 +587,7 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
     if (keyed & used & (1u << ch)) for (int i = 0; i < BLOCK; i++) { const float mag = fabsf(chanBuf[ch][i]); if (mag > keys[ch]) keys[ch] = mag; }
   }
   revBus = -1;
-  for (int ch = STRIPS - 1; ch >= NUM_CHANNELS; ch--) if (cc[ch].ins.on & (1u << FX_REVERB)) revBus = ch;
+  for (int ch = MASTER - 1; ch >= NUM_CHANNELS; ch--) if (cc[ch].ins.on & (1u << FX_REVERB)) revBus = ch;
   for (int ch = 0; ch < NUM_CHANNELS; ch++) if (chainBlock(ch, used & (1u << ch), keys)) used |= 1u << ch;
   ticksInserts += engineTicks() - ti;
 
@@ -586,12 +634,17 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
     ticksHelpFx += revHelpTicks;
   }
   const uint32_t tb = engineTicks();
-  for (int ch = NUM_CHANNELS; ch < STRIPS; ch++) {
+  for (int ch = NUM_CHANNELS; ch < MASTER; ch++) {
     if (!(used & (1u << ch))) memset(chanBuf[ch], 0, sizeof(float) * BLOCK);
     if (chainBlock(ch, (used & (1u << ch)) || (ch == revBus && revOn), keys)) mixStrip(ch, left, right);
     else { mix[ch].l = cc[ch].gainL; mix[ch].r = cc[ch].gainR; }
   }
   if (revBus >= 0) memset(revWork, 0, sizeof(float) * BLOCK);   // it is in the mix already
+  if (cc[MASTER].ins.on) {                     // the master's effects are for all of it, the reverb too
+    if (revBus < 0) for (int i = 0; i < BLOCK; i++) { left[i] += revWork[i]; right[i] += revWork[i]; }
+    memset(revWork, 0, sizeof(float) * BLOCK);
+  }
+  masterBlock(left, right, keys);
   ticksInserts += engineTicks() - tb;
 
   // Master volume. (setMuted fades the master over 4 blocks.)
