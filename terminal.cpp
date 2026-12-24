@@ -5,6 +5,7 @@
 #endif
 #if BOARD_NUMPAD
 #include "blepad.h"
+#include "fxpad.h"
 #include "extras.h"
 #include "songview.h"
 #include "slices.h"
@@ -135,6 +136,7 @@ int mixTurning();               // the parameter the knob turns in the Mix tab, 
 void mixKey(const char *json);
 void mixAdd(int i);
 void mixOpened(int id);
+void fxOpened(int id);
 String mixHelp();
 void mixLoop();
 String numbered(const String &lines);
@@ -697,6 +699,7 @@ void fromTerminal(Line &from, const char *json) {
     mixOpened(id);
     songOpened(id);
     sliceOpened(id);
+    fxOpened(id);
 #endif
     openId = id;
     atId = -1;
@@ -1091,6 +1094,8 @@ void terminalBrowseEnd() {
 
 #if BOARD_NUMPAD   // for blepad.cpp and entry.inc: what the numpad does in place of the panel's own dial and buttons
 bool terminalHome() { return openId == home; }
+void terminalFx(bool open) { say("{\"t\":\"go\",\"id\":" + String(open ? nLiveFx : home) + "}"); }
+bool terminalFxOpen() { return nLiveFx && openId == nLiveFx; }
 void terminalTab(int i) {
   if (i == 2 && openId == nSongTab) return songGo(nSongMenu);   // □ again: the tab's settings, then home
   if (i == 2 && openId == nSongMenu) return songGo(home);

@@ -23,6 +23,7 @@
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include "audio.h"
+#include "fxpad.h"
 #include "knobs.h"
 #include "midi.h"
 #include "store.h"
@@ -98,6 +99,7 @@ void setup() {
 #if BOARD_NUMPAD
   heap_caps_malloc_extmem_enable(256);   // Bluetooth takes about 65 KB of internal RAM: mallocs over 256 bytes go to PSRAM
 #endif
+  fxpadStart();
   audioStart();
   midiStart();
   knobsStart();
@@ -169,6 +171,7 @@ void loop() {
   knobsLoop();
   keepWifiUp();
   webLoop();
+  fxpadLoop();
   ensembleLinkLoop();
   ledLoop();
   delay(1);

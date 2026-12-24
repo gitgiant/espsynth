@@ -36,3 +36,4 @@ int blepadHeard();        // what was played since the last call: a key, 128 as 
 int blepadBattery();      // the numpad's, in percent; -1: not known
 String blepadChord(int i);   // the name of the chord struck last (-1), or of the one on key 1-9 (0-8)
 int blepadHelp();         // which keys the panel should explain now
+bool fxLeft();            // Live FX (fxpad.h): an effect or its filter is still on, with its screen closed

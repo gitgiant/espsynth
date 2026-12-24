@@ -41,7 +41,7 @@ if [ -n "$BLEPAD" ]; then
   K=keychron/keyboards/keychron/k0_max/keymaps/midi   # the numpad's own chords, by its firmware's engine
   [ -f $K/engine.c ] || git submodule update --init keychron
   cp $K/engine.c $K/engine.h $S/
-  cp $H/tabs.inc $H/entry.inc $H/mixer.inc $H/songs.inc $H/slicer.inc $H/help.inc $S/
+  cp $H/tabs.inc $H/entry.inc $H/mixer.inc $H/songs.inc $H/slicer.inc $H/fx.inc $H/help.inc $S/
   [ -z "$PATCH_ONLY" ] || exit 0   # only the copies, for screens.sh
   # The core's sdkconfig.h wins over -D flags, so NimBLE is built from a copy with its limits set after it:
   # one connection, central only, the host's memory in PSRAM.

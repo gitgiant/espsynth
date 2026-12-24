@@ -2,10 +2,16 @@
 #include "board.h"
 #if BOARD_PANEL && BOARD_NUMPAD
 #include "blepad.h"
+#include "fxpad.h"
 #include "panel_here.h"
 
 static String onOff(int v) { return v ? "On" : "Off"; }
 static String visualText(int v) { static const char *const T[] = {"Off", "Spectrogram strip", "Spectrogram", "Moon", "Sunset", "Sound ridges", "Planets", "Beach", "Space flight"}; return T[constrain(v, 0, VISUALS - 1)]; }
+static_assert(EXTRA_LIGHTS - EXTRA_FX == FX_SETTINGS, "extras.h counts them too");
+template <int S> static int fxGet() { return fxSettingGet(S); }
+template <int S> static void fxSet(int v) { fxSettingSet(S, v); }
+template <int S> static String fxSays(int v) { return fxSettingText(S, v); }
+#define FX_ROW(s, most) {"Live FX", nullptr, most, fxGet<s>, fxSet<s>, fxSays<s>}   // fxSettingName has its name
 // In the order of the enum.
 static const struct Row { const char *group, *name; int most; int (*get)(); void (*set)(int); String (*text)(int); } ROWS[EXTRA_LIGHTS] = {
   {"Scale", "Partner for +", -1, partnerGet, partnerSet, partnerText},   // -1: a scale
@@ -18,10 +24,11 @@ static const struct Row { const char *group, *name; int most; int (*get)(); void
   {"Screen", "Dark mode", 1, [] { return (int)panelDark(); }, [](int v) { panelSetDark(v); }, onOff},
   {"Screen", "Trails", 1, [] { return (int)panelTrails(); }, [](int v) { panelSetTrails(v); }, onOff},
   {"Screen", "Flip screen", 1, [] { return (int)panelFlipped(); }, [](int v) { panelFlip(v); }, onOff},
+  FX_ROW(FXS_QUANTIZE, 5), FX_ROW(FXS_GLIDE, 5), FX_ROW(FXS_BUILD, 3), FX_ROW(FXS_TAPE, 3), FX_ROW(FXS_FRESH, 1),
 };
 int extraCount() { return EXTRA_LIGHTS + LIGHT_ROWS; }
 const char *extraGroup(int i) { return i < EXTRA_LIGHTS ? ROWS[i].group : "Key lights"; }
-String extraName(int i) { return i < EXTRA_LIGHTS ? ROWS[i].name : lightName(i - EXTRA_LIGHTS); }
+String extraName(int i) { return i >= EXTRA_FX && i < EXTRA_LIGHTS ? fxSettingName(i - EXTRA_FX) : i < EXTRA_LIGHTS ? ROWS[i].name : lightName(i - EXTRA_LIGHTS); }
 int extraMost(int i) { return i >= EXTRA_LIGHTS ? LIGHT_EFFECTS - 1 : ROWS[i].most < 0 ? downMax() : ROWS[i].most; }
 int extraGet(int i) { return i < EXTRA_LIGHTS ? ROWS[i].get() : lightGet(i - EXTRA_LIGHTS); }
 void extraSet(int i, int v) {

@@ -118,6 +118,7 @@ static Spectro spectro;
 static Wallpaper wallpaper;
 static SongView songView;
 void panelSong(const SongLook &look) { songView.show(look); }
+void panelFx(const FxLook *look) { songView.show(look); }
 void panelSlices(const SliceLook *look) { songView.show(look); }
 void panelTouched() { wallpaper.touch(); }
 void panelSetVisual(int v) {
@@ -150,6 +151,7 @@ static void run(int ms = 400) {
     if (static uint32_t n; wallpaper.steps() != n) { n = wallpaper.steps(); if (beatOn_) { const int off = eink::seenAt_ % 2000; latest_ = max(latest_, (uint32_t)min(off, 2000 - off)); early_ = min(early_, (int)(eink::seenAt_ - simNow)); } }
     terminalLoop();   // calls blepadLoop() itself, as on the board: do not call it here
     k0Loop();
+    fxpadLoop();
   }
 }
 static void report(std::initializer_list<uint8_t> k, int ms) {
@@ -212,6 +214,7 @@ String terminalText(int param);
 int main() {
   engine.init(44100);
   history_.init(&engine.song);
+  fxpadStart();
   blepadStart();
   terminalStart();
   link_.begin(term, onFrame);
@@ -237,7 +240,7 @@ int main() {
   report({K1}, 100); sent = ""; report({K1, K0}, 100); is(sent.find("90:36") != std::string::npos, "0: the sub bass"); sent = ""; knob(2); run(400); is(k0State().v[K0_CHORD] == 0 && blepadChord(-1) == "C/E" && sent.find("90:60") == std::string::npos, "and the knob moves it, not the chord"); shot("03j-bass"); report({K1, K0, PLUS}, 100); knob(1); is(blepadChord(-1) == "Cm/F", "+ too: 0 has the knob"); report({}, 100); sent = "";
   report({K4, 0x6E}, 100); knob(1); shot("03b-chord-bent"); sent = ""; report({K4}, 100); knob(1); is(sent.find("80:53") == 0 && sent.find("90:65") != std::string::npos, "the knob turned: voicing"); report({K4}, 100); report({}, 100);
   sent = ""; knob(1); is(sent == "b0:1:4 ", "no chord held: the mod wheel"); knob(-1); report({K9, STAR}, 100); shot("03c-chord-9"); report({}, 100); sent = "";
-  tap(M4); is(terminalChannel() == 1, "M4 at home: channel up"); tap(M3); is(terminalChannel() == 0, "M3: down");
+  tap(M3); is(terminalChannel() == 1, "M3 at home: the next channel"); for (int i = 0; i < 7; i++) tap(M3); is(terminalChannel() == 0, "round to the first");
   const int octave = k0State().v[K0_OCTAVE];
   tap(M2); is(k0State().v[K0_OCTAVE] == octave + 1, "M2 at home: octave up"); shot("04-octave"); tap(M1); is(k0State().v[K0_OCTAVE] == octave, "M1: down");
   tap(M5_TAP); is(sent == "play ", "M5 tapped: play"); tap(DOT); is(sent == "", ". tapped: nothing"); tap(M5_TAP); is(sent == "stop ", "M5 again: stop");
@@ -290,6 +293,24 @@ int main() {
   twice(CIRCLE); digits("9"); tap(CIRCLE); is(!entryOn() && terminalPresetAt() == 4 && terminalHome(), "circle cancels");
   twice(CIRCLE); tap(CROSS); is(!entryOn(), "X with no digits closes"); twice(SQUARE); run(21000); is(!entryOn(), "left alone: closes"); sent = ""; tap(K1); is(sent.find("90:") == 0, "and plays");
   tap(SQUARE); run(500); tap(M3); const int was = terminalOpen(); twice(CIRCLE); tap(ENTER); is(terminalOpen() == was, "from a menu: back to it"); while (!terminalHome()) { run(500); tap(CROSS); }
+  { // Live FX (fxpad.h): M4 at home
+    auto on = [](int fx) { return fxState().active >> fx & 1; };
+    while (!terminalHome()) { run(500); tap(CROSS); }
+    sent = ""; tap(M4); run(300); is(fxState().mode && terminalFxOpen(), "M4 at home: Live FX"); shot("70-fx");
+    report({K1}, 300); is(on(LiveFx::CHOP) && sent == "", "1 is an effect, no note"); knob(1); is(fxState().character[LiveFx::CHOP] == 5, "the knob: its speed"); report({K1, 0x6E}, 100); knob(-2); report({K1}, 60); knobPress(); is(fxState().amount[LiveFx::CHOP] == 90, "pressed and turned: how much");
+    report({K1, K7}, 300); is(on(LiveFx::REVERB) && fxState().focus == LiveFx::REVERB, "two at once"); shot("71-fx-two"); report({K1}, 100); is(!on(LiveFx::REVERB) && fxState().focus == LiveFx::CHOP, "one let go");
+    report({K1, M1}, 100); run(400); is(fxState().combos == 1, "M1: saved"); shot("72-fx-saved"); report({}, 200); is(!fxState().active, "all let go"); report({M1}, 300); is(on(LiveFx::CHOP), "M1 later plays it"); shot("73-fx-combo"); report({}, 200);
+    report({K8}, 60); report({K8, ENTER}, 60); report({}, 400); is(on(LiveFx::ECHO), "Enter keeps it on"); shot("74-fx-kept"); report({K3}, 100); is(on(LiveFx::ECHO) && on(LiveFx::REVERSE), "with another"); report({}, 100); tap(ENTER); is(!fxState().active, "Enter again: off");
+    knob(-8); is(fxState().dj == -40, "nothing held: the DJ filter"); shot("75-fx-dj"); knobPress(); is(fxState().dj == 0, "pressed: off");
+    report({TRIANGLE}, 100); knob(2); report({}, 300); is(fxState().target == 1 && terminalFxOpen() && terminalChannel() == 0, "triangle and the knob: one channel"); shot("76-fx-channel"); report({TRIANGLE}, 100); knob(-3); report({}, 300); is(fxState().target == -1, "and the whole mix");
+    sent = ""; tap(M5_TAP); is(sent == "play ", "M5 plays"); shot("77-fx-playing"); tap(M5_TAP);
+    report({CIRCLE}, 60); report({CIRCLE, CROSS}, 60); report({}, 500); shot("78-fx-help"); is(!terminalFxOpen(), "help"); report({CIRCLE}, 60); report({CIRCLE, CROSS}, 60); report({}, 1000); is(terminalFxOpen(), "and back"); report({K1}, 100); is(on(LiveFx::CHOP), "where the keys are effects again"); report({}, 100);
+    report({K8}, 60); report({K8, ENTER}, 60); report({}, 100); tap(CROSS); is(!terminalFxOpen() && !terminalHome() && on(LiveFx::ECHO), "a tab opens, what is kept stays"); sent = ""; tap(K1); is(sent.find("90:") == 0, "the keys play notes there"); tap(M2); run(400); shot("79-setup-live-fx"); is(!terminalHome(), "Setup, Live FX");
+    tap(M1); knob(1); is(fxSettingGet(FXS_QUANTIZE) == 3, "start and stop on 1/8"); knob(-1); knobPress(); while (!terminalHome()) { run(500); tap(CROSS); } shot("79b-home-kept");
+    tap(M4); tap(M4); run(700); is(terminalHome() && !fxState().mode && !fxState().active, "M4 twice: all off"); sent = ""; tap(K1); is(sent.find("90:") == 0, "and notes at home");
+    report({M4}, 600); is(fxState().mode, "M4 held"); report({M4, K0}, 300); is(on(LiveFx::DROP), "a drop"); report({M4}, 100); report({}, 900); is(!fxState().mode && terminalHome(), "let go: home"); report({M4}, 100); report({M4, K0}, 60); report({M4}, 60); report({}, 900); is(!fxState().mode, "a short hold with a key played is a hold too");
+    tap(M4); report({K1}, 100); tap(M4, 60); run(700); sent = ""; report({}, 100); is(sent == "" && terminalHome(), "closed with a key down: no note");
+    run(500); }
   tap(CIRCLE); is(!terminalHome(), "circle opens Sound"); shot("10-sound");
   report({K1}, 200); is(sent.find("90:48") != std::string::npos, "the middle plays with a tab open"); report({}, 100); sent = "";
   tap(M1); shot("14-presets"); tap(M2); tap(M1); is(!terminalHome(), "a preset picked"); shot("15-preset-picked");
@@ -440,7 +461,7 @@ int main() {
   tap(SQUARE); tap(SQUARE); shot("30-song"); tap(M1); shot("31-pattern"); tap(M2); knob(1); is(terminalSongModeOn(), "plays the song"); tap(SQUARE); shot("32-song-mode");
   tap(M2); shot("34-scale"); tap(M1); knob(2); is(k0State().v[K0_ROOT] == 2, "the root in the menu"); 
   is(partnerGet() == 2, "major's partner is minor"); tap(M3); knob(3); is(partnerGet() == 5, "now Dorian"); shot("34c-partner"); knobPress(); tap(M2); knob(1); run(400); is(partnerGet() == 1, "minor's own is still major"); shot("34d-partner-minor"); knob(-1); knobPress(); is(partnerGet() == 5, "major's is kept"); tap(M3); knob(-3); knobPress(); tap(M4); knob(3); is(keyChangeGet() == 3, "the key change"); shot("34e-key-change"); knob(-3); knobPress(); knob(1); knobPress(); knob(2); is(downGet() == 2, "a scale for going down"); shot("34b-going-down"); knobPress(); tap(SQUARE); tap(M3); tap(M2); knob(1); is(smoothGet(), "smooth chords on"); shot("35-chord-shape"); knobPress(); tap(M3); is(slideText(slideGet()) == "0.12 s", "the bass slides in an eighth of a second"); knob(2); is(slideText(slideGet()) == "0.30 s", "or slower"); shot("35b-bass-slide"); knobPress(); tap(SQUARE); shot("36-song-root"); tap(M4); shot("37-load-song");
-  tap(CROSS); tap(M3); shot("40b-synth-link"); knob(2); knobPress(); knob(1); knobPress(); is(par(0, P_ensOn) == 1, "ensemble on");
+  tap(CROSS); tap(M4); shot("40b-synth-link"); knob(2); knobPress(); knob(1); knobPress(); is(par(0, P_ensOn) == 1, "ensemble on");
   knob(2); knobPress(); shot("40c-second-synth"); knob(1); knobPress(); knob(1); knobPress(); is(par(1, P_ensCh) == 1 && par(0, P_ensCh) == 0, "channel 2 to the second synth"); shot("40d-picked");
   engine.setParam(1, P_ensCh, 0); engine.setParam(0, P_ensOn, 0); while (!terminalHome()) { run(500); tap(CROSS); }
   tap(CROSS); shot("40-setup"); tap(M1); shot("41-display"); tap(M3); knob(2); is(timing_ == TIMING_MOST / 2 + 2, "picture timing"); knob(-2); knobPress(); knob(3); knobPress(); knob(-1); is(!flipped_, "flip screen"); shot("41-screen"); knobPress(); knob(-5);
@@ -464,7 +485,7 @@ int main() {
     is(ok && n == 24, "twelve things, twice each"); is(heardOf[0] == 2 && heardOf[9] == 14 && heardOf[6] == 15 && heardOf[2] == 4 && heardOf[16] == 1 && heardOf[17] == padTone(), "and the right ones");
     lightSet(0, 5); is(lightNext(what, value) && what == 0 && value == 5 && lightNext(what, value) && !lightNext(what, value), "a change alone"); lightSet(0, 2); }
   knob(-6); knob(4); knobPress(); knob(1); is(trails_, "trails"); knob(-1); is(!trails_, "and off"); knobPress(); knob(-6);
-  tap(M2); knob(1); is(visual_ == VISUAL_STRIP, "the visualizer"); shot("42b-visualizer"); knobPress(); tap(CROSS); tap(M3); shot("42c-link"); tap(CROSS); tap(M4); shot("42-system"); tap(CROSS);
+  tap(M2); knob(1); is(visual_ == VISUAL_STRIP, "the visualizer"); shot("42b-visualizer"); knobPress(); tap(CROSS); tap(M4); shot("42c-link"); tap(CROSS); knob(1); knobPress(); shot("42-system"); tap(CROSS);
   tap(M2); shot("43-numpad"); tap(M2); shot("44-keys"); knob(30); shot("45-keys-end"); tap(CROSS); tap(CROSS);
   tap(CROSS); is(terminalHome(), "home from Setup"); tap(M5_TAP); report({K1}, 200); shot("50-playing"); report({}, 100);
   // The visualizer: a strip on the home screen, then all of it.

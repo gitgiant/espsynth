@@ -22,21 +22,33 @@ struct SliceLook {                   // a sound and its slices, beside them the 
   int8_t peak[COLUMNS];              // how far the sound goes in each column of its length, 0-127
 };
 
+struct FxLook {                      // Live FX: the numpad with its effects, and the one that the knob works
+  uint16_t active, kept;
+  uint8_t combos, comboDown;
+  int8_t focus, dj;
+  uint8_t djRes, amount;
+  char name[12], is[16], foot[2][40];   // foot: left and right
+};
+
 class SongView : public eink::Picture {
  public:
   static const int BARS = 16, SHOWN_BARS = 4;   // that fit: of the song, of a pattern or an automation
-  void show(const SongLook &look) { looks_[1 - now_] = look; now_ = 1 - now_; sliced_ = false; fresh_ = true; }
-  void show(const SliceLook *look) { slices_ = look; sliced_ = true; fresh_ = true; }   // it stays as it is until the next call; of two in turn
+  void show(const SongLook &look) { looks_[1 - now_] = look; now_ = 1 - now_; what_ = SONGS; fresh_ = true; }
+  void show(const SliceLook *look) { slices_ = look; what_ = SLICES; fresh_ = true; }   // it stays as it is until the next call; of two in turn
+  void show(const FxLook *look) { fx_ = look; what_ = FX; fresh_ = true; }
   bool fresh() override { return fresh_; }
   void draw(GFXcanvas1 &c, int y, int h) override;
  private:
   SongLook looks_[2] = {};
   const SliceLook *volatile slices_ = nullptr;
-  volatile bool sliced_ = false;     // that is what shows
+  const FxLook *volatile fx_ = nullptr;
+  enum : uint8_t { SONGS, SLICES, FX };
+  volatile uint8_t what_ = SONGS;    // shows
   volatile uint8_t now_ = 0;
   volatile bool fresh_ = false;
   void song(GFXcanvas1 &c, int y, const SongLook &l);
   void notes(GFXcanvas1 &c, int y, const SongLook &l);
+  void effects(GFXcanvas1 &c, int y, const FxLook &l);
   void slices(GFXcanvas1 &c, int y, const SliceLook &l);
   void line(GFXcanvas1 &c, int y, const SongLook &l);
 };

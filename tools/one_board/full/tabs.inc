@@ -49,7 +49,7 @@ const char *hintLine(int line) {
   static const char *const NONE[] = {"Switch the numpad on, with its side switch on BT.", "It has not been paired yet? Hold [M5] and [○] for 4 seconds.",
                                      "Paired, but no sound? Press [M5] and [-] together.", ""};
   static const char *const SILENT = "Keys do nothing? Press [M5] and [-] together: the numpad starts in its other mode.";
-  static const char *const CONTROLS = "[M1] [M2] octave down / up     [M3] [M4] channel down / up     [Knob] mod wheel";
+  static const char *const CONTROLS = "[M1] [M2] octave down / up     [M3] next channel     [M4] live effects     [Knob] mod wheel";
   static const char *const TABS = "[○] [△] [□] [✕] tabs. Held, turn [Knob]: preset, channel, pattern, volume     [M5] play / stop";
   static const char *const CHORDS[] = {"", "", "while held:  [Enter] major / minor   [+] partner scale   [Num] dom 7th   [/] sus   [*] 7th to 13th",
                                        "chord held:  [Knob] rotates, pressed: color     [0] bass  [-] lead: [Knob] moves it     [M1]: type"};
@@ -82,7 +82,7 @@ String barText() {
 
 // At home the same in one line of text, without a bar: then what plays, or for a while a note.
 String homeFoot() {
-  const String now = cardNote.length() ? cardNote : playing || rec & 1 ? playText() : String();
+  const String now = cardNote.length() ? cardNote : fxLeft() ? String("Effects still on: M4 twice ends them") : playing || rec & 1 ? playText() : String();
   if (wallpaperOn() && !now.length() && blepadHelp() == HELP_SILENT) return barText() + "      No sound? Press M5 and - together";
   return barText() + (now.length() ? "      " + now : now);
 }
@@ -118,6 +118,7 @@ String soundName(int ch) { return soundNames[ch].length() ? soundNames[ch] : tex
 #include "mixer.inc"
 #include "songs.inc"
 #include "slicer.inc"
+#include "fx.inc"
 #include "help.inc"
 // The foot where a tab has its own: its left, "" where the numpad's scale and chord stand; and its right.
 String footHelp() { return openId == nHelp ? String("Help    ○ + ✕ again: close") : songOpen() ? (takeNote.length() ? takeNote : songHelp()) : openId == nSlices ? sliceHelp() : mixHelp(); }
@@ -165,6 +166,7 @@ void tabsLoop() {
   mixLoop();
   songShow();
   sliceLoop();
+  fxShow();
   if (footHelp() + barText() != barWas) sendBar();
 }
 
@@ -324,6 +326,7 @@ nFavs = -1;   // no Favourites here
 
   sendMix();   // mixer.inc
   sendSong();  // songs.inc
+  sendFx();    // fx.inc
   sendHelp();  // help.inc
   const int song = nSongMenu;
   nPatternMenu = menuNode(song, "Pattern");
@@ -347,13 +350,15 @@ nFavs = -1;   // no Favourites here
   const int keyLights = menuAbout(display, "Key lights", "notes, chords, M1, modifiers");
   for (int i = EXTRA_LIGHTS; i < extraCount(); i++) extraNode(keyLights, i);
   for (int i : {EXTRA_VISUAL, EXTRA_TIMING, EXTRA_DARK, EXTRA_TRAILS, EXTRA_FLIP}) extraNode(display, i);
+  const int fx = menuAbout(setup, "Live FX", "on the beat, filter, build-up");
+  for (int i = EXTRA_FX; i < EXTRA_LIGHTS; i++) extraNode(fx, i);
   const int numpad = menuAbout(setup, "Numpad", "battery, what the buttons do");
   nBattery = node(numpad, ",\"k\":\"t\",\"n\":\"Battery\"");
   explain(numpad, "Keys", "[1-9]|Notes of the scale.  Chords: 8 and 9 are 1 and 2, higher\n[0]|The note below, or a sub bass with chords\n[0] and [Knob]|Hold and turn: the bass walks along the scale.  Pressed: it slides\n[-]|With a chord held: a lead note above it.  [Knob] walks it\n[-] and [Knob]|Pressed and turned: the lead jumps along the chord\n[0] and [-]|Both: [Knob] walks the last one, pressed the other\n[+]|While held: the partner scale.  Song, Scale sets it\n[+] and [Knob]|Hold and turn: right to brighter scales, left to darker\n[+] and [Knob]|Pressed and turned: another key, by Song, Scale, Key change\n[.]|Hold: notes or chords\n"
           "[Enter]|While held: major becomes minor, minor major\n[Num]|While held: a dominant 7th\n[/]|While held: sus4\n[*]|While held: add the 7th.  [Knob]: 9th, 11th, 13th, octaves\n"
           "[M5]|Play / stop.  Hold: arm record\n[□] and [M5]|Keeps what you just played, if record was off\n[□] and [✕]|Undo.  Again: do it again.  With [Knob]: further back, forward\n[Knob]|With a chord held: rotates it, its notes lower or higher\n[Knob]|Pressed and turned: right 7th, 9th, 13th; left sus, minor, dim\n[M1] and [Knob]|Hold and turn: chord type.  Pressed and turned: scale\n"
           "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[○] and [Knob]|Hold and turn: presets, then my patches\n[△] and [Knob]|Hold and turn: channels\n[□] and [Knob]|Hold and turn: patterns\n[✕] and [Knob]|Hold and turn: volume.  Pressed and turned: tempo\n[○] [△] [□] [✕]|Tap twice quickly: type the number, then [Enter]\n[M1] to [M4]|In a tab: choose that row\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n[Knob]|In a tab, held down: back\n"
-          "[M1] [M2]|At home: octave down / up\n[M3] [M4]|At home: channel down / up\n[Knob]|At home: mod wheel.  Press: back to 0\n"
+          "[M1] [M2]|At home: octave down / up\n[M3]|At home: the next channel\n[M4]|At home: live effects on the keys.  Hold: only while held\n[Knob]|At home: mod wheel.  Press: back to 0\n"
           "[○] and [✕]|Together, on any screen: what the keys do there\n[M5] and [-]|Number pad mode: needed after switching it on\n[M5] and [○]|Hold for 4 seconds to pair it\n[M5] and [0]|Its lights on / off\n");
   nK0Panic = otherNode(numpad, 'a', "All notes off");
   const int link = menuAbout(setup, "Synth link", "the matrix synth shows what plays");

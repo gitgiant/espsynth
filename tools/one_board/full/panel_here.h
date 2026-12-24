@@ -14,6 +14,8 @@ String panelVisualJson();     // what it shows, and its cost
 enum { VISUAL_OFF, VISUAL_STRIP, VISUAL_WHOLE, VISUAL_WALL /* and on: wallpaper.h's scenes */, VISUALS = VISUAL_WALL + 6 };
 struct SongLook;
 struct SliceLook;
+struct FxLook;
+void panelFx(const FxLook *look);         // or Live FX, the same too
 void panelSlices(const SliceLook *look);   // or a sample's slices, the same picture
 void panelSong(const SongLook &look);   // what the Song tab's picture shows (songview.h), the panel's picture 1
 void panelTouched();         // a key of the numpad: a wallpaper may move

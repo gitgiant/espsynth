@@ -142,6 +142,8 @@ static bool panelBusy() {
 void numpadReport(const uint8_t *report, int n);
 void numpadLink(bool on, int battery);
 void blepadStart();
+void fxpadStart();
+void fxpadLoop();
 
 EM_JS(void, simWsOut, (int client, const uint8_t *p, int n), { if (Module.onWs) Module.onWs(client, HEAPU8.slice(p, p + n)); });
 void simWsSend(int client, const uint8_t *p, size_t n) { simWsOut(client, p, n); }
@@ -155,6 +157,7 @@ static void turn() {   // 1.45 ms of everything
   simNow = simMicros / 1000;
   midiLoop();
   webLoop();
+  fxpadLoop();
   ledLoop();
   pump();
   wallpaper.work();
@@ -163,6 +166,7 @@ static void turn() {   // 1.45 ms of everything
 
 extern "C" {
 EMSCRIPTEN_KEEPALIVE void simStart() {
+  fxpadStart();
   audioStart();
   midiStart();
   storeStart();

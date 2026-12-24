@@ -3,6 +3,7 @@
 #include <Fonts/FreeSans12pt7b.h>
 #include <Fonts/FreeSansBold9pt7b.h>
 #include <Fonts/FreeSansBold12pt7b.h>
+#include <Fonts/FreeSansBold18pt7b.h>
 #include "src/engine/engine.h"
 
 extern Engine engine;
@@ -55,7 +56,8 @@ void SongView::draw(GFXcanvas1 &c, int y, int h) {
   fresh_ = false;
   const SongLook l = looks_[now_];
   c.fillRect(0, y, W, h, WHITE);
-  if (sliced_) { slices(c, y, *slices_); return; }
+  if (what_ == SLICES) { slices(c, y, *slices_); return; }
+  if (what_ == FX) { effects(c, y, *fx_); return; }
   if (l.screen == SongLook::SONG) song(c, y, l);
   else if (l.screen == SongLook::NOTES) notes(c, y, l);
   else line(c, y, l);
@@ -274,4 +276,60 @@ void SongView::slices(GFXcanvas1 &c, int y, const SliceLook &l) {
       c.drawFastVLine(x + 6 + q, my - p, 2 * p + 1, ink);
     }
   }
+}
+
+// Live FX. A key that plays is solid; one that is kept on has a white dot in its corner.
+void SongView::effects(GFXcanvas1 &c, int y, const FxLook &l) {
+  struct Key { const char *cap; int8_t fx; uint8_t x, y, w, h; };   // fx -1: Enter, which keeps
+  static const Key KEYS[] = {{"Num", LiveFx::PHASER, 0, 0, 1, 1}, {"/", LiveFx::FLANGER, 1, 0, 1, 1}, {"*", LiveFx::UP, 2, 0, 1, 1}, {"-", LiveFx::DOWN, 3, 0, 1, 1},
+    {"7", LiveFx::REVERB, 0, 1, 1, 1}, {"8", LiveFx::ECHO, 1, 1, 1, 1}, {"9", LiveFx::TAPE, 2, 1, 1, 1}, {"+", LiveFx::BUILD, 3, 1, 1, 2},
+    {"4", LiveFx::FILTER, 0, 2, 1, 1}, {"5", LiveFx::TREMOLO, 1, 2, 1, 1}, {"6", LiveFx::CRUSH, 2, 2, 1, 1},
+    {"1", LiveFx::CHOP, 0, 3, 1, 1}, {"2", LiveFx::REPEAT, 1, 3, 1, 1}, {"3", LiveFx::REVERSE, 2, 3, 1, 1}, {"Enter", -1, 3, 3, 1, 2},
+    {"0", LiveFx::DROP, 0, 4, 2, 1}, {".", LiveFx::HALF, 2, 4, 1, 1}};
+  static const int X = 190, CW = 150, CH = 47;
+  for (const Key &k : KEYS) {
+    const int x = X + k.x * CW, ky = y + 2 + k.y * CH, w = k.w * CW - 5, h = k.h * CH - 4;
+    const bool on = k.fx < 0 ? l.kept != 0 : l.active >> k.fx & 1;
+    const uint16_t ink = on ? WHITE : BLACK;
+    if (on) c.fillRoundRect(x, ky, w, h, 5, BLACK); else c.drawRoundRect(x, ky, w, h, 5, BLACK);
+    c.setFont(&FreeSans9pt7b);
+    const int cw = max(widthOf(c, k.cap) + 11, 21), cy = k.h > 1 ? ky + 12 : ky + (h - 23) / 2;
+    c.drawRoundRect(x + 7, cy, cw, 23, 4, ink);
+    write(c, &FreeSans9pt7b, x + 7 + (cw - widthOf(c, k.cap)) / 2, cy + 17, k.cap, ink);
+    const char *name = k.fx < 0 ? "Keep on" : LiveFx::INFO[k.fx].name;
+    if (k.h > 1) write(c, &FreeSans9pt7b, x + 8, ky + 58, name, ink); else write(c, &FreeSans9pt7b, x + 14 + cw, cy + 17, name, ink, w - cw - 18);
+    if (k.fx >= 0 && l.kept >> k.fx & 1) c.fillCircle(x + w - 9, ky + 9, 4, WHITE);
+  }
+  auto bar = [&](const char *name, int at, int low, int high, int by) {   // from low or, if that is under 0, from the middle
+    write(c, &FreeSans9pt7b, 14, by, name);
+    c.drawRect(14, by + 8, 160, 11, BLACK);
+    const int zero = 14 + 160 * (0 - low) / (high - low), to = 14 + 160 * (at - low) / (high - low);
+    c.fillRect(min(zero, to), by + 8, abs(to - zero), 11, BLACK);
+    if (low < 0) c.drawFastVLine(zero, by + 4, 19, BLACK);
+  };
+  const bool any = l.focus >= 0;
+  const char *name = any ? l.name : "Live FX";
+  c.setFont(&FreeSansBold18pt7b);
+  const bool fits = widthOf(c, name) <= 168;
+  write(c, fits ? &FreeSansBold18pt7b : &FreeSansBold12pt7b, 13, y + 36, name);
+  write(c, &FreeSansBold12pt7b, 14, y + 68, any ? l.is : "Hold a key", BLACK, 170);
+  if (any) bar("Amount", l.amount, 0, 100, y + 98); else bar("Resonance", l.djRes, 0, 100, y + 98);
+  bar("DJ filter", l.dj, -100, 100, y + 148);
+  for (int i = 0; i < 3; i++) {                  // the combos: a frame if it is empty, solid while it plays
+    const int x = 14 + 55 * i, ky = y + 184;
+    const bool on = l.comboDown >> i & 1, has = l.combos >> i & 1;
+    const char t[] = {'M', (char)('1' + i), 0};
+    if (on) c.fillRoundRect(x, ky, 50, 26, 5, BLACK); else c.drawRoundRect(x, ky, 50, 26, 5, BLACK);
+    write(c, has ? &FreeSansBold9pt7b : &FreeSans9pt7b, x + 6, ky + 19, t, on ? WHITE : BLACK);
+    if (has) c.fillCircle(x + 40, ky + 13, 3, on ? WHITE : BLACK);
+  }
+  write(c, &FreeSans9pt7b, 14, y + 230, "Saved combos");
+  c.fillRect(0, y + 238, W, 34, BLACK);
+  c.setTextColor(WHITE);
+  c.setFont(&FreeSansBold12pt7b);
+  c.setCursor(13, y + 262);
+  c.print(l.foot[0]);
+  c.setFont(&FreeSans12pt7b);
+  c.setCursor(W - 13 - widthOf(c, l.foot[1]), y + 262);
+  c.print(l.foot[1]);
 }
