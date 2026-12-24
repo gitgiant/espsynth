@@ -35,15 +35,17 @@ static void frame(GFXcanvas1 &c, int x0, int y0, int x1, int y1) {   // two pixe
 }
 static int keyRow(int key, int lo, int hi, int y, int h, int thick) { return y + (int)((long)(h - thick) * (hi - key) / max(hi - lo, 1)); }
 
-// A line's value at each pixel of a row, joined up; below it a light shade.
-static void curve(GFXcanvas1 &c, const Song::Auto &a, float tick, float perPixel, int x0, int x1, int y, int h) {
+// A line's value at each pixel of a row, joined up; below it a light shade. In a block of the song (`block`) the line is
+// thicker and the shade a full gray, so that it reads at 7 mm high.
+static void curve(GFXcanvas1 &c, const Song::Auto &a, float tick, float perPixel, int x0, int x1, int y, int h, bool block = false) {
+  const int thick = block ? 3 : 2;
   int was = -1;
   for (int x = x0; x < x1; x++, tick += perPixel) {
     while (tick >= a.len) { tick -= a.len; was = -1; }   // it starts again: a gap
-    const int at = y + lroundf((h - 2) * (1 - Song::autoAt(a, tick)));
+    const int at = y + lroundf((h - thick) * (1 - Song::autoAt(a, tick)));
     const int from = was < 0 ? at : min(was, at), to = was < 0 ? at : max(was, at);
-    c.drawFastVLine(x, from, to - from + 2, BLACK);
-    for (int s = to + 4; s < y + h; s++) if (!(s & 1) && (x + (s & 2)) % 4 == 0) c.drawPixel(x, s, BLACK);
+    c.drawFastVLine(x, from, to - from + thick, BLACK);
+    for (int s = to + thick + 2; s < y + h; s++) if (block ? !((x + s) & 1) : !(s & 1) && (x + (s & 2)) % 4 == 0) c.drawPixel(x, s, BLACK);
     was = at;
   }
 }
@@ -84,7 +86,7 @@ void SongView::song(GFXcanvas1 &c, int y, const SongLook &l) {
       const int iy = by + 3, ih = bh - 6;
       if (k.kind == CLIP_AUTO) {
         const Song::Auto &a = engine.song.getAuto(k.index % Song::AUTOS);
-        if (a.count && a.len) curve(c, a, (from - k.start + k.offset) % a.len, 1 / px, x0 + 1, x1 - 1, iy, ih);
+        if (a.count && a.len) curve(c, a, (from - k.start + k.offset) % a.len, 1 / px, x0 + 1, x1 - 1, iy, ih, true);
         continue;
       }
       const Song::Buf &p = engine.song.get(k.index % Song::PATTERNS);
