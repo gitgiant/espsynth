@@ -32,8 +32,8 @@ The effects never look at the sound itself, only at `VizData` (`src/display/viz.
 - Measure before drawing: where the battery's ports and button are, the DevKit with its USB plug, the matrix's depth behind its blocks.
 
 ## Power
-- Battery to the DevKit's USB-C by a short cable.
-- **Main risk:** the battery may switch off at a small load. Test first: run the matrix from it for an hour, with the picture idle.
+- Battery's USB-A port to the DevKit's COM USB-C port, short A-to-C cable; the matrix is fed from the DevKit. Works (the user, 2026-12-24). It did not turn on with the first cable tried (type not confirmed, C-to-C suspected), so the case needs room for the USB-A plug.
+- **Main risk:** the battery may switch off at a small load. Being tested: an hour with the picture idle.
 - It has more than one USB output, so it could feed the e-ink synth too; whether both stay on together is untested.
 
 ## Order of work
