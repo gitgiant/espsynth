@@ -34,6 +34,13 @@ A standalone desktop synth in the Teenage Engineering / cassette-futurism style,
 | PS5 controller as a mod source | Idea. The ESP32-S3 has no classic Bluetooth, so it would need USB or another board |
 | Tilt (MPU-6050), touch strips or pads, ribbon, distance sensor, thumbstick | Idea |
 
+## Modes
+- **Play and Control (now, layout awaiting the user's choice):** in Play the numpad plays notes and chords; in Control every key works the screens and nothing plays.
+- **Later phases (user, 2026-12-24: noted, not to be built yet).** The mode switch should leave room for them:
+  - **Step sequencer:** the keys turn steps on and off in a loop.
+  - **Arpeggiator:** holding a chord plays it as a pattern.
+  - **Performance:** the keys fire effects (filter sweeps, stutter, pitch drops) while something plays.
+
 ## Screen
 - **5.79" e-ink, 272×792 (built):** home screen, menus, what the numpad plays. Knob values will show here too (planned).
 - **Not in the slim case:** number displays (dropped by the user, 2026-12-23), LED matrix, 2.42" OLED, 2.25" colour strip. The matrix and OLED run on the older board; the strip is untested.
