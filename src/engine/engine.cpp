@@ -63,6 +63,9 @@ void Engine::init(float sampleRate, void (*wait)()) {
   if (!scopeBuf) scopeBuf = (int16_t *)engineBigAlloc(SCOPE_LEN * sizeof(int16_t));
   if (!ksBuf) ksBuf = (float *)engineBigAlloc(NUM_VOICES * KS_LEN * sizeof(float));
   for (int i = 0; i < NUM_VOICES; i++) voices[i].ks = ksBuf + i * KS_LEN;
+  if (!extraBuf) extraBuf = (uint8_t *)engineBigAlloc(NUM_VOICES * EXTRA_BYTES);
+  memset(extraBuf, 0, NUM_VOICES * EXTRA_BYTES);
+  for (int i = 0; i < NUM_VOICES; i++) voices[i].extra = extraBuf + i * EXTRA_BYTES;
   if (!choBuf) choBuf = (int16_t *)engineBigAlloc(2 * (STRIPS + 1) * CHO_LEN * sizeof(int16_t));
   memset(choBuf, 0, 2 * (STRIPS + 1) * CHO_LEN * sizeof(int16_t));
   for (int ch = 0; ch <= STRIPS; ch++) {
@@ -234,6 +237,7 @@ Engine::Voice *Engine::startNote(uint8_t ch, uint8_t note, uint8_t velocity, flo
     v->fmOut1 = v->fmOut2 = 0;
   }
   const ChanCoefs &c = cc[ch];
+  if (!v->primed || v->mode != c.mode) { memset(v->extra, 0, EXTRA_BYTES); if (c.mode >= MODE_FORMANT) v->primed = false; }
   v->mode = c.mode;
   for (uint8_t &stage : v->fmStage) stage = ATTACK;
   v->active = true;
@@ -271,7 +275,8 @@ Engine::Voice *Engine::startNote(uint8_t ch, uint8_t note, uint8_t velocity, flo
     v->ksMean = sum / v->ksFill;
     v->ksTone = c.plTone;
   }
-  if (v->mode == MODE_SAMPLER) {
+  if (v->mode == MODE_MODAL) modalStrike(*v, c);
+  if (v->mode == MODE_SAMPLER || v->mode == MODE_GRANULAR) {
     v->smpSlot = c.smpSlot;
     v->smp = smp[c.smpSlot].load(std::memory_order_acquire);
     v->smpPos = v->smp ? (uint64_t)(uint32_t)(c.smpStart * (v->smp->len - 1)) << 32 : 0;
@@ -503,6 +508,13 @@ void Engine::updateChannel(int ch, bool steps) {
     if (c.plDecaySeen != p[P_plDecay]) { c.plDecaySeen = p[P_plDecay]; c.plDecay = paramReal(P_plDecay, p[P_plDecay]); }
     c.plTone = 0.02f + 0.98f * p[P_plTone] * p[P_plTone];
     c.plGain = 1.2f * sqrtf((2.0f - c.plTone) / c.plTone);        // the filtered noise is quieter: turn it back up
+    c.moMat = (uint8_t)p[P_moMat] % 6;
+    c.moDecay = paramReal(P_moDecay, p[P_moDecay]);
+    c.moDamp = p[P_moDamp] * p[P_moDamp];
+    c.moHard = p[P_moHard];
+    c.grSize = paramReal(P_grSize, p[P_grSize]);
+    c.grDensity = paramReal(P_grDensity, p[P_grDensity]);
+    c.grSpray = p[P_grSpray];
     c.sync = p[P_o2Sync] >= 0.5f;
     c.subWave = p[P_subWave] >= 0.5f;
     c.unison = 1 + (uint8_t)p[P_unison];
@@ -548,6 +560,13 @@ void Engine::updateChannel(int ch, bool steps) {
   int cost = 2 + reads * c.unison;
   if (c.sub > 0) cost += c.subWave ? 2 : 1;
   if (c.noise > 0 || (targets & (1u << MD_NOISE))) cost++;
+  c.fold = p[P_fold];
+  c.foldSide = p[P_foldSide];
+  if (c.fold > 0 || (targets & (1u << MD_FOLD))) cost += 2;
+  c.voVowel = p[P_voVowel];
+  c.voShift = p[P_voShift] * 2.0f - 1.0f;
+  c.grPos = p[P_grPos];
+  c.grSpeed = paramReal(P_grSpeed, p[P_grSpeed]) * 0.01f;
   c.wtPos = p[P_wtPos] * (WT_FRAMES - 1);
   c.plDamp = 0.5f * p[P_plDamp];
   c.fmFeedback = p[P_fmFeedback] * FM_FEEDBACK;
@@ -561,6 +580,9 @@ void Engine::updateChannel(int ch, bool steps) {
   if (c.mode == MODE_FM) cost = 2 + 2 * ops;
   else if (c.mode == MODE_PLUCK) cost = 4;
   else if (c.mode == MODE_SAMPLER || c.mode == MODE_KIT) cost = 3;
+  else if (c.mode == MODE_FORMANT) cost += 4;
+  else if (c.mode == MODE_MODAL) cost = 6;
+  else if (c.mode == MODE_GRANULAR) cost = 3 + (int)(c.grDensity * 1.5f);
   c.smpScale = c.ratio[0] / (c.smpRoot * sr);
   c.cost = (uint8_t)cost;
 

@@ -301,6 +301,9 @@ ENGINE_HOT void Engine::analogSource(Voice &v, const ChanCoefs &c, float base, c
     run(2, tmp, v.oscGain[2], (gainEnd[2] - v.oscGain[2]) * PER_SAMPLE);
   }
 
+  const float fold = clamp(c.fold + mod[MD_FOLD], 0.0f, 1.0f);
+  if (fold > 0 || v.foldWet > 0) foldBlock(v, fold, c.foldSide, tmp);
+
   // Sub oscillator: one octave under oscillator 1, not stacked.
   if (v.subGain > 0 || subEnd > 0) {
     const uint32_t inc = (uint32_t)(v.incNow[0] * 2147483648.0f);
@@ -468,7 +471,12 @@ ENGINE_HOT void Engine::renderVoice(Voice &v, float *out) {
   if (v.mode == MODE_FM) fmSource(v, c, base, mod, tmp);
   else if (v.mode == MODE_PLUCK) pluckSource(v, c, base, tmp);
   else if (v.mode == MODE_SAMPLER || v.mode == MODE_KIT) samplerSource(v, c, base, tmp);
-  else analogSource(v, c, base, mod, tmp);
+  else if (v.mode == MODE_MODAL) modalSource(v, c, base, tmp);
+  else if (v.mode == MODE_GRANULAR) grainSource(v, c, base, mod, tmp);
+  else {
+    analogSource(v, c, base, mod, tmp);
+    if (v.mode == MODE_FORMANT) formantBlock(v, c, base, mod, tmp);
+  }
 
   // Filter: cutoff knob + envelope + key tracking + matrix, looked up as g = tan(pi f / sr).
   v.fLevel = envStep(v.fStage, v.fLevel, c.filt);

@@ -130,12 +130,14 @@ function clBuild(answer) {
 
 // The same text every time, so that the API keeps it cached and it costs a twentieth.
 function clSystem() {
-  const lines = [];
+  const lines = [], told = new Map();          // a control like one before it (the matrix's eight slots) is not spelled out again
   let group = "";
   for (const id of clSettings) {
     const p = PARAMS[id];
     if (p.group !== group) lines.push(`[${group = p.group}]`);
-    lines.push(`${p.name} (${p.label}): ${p.curve === "ENUM" ? p.choices.join(" | ") : `${p.lo} to ${p.hi} ${p.unit}`}; default ${clText(id, p.def)}`);
+    const range = p.curve === "ENUM" ? p.choices.join(" | ") : `${p.lo} to ${p.hi} ${p.unit}`, like = range.length > 40 && told.get(range);
+    if (!like) told.set(range, p.name);
+    lines.push(`${p.name} (${p.label}): ${like ? "as " + like : range}; default ${clText(id, p.def)}`);
   }
   const sounds = Object.entries(PRESETS).map(([name, preset]) =>
     `${name} (${preset.group}): ` + clDescribed(new Map(PATCH_IDS.map(id => [id, PARAMS[id].name in preset ? preset[PARAMS[id].name] : PARAMS[id].def]))));
@@ -147,7 +149,8 @@ channels: start is what the settings are put on top of: current (the channel as 
 
 A value is a number in the unit shown, without the unit, or one of the listed choices word for word.
 
-- mode picks the kind of voice. Oscillator, Mix and Unison settings act in Analog; Wavetable uses its table instead of the oscillators' waves; FM uses the four operators (an algorithm such as 4>3>2>1 reads: 4 modulates 3, and so on; the last ones are heard); Pluck is a plucked string. Use Sampler, Drum kit and the User tables only if the channel already does, because they need samples you cannot see.
+- mode picks the kind of voice. Oscillator, Mix and Unison settings act in Analog, Formant (the oscillators through a mouth: voVowel runs A E I O U, for choirs and talking sounds) and Wavetable, which uses its table instead of the oscillators' waves; FM uses the four operators (an algorithm such as 4>3>2>1 reads: 4 modulates 3, and so on; the last ones are heard); Pluck is a plucked string; Modal is something struck (moHard: soft to hard mallet). Osc 1's octave, semitone and fine tune Pluck, Modal, Sampler and Granular. Sampler, Drum kit and Granular (a sample as a cloud of grains, to stretch or freeze it) need a sample: use them only with one that is listed as loaded. Use the User tables only if the channel already does.
+- fold bends the oscillators' sum back on itself (West Coast): best on one Sine or Triangle, moved by an envelope or velocity through the matrix. The matrix's Position is the table position, the vowel, or the place in the sample.
 - An effect is heard when it stands in a slot (fx1 to fx6, in order) and its own switch is On.
 - The filter and its envelope, the amp envelope, the LFOs and the matrix act in every mode.
 - Up to 24 notes sound at once on a small processor, and chords are common: use unison of 3 or 4 and more than three or four effects only where the sound needs them.
@@ -171,7 +174,7 @@ let clLast = null;                             // the last request and answer: {
 function clRequest(text, ch, pat) {
   const parts = [];
   if (clLast) parts.push(`The player's request before this one: "${clLast.text}". They ${clLast.applied ? "applied" : "did not apply"} your answer:\n${JSON.stringify(clLast.shown).slice(0, 20000)}`);
-  parts.push(`Selected: channel ${ch + 1}, pattern ${pat + 1}. Tempo ${clText(ID.tempo, state[0][ID.tempo])} bpm. A bar has ${BAR / TPQ} quarter notes.`);
+  parts.push(`Selected: channel ${ch + 1}, pattern ${pat + 1}. Tempo ${clText(ID.tempo, state[0][ID.tempo])} bpm. A bar has ${BAR / TPQ} quarter notes. Samples loaded: ${samples.map((s, i) => `${i + 1} ${s.name}`).filter(Boolean).join(", ") || "none"}.`);
   for (let c = 0; c < CHANNELS; c++) {
     const now = clNow(c);
     parts.push(`Channel ${c + 1}'s sound: ${clDescribed(now)}; ${CL_EXTRA.map(id => PARAMS[id].name + "=" + clText(id, now.get(id))).join(", ")}`);

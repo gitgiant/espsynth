@@ -798,6 +798,90 @@ def sampler():
     check("an empty slot is silent", rms(x) == 0)
 
 
+def modes():
+    print("Fold, Formant, Modal and Granular")
+    A = 440.0
+    harm = lambda x, f=A: [at(x, f * n) / at(x, f) for n in (2, 3, 4, 5)]
+    sine = dict(o1Wave=0, o2Level=0)
+    # Fold: sin(g sin) has the odd overtones the arithmetic gives, J3/J1 and J5/J1 of g = 2^(4 Fold).
+    x = part(render(**sine, fold=0.5), 0.5)
+    h = harm(x)
+    check("Fold 50% on a sine: the odd overtones of sin(4 sin)", max(h[0], h[2]) < 0.01 and abs(h[1] - 0.4302 / 0.0660) < 0.3 and abs(h[3] - 0.1321 / 0.0660) < 0.15,
+          " ".join(f"{v:.2f}" for v in h) + " want 0 6.52 0 2.00")
+    h = harm(part(render(**sine, fold=0.3, foldSide=0.6), 0.5))
+    check("Fold offset brings even overtones", h[0] > 0.1, f"2nd {h[0]:.2f}")
+    worst = max(off_harmonics_db(part(render(n, hold=1.9, **sine, fold=0.6), 0.3, 1.4), hz_of(n)) for n in (45, 69, 81))
+    check("folding hardly aliases up to A5", worst < -40, f"{worst:.0f} dB")
+    step = lambda z: np.abs(np.diff(part(z, 0.2, 1.5))).max()
+    x = render(57, hold=1.9, **sine, l2Rate=0.3, l2Wave=1, m2Src=2, m2Dst=14, m2Amt=1)
+    rest = step(render(57, hold=1.9, **sine, fold=1))
+    check("the matrix moves Fold, up from nothing, without a click", step(x) < 1.2 * rest and max(harm(part(x, 0.5, 0.3), 220)) > 0.1, f"{step(x):.4f} against {rest:.4f}")
+    x = render(57, hold=1.5, seconds=2, **sine, fold=0.3, foldSide=1)
+    check("no steady part is left", abs(float(np.mean(part(x, 0.5, 0.5)))) < 0.001, f"{np.mean(part(x, 0.5, 0.5)):.5f}")
+
+    # Formant: the loudest regions of the spectrum lie at the vowel's resonances.
+    for name, pos, f1, f2 in (("A", 0, 700, 1150), ("I", 0.5, 300, 2100), ("U", 1, 330, 700)):
+        x = part(render(33, mode=6, voVowel=pos, o2Level=0, noise=0), 0.5, 0.9)
+        band = lambda f: max(at(x, 55 * n) * n for n in range(1, 80) if abs(55 * n - f) < 60)   # times n: a saw's own slope
+        gap = (f1 * f2) ** 0.5
+        check(f"vowel {name}: peaks at {f1} and {f2} Hz", band(f1) > 1.5 * band(gap) and band(f2) > 1.15 * band(gap) or name == "U" and band(f1) > 1.3 * band(gap), f"{band(f1):.3f} {band(gap):.3f} {band(f2):.3f}")
+    x = render(57, hold=1.9, mode=6, l2Rate=0.4, l2Wave=1, m2Src=2, m2Dst=13, m2Amt=1, voVowel=0.5)
+    rest = max(step(render(57, hold=1.9, mode=6, voVowel=p)) for p in (0, .25, .5, .75, 1))
+    check("moving through the vowels does not click", step(x) < 1.4 * rest, f"{step(x):.4f} against {rest:.4f}")
+    lv = [rms(part(render(n, mode=6, voVowel=p, voShift=s), 0.5)) for n in (36, 48, 60, 72, 84) for p in (0, .25, .5, .75, 1) for s in (0.2, 0.5, 0.8)]
+    check("vowels are in line in level across the keys", max(lv) < 0.2 and min(lv) > 0.004, f"{min(lv):.4f} to {max(lv):.4f}")
+
+    # Modal
+    worst = 0
+    for mat in range(6):
+        for n in (28, 57, 84):
+            x = part(render(n, hold=1.9, mode=7, moMat=mat, moDecay=0.8, moDamp=0, moHard=0.4), 0.05, 1.4)
+            mag, hz = spectrum(x)
+            i = int(hz_of(n) / hz * 0.94) + int(np.argmax(mag[int(hz_of(n) / hz * 0.94):int(hz_of(n) / hz * 1.06)]))
+            p, q, r = np.log(mag[i - 1:i + 2] + 1e-12)
+            worst = max(worst, abs(cents((i + 0.5 * (p - r) / (p - 2 * q + r)) * hz, hz_of(n))))
+    check("every material rings at the key, E1 to C6", worst < 3, f"within {worst:.1f} cents")
+    x = part(render(57, mode=7, moMat=1, moDecay=0.8, moDamp=0), 0.05, 1)
+    check("Steel's second partial is at 2.756", at(x, 220 * 2.756) > 0.1 * at(x, 220) > 20 * at(x, 220 * 2.4), f"{at(x, 220 * 2.756) / at(x, 220):.2f}")
+    times = []
+    for n in (40, 64, 88):
+        x = render(n, hold=3.5, seconds=4, mode=7, moDecay=0.5, moDamp=0)       # 0.5 on the knob is 1 s
+        env = np.array([rms(x[i:i + 2205]) for i in range(0, len(x) - 2205, 2205)])
+        times.append(np.argmax(env < env[1] * 0.0015) * 0.05)
+    check("Decay sets the time to ring out, the same for all keys", all(0.75 < t < 1.25 for t in times), " ".join(f"{t:.2f} s" for t in times))
+    hi = lambda z, a=0.0, n=0.1: rms(np.diff(part(z, a, n))) / rms(part(z, a, n))
+    a, b, c = (hi(render(52, mode=7, moHard=h, vel=v)) for h, v in ((0.1, 100), (0.8, 100), (0.8, 30)))
+    check("a hard mallet and a hard blow are brighter", b > 1.5 * a and b > 1.1 * c, f"{a:.3f} {b:.3f}, soft blow {c:.3f}")
+    a, b = (hi(render(52, mode=7, moMat=1, moDamp=d, moDecay=0.7), 0.3, 0.3) for d in (0, 1))
+    check("Damping takes the high partials away sooner", b < 0.7 * a, f"{a:.3f} {b:.3f}")
+    pk = [np.abs(render(n, mode=7, moMat=m, moHard=h)).max() for m in range(6) for n in (36, 60, 84) for h in (0, 0.5, 1)]
+    check("materials and mallets are in line in level", 0.03 < min(pk) and max(pk) < 0.5, f"{min(pk):.3f} to {max(pk):.3f}")
+    x = render(60, again=0.6, mode=7, moDecay=0.8, hold=1.5)
+    check("striking a ringing key again adds to it, within bounds", np.abs(x).max() < 0.6, f"{np.abs(x).max():.3f}")
+
+    # Granular
+    t = np.arange(RATE) / RATE
+    write_wav(OUT / "g_sine.wav", 0.5 * np.sin(2 * np.pi * 440 * t))
+    write_wav(OUT / "g_two.wav", 0.5 * np.sin(2 * np.pi * np.where(t < 0.5, 440, 1000) * t))
+    gr = dict(mode=8, filterType=4, smpRoot=key_knob(69), sample=OUT / "g_sine.wav")
+    for n in (57, 69, 81):
+        x = part(render(n, **gr, grSpeed=0.5, grSize=0.9), 0.3, 1.1)
+        near = np.array([at(x, hz_of(n) * 2 ** (c / 1200)) for c in range(-30, 31, 5)])
+        check(f"key {n}: grains keep the key's pitch", at(x, hz_of(n)) > 0.3 * near.max() and near.max() > 0.002, f"{near.max():.4f}")
+    two = {**gr, "sample": OUT / "g_two.wav", "grSpeed": 0.5, "grSpray": 0, "grSize": 0.4}
+    lo, hi2 = (part(render(69, **{**two, "grPos": p}), 0.3, 1) for p in (0.1, 0.8))
+    f = lambda x, a, b: np.sqrt(np.sum(spectrum(x)[0][int(a / spectrum(x)[1]):int(b / spectrum(x)[1])] ** 2))
+    check("Position picks the place, and it stays there at Speed 0", f(lo, 380, 500) > 10 * f(lo, 900, 1100) and f(hi2, 900, 1100) > 10 * f(hi2, 380, 500))
+    x = render(69, hold=1.9, **{**two, "grSpeed": 0.75, "grPos": 0})
+    check("Speed 100% goes through the sound in its own time", f(part(x, 0.1, 0.25), 380, 500) > 5 * f(part(x, 0.1, 0.25), 900, 1100) and f(part(x, 0.65, 0.2), 900, 1100) > 5 * f(part(x, 0.65, 0.2), 380, 500))
+    lv = [rms(part(render(n, **{**gr, "grSize": s, "grDensity": d, "grSpray": 0.5}), 0.4, 1)) for n in (45, 69, 93) for s in (0, 0.5, 1) for d in (0.1, 0.5, 1)]
+    check("sizes and densities are in line in level", min(lv) > 0.004 and max(lv) < 0.08, f"{min(lv):.4f} to {max(lv):.4f}")
+    write_wav(OUT / "g_tiny.wav", 0.5 * np.sin(2 * np.pi * 440 * t[:300]))
+    x = render(93, **{**gr, "sample": OUT / "g_tiny.wav", "grSize": 1, "grDensity": 1})
+    check("a very short sound is safe", np.isfinite(x).all() and np.abs(x).max() < 0.6)
+    check("an empty slot is silent", rms(render(69, mode=8)) == 0)
+
+
 def imported():
     print("Imported wavetables")
     A = 440.0
@@ -853,7 +937,7 @@ def sync():
 
 
 # A section's name on the command line runs only that section (e.g. engine_check.py sequencer).
-for section in (analog, pluck, fm, wavetable, imported, sampler, inserts, two_threads, sequencer, notes, song, automation, record, sync):
+for section in (analog, pluck, fm, wavetable, imported, sampler, modes, inserts, two_threads, sequencer, notes, song, automation, record, sync):
     if len(sys.argv) < 2 or section.__name__ in sys.argv[1:]:
         section()
 print("\nAll engine checks passed." if not failures else f"\n{len(failures)} FAILED: " + "; ".join(failures))

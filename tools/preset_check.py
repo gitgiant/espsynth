@@ -16,7 +16,7 @@ EXE = OUT / ("render.exe" if sys.platform == "win32" else "render")
 RATE = 44100
 DRUM_GROUP = "Drums & Perc"                    # measured at the page's first key, as a hit
 # Tuned, but the loudest partial is not the note (or the pitch moves on purpose).
-PITCHED_OFF = {"Bell", "Sync", "Chime", "Tubular", "Robot", "Riser", "Zap", "Wind", "Comb Drone", "Harmonics"}
+PITCHED_OFF = {"Bell", "Gong", "Sync", "Chime", "Tubular", "Robot", "Riser", "Zap", "Wind", "Comb Drone", "Harmonics"}
 
 
 def presets():
@@ -80,7 +80,7 @@ def main():
 
         if peak < 0.05: problems.append("nearly silent")
         if peak > 0.98: problems.append("hits full scale")
-        fades = values.get("mode", 0) == 2      # a plucked string fades by itself
+        fades = values.get("mode", 0) in (2, 7)      # a plucked string and a struck bar fade by themselves
         if not drum and not fades and held < 0.01 and values.get("sustain", 0.7) > 0: problems.append("dies while held")
         if after[-1] > 0.01 * peak: problems.append(f"still sounding {seconds - hold:.1f} s after release")
         if not drum and not fades and name not in PITCHED_OFF:      # (a string's tuning is checked by engine_check.py)

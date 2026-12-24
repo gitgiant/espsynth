@@ -14,6 +14,7 @@
 #include "../src/engine/song.cpp"
 #include "../src/engine/wavetables.cpp"
 #include "../src/engine/sampler.cpp"
+#include "../src/engine/modes.cpp"
 #include "../src/engine/wav.cpp"
 #include "../src/engine/clockin.h"
 

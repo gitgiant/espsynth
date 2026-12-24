@@ -236,11 +236,11 @@ int main() {
   tap(CIRCLE); is(!terminalHome(), "back to the tab's top"); tap(M2); shot("16-voice"); const int type = value(P_mode);
   { // Voice shows what the sound's type uses
     terminalNudge(P_mode, 0 - (int)value(P_mode)); run(700); tap(M2); shot("17b-oscillator-1");
-    static const char *const TYPES[] = {"analog", "fm", "pluck", "wavetable", "sampler", "kit"};
+    static const char *const TYPES[] = {"analog", "fm", "pluck", "wavetable", "sampler", "kit", "formant", "modal", "granular"};
     const int osc = terminalOpen();
     terminalNudge(P_mode, 3 - (int)value(P_mode)); run(700); is(terminalOpen() == osc, "a wavetable has the oscillator too"); shot("17c-wavetable-osc");
     terminalNudge(P_mode, 1 - (int)value(P_mode)); run(700); is(terminalOpen() != osc && !terminalHome(), "FM has none: back in Voice");
-    for (int m = 0; m < 6; m++) { terminalNudge(P_mode, m - (int)value(P_mode)); run(700); shot((std::string("17-voice-") + TYPES[m]).c_str()); }
+    for (int m = 0; m < 9; m++) { terminalNudge(P_mode, m - (int)value(P_mode)); run(700); shot((std::string("17-voice-") + TYPES[m]).c_str()); }
     terminalNudge(P_mode, 4 - (int)value(P_mode)); run(700); tap(M2); shot("17d-card"); is(terminalOpen() != osc, "the card, one level down"); tap(CIRCLE);
     tap(M1); is(terminalEditing(), "the type turned"); knob(-1); run(700); is(terminalEditing() && value(P_mode) == 3, "and still being turned when the rows change"); knobPress();
     terminalNudge(P_mode, type - (int)value(P_mode)); run(700); }

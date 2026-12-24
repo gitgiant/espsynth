@@ -1,7 +1,7 @@
 // The synth's page. PARAMS (the parameter table) is put in front of this file by
 // tools/build.py, straight from src/engine/param_list.h. Messages mirror protocol.h.
 // The page's script is this file, then the piano roll (roll.js, roll_tools.js, roll_view.js, roll_pointer.js), the playlist (playlist.js, playlist_view.js, auto.js), the Song tab (midifile.js, files.js), the Sampler box (sampler.js), the drum kit (kit.js), the Favourites row (favs.js), the MIDI mappings (midimap.js), the browser output (listen.js), the Pins tab (pins.js), the number pad row (k0.js), the Claude tab (claude.js), then start.js (the order is in tools/build.py).
-const PROTOCOL = 19;
+const PROTOCOL = 20;
 const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, LISTEN:8, AUDIO:0x97, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12, SONG_SAVE:0x13, SONG_LOAD:0x14, SONG_DELETE:0x15, SONG_NEW:0x16, AUTO:0x25,
              SEQ_EDIT:0x20, SEQ_LENGTH:0x21, TRANSPORT:0x22, PL_EDIT:0x23, PL_MUTE:0x24, RECORD:0x26, PING:0x27, PONG:0x93, REC_NOTES:0x94, MIDI_MAP:0x28, MIDI_LEARN:0x29, MIDI_HEARD:0x95, MIDI_ACTION:0x96, K0:0x2A,
              HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, PATTERN:0x84, PLAYLIST:0x85, SONG_LIST:0x86, SAMPLE_LIST:0x87, KIT:0x2B, FAVS:0x2C, TABLE_LIST:0x88, METER:0x90, SCOPE_DATA:0x91, PLAYHEAD:0x92};
@@ -58,6 +58,9 @@ const PRESETS = {
   Choir:   {group:"Pads", hint:"Wavetable Vowels, 2-voice unison; LFO 2 drifts through the vowels. Wheel shifts the vowel.",
             mode:3, wtTable:4, wtPos:.5, o2Level:.7, unison:1, uniDetune:.3, l2Rate:.3, m2Src:2, m2Dst:13, m2Amt:.75,
             attack:.6, decay:.6, sustain:.85, release:.65, cutoff:.85, resonance:0, m1Src:6, m1Dst:13, m1Amt:.75, choOn:1, reverbSend:.5, reverbOn:1, fx1:4, fx2:6},
+  Voices:  {group:"Pads", hint:"Formant: a choir that LFO 2 leads from vowel to vowel, with a little breath.",
+            mode:6, voVowel:.3, noise:.05, o2Fine:.58, unison:1, uniDetune:.25, l2Rate:.3, m2Src:2, m2Dst:13, m2Amt:.65,
+            attack:.6, decay:.5, sustain:.9, release:.65, cutoff:1, resonance:0, reverbSend:.5, reverbOn:1, fx1:6},
   Drift:   {group:"Pads", hint:"Wavetable Hollow, slowly scanned by LFO 2; a negative filter envelope makes each note bloom.",
             mode:3, wtTable:7, wtPos:.3, o2Level:.7, o2Fine:.56, o3Level:.5, o3Oct:1, o3Fine:.45, attack:.75, decay:.7, sustain:.9, release:.78,
             cutoff:.6, resonance:.2, filterEnv:.3, fDecay:.9, fSustain:0, fRelease:.8, l2Wave:1, l2Rate:.15, m2Src:2, m2Dst:13, m2Amt:.7,
@@ -108,6 +111,9 @@ const PRESETS = {
             mode:1, fmAlgo:0, f1Ratio:0, f2Ratio:0, f2Level:.5, f2Decay:.5, f2Sustain:.3, f3Level:.4, f3Decay:.35, f3Sustain:0,
             fmFeedback:.3, f4Level:.3, f4Decay:.3, f4Sustain:0,
             attack:0, decay:.6, sustain:.6, release:.2, cutoff:1, resonance:0, m2Src:5, m2Dst:12, m2Amt:.8, cpOn:1, reverbSend:.1, reverbOn:1, fx1:3, fx2:6},
+  Talker:  {group:"Bass", hint:"Formant: mod envelope 1 says a vowel at each note. Wheel moves the vowel. Mono.",
+            mode:6, voVowel:.9, o2Oct:1, o2Fine:.5, o1Oct:1, play:1, attack:0, decay:.5, sustain:.8, release:.25, cutoff:1, resonance:0,
+            e1Decay:.55, m1Src:6, m1Dst:13, m1Amt:.2, m2Src:3, m2Dst:13, m2Amt:.1},
   Growl:   {group:"Bass", hint:"Wavetable Sync: mod envelope 1 snaps through the table at each note. Wheel moves the table. Mono, driven.",
             mode:3, wtTable:9, wtPos:.1, o2Level:.5, o2Oct:1, o2Fine:.5, play:1, attack:0, decay:.5, sustain:.8, release:.2,
             filterType:1, cutoff:.6, resonance:.2, e1Decay:.55, e1Sustain:.3, m2Src:3, m2Dst:13, m2Amt:.85, m1Src:6, m1Dst:13, m1Amt:.75,
@@ -149,7 +155,19 @@ const PRESETS = {
   "Fold Pluck": {group:"Plucks", hint:"Wavetable Fold: mod envelope 1 and velocity fold the wave harder at the start of each note.",
             mode:3, wtTable:10, wtPos:.05, o2Level:.5, o2Fine:.55, attack:0, decay:.6, sustain:0, release:.5, cutoff:.9, resonance:0,
             e1Decay:.5, m2Src:3, m2Dst:13, m2Amt:.9, m3Src:5, m3Dst:13, m3Amt:.65, echoSend:.3, echoOn:1, fx1:5},
+  "West Coast": {group:"Plucks", hint:"A sine through the wavefolder (Fold). Mod envelope 1 and velocity fold it at the start of each note. Echo.",
+            o1Wave:0, o2Level:0, fold:.12, foldSide:.25, attack:0, decay:.6, sustain:0, release:.5, cutoff:.6, resonance:.1, filterEnv:.65, fDecay:.5, fSustain:0,
+            e1Decay:.5, m2Src:3, m2Dst:14, m2Amt:.72, m3Src:5, m3Dst:14, m3Amt:.6, echoSend:.3, echoOn:1, fx1:5},
   // ---- Bells & Mallets ----
+  Kalimba: {group:"Bells & Mallets", hint:"Modal Wood with a soft mallet. Play harder for a brighter blow.",
+            mode:7, moMat:0, moDecay:.52, moDamp:.35, moHard:.45, o1Oct:3, attack:0, sustain:1, release:.55, cutoff:1, resonance:0, reverbSend:.3, reverbOn:1, fx1:6},
+  "Music Box": {group:"Bells & Mallets", hint:"Modal Steel, two octaves up.",
+            mode:7, moMat:1, moDecay:.62, moDamp:.5, moHard:.6, o1Oct:4, attack:0, sustain:1, release:.7, cutoff:1, resonance:0, reverbSend:.4, reverbOn:1, fx1:6},
+  "Church Bell": {group:"Bells & Mallets", hint:"Modal Bell: its hum lies an octave under the key.",
+            mode:7, moMat:2, moDecay:.85, moDamp:.45, moHard:.6, attack:0, sustain:1, release:.95, cutoff:1, resonance:0, reverbSend:.5, reverbOn:1, fx1:6},
+  Gong:    {group:"Bells & Mallets", hint:"Modal Plate, two octaves down; LFO 2 makes it waver.",
+            mode:7, moMat:5, moDecay:.85, moDamp:.35, moHard:.45, o1Oct:0, attack:.1, sustain:1, release:1, cutoff:.9, resonance:0,
+            l2Rate:.55, m2Src:2, m2Dst:7, m2Amt:.6, reverbSend:.5, reverbOn:1, fx1:6},
   Bell:    {group:"Bells & Mallets", hint:"Ring modulation of two sines a 19th apart.",
             o1Wave:0, o2Wave:0, o1Level:.4, o2Level:0, o2Fine:.5, o2Oct:3, o2Semi:19/24, ring:1,
             attack:0, decay:.75, sustain:0, release:.75, cutoff:.9, resonance:0, reverbSend:.45, reverbOn:1, fx1:6},
@@ -172,6 +190,9 @@ const PRESETS = {
             f3Ratio:5, f3Fine:.08, f3Level:.35, f3Decay:.7, f3Sustain:0, f4Level:.25, f4Decay:.8, f4Sustain:0,
             attack:0, decay:1, sustain:0, release:.85, cutoff:1, resonance:0, reverbSend:.5, reverbOn:1, fx1:6},
   // ---- Drums & Perc ----
+  "Hand Drum": {group:"Drums & Perc", hint:"Modal Skin with a small pitch drop. Velocity brightens.",
+            mode:7, moMat:4, moDecay:.38, moDamp:.4, moHard:.55, o1Oct:1, attack:0, sustain:1, release:.5, cutoff:1, resonance:0,
+            e1Decay:.25, m2Src:3, m2Dst:1, m2Amt:.62, m3Src:5, m3Dst:7, m3Amt:1, reverbSend:.25, reverbOn:1, fx1:6},
   Kick:    {group:"Drums & Perc", hint:"A sine with a fast pitch drop from mod envelope 1. Compressed.",
             o1Wave:0, o1Oct:0, o2Wave:0, o2Oct:0, o2Fine:.5, attack:0, decay:.52, sustain:0, release:.45, cutoff:1, resonance:0,
             e1Decay:.27, e1Release:.27, m2Src:3, m2Dst:1, m2Amt:.87, m3Src:5, m3Dst:7, m3Amt:1, cpOn:1, fx1:3},
@@ -499,7 +520,7 @@ function addControl(parent, boxes, id, ch) {
 // pages of boxes. A group that is not listed lands on the first of those.
 const PAGES = {
   "Oscillators": ["Voice", "Wavetable", "Oscillator 1", "Oscillator 2", "Oscillator 3", "Mix", "Unison", "FM", "Operator 1", "Operator 2",
-                  "Operator 3", "Operator 4", "Pluck", "Sampler", "Drum kit"],
+                  "Operator 3", "Operator 4", "Pluck", "Sampler", "Drum kit", "Formant", "Modal", "Granular"],
   "Filter and amp": ["Filter", "Filter envelope", "Amp envelope"],
   "Modulation": ["LFO 1", "LFO 2", "Mod envelope 1", "Mod envelope 2", "Mod matrix"],
 };
@@ -592,17 +613,19 @@ for (const id of [...SLOTS, ...FX_NAMES.map((_, n) => n).slice(1).map(fxOn)]) wi
 // Semitone and Fine tune it, so those three stay. Wavetable oscillators have no wave of their own.
 const OSC_BOXES = ["Oscillator 1", "Oscillator 2", "Oscillator 3"];
 const MODE_BOXES = [[...OSC_BOXES, "Mix", "Unison"], ["FM", "Operator 1", "Operator 2", "Operator 3", "Operator 4"],
-                    ["Pluck", "Oscillator 1"], ["Wavetable", ...OSC_BOXES, "Mix", "Unison"], ["Sampler", "Oscillator 1"], ["Drum kit"]];
+                    ["Pluck", "Oscillator 1"], ["Wavetable", ...OSC_BOXES, "Mix", "Unison"], ["Sampler", "Oscillator 1"], ["Drum kit"],
+                    ["Formant", ...OSC_BOXES, "Mix", "Unison"], ["Modal", "Oscillator 1"], ["Granular", "Sampler", "Oscillator 1"]];
 const UNUSED = [[], [], ["o1Wave", "o1Width", "o1Level"], ["o1Wave", "o1Width", "o2Wave", "o2Width", "o2Sync", "o3Wave", "o3Width"],
-                ["o1Wave", "o1Width", "o1Level"], []];
+                ["o1Wave", "o1Width", "o1Level"], [], [], ["o1Wave", "o1Width", "o1Level"],
+                ["o1Wave", "o1Width", "o1Level", "smpStart", "smpEnd", "smpLoop", "smpLoopAt", "smpPlay"]];
 function showMode(mode) {
   mode = Math.round(mode);
   for (const group of new Set(MODE_BOXES.flat())) patchBoxes[group].hidden = !MODE_BOXES[mode].includes(group);
-  patchBoxes["Oscillator 1"].firstChild.textContent = mode === 2 || mode === 4 ? "Tuning" : "Oscillator 1";
-  for (const group of OSC_BOXES)
+  patchBoxes["Oscillator 1"].firstChild.textContent = [2, 4, 7, 8].includes(mode) ? "Tuning" : "Oscillator 1";
+  for (const group of [...OSC_BOXES, "Sampler"])
     for (const row of patchBoxes[group].children) if (row.dataset.param) row.hidden = UNUSED[mode].includes(row.dataset.param);
 }
-patchBoxes["Voice"].after(patchBoxes["Drum kit"]);
+for (const group of ["Granular", "Modal", "Formant", "Drum kit"]) patchBoxes["Voice"].after(patchBoxes[group]);
 patchBoxes["Voice"].after(patchBoxes["Sampler"]);
 patchBoxes["Voice"].after(patchBoxes["Wavetable"]);     // the table comes before the oscillators that play it
 widgets[ID.mode].push({ch: null, show: showMode});

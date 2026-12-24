@@ -20,20 +20,23 @@ void start() {
 const uint8_t BOTTOM[3] = {P_attack, P_decay, P_release};
 uint8_t defaultParam(int ch, int place) {
   if (place < 3) return BOTTOM[place];
-  const int mode = (int)engine.getParam(ch, P_mode);   // Analog, FM, Pluck, Wavetable, Sampler, Drum kit
+  const int mode = (int)engine.getParam(ch, P_mode);   // as TOP below
   if (place < 6) {
-    const uint8_t middle[3] = {(uint8_t)(mode == 0 || mode == 3 ? P_uniDetune : P_drvAmt), P_echoSend, P_reverbSend};
+    const uint8_t middle[3] = {(uint8_t)(mode == 0 || mode == 3 || mode == 6 ? P_uniDetune : P_drvAmt), P_echoSend, P_reverbSend};
     return middle[place - 3];
   }
-  static const uint8_t TOP[6][3] = {
+  static const uint8_t TOP[9][3] = {
       {P_cutoff, P_resonance, P_filterEnv},     // Analog
       {P_fmFeedback, P_f2Level, P_f2Ratio},     // FM
       {P_plDecay, P_plDamp, P_plTone},          // Pluck
       {P_wtPos, P_cutoff, P_resonance},         // Wavetable
       {P_smpStart, P_cutoff, P_resonance},      // Sampler
       {P_cutoff, P_resonance, P_drvTone},       // Drum kit
+      {P_voVowel, P_voShift, P_cutoff},         // Formant
+      {P_moDecay, P_moDamp, P_moHard},          // Modal
+      {P_grPos, P_grSize, P_grSpray},           // Granular
   };
-  return TOP[constrain(mode, 0, 5)][place - 6];
+  return TOP[constrain(mode, 0, 8)][place - 6];
 }
 
 bool okChannel(int ch) { return ch >= 0 && ch < Engine::NUM_CHANNELS; }

@@ -2,11 +2,12 @@
 // (see tools/render.cpp).
 //
 // Signal path: 8 channels share one pool of voices. A voice's sound comes from one of
-// four sources, chosen by the patch's Mode: Analog (three oscillators, each can be stacked
+// several sources, chosen by the patch's Mode: Analog (three oscillators, each can be stacked
 // up to 4 times, detuned: unison; a sub oscillator, noise and ring modulation), FM (four
 // sine operators that modulate each other's phase, each with its own envelope), Pluck
-// (a short burst of noise going round a delay line: a plucked string) or Wavetable (Analog,
-// but the three oscillators play a wave that the Position knob morphs). It then goes
+// (a short burst of noise going round a delay line: a plucked string), Wavetable (Analog,
+// but the three oscillators play a wave that the Position knob morphs), a sample (sampler.cpp),
+// or Formant, Modal or Granular (modes.cpp). It then goes
 // into its own filter (with a filter envelope) and amp envelope, added to its channel's
 // buffer. Two LFOs, two more envelopes, velocity and the mod wheel can each be sent to
 // pitch, pulse width, cutoff and so on through 8 matrix slots. A channel's buffer then goes
@@ -31,6 +32,7 @@ class Engine {
   static const int BLOCK = 32;        // frames per render block; modulation updates once per block
   static const int NUM_VOICES = 24;
   static const int NUM_CHANNELS = 8;
+  static const int EXTRA_BYTES = 192;          // a voice's memory for the modes in modes.cpp (Voice::extra)
   // The mixer's strips: the channels, then the FX channels, which play no notes but what the channels
   // send them. setParam and getParam take a strip where they say channel.
   static const int BUSES = 2, MASTER = NUM_CHANNELS + BUSES, STRIPS = MASTER + 1;   // the mixer: channels, FX channels, master
@@ -272,6 +274,9 @@ class Engine {
     uint64_t smpPos = 0;
     float kitDecay = 1;                         // Drum kit: what is left of the level after a block
     uint8_t kitChoke = 0;                       // and the pad's choke group
+    // Fold (foldBlock): what the block is ramping away from, the last sample before the fold, its steady part.
+    float foldDrive = 1, foldWet = 0, foldSide = 0, foldLast = 0, foldDc = 0;
+    void *extra = nullptr;                      // EXTRA_BYTES in PSRAM: Formant's, Modal's or Granular's memory
     uint32_t started = 0;
   };
   struct Event { uint8_t type, ch, a, b; };
@@ -294,6 +299,10 @@ class Engine {
     float wtPos;                               // the Position knob in frames, 0..7
     float plDecay, plDamp, plTone, plGain;     // seconds to fade; loop damping 0..0.5; pick filter and its make-up gain
     uint8_t smpSlot, smpLoop, smpToEnd;
+    float fold, foldSide, voVowel, voShift;    // voShift in octaves
+    uint8_t moMat;
+    float moDecay, moDamp, moHard;
+    float grPos, grSpeed, grSize, grDensity, grSpray;   // seconds; grains at once
     uint8_t kitKey;                            // Drum kit: the first pad's key
     uint8_t lfoSync[2];                        // each LFO's Sync choice (0: its own rate)
     float smpStart, smpEnd, smpLoopAt;         // knob positions 0..1
@@ -409,6 +418,11 @@ class Engine {
   void fmSource(Voice &v, const ChanCoefs &c, float base, const float *mod, float *tmp);
   void pluckSource(Voice &v, const ChanCoefs &c, float base, float *tmp);
   void samplerSource(Voice &v, const ChanCoefs &c, float base, float *tmp);
+  void foldBlock(Voice &v, float fold, float offset, float *x);
+  void formantBlock(Voice &v, const ChanCoefs &c, float base, const float *mod, float *x);
+  void modalStrike(Voice &v, const ChanCoefs &c);
+  void modalSource(Voice &v, const ChanCoefs &c, float base, float *tmp);
+  void grainSource(Voice &v, const ChanCoefs &c, float base, const float *mod, float *tmp);
   float lfoStep(int wave, uint32_t &phase, uint32_t inc, float &held, uint32_t &random);
   float randomUnit() { rng = rng * 1664525u + 1013904223u; return (float)(int32_t)rng * (1.0f / 2147483648.0f); }
   void updateMixer();
@@ -534,6 +548,7 @@ class Engine {
   static const int DELAY_MAX = 96000;          // 2 s at 48 kHz (a synced echo of a whole note at 120 bpm)
   int16_t *echoBuf = nullptr;                  // every channel's echo line, allocated in init (see engineBigAlloc)
   float *ksBuf = nullptr;                      // every voice's string, allocated in init
+  uint8_t *extraBuf = nullptr;                 // every voice's `extra`
   int16_t *wtBuf = nullptr;                    // the wavetables (see wavetables.h), allocated and worked out in init
   float wtGain[WT_TABLES * WT_FRAMES];
   std::atomic<Sample *> smp[SAMPLE_SLOTS] = {};   // the Sampler's sounds (setSample)
