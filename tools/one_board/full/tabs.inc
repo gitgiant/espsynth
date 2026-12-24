@@ -138,13 +138,13 @@ void soundMenus(int sound) {
   for (const char *g : {"Operator 1", "Operator 2", "Operator 3", "Operator 4"}) groupMenu(fm, g);
   groupMenu(voice, "Pluck");
   groupMenu(voice, "Wavetable");
-  const int sampler = groupMenu(voice, "Sampler"), samples = menuNode(sampler, "Load and save samples");
+  const int sampler = groupMenu(voice, "Sampler"), samples = menuNode(sampler, "Samples");
   nCard = node(samples, ",\"k\":\"l\",\"n\":\"Card\",\"stay\":1");
   nIntoSlot = otherNode(nCard, 'l', "Into slot");
   nSaveCard = otherNode(samples, 'l', "Save to card");
   groupMenu(voice, "Drum kit");
 
-  const int shape = menuAbout(sound, "Filter and envelope", "cutoff, attack, release");
+  const int shape = menuAbout(sound, "Filter, envelope", "cutoff, attack, release");
   for (int p : {P_cutoff, P_resonance, P_attack, P_release, P_decay, P_sustain, P_filterType, P_keyTrack}) paramNode(shape, p, CUR);
   groupMenu(shape, "Filter envelope");
 
@@ -210,16 +210,16 @@ nFavs = -1;   // no Favourites here
 
   const int setup = menuNode(0, "✕ Setup");
   nFlip = switchNode(menuAbout(setup, "Screen", "flip"), "Flip screen", panelFlipped());
-  const int outputs = menuNode(setup, "Speaker and headphones");
+  const int outputs = menuNode(setup, "Outputs");
   for (int p : {P_outSpeaker, P_outPhones, P_outBrowser}) paramNode(outputs, p, 0);
   const int numpad = menuAbout(setup, "Numpad", "battery, what the buttons do");
   nBattery = node(numpad, ",\"k\":\"t\",\"n\":\"Battery\"");
   explain(numpad, "Buttons: playing", "[1-9]|Notes of the scale.  Chords: 8 and 9 are 1 and 2, higher\n[0]|The note below, or a sub bass with chords\n[+]|Hold: notes or chords\n"
           "[Num]|While held: major becomes minor, minor major\n[/]|While held: sus4\n[*]|While held: add the 7th\n[-]|While held: add the 9th\n"
           "[M5] or [.]|Play / stop.  Hold: arm record\n[Knob]|With a chord held: rotates it, its notes lower or higher\n[Knob]|Pressed and turned: right 7th, 9th, 13th; left sus, minor, dim\n[Enter]|Hold and turn the knob: chord type\n");
-  explain(numpad, "Buttons: the screen", "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[○] and [Knob]|Hold and turn: presets, then my patches\n[△] and [Knob]|Hold and turn: channels\n[□] and [Knob]|Hold and turn: patterns\n[✕] and [Knob]|Hold and turn: volume.  Pressed and turned: tempo\n[○] [△] [□] [✕]|Tap twice quickly: type the number, then [Enter]\n[M1] to [M4]|In a tab: choose that row\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n[Knob]|In a tab, held down: back\n"
+  explain(numpad, "Buttons: screen", "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[○] and [Knob]|Hold and turn: presets, then my patches\n[△] and [Knob]|Hold and turn: channels\n[□] and [Knob]|Hold and turn: patterns\n[✕] and [Knob]|Hold and turn: volume.  Pressed and turned: tempo\n[○] [△] [□] [✕]|Tap twice quickly: type the number, then [Enter]\n[M1] to [M4]|In a tab: choose that row\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n[Knob]|In a tab, held down: back\n"
           "[M1] [M2]|At home: octave down / up\n[M3] [M4]|At home: channel down / up\n[Knob]|At home: mod wheel.  Press: back to 0\n");
-  explain(numpad, "Buttons: the numpad itself", "[M5] and [-]|Number pad mode: needed after switching it on\n[M5] and [○]|Hold for 4 seconds to pair it\n[M5] and [0]|Its lights on / off\n");
+  explain(numpad, "Buttons: numpad", "[M5] and [-]|Number pad mode: needed after switching it on\n[M5] and [○]|Hold for 4 seconds to pair it\n[M5] and [0]|Its lights on / off\n");
   nK0Panic = otherNode(numpad, 'a', "All notes off");
   const int system = menuAbout(setup, "System", "MIDI clock, CPU limit");
   namedParam(system, P_clockIn, "Follow MIDI clock");

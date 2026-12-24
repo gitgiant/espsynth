@@ -69,6 +69,8 @@ String fxShows(int strip, int type) {
   if (type == FX_TREMOLO && engine.getParam(strip, P_trmSync) >= 0.5f) return value(P_trmSync);
   return value(FX[type].shows);
 }
+String stripName(int strip);
+String stripShort(int strip) { return strip < CHANNELS ? String(strip + 1) : stripName(strip); }   // for the name in a tab
 String stripName(int strip) { return strip < CHANNELS ? String(strip + 1) + "  " + soundName(strip) : "FX " + String(strip - CHANNELS + 1); }
 
 String mixText() {
@@ -136,7 +138,7 @@ void mixTurn(int param) {   // the knob turns this from now on (terminalEditing,
   mixer.turning = mixer.turning == param ? -1 : param;
 }
 void mixGo(int id) {
-  if (id != nAddFx) say("{\"t\":\"v\",\"id\":" + String(id) + ",\"n\":" + quoted(stripName(mixStrip()) + " / " + fxName(chainOf(mixStrip()).fx[mixer.slot])) + "}");
+  if (id != nAddFx) say("{\"t\":\"v\",\"id\":" + String(id) + ",\"n\":" + quoted(stripShort(mixStrip()) + ": " + fxName(chainOf(mixStrip()).fx[mixer.slot])) + "}");
   say("{\"t\":\"go\",\"id\":" + String(id) + "}");
 }
 void mixOffer() {   // the effects that are not in the chain yet; the reverb is one for all, so it is on one FX channel only
@@ -154,7 +156,7 @@ void mixOffer() {   // the effects that are not in the chain yet; the reverb is 
   }
   sendList(nAddFx, lines, "");
   say("{\"t\":\"l\",\"id\":" + String(nAddFx) + ",\"i\":[],\"add\":1,\"cur\":0}");   // from the top
-  say("{\"t\":\"v\",\"id\":" + String(nAddFx) + ",\"n\":" + quoted(stripName(mixStrip()) + " / Add an effect") + "}");
+  say("{\"t\":\"v\",\"id\":" + String(nAddFx) + ",\"n\":" + quoted(stripShort(mixStrip()) + ": Add effect") + "}");
   mixGo(nAddFx);
 }
 void mixAdd(int i) {
