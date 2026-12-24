@@ -875,6 +875,35 @@ def loops():
     check("60 random settings stay within the sound's level", 0 < top < 0.25, f"{top:.3f}")
 
 
+def movement():
+    print("FM from oscillator 2, LFO 1's fade-in, Key and Random in the matrix")
+    two = dict(o1Wave=0, o2Wave=0, o2Oct=3, o2Fine=0.5, o2Level=0)
+    # sin(wt + b sin 2wt), b = 2 pi 0.4^2: J0+J1 at the note, J1-J2 at three times it, J2+J3 at five times.
+    x = part(render(**two, o1Bend=0.4), 0.5)
+    h = [at(x, 440 * n) / at(x, 440) for n in (2, 3, 5)]
+    check("a sine bent by a sine an octave up: the overtones the arithmetic gives", h[0] < 0.01 and abs(h[1] - 0.271) < 0.02 and abs(h[2] - 0.112) < 0.02, " ".join(f"{v:.3f}" for v in h) + " want 0 0.271 0.112")
+    check("FM from 2 at 0 changes nothing", np.array_equal(render(**two, o1Bend=0), render(**two)))
+    worst = max(off_harmonics_db(part(render(n, hold=1.9, **{**two, "o1Wave": w}, o1Bend=0.5), 0.3, 1.4), hz_of(n)) for n in (45, 69) for w in range(4))
+    check("bending hardly aliases up to A4, on every wave", worst < -30, f"{worst:.0f} dB")
+    x = render(57, hold=1.9, **two, o1Bend=0.5, l2Rate=0.3, l2Wave=1, m2Src=2, m2Dst=12, m2Amt=1)
+    step = lambda z: np.abs(np.diff(part(z, 0.2, 1.5))).max()
+    rest = step(render(57, hold=1.9, **two, o1Bend=0.71))
+    check("the matrix's FM amount moves it without a click", step(x) < 1.3 * rest, f"{step(x):.4f} against {rest:.4f}")
+
+    sine = dict(o1Wave=0, o2Level=0)
+    trem = dict(**sine, l1Rate=0.8, l1Key=1, m1Src=1, m1Dst=7, m1Amt=1)
+    x = render(hold=1.9, **trem, l1Fade=0.5)          # 2 s
+    swing = lambda t: (lambda e: (e.max() - e.min()) / (e.max() + e.min()))(np.array([np.abs(part(x, t + 0.01 * i, 0.01)).max() for i in range(25)]))
+    s = [swing(t) for t in (0.05, 0.8, 1.6)]
+    check("LFO 1 comes in slowly with Fade-in", s[0] < 0.15 and s[0] < s[1] < s[2] and s[2] > 0.6, " ".join(f"{v:.2f}" for v in s))
+
+    lv = [rms(part(render(n, **sine, m1Src=8, m1Dst=7, m1Amt=1), 0.5)) for n in (42, 60, 78)]
+    check("Key: half as loud 18 keys under C4, half as loud again over it", abs(lv[0] / lv[1] - 0.5) < 0.03 and abs(lv[2] / lv[1] - 1.5) < 0.05, f"x{lv[0] / lv[1]:.2f} x{lv[2] / lv[1]:.2f}")
+    x = render(hold=0.4, seconds=2, again=0.8, **sine, m1Src=9, m1Dst=7, m1Amt=1)
+    a, a2, b = rms(part(x, 0.1, 0.1)), rms(part(x, 0.25, 0.1)), rms(part(x, 0.95, 0.1))
+    check("Random: steady within a note, another number for the next", abs(a - a2) < 0.02 * max(a, a2, 1e-6) and abs(a - b) > 0.05 * max(a, b), f"{a:.4f} {a2:.4f} {b:.4f}")
+
+
 def modes():
     print("Fold, Formant, Modal and Granular")
     A = 440.0
@@ -1014,7 +1043,7 @@ def sync():
 
 
 # A section's name on the command line runs only that section (e.g. engine_check.py sequencer).
-for section in (analog, pluck, fm, wavetable, imported, sampler, loops, modes, inserts, two_threads, sequencer, notes, song, automation, record, sync):
+for section in (analog, pluck, fm, wavetable, imported, sampler, loops, modes, movement, inserts, two_threads, sequencer, notes, song, automation, record, sync):
     if len(sys.argv) < 2 or section.__name__ in sys.argv[1:]:
         section()
 print("\nAll engine checks passed." if not failures else f"\n{len(failures)} FAILED: " + "; ".join(failures))

@@ -69,6 +69,13 @@ function streamed(stop, text) {
   const one = (settings, start = "defaults") => page.evaluate(a => { const b = clBuild(a); return {wrong: b.wrong, to: Object.fromEntries(b.changes.map(c => [PARAMS[c.id].name, c.to]))}; }, answer("x", start, settings));
   let b = await one({choOn: "On", fx1: "Reverb"});
   check("an effect gets its slot and its switch", !b.wrong.length && b.to.reverbOn === 1 && b.to.fx2 > 0, b);
+  await js(() => { state[2][SLOTS[0]] = 4; });    // channel 3 has a chorus, switched off
+  b = await one({cutoff: 1000}, "current");
+  check("an effect the player switched off stays off", !b.wrong.length && !("choOn" in b.to), b);
+  b = await one({fx2: "Chorus", fx1: "Empty"}, "current");
+  check("until the answer puts it in a slot", b.to.choOn === 1, b);
+  await js(() => { state[2][SLOTS[0]] = 0; });
+  check("Claude is not told of the effects' switches", await js(() => !/^\w+On \(/m.test(clSystem())));
   b = await one({cutoff: 99999, level: -5});
   check("out of range is held at the end", b.to.level === 0 && (b.to.cutoff ?? 1) === 1 && !b.wrong.length, b);
   b = await one({mute: "On", o1Wave: "Blob", cutoff: "nan", resonance: ""});

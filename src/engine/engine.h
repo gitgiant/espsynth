@@ -279,6 +279,8 @@ class Engine {
     float level = 0, gain = 0;                  // amp envelope; the gain in use when the last block ended
     float vel = 1.0f, velRaw = 1.0f;            // loudness from velocity; velocity 0..1 for the matrix
     float fLevel = 0, mLevel[2] = {0, 0};       // filter and mod envelopes
+    float lfoFade = 1, random = 0;              // LFO 1's fade-in, 0..1; the matrix's Random: one number a note, -1..1
+    float bend = 0;                             // FM from 2 as the last block ended
     float lfoHeld[2] = {0, 0};                  // the "Random" LFO wave's current value
     float ic1 = 0, ic2 = 0, ic3 = 0, ic4 = 0;   // filter state (ic3/ic4: second stage of the 24 dB mode)
     float a1 = 0, a2 = 0, a3 = 0;               // filter coefficients at the end of the last block
@@ -340,6 +342,8 @@ class Engine {
     uint8_t slots;                             // matrix slots in use
     struct { uint8_t src, dst; float amt; } slot[SLOTS];
     uint32_t lfoInc[2];                        // LFO phase step per block
+    float lfoFade;                             // LFO 1's fade-in: what a block adds (1: no fade)
+    float bend;                                // FM from 2: how far oscillator 2 pushes oscillator 1, in cycles
     float lfoRateSeen[2], plDecaySeen;         // the knob positions lfoInc and plDecay were worked out from
     EnvCoefs amp, filt, mod[2];
     float semis[OSCS];                         // octave + semitone knobs, in semitones
@@ -461,6 +465,8 @@ class Engine {
   void sampleStart(Voice &v, const Sample *before);
   void samplePlan(Voice &v, const ChanCoefs &c);
   bool sampleLoops(const Voice &v) const;
+  static void bendRun(int wave, float *out, uint32_t &phase, uint32_t inc, int32_t dinc, float g, float dg, const int16_t *tab,
+                      uint32_t width, int32_t dwidth, const float *by, float depth, float dDepth);
   void foldBlock(Voice &v, float fold, float offset, float *x);
   void formantBlock(Voice &v, const ChanCoefs &c, float base, const float *mod, float *x);
   void modalStrike(Voice &v, const ChanCoefs &c);
