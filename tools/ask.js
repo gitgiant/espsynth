@@ -4,6 +4,7 @@
 //   node tools/ask.js HOST now            the selected channel and pattern, and what the synth holds
 //   node tools/ask.js HOST check FILE     says what an answer (JSON) would change; changes nothing
 //   node tools/ask.js HOST apply FILE     the same, and does it
+//                                        (songs/ holds songs made this way)
 //   node tools/ask.js HOST undo [force]   takes back the last apply (10 are kept, in ~/.config/espsynth/ask.json)
 // It runs the script of the synth's own page (web/, the Claude tab: claude.js) with a stand-in for the browser, so
 // the rules, Apply and Undo are the page's, and always those of the firmware that is on the synth. Node 22 or later.
