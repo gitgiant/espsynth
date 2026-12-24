@@ -13,8 +13,8 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present st
 
 ## Now
 - **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. `synth.local`: the older DevKit board, same sources.
-- **Claude tab** (`web/claude.js`, on the synth's page): asks the Claude API from the browser (key kept there), checks the answer, Apply / Undo. Check: `node tools/claude_check.js` (stand-ins); the windows: `node tools/windows_check.js`. `tools/ask.js` does the same from a Claude session on the VM, no key: `now`, `check`, `apply`, `undo`.
-- **Sample loops in time** (`loopfind.cpp`, `sampler.cpp`; `docs/STATUS.md`, top).
+- **Claude tab** (`web/claude.js`, on the synth's page): asks the Claude API from the browser (key kept there), checks the answer, Apply / Undo. Checks: `node tools/claude_check.js`, `tools/windows_check.js`. `tools/ask.js` does the same from a Claude session on the VM, no key: `now`, `check`, `apply`, `undo`.
+- **Sample loops in time** (`loopfind.cpp`, `sampler.cpp`).
 - **Takes on the beat, undo (□ + ✕), Keep (□ + M5):** `rec.cpp`, `history.cpp`; `docs/STATUS.md`, top. Not heard yet.
 - **New sounds** (Formant to Fold, Showcase): not heard yet.
 - **Web page is windows now**, FL Studio style (`web/windows.js`, `rack.js`; `docs/STATUS.md`, top). Settings only the e-ink board has: one list, `extras.cpp`, feeds its menus and the page.
