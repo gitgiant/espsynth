@@ -206,31 +206,45 @@ void Wallpaper::beach(GFXcanvas1 &c, int y0, int h, int step) {
     const uint8_t *noise = WALL_NOISE + (y & 63) * 64;
     const int at = y * (W / 8);
     const float down = min((float)y / SEA, 1.0f), sky = top + (low - top) * down * down;
+    // The arrays are in PSRAM: a byte's worth of each is read once, and the line written a byte at a time.
+    const float deep = (float)(y - SEA) / (h - SEA), wide = R * 0.8f + (y - SEA) * 0.55f, dy2 = (y - cy) * (y - cy);
+    const int rippled = 6 + (int)(20 * deep), glitter = 5 + (int)(16 * deep);
+    const uint32_t skyOver = max(0, (int)ceilf(sky * 256));     // lit where the noise is less
+    uint8_t out = 0xFF, thing = 0, cloudy = 0, edged = 0;
     for (int x = 0; x < W; x++) {
       const int i = at + x / 8, bit = 0x80 >> (x & 7);
+      if (bit == 0x80) {
+        if (x) { line[x / 8 - 1] &= out; out = 0xFF; }
+        thing = things[i]; edged = thing ? edges[i] : 0; cloudy = y < SEA ? clouds[i] : 0;
+        const float near = max(cx - (x + 7), x - cx);           // how far the sun is from these eight
+        if (y < SEA && !thing && !cloudy && (!up || near * max(near, 0.0f) + dy2 >= 140 * 140) && (x + 7 <= 560 || y < SEA - 39)) {
+          for (int k = 0; k < 8; k++) if (noise[(x + k) & 63] < skyOver) out &= ~(0x80 >> k);
+          x += 7;
+          continue;
+        }
+      }
       float g;
       if (y < SEA) {
         g = sky;
-        const float d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+        const float d2 = (x - cx) * (x - cx) + dy2;
         if (up && d2 < 140 * 140) {
           const float d = sqrtf(d2);
           if (d < R) g = 1.2f;
           else { const float n = 1 - (d - R) / (140 - R); g += haze * n * n * n * (1 - g); }
         }
-        if (clouds[i] & bit) g += (0.12f + 0.88f * (1 - night) * low - g * 0.75f) * (1 - 0.75f * night);
-        if (clouds[i] & bit && up && d2 < R * R) g = 0.7f;            // in front of the sun or the moon
+        if (cloudy & bit) g += (0.12f + 0.88f * (1 - night) * low - g * 0.75f) * (1 - 0.75f * night);
+        if (cloudy & bit && up && d2 < R * R) g = 0.7f;            // in front of the sun or the moon
         if (y > hills[x] && SEA - hills[x] > 1) g = low * 0.42f;
       } else {
         const float edge = b_->shore[x], wet = b_->wet[x];
-        const uint32_t speck = scramble(y * 9176u + x) % 100;
+        auto speckle = [&] { return scramble(y * 9176u + x) % 100; };
         if (y < edge) {
-          const float deep = (float)(y - SEA) / (h - SEA);
           g = sea * (1 - 0.3f * deep);
-          const uint32_t ripple = scramble(y * 131071u + (x + 5 * y) / (6 + (int)(20 * deep))) % 100;
+          const uint32_t ripple = scramble(y * 131071u + (x + 5 * y) / rippled) % 100;
           if (ripple < 7) g += 0.25f + 0.25f * sea;                  // glints, that stay
           else if (ripple > 86) g *= 0.5f;
-          const float wide = R * 0.8f + (y - SEA) * 0.55f, off = fabsf(x - cx) / wide;
-          if (up && off < 1.4f && scramble((y >> 1) * 7919u + (x + 3 * y) / (5 + (int)(16 * deep)) + frame * 104729u) % 100 < 85 * (1 - off * 0.7f)) g = 1;
+          const float off = fabsf(x - cx) / wide;
+          if (up && off < 1.4f && scramble((y >> 1) * 7919u + (x + 3 * y) / glitter + frame * 104729u) % 100 < 85 * (1 - off * 0.7f)) g = 1;
           if (y == SEA) g = max(g, low);
           const float white = 0.45f + 0.55f * (1 - night);           // foam: dimmer by moonlight
           for (int k = 0; k < 3; k++) {
@@ -238,22 +252,23 @@ void Wallpaper::beach(GFXcanvas1 &c, int y0, int h, int step) {
             if (force < 0.05f || d < -thick - 4 || d > 0.8f * thick) continue;
             if (d > 0) g *= 0.55f;                                    // the steep front, in its own shade
             else if (d > -thick) g = white;
-            else if (speck < 30 * force) g = white;                   // spray and foam that it leaves behind
+            else if (speckle() < 30 * force) g = white;                   // spray and foam that it leaves behind
           }
           const float in = edge - y;                                  // the thin water on the sand
           if (in < (rising ? 5.5f : 2)) g = white;
           else if (in < 16 && scramble(((y + frame) >> 1) * 5171u + (x + 2 * y) / 7) % 100 < (rising ? 50 : 26) * (1 - in / 16)) g = white;
         } else if (y < wet) {
           g = sand * (0.4f + 0.12f * (y - edge) / max(wet - edge, 1.0f));     // wet, a little lighter where it dries
-          if (wet - y < 1.6f && speck < 55) g = 0.45f + 0.5f * (1 - night);   // the line of foam where it turned
+          if (wet - y < 1.6f && speckle() < 55) g = 0.45f + 0.5f * (1 - night);   // the line of foam where it turned
         } else {
           g = sand * 0.86f;
-          if (speck < 2) g *= 0.3f;
+          if (speckle() < 2) g *= 0.3f;
         }
       }
-      if (things[i] & bit) g = (edges[i] & bit) ? night * 0.75f : 0;
-      if (g * 256 > noise[x & 63]) line[x / 8] &= ~bit;
+      if (thing & bit) g = (edged & bit) ? night * 0.75f : 0;
+      if (g * 256 > noise[x & 63]) out &= ~bit;
     }
+    line[W / 8 - 1] &= out;
   }
   for (int i = 0; i < 170; i++) {                 // stars, one after another
     const uint32_t s = scramble(i + 77);
