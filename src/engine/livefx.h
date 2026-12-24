@@ -34,7 +34,8 @@ class LiveFx {
   // Where the next block starts, in ticks (32.32), and how many it lasts. Not playing: a beat of its own goes on.
   void clock(uint64_t pos, uint64_t inc, bool playing);
   int targetNow() const { return on ? aim : -2; }          // MIX, a channel, or -2: nothing to do
-  void process(float *left, float *right);                 // one block, in place
+  void process(float *left, float *right);                 // one block, in place; every 4th does the work of all four
+  void ease() { tooMuch = true; }                          // the board can't keep up: lets go of the effect pressed last
 
  private:
   static const int RING = 1 << 17, ECHO_LEN = 1 << 16, PITCH_LEN = 4096, FLANGE_LEN = 512, LINES = 8;   // frames
@@ -48,11 +49,19 @@ class LiveFx {
   std::atomic<int> djAt{0}, djRes{20}, quant{24}, glide{48}, target{MIX};
   std::atomic<uint8_t> character[COUNT] = {}, amount[COUNT] = {};
   Run run[COUNT] = {};
-  uint64_t now = 0;                              // ticks, 32.32
+  uint64_t now = 0, nowInc = 0;                  // ticks, 32.32: of the block that comes in, and how many it lasts
+  uint64_t from = 0, fromInc = 0, at = 0;        // the same of the batch, and where in it the effects are
   int64_t cellWas = -1;
-  uint32_t t = 0, valid = 0;                     // samples processed; how many of the last ones are in the ring
-  int16_t *ring = nullptr, *echo = nullptr;
-  float *pitch = nullptr, *flange = nullptr, *lines[LINES] = {};
+  uint32_t heard = 0, valid = 0;                 // samples that came in; how many of the last ones are in the ring
+  uint32_t t = 0;                                // the sample that the effects are at
+  static const int BATCH = 4;                    // blocks worked on at once
+  float *work = nullptr;                         // a batch: comes out as the next one goes in
+  int fill = 0;                                  // the blocks of it that are in
+  bool engaged = false, dry = false, entering = false, leaving = false;
+  uint32_t barred = 0;                           // held, but let go of by ease()
+  bool tooMuch = false;
+  int16_t *ring = nullptr, *echo = nullptr, *pitch = nullptr;
+  float *flange = nullptr, *lines[LINES] = {};
   // the reader: how far behind it is and its speed, the same for what it fades from, and its loudness and mix
   float back = 0, step = 1, oldBack = 0, oldStep = 1, fade = 1, gain = 1, oldGain = 1, readWet = 0;
   bool reading = false;
@@ -70,18 +79,21 @@ class LiveFx {
   uint32_t echoFor = 0, echoQuiet = 0;           // samples since it woke, and since something was written; 0, 0: asleep
   bool echoOn = false, reverbOn = false;
   float reverbIn = 0, damp[LINES] = {};
-  int linePos[LINES] = {}, reverbQuiet = 0;
+  int linePos[LINES] = {}, reverbQuiet = 0, keepFor = -1;
+  float keeps[LINES] = {};
 
+  bool wanted() const { return down.load(std::memory_order_relaxed) || taps.load(std::memory_order_relaxed) || djAt.load(std::memory_order_relaxed); }
+  bool batch();
   void keys();
   float wetOf(int fx) const { return run[fx].on ? amount[fx].load(std::memory_order_relaxed) * 0.01f : 0.0f; }
   int charOf(int fx) const { return character[fx].load(std::memory_order_relaxed); }
   float samples(int ticks) const { return ticks * perTick; }
   float phase(int ticks) const;                  // 0..1 through a note value, on the beat
   uint32_t into(uint32_t from, float length) const;   // samples since the last of its repeats, counted from `from`
-  void read(const float *in[2], float *out[2]);
+  void read(float *x[2]);
   void shift(float *x[2]);
   void crush(float *x[2]);
-  bool sweep(Svf &f, float at, float resonance, float *x[2], float most = 1);
+  void sweep(Svf &f, float at, float resonance, float *x[2], float most = 1);
   void phaser(float *x[2]);
   void flanger(float *x[2]);
   void gates(float *x[2]);

@@ -46,10 +46,11 @@ struct Bench {
   }
   size_t at(float ticks) const { return (size_t)(ticks * SPT); }
   double level(float from, float to) const { double s = 0; size_t a = at(from), b = std::min(at(to), out.size()); for (size_t i = a; i < b; i++) s += out[i] * out[i]; return sqrt(s / (b - a)); }
-  // How alike the output is, 400 samples from tick `a`, and the input from tick `b` (dir -1: backwards), the best within 100 samples.
+  // How alike the output is, 400 samples from tick `a`, and the input from tick `b` (dir -1: backwards), the best within 100 samples (and
+  // the 128 that a batch takes).
   double like(float a, float b, int dir = 1) const {
     double best = -1;
-    for (int off = -100; off <= 100; off++) {
+    for (int off = -230; off <= 230; off++) {
       double xy = 0, xx = 0, yy = 0;
       for (int i = 0; i < 400; i++) { const double x = out[at(a) + i], y = in[at(b) + off + dir * i]; xy += x * y; xx += x * x; yy += y * y; }
       best = std::max(best, xy / sqrt(xx * yy + 1e-12));
@@ -122,6 +123,11 @@ int main() {
     check("1500 random presses: finite and bounded", finite && top < 40, top); }
   { Bench b; b.run(96); b.fx.hold(0xFFFF); const auto t0 = std::chrono::steady_clock::now(); b.run(9600);
     printf("  all 16 at once: %.2f%% of real time on this PC\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() / (9600 * SPT / SR) * 100); }
+
+  { Bench b; b.run(96); b.fx.hold(BIT(CHOP) | BIT(REVERB)); b.run(48); b.fx.hold(BIT(CHOP) | BIT(REVERB) | BIT(CRUSH)); b.run(48); b.fx.ease(); b.run(48);
+    check("too much: the newest goes, the others stay", b.fx.running() == (BIT(CHOP) | BIT(REVERB)), b.fx.running());
+    b.fx.hold(BIT(CHOP) | BIT(REVERB)); b.run(48); b.fx.hold(BIT(CHOP) | BIT(REVERB) | BIT(CRUSH)); b.run(48);
+    check("pressed again, it is back", b.fx.running() >> LiveFx::CRUSH & 1, b.fx.running()); }
 
   puts("In the engine");
   { static Engine e; e.init(SR); e.fx.begin(SR); e.fx.setQuantize(0); int16_t o[64 * 2];

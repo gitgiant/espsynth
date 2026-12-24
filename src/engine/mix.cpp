@@ -640,12 +640,15 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   if (revBuses > 1) revBus = -1;
   if (cc[MASTER].ins.on & (1u << FX_REVERB)) revBus = MASTER;
   for (int ch = 0; ch < NUM_CHANNELS; ch++) if (chainBlock(ch, used & (1u << ch), keys)) used |= 1u << ch;
+  uint32_t fxTicks = 0;
   if (const int ch = fx.targetNow(); ch >= 0) {   // Live FX on one channel, which is mono until its pan
     float *x = chanBuf[ch], side[BLOCK];
     if (!(used & (1u << ch))) memset(x, 0, sizeof side);
     used |= 1u << ch;
     memcpy(side, x, sizeof side);
+    const uint32_t tf = engineTicks();
     fx.process(x, side);
+    fxTicks = engineTicks() - tf;
     for (int i = 0; i < BLOCK; i++) x[i] = 0.5f * (x[i] + side[i]);
   }
   ticksInserts += engineTicks() - ti;
@@ -707,7 +710,9 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   if (fx.targetNow() == LiveFx::MIX) {
     for (int i = 0; i < BLOCK; i++) { left[i] += revWork[i]; right[i] += revWork[i]; }
     memset(revWork, 0, sizeof(float) * BLOCK);
+    const uint32_t tf = engineTicks();
     fx.process(left, right);
+    fxTicks = engineTicks() - tf;
   }
   ticksInserts += engineTicks() - tb;
 
@@ -762,7 +767,8 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   isQuiet.store(sounding == 0 && peak < 1e-4f, std::memory_order_relaxed);
 
   // Meter.
-  const uint32_t total = engineTicks() - t0;
+  fxLoad += ((float)fxTicks - fxLoad) * 0.0625f;
+  const uint32_t total = engineTicks() - t0 - fxTicks + (uint32_t)fxLoad;
   // Voice stealing by the clock. The budget above is a guess at what fits; this is the check.
   // When the last few blocks took longer than the CPU limit allows, the budget drops to a
   // little under what is playing, which fades out the oldest voices in the next block. It
@@ -773,6 +779,9 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   if (governor) {
     loadAvg += ((float)(total - setupTicks) * blockShare - loadAvg) * 0.125f;
     if (budgetHold > 0) budgetHold--;
+    // Live FX held until the board is full: over 100% nothing else would run any more, the web page too.
+    if (fxHold > 0) fxHold--;
+    else if (loadAvg > 0.85f && fxLoad * blockShare > 0.05f) { fx.ease(); fxHold = 48; }
     // Not while nothing plays: a heavy block then is parameter work (a preset arriving), and a cut
     // from nothing would drop the budget to the bottom just before the notes come.
     if (loadAvg > g.cpuLimit && !budgetHold && wanted) {

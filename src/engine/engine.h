@@ -581,6 +581,8 @@ class Engine {
   // Voice stealing by the clock (setGovernor).
   bool governor = false;
   int budgetNow = 0, budgetHold = 0, budgetWait = 0;
+  float fxLoad = 0;                            // Live FX: ticks a block, evened out (it works on every 4th)
+  int fxHold = 0;
   float loadAvg = 0, blockShare = 0;           // recent block time as a share of real time; 1 / a block's ticks
   // Each channel's own two LFOs. They never stop, and every voice whose LFO is set to
   // "Restart: Never" reads them, so a chord's vibrato moves together.
