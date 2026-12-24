@@ -81,6 +81,8 @@ def layout(displays=False, low=59.0):
 # jack's wall, z up from the face's inside.
 DAC_CLAMP = dict(x=(-28.0, -12.0), y=-12.0, post=8.0, plate=3.0, pinch=0.3)      # its M3 x 8 screws (holder's x, y) go
                       # into M3 x 6 inserts; pinch: the posts end this much below the board's top, so it is pressed
+DAC_SNUG = 0.2        # from the board's edge to two ribs on the jack's wall, 0.8 without them. That and the clamp's own
+                      # 0.3 gave about 1 of play (the user, 2026-12-24, test printed without inserts or screws)
 
 # A round NFC sticker (25 or 30 mm) on the back panel's inside, to open the synth's web page (the user, 2026-12-24):
 # x, y, the recess's diameter and depth. Between the right knobs, away from their metal; 2.4 of plastic behind it.
@@ -89,6 +91,7 @@ NFC = (169.75, 81.5, 31.0, 0.6)
 def dac_frame(lay):
     """panel.py's frame; off: x and y of the holder's origin in the case."""
     d, f = P.DAC, P.dac_frame()
+    f["ky1"] = f["by0"] - 0.05                       # the clamp's bar, closer to the board than panel.py's key
     f.update(off=(lay["size"][0] - WALL - 2.0 - f["bx1"], WALL + d["iy"], FACE))
     return f
 
@@ -107,6 +110,8 @@ def dac_holder(lay):
     for f0, f1, g0, g1 in ((0, 1.9, 0, 3.8), (0, 1.9, 8.5, 13), (25.3, 28.1, 0, 2.2), (26.3, 28.5, 15.7, 17)):
         b += box3(bx - f1, bx - f0, by0 + g0, by0 + g1, fl - 0.1, f["pz"])       # bare spots on the board
     b += box3(f["jx"] - 3.0, f["jx"] + 3.0, by0 + 5.0, f["by1"], fl - 0.1, fl + d["lift"] - 0.3)     # under the jack
+    for a in (30.0, 14.0):
+        b += box3(bx - a, bx - a + 4.0, f["by1"] + DAC_SNUG, iy + 0.1, fl - 0.1, f["pt"])        # see DAC_SNUG
     b += box3(f["bx1"], f["bx1"] + 2.1, y0, iy + 0.5, 0, top)                   # end stop, on the case's wall
     c, low = DAC_CLAMP, f["pt"] - DAC_CLAMP["pinch"]
     b += box3(-ix - 0.1, f["bx1"] + 2.0, y0, f["ky0"] - 0.15, 0, low)           # backs the clamp when a plug is pushed in
