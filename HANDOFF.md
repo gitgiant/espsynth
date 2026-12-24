@@ -13,7 +13,7 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present st
 
 ## Now
 - **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. `synth.local`: the older DevKit board, same sources.
-- **Claude tab** (`web/claude.js`, on the synth's page): asks the Claude API from the browser (key kept there), checks the answer, Apply / Undo. Checks: `node tools/claude_check.js`, `node tools/windows_check.js`. `tools/ask.js`: the same from a Claude session on the VM, no key.
+- **Claude tab** (`web/claude.js`, on the synth's page): asks the Claude API from the browser (key kept there), checks the answer, Apply / Undo. Checks: `node tools/claude_check.js`, `node tools/windows_check.js`. `tools/ask.js`: the same from a VM session, no key.
 - **Simulator** (`tools/simulator/`): the e-ink firmware as a web page, and a window of the synth's page. Rerun `build.sh web` when these change.
 - **Sample loops in time** (`loopfind.cpp`, `sampler.cpp`).
 - **New sounds** (Formant, Modal, Granular, Fold): not heard yet.
