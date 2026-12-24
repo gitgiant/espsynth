@@ -44,7 +44,6 @@ USB_Z = SKIN + 4.2
 USB_HOLE = (14.0, 8.4)     # a plug's grip goes through the wall
 SD_Z, SD_HOLE = SKIN + 3.9, (17.0, 7.8)      # the card and a fingernail
 BAT_Z, BAT_HOLE = SKIN + 4.4, (8.0, 6.0)     # the battery's plug (SH1.0, 2 pins), pushed in from outside
-SNAPS = (160.0, 190.0)     # fingers of the back that click into the right wall: no room for a screw there
 DIAL_ROOM = 18.0           # half height kept free at the e-ink's left end for its dial and two buttons. They are
                            # shut in: the numpad does their job (the user, 2026-12-23)
 # The back is open behind the numpad (the user, 2026-12-23): it is pushed out from there, and lies in its pocket by its
@@ -88,11 +87,11 @@ def spk_turned(b, lay):
     return b.rotate([0, 0, 90]).translate([x, SPK_Y, 0])
 
 def back_screws(lay):
-    """(x, y, kind): round posts; "slim" is the one left of the e-ink, in the top corner."""
+    """(x, y, kind): round posts; "slim" are the ones beside the e-ink, in the top corners."""
     w = lay["size"][0]
     q = WALL + POST["d"] / 2 - 1.0
     return [(q, q, "post"), (w / 2 + 45.0, q, "post"), (w - q, 34.0, "post"),
-            (q, 140.0, "post"), (w - q, 140.0, "post"), (5.0, H - 6.0, "slim")]
+            (q, 140.0, "post"), (w - q, 140.0, "post"), (5.0, H - 6.0, "slim"), (w - 5.0, H - 6.0, "slim")]
 
 def envelope(lay, c=CLEAR):
     ex = lay["ex"]
@@ -117,12 +116,6 @@ def posts(lay):
         holes.append(Manifold.cylinder(deep + 1.0, d / 2, d / 2, 32).translate([x, y, POST_TOP - deep - 1.0 + 0.01]))
         holes.append(pad(x, y, kind, PAD_FIT).extrude(PAD + 1).translate([0, 0, POST_TOP]))
     return Manifold.batch_boolean(solids, OpType.Add), holes
-
-SNAP_Z = 15.5
-def ridge(x, y, wide, out):
-    """A ridge along y on the plane x, standing out to the right, 45 degrees both ways."""
-    return Manifold.hull_points([(x + dx, yy, SNAP_Z + dz) for yy in (y - wide / 2, y + wide / 2)
-                                 for dx, dz in ((-0.4, -out - 0.4), (-0.4, out + 0.4), (out, 0.0))])
 
 def numpad(lay, below=-0.05):
     """The K0 Max as a wedge; below: how far its underside reaches past nominal."""
@@ -166,9 +159,6 @@ def shell(lay, dac=True, screws=True, spk=True):
     # USB-C, SD card and battery plug, through the top wall
     for x, z, (hw, hh), rad in ((USB_X, USB_Z, USB_HOLE, 2.0), (SD_X, SD_Z, SD_HOLE, 1.5), (BAT_X, BAT_Z, BAT_HOLE, 1.0)):
         body -= rect(hw, hh, ex + x, 0, rad).extrude(h - y1 + 2).rotate([-90, 0, 0]).translate([0, y1 - 0.5, z])
-    # grooves for the back's snaps
-    for y in SNAPS:
-        body -= ridge(w - WALL, y, 15.0, 0.8)
     if spk and not lay["displays"]:
         mount, cuts = P.spk_mount((0.0, 0.0))
         bh, rb, wire = P.SPK["opening"][1], P.SPK["rib"], P.SPK["wire"]
@@ -229,10 +219,6 @@ def back(lay):
         body += box3(ax - 3.0, ax - 0.5, ay + 9.0, ay + 13.0, BACK_IN - AMP_STAND, BACK_IN + 0.1)
         for x, y in amp_holes():
             body -= Manifold.cylinder(AMP_INSERT + 0.1, P.INSERT[0] / 2, P.INSERT[0] / 2, 32).translate([x, y, BACK_IN - AMP_STAND - 0.1])
-    for y in SNAPS:                                 # fingers that click into the right wall
-        fx = w - WALL - 0.2
-        body += box3(fx - 1.2, fx, y - 7, y + 7, SNAP_Z - 2.5, BACK_IN + 0.1)
-        body += ridge(fx, y, 14.0, 0.6)
     if not lay["displays"]:
         x0, y0, x1, y1, c = WINDOW
         body -= rect(x1 - x0, y1 - y0, (x0 + x1) / 2, (y0 + y1) / 2, c).extrude(BACK_T + 2).translate([0, 0, BACK_IN - 1])
@@ -525,7 +511,8 @@ def main():
         P.save(front_down(sh), "onebox_case")
         P.save(back_down(bk), "onebox_back")
         P.save(k, "onebox_dac_key")
-        P.save_3mf([("onebox_case", at(front_down(sh), 128, 128), 0, 0)], "onebox_case")
+        P.save_3mf([("onebox_case", at(front_down(sh), 128, 128), 0, 0),
+                    ("dac_key", at(k, 128, 128 - H / 2 + EY), 0, 0)], "onebox_case")        # the key in the screen's window
         P.save_3mf([("onebox_back", at(back_down(bk), 128, 128), 0, 0)], "onebox_back")
         t = {n: front_down(b) for n, b in test_pieces(lay, sh).items()}
         for n, b in t.items():
