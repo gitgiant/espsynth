@@ -1,6 +1,8 @@
 #include "midi.h"
 #include "board.h"
 #include <Arduino.h>
+#include <esp_heap_caps.h>
+#include <freertos/idf_additions.h>
 #include "usb_midi_host.h"
 #include "audio.h"
 #include "web.h"
@@ -163,8 +165,14 @@ static void midiTask(void *) {
 }
 
 void midiStart() {
+#if BOARD_NUMPAD   // 4 KB of messages and the task's stack in PSRAM: internal RAM is for
+                   // Wi-Fi and Bluetooth. No USB host either: nothing is on the USB pins there
+  static StaticQueue_t queue;
+  uint8_t *room = (uint8_t *)heap_caps_malloc(256 * sizeof(MidiIn), MALLOC_CAP_SPIRAM);
+  midiQueue = room ? xQueueCreateStatic(256, sizeof(MidiIn), room, &queue) : xQueueCreate(256, sizeof(MidiIn));
+  if (xTaskCreatePinnedToCoreWithCaps(midiTask, "midi", 3072, nullptr, 3, nullptr, 1, MALLOC_CAP_SPIRAM) == pdPASS) return;
+#else
   midiQueue = xQueueCreate(256, sizeof(MidiIn));
-#if !BOARD_NUMPAD   // Bluetooth takes the memory, and nothing is on the USB pins there
   usbMidiHostStart(queueMidi);   // a controller on the native USB port (usb_midi_host.cpp)
 #endif
   xTaskCreatePinnedToCore(midiTask, "midi", 3072, nullptr, 3, nullptr, 1);

@@ -28,6 +28,8 @@ inline uint32_t ulTaskGetIdleRunTimeCounterForCore(int) { return 0; }
 struct SimQueue { size_t most, size; std::deque<std::vector<uint8_t>> items; };
 typedef SimQueue *QueueHandle_t;
 inline QueueHandle_t xQueueCreate(size_t most, size_t size) { return new SimQueue{most, size, {}}; }
+struct StaticQueue_t {};
+inline QueueHandle_t xQueueCreateStatic(size_t most, size_t size, uint8_t *, StaticQueue_t *) { return xQueueCreate(most, size); }
 inline int xQueueSend(QueueHandle_t q, const void *p, int) {
   if (q->items.size() >= q->most) return 0;
   q->items.emplace_back((const uint8_t *)p, (const uint8_t *)p + q->size);
