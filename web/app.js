@@ -560,7 +560,9 @@ function showChain() {
     };
     const move = by => { const c = [...chain]; c.splice(i, 1); c.splice(i + by, 0, n); setChain(strip, c); };
     button("\u25c2", "Earlier in the chain", () => move(-1), i === 0);
-    button(FX_NAMES[n], on ? "Turn it off (it stays in the chain)" : "Turn it on", () => setParam(strip, fxOn(n), on ? 0 : 1)).classList.toggle("sel", on);
+    // One reverb for all: with one on the master it is heard there.
+    const there = FX_NAMES[n] === "Reverb" && strip !== MASTER && chainOf(MASTER).includes(n) && state[MASTER][fxOn(n)] >= .5;
+    button(FX_NAMES[n] + (there ? " (on the master)" : ""), on ? "Turn it off (it stays in the chain)" : "Turn it on", () => setParam(strip, fxOn(n), on ? 0 : 1)).classList.toggle("sel", on);
     button("\u25b8", "Later in the chain", () => move(1), i === chain.length - 1);
     button("\u2715", "Remove " + FX_NAMES[n], () => { setParam(strip, fxOn(n), 0); setChain(strip, chain.filter(x => x !== n)); });
     box.append(chip);
@@ -569,7 +571,7 @@ function showChain() {
     const add = el("select");
     add.id = "fxAdd";
     add.add(new Option("+ Add effect", 0));
-    FX_NAMES.forEach((name, n) => { if (n && !chain.includes(n) && !(name === "Reverb" && strip === MASTER)) add.add(new Option(name, n)); });
+    FX_NAMES.forEach((name, n) => { if (n && !chain.includes(n)) add.add(new Option(name, n)); });
     add.onchange = () => { const n = +add.value; if (n) { setParam(strip, fxOn(n), 1); setChain(strip, [...chain, n]); } };
     box.append(add);
   }

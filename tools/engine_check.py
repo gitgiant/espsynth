@@ -394,7 +394,18 @@ def inserts():
     z = render(**note, **{"11.echoOn": 1, "11.echoSend": 1, "11.echoFeedback": 0, "11.echoSync": 7, "11.fx1": 5})
     e = [rms(part(z, t, 0.08)) / rms(part(base, 0.01, 0.08)) for t in (0.01, 0.51, 1.01)]
     check("an echo on the master comes on top of the sound, also after the last note", abs(e[0] - 1) < 0.02 and abs(e[1] - 0.7) < 0.03 and e[2] < 1e-2, " ".join(f"{v:.3f}" for v in e))
-    check("a reverb there does nothing: it would feed itself", same(base, render(**note, **{"11.reverbOn": 1, "11.reverbSend": 1, "11.fx1": 6})))
+    mast = {"11.reverbOn": 1, "11.reverbSend": 1, "11.fx1": 6}
+    on = render(**note, **mast) - base
+    chan = render(**note, reverbOn=1, reverbSend=1, fx1=6) - base
+    check("a reverb on the master sounds as it does on the channel", rms(part(on, 0.3, 0.5)) > 1e-3 and abs(db(rms(on - chan) / rms(chan))) > 40, f"{db(rms(on - chan) / rms(chan)):.0f} dB apart")
+    both = render(**note, reverbOn=1, reverbSend=1, fx1=6, **mast) - base
+    check("with one on the channel too: the two sends added up, no feedback", rms(both - 2 * chan) < 0.02 * rms(both), f"{rms(both - 2 * chan) / rms(both):.4f}")
+    busy = dict(send1=1, **{"9.reverbOn": 1, "9.reverbSend": 1, "9.fx1": 6}, **mast)
+    alone = render(**note, send1=1, **{"9.reverbOn": 1, "9.reverbSend": 1, "9.fx1": 6}) - base
+    z = render(**note, **busy) - base
+    check("and with one on FX 1", rms(z - alone - chan) < 0.02 * rms(z), f"{rms(z - alone - chan) / rms(z):.4f}")
+    x = render(69, hold=0.1, seconds=20, release=0, **sine, reverbSize=1, reverbType=6, reverbOn=1, reverbSend=1, fx1=6, **busy)
+    check("the longest shimmer on all three dies away", rms(part(x, 18, 1.5)) < 0.5 * rms(part(x, 1, 1.5)), f"{rms(part(x, 1, 1.5)):.5f} then {rms(part(x, 18, 1.5)):.5f}")
     wet = lambda **v: render(**note, reverbOn=1, reverbSend=1, fx1=6, **v)
     a, b = wet(), wet(**{"11.fltOn": 1, "11.fltCut": 0.95, "11.fltType": 1, "11.fx1": 7})
     check("the reverb goes through the master's effects too", rms(part(b, 0.3, 0.5)) < 0.1 * rms(part(a, 0.3, 0.5)), f"{rms(part(a, 0.3, 0.5)):.5f} {rms(part(b, 0.3, 0.5)):.5f}")

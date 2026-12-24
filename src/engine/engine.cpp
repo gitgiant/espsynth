@@ -544,7 +544,6 @@ void Engine::updateChannel(int ch, bool steps) {
     for (int slot = P_fx1; slot <= P_fx6; slot++) {
       const int fx = (int)p[slot];
       if (fx <= FX_NONE || fx >= FX_TYPES || p[FX_ON[fx]] < 0.5f || (n.on & (1u << fx))) continue;
-      if (ch == MASTER && fx == FX_REVERB) continue;                // the reverb is part of what the master gets: it would feed itself
       n.on |= 1u << fx;
       n.order[n.n++] = (uint8_t)fx;
     }

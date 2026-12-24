@@ -314,14 +314,31 @@ ENGINE_HOT void Engine::insertBlock(int ch, float *x, const float *keys) {
   for (int at = 0; at < c.n; at++) effectBlock(ch, s, c.order[at], fresh & (1u << c.order[at]), x, keys, -1);
 }
 
+// Reverb on the master: the mix as it is here goes to the reverb, with what the channels sent it, and all of
+// it comes back here. It is nowhere in the mix before this point, so it never hears itself.
+ENGINE_HOT void Engine::masterReverb(float *left, float *right) {
+  const float to = cc[MASTER].revSend;
+  float gv = mix[MASTER].rev;
+  const float dv = (to - gv) * (1.0f / BLOCK);
+  if (gv != 0 || to != 0) revFed = true;
+  for (int i = 0; i < BLOCK; i++) {
+    gv += dv;
+    revIn[i] += 0.5f * (left[i] + right[i]) * gv;
+    left[i] += revWork[i];
+    right[i] += revWork[i];
+  }
+  mix[MASTER].rev = to;
+}
+
 // The master's effects, on both sides of the mix, before the master volume. The compressor and the limiter
 // turn both sides down by the louder one, so that the sound stays where it is. As with a strip (chainBlock)
 // they stop some time after the last sound.
-ENGINE_HOT void Engine::masterBlock(float *left, float *right, const float *keys) {
+ENGINE_HOT void Engine::masterBlock(float *left, float *right, const float *keys, bool revOn) {
   const auto &c = cc[MASTER].ins;
   InsState &l = ins[MASTER], &r = ins[MASTER + 1];
+  if (revBus != MASTER) mix[MASTER].rev = 0;
   if (!c.on) { l.was = r.was = 0; l.tail = 0; mastL = mastR = 1; return; }
-  if (blockPeak(left) > INS_SILENT || blockPeak(right) > INS_SILENT) l.tail = INS_TAIL;
+  if ((revBus == MASTER && revOn) || blockPeak(left) > INS_SILENT || blockPeak(right) > INS_SILENT) l.tail = INS_TAIL;
   else if (l.tail > 0) l.tail--;
   else {
     for (InsState *s : {&l, &r}) {
@@ -337,6 +354,7 @@ ENGINE_HOT void Engine::masterBlock(float *left, float *right, const float *keys
   for (int at = 0; at < c.n; at++) {
     const uint8_t fx = c.order[at];
     const bool first = fresh & (1u << fx);
+    if (fx == FX_REVERB) { masterReverb(left, right); continue; }
     if (first) { r.choPhase = l.choPhase; r.phPhase = l.phPhase; r.flPhase = l.flPhase; r.trmPhase = l.trmPhase; }   // the sides move together
     float link = -1;
     if (fx == FX_COMP || fx == FX_LIMITER) link = std::max(blockPeak(left), blockPeak(right));
@@ -588,6 +606,7 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   }
   revBus = -1;
   for (int ch = MASTER - 1; ch >= NUM_CHANNELS; ch--) if (cc[ch].ins.on & (1u << FX_REVERB)) revBus = ch;
+  if (cc[MASTER].ins.on & (1u << FX_REVERB)) revBus = MASTER;
   for (int ch = 0; ch < NUM_CHANNELS; ch++) if (chainBlock(ch, used & (1u << ch), keys)) used |= 1u << ch;
   ticksInserts += engineTicks() - ti;
 
@@ -639,12 +658,12 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
     if (chainBlock(ch, (used & (1u << ch)) || (ch == revBus && revOn), keys)) mixStrip(ch, left, right);
     else { mix[ch].l = cc[ch].gainL; mix[ch].r = cc[ch].gainR; }
   }
-  if (revBus >= 0) memset(revWork, 0, sizeof(float) * BLOCK);   // it is in the mix already
+  if (revBus >= 0 && revBus != MASTER) memset(revWork, 0, sizeof(float) * BLOCK);   // it is in the mix already
   if (cc[MASTER].ins.on) {                     // the master's effects are for all of it, the reverb too
     if (revBus < 0) for (int i = 0; i < BLOCK; i++) { left[i] += revWork[i]; right[i] += revWork[i]; }
+    masterBlock(left, right, keys, revOn);
     memset(revWork, 0, sizeof(float) * BLOCK);
-  }
-  masterBlock(left, right, keys);
+  } else masterBlock(left, right, keys, revOn);
   ticksInserts += engineTicks() - tb;
 
   // Master volume. (setMuted fades the master over 4 blocks.)
