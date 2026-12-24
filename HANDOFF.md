@@ -15,7 +15,7 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present st
 - **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. `synth.local`: the older DevKit board, same sources.
 - **Claude tab** (`web/claude.js`, on the synth's page): asks the Claude API from the browser (key kept there), checks the answer, Apply / Undo. Checks: `node tools/claude_check.js`, `node tools/windows_check.js`. `tools/ask.js`: the same from a VM session, no key.
 - **Simulator** (`tools/simulator/`): the e-ink firmware as a web page, and a window of the synth's page. Rerun `build.sh web` when these change.
-- **Sample loops in time, slicer** (`loopfind.cpp`, `sampler.cpp`, `slicer.inc`; `PLAN.md`, "Loops in time", "Slices"). Slicer not heard yet.
+- **Sample loops in time, slicer** (`PLAN.md`, "Loops in time", "Slices").
 - **New sounds** (Formant, Modal, Granular, Fold): not heard yet.
 - **Web page**: windows, FL Studio style (`web/windows.js`, `rack.js`). Settings only the e-ink board has: one list, `extras.cpp`, feeds its menus and the page.
 - **Case:** layout H, mock-up A (now 194 mm, for the speaker's cable). Speaker corner fits; DAC holder fits; next prints `onebox_case` and `onebox_back`.
@@ -38,4 +38,3 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present st
 - Internal RAM is the tight spot (lowest about 25 KB): big buffers go through `engineBig<T>()` (`platform.h`).
 - `ParamId` is one byte: 10 numbers left; new ones go at the end of `param_list.h`.
 - USB SysEx from the synth: at most 48 bytes, 16 queued. The K0 Max needs `chooseConfiguration` in `usb_midi_host.cpp`.
-- Test scripts keep reading their WebSocket.
