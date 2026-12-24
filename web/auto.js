@@ -5,7 +5,8 @@
 // and sends the new values to every page, so the knobs follow.
 // "+ Automation" (playlist bar) makes a new one for the selected channel; Draw then puts it down.
 // Clicking an automation clip opens it in the editor under the tracks: click adds a point, drag
-// moves one (Alt: no snap), right click or a long press deletes one. The editor's lists change the
+// moves one (Alt: no snap), right click or a long press deletes one. The ring in the middle of a line bends it (drag up
+// or down; double click: straight), and right click or a long press on it picks the line's shape. The editor's lists change the
 // channel and the parameter, Bars its length. Not in the playlist's undo.
 const AUTOS = 32, MAX_POINTS = 128;
 const autos = Array.from({length: AUTOS}, () => ({ch: 0, param: ID.cutoff, len: 4 * BAR, pts: []}));
@@ -81,7 +82,7 @@ function autoNew() {
   if (i < 0) { notice(`All ${AUTOS} automations are in use`, true); return; }
   const id = Number($("autoParam").value) || ID.cutoff, p = PARAMS[id];
   const v = normOf(p, state[rowOf(CH, id)][id]);
-  autos[i] = {ch: CH, param: id, len: 4 * BAR, pts: [{tick: 0, value: v}, {tick: 4 * BAR, value: v}]};
+  autos[i] = {ch: CH, param: id, len: 4 * BAR, pts: [{tick: 0, value: v, tension: 0, shape: 0}, {tick: 4 * BAR, value: v, tension: 0, shape: 0}]};
   autoSend(i, true);
   autoOpen(i);
 }
@@ -140,8 +141,45 @@ function autoPaint() {
   g.fillStyle = "hsla(150 60% 50% / .15)"; g.fill();
   g.fillStyle = "#fff";
   for (const p of a.pts) { g.beginPath(); g.arc(aX(p.tick), aY(p.value), 4, 0, 7); g.fill(); }
+  g.strokeStyle = "#fff"; g.lineWidth = 1.5;
+  a.pts.forEach((p, k) => {
+    const h = bendAt(k);
+    if (!h) return;
+    g.beginPath(); g.arc(h.x, h.y, 4, 0, 7); g.fillStyle = "#101216"; g.fill(); g.stroke();
+  });
   g.lineWidth = 1;
 }
+// The handle in the middle of the line from point k to the next: none where the line is flat or too short to hold one.
+function bendAt(k) {
+  const p = autos[autoSel].pts[k], q = autos[autoSel].pts[k + 1];
+  if (!q || p.value === q.value || aX(q.tick) - aX(p.tick) < 26) return null;
+  const part = p.shape === SHAPE.HOLD ? 0 : p.shape === SHAPE.STAIRS ? 0.5 : autoBend(p, 0.5);
+  return {p, q, x: (aX(p.tick) + aX(q.tick)) / 2, y: aY(p.value + (q.value - p.value) * part)};
+}
+function bendNear(x, y) {
+  for (let k = 0; k < autos[autoSel].pts.length; k++) { const h = bendAt(k); if (h && Math.hypot(h.x - x, h.y - y) < 12) return h; }
+  return null;
+}
+const shapeMenu = el("div", "menu");
+shapeMenu.hidden = true;
+document.body.append(shapeMenu);
+function shapePick(pt, x, y) {                 // the shapes to choose from, where it was clicked
+  const i = autoSel;
+  shapeMenu.replaceChildren(...["Curve", "Double curve", "Hold", "Stairs"].map((name, shape) => {
+    const b = el("button", (pt.shape || 0) === shape ? "sel" : "", name);
+    b.onclick = () => { shapeMenu.hidden = true; pt.shape = shape; autoSend(i, true); autoPaint(); plDraw(); };
+    return b;
+  }));
+  shapeMenu.hidden = false;
+  shapeMenu.style.left = Math.max(4, Math.min(x, innerWidth - shapeMenu.offsetWidth - 4)) + "px";
+  shapeMenu.style.top = Math.max(4, Math.min(y, innerHeight - shapeMenu.offsetHeight - 4)) + "px";
+}
+addEventListener("pointerdown", e => { if (!shapeMenu.contains(e.target)) shapeMenu.hidden = true; }, true);
+aCanvas.addEventListener("dblclick", e => {
+  if (autoSel < 0) return;
+  const r = aCanvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, h = pointNear(x, y) < 0 && bendNear(x, y);
+  if (h) { h.p.tension = 0; autoSend(autoSel, true); autoPaint(); plDraw(); }
+});
 
 function pointNear(x, y) {
   const a = autos[autoSel];
@@ -156,6 +194,15 @@ aCanvas.addEventListener("pointerdown", e => {
   if (autoSel < 0) return;
   const r = aCanvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, a = autos[autoSel];
   let k = pointNear(x, y);
+  const h = k < 0 && bendNear(x, y);
+  if (h) {
+    if (e.button === 2) { shapePick(h.p, e.clientX, e.clientY); return; }
+    aCanvas.setPointerCapture(e.pointerId);
+    adrag = {bend: h, was: h.p.tension || 0, x, y};
+    clearTimeout(aHold);
+    if (e.pointerType === "touch") aHold = setTimeout(() => { adrag = null; shapePick(h.p, e.clientX, e.clientY); }, 500);
+    return;
+  }
   if (e.button === 2) {
     if (k >= 0) { a.pts.splice(k, 1); autoSend(autoSel, true); autoPaint(); plDraw(); }
     return;
@@ -164,7 +211,7 @@ aCanvas.addEventListener("pointerdown", e => {
     if (a.pts.length >= MAX_POINTS) { notice(`An automation holds at most ${MAX_POINTS} points`, true); return; }
     const snapT = e.altKey ? 1 : 24;
     const tick = Math.max(0, Math.min(a.len, Math.round(aT(x) / snapT) * snapT));
-    a.pts.push({tick, value: aV(y)});
+    a.pts.push({tick, value: aV(y), tension: 0, shape: 0});
     a.pts.sort((p, q) => p.tick - q.tick);
     k = a.pts.findIndex(p => p.tick === tick && p.value === aV(y));
   }
@@ -185,6 +232,14 @@ aCanvas.addEventListener("pointermove", e => {
     return;
   }
   if (Math.hypot(x - adrag.x, y - adrag.y) > 6) clearTimeout(aHold);
+  if (adrag.bend) {                            // up is up: a rising curve bends up with less tension
+    const {p, q} = adrag.bend, up = p.shape === SHAPE.DOUBLE || p.shape === SHAPE.STAIRS || q.value < p.value ? 1 : -1;
+    if (p.shape === SHAPE.HOLD) return;
+    p.tension = Math.max(-100, Math.min(100, Math.round(adrag.was + up * (adrag.y - y) * 1.5)));
+    autoSend(autoSel); autoPaint(); plDraw();
+    $("autoInfo").textContent = `Tension ${p.tension}`;
+    return;
+  }
   const a = autos[autoSel], snapT = e.altKey ? 1 : 24;
   adrag.pt.tick = Math.max(0, Math.min(a.len, Math.round(aT(x) / snapT) * snapT));
   adrag.pt.value = aV(y);

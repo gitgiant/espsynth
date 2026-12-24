@@ -37,6 +37,13 @@ for(let m=0;m<9;m++){const o=await p.evaluate(m=>{setParam(CH,ID.mode,m);const v
 await p.evaluate(()=>setParam(CH,ID.mode,0));
 for(const [w,h] of [[1024,700],[1920,1080],[800,600]]){await p.setViewportSize({width:w,height:h});await p.evaluate(()=>{for(const n in wins)openWin(n)});await p.waitForTimeout(100);
  const o=await p.evaluate(()=>[document.documentElement.scrollWidth-innerWidth,...Object.values(wins).filter(o=>{const r=o.w.getBoundingClientRect();return r.right>innerWidth+1||r.bottom>innerHeight+1}).map(o=>o.name)]);ok('fits '+w,o.length===1&&o[0]<=0,o)}
+// automation curves
+await p.setViewportSize({width:1280,height:800});
+await p.evaluate(()=>{arrange('mix');autoNew();const a=autos[autoSel];a.pts[0].value=.1;a.pts[1].value=.9;autoPaint()});await p.waitForTimeout(100);
+const hd=()=>p.evaluate(()=>{const h=bendAt(0),r=aCanvas.getBoundingClientRect();return [r.x+h.x,r.y+h.y,autos[autoSel].pts[0].tension,autos[autoSel].pts.length,autos[autoSel].pts[0].shape]});
+let v=await hd();await drag(v[0],v[1],0,-20);let v2=await hd();ok('bend up',v2[2]<0&&v2[3]===2&&v2[1]<v[1]-5,[v,v2]);
+await p.waitForTimeout(80);ok('bend sent',await p.evaluate(()=>{const m=sent.filter(m=>m[0]===MSG.AUTO).at(-1);return m.length===18&&m[10]>128}));
+await p.mouse.click(v2[0],v2[1],{button:'right'});await p.click('.menu button:nth-child(4)');v=await hd();ok('shape',v[4]===3&&v[3]===2&&await p.evaluate(()=>shapeMenu.hidden),v);
 // phone
 await p.setViewportSize({width:390,height:844});await p.waitForTimeout(100);
 for(const n of ['Rack','Synth','Roll','Playlist','Mixer','Scale','Song','Setup','Claude','Pins','Keys']){await p.evaluate(n=>openWin(n),n);await p.waitForTimeout(40);const o=await p.evaluate(n=>{const v=$('view'+n);return [Object.values(wins).filter(o=>!o.w.hidden).map(o=>o.name).join(),v.scrollWidth-v.clientWidth,document.documentElement.scrollWidth]},n);ok('phone '+n,o[1]<=0&&o[2]<=390&&o[0].startsWith(n),o)}
