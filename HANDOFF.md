@@ -14,7 +14,8 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): the presen
 ## Now
 - **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. http://eink-synth.local. `synth.local` is the older DevKit board: same sources, its own displays.
 - **Mixer with effect chains** (protocol 17) is on the board; the user is trying it.
-- **Cleanup (2026-12-24):** a dozen bug fixes, buffers moved to PSRAM, `build.py` checks the page's numbers. Presets render the same, screens draw the same, both boards compile (e-ink: 6 KB less static RAM, the older one 22 KB). On the e-ink board (3e00420): starts clean, song and settings kept, 33 KB RAM at the lowest without notes. **Not tested on it:** the numpad link, notes. Not on the older board. Open: is the panel's 27 KB canvas in internal RAM (`esp_ptr_external_ram`)?
+- **Visualizer** (Setup > System, off by default; loaded, not yet judged by the user): `spectro.cpp`; `docs/STATUS.md`, "Visualizer on the e-ink".
+- **Cleanup (2026-12-24):** a dozen bug fixes, buffers moved to PSRAM, `build.py` checks the page's numbers. Both boards compile. On the e-ink board (3e00420): starts clean, song and settings kept, 33 KB RAM at the lowest without notes. **Not tested on it:** the numpad link, notes. Not on the older board. Open: is the panel's 27 KB canvas in internal RAM (`esp_ptr_external_ram`)?
 - **Case:** layout H, mock-up A (now 194 mm, for the speaker's cable). `onebox_test_speaker` printing; then `onebox_case` and `onebox_back`; `docs/STATUS.md`, "One-board case".
 
 ## Build and check
