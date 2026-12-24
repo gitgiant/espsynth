@@ -146,8 +146,9 @@ void Engine::samplePlan(Voice &v, const ChanCoefs &c) {
   q.songStep = (uint64_t)(step * exp2(q.half));
 }
 
+// (Not in internal RAM, which is short, as this and sampleLike run seldom.)
 // The sound between two of its samples, anywhere on its way: round the loop, and with the fades.
-static ENGINE_HOT float sampleAt(const SamplePlay &q, const int16_t *d, uint32_t len, uint64_t way) {
+static __attribute__((noinline)) float sampleAt(const SamplePlay &q, const int16_t *d, uint32_t len, uint64_t way) {
   uint64_t at;
   bool back = false, round = false;
   if (way < q.first) at = way;
@@ -205,7 +206,7 @@ static ENGINE_HOT void sampleRun(const SamplePlay &q, const int16_t *d, uint32_t
 }
 
 // Of the places near `way`, the one from where the sound goes on most like it does from `now`.
-static ENGINE_HOT uint64_t sampleLike(const SamplePlay &q, const int16_t *d, uint32_t len, uint64_t now, uint64_t way) {
+static __attribute__((noinline)) uint64_t sampleLike(const SamplePlay &q, const int16_t *d, uint32_t len, uint64_t now, uint64_t way) {
   const int POINTS = 20, STRIDE = 8, REACH = 160;
   auto index = [&](uint64_t w) { while (w >= q.first && q.loops && !q.both) w -= q.round; return (int64_t)((w + q.start) >> 32); };
   const int64_t a = index(now), b = index(way);
