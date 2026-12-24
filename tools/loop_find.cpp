@@ -26,7 +26,7 @@ static void one(const std::string &path) {
   wavDecode(file.data() + w.dataAt, w.frames, w, x.data());
   const char *name = strrchr(path.c_str(), '/');
   name = name ? name + 1 : path.c_str();
-  const float said = tempoFromName(name);
+  const float said = tempoFromPath(path.c_str());
   const LoopInfo a = loopFind(x.data(), w.frames, w.rate, said > 0 ? said : acid), b = loopFind(x.data(), w.frames, w.rate, 0);
   printf("%7.3f s  name %5.1f  file %5.1f  loop %6.2f bpm %3.0f beats  by ear %6.2f bpm %3.0f beats  %s\n", w.frames / (float)w.rate, said, acid, a.bpm, a.beats, b.bpm, b.beats, name);
   files++;

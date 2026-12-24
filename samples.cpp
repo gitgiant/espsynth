@@ -250,7 +250,7 @@ static const char *putSample(int slot, const String &name, const WavInfo &w, int
 
 // The tempo that a WAV file's name gives, or else the file itself; 0 if neither does.
 static float tempoSaid(const String &file, const uint8_t *wav, size_t len) {
-  const float named = tempoFromName(file.c_str());
+  const float named = tempoFromPath(file.c_str());
   return named > 0 || !wav ? named : wavTempo(wav, len);
 }
 

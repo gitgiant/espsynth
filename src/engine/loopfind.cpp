@@ -8,6 +8,13 @@ static bool digit(char c) { return c >= '0' && c <= '9'; }
 static char low(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
 static bool letter(char c) { return low(c) >= 'a' && low(c) <= 'z'; }
 
+static bool range(const char *p) {              // "160-169 bpm" is a shelf of tempos, not one
+  const char *q = p;
+  while (digit(*q)) q++;
+  if (*q == '-' && digit(q[1]) && digit(q[2]) && q - p >= 2) return true;
+  return false;
+}
+
 float tempoFromName(const char *name) {
   float found = 0;
   bool loop = false;                             // a bare number counts only in a name that says it is a loop
@@ -20,6 +27,7 @@ float tempoFromName(const char *name) {
   }
   for (const char *p = name; *p; p++) {
     if (!digit(*p) || (p > name && (digit(p[-1]) || p[-1] == '.'))) continue;
+    if (range(p)) { while (digit(*p) || *p == '-') p++; p--; continue; }
     float v = 0;
     const char *q = p;
     while (digit(*q) && q - p < 6) v = v * 10 + (*q++ - '0');
@@ -36,13 +44,34 @@ float tempoFromName(const char *name) {
   return found;
 }
 
+float tempoFromPath(const char *path) {
+  char part[128];
+  // Whoever says "bpm" is believed first, the file before its folders. A bare number ("loop - 101") is often
+  // only a serial number, so it counts last, and only in the file's own name.
+  for (int bare = 0; bare < 2; bare++) {
+    const char *end = path + strlen(path);
+    for (bool folder = false; end > path && !(bare && folder); folder = true) {
+      const char *from = end;
+      while (from > path && from[-1] != '/') from--;
+      const size_t n = (size_t)(end - from) < sizeof part - 1 ? end - from : sizeof part - 1;
+      memcpy(part, from, n);
+      part[n] = 0;
+      bool bpm = bare;
+      for (size_t i = 0; i + 2 < n; i++) bpm |= low(part[i]) == 'b' && low(part[i + 1]) == 'p' && low(part[i + 2]) == 'm';
+      if (bpm) if (const float v = tempoFromName(part)) return v;
+      end = from > path ? from - 1 : path;
+    }
+  }
+  return 0;
+}
+
 LoopInfo loopFind(const int16_t *d, uint32_t len, float rate, float said) {
   LoopInfo out;
   const float seconds = len / rate;
   if (seconds < 0.3f) return out;
   if (said > 0) {
     const float n = seconds * said / 60.0f, whole = roundf(n);
-    if (whole >= 1 && fabsf(n - whole) < 0.012f * n) { out.beats = whole; out.bpm = whole * 60.0f / seconds; return out; }
+    if (whole >= 2 && fabsf(n - whole) < 0.012f * n) { out.beats = whole; out.bpm = whole * 60.0f / seconds; return out; }
     const float bars = floorf(n / 4) * 4;        // it rings on after its last bar
     if (bars >= 4) { out.beats = bars; out.bpm = said; return out; }
   }

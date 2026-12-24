@@ -19,7 +19,7 @@ if ROOT in out.parents or out == ROOT:
 out.mkdir(parents=True, exist_ok=True)
 
 
-def ask(path, **args):
+def ask(path, /, **args):
     """The answer's bytes, or None if the card has no such thing. 202: it is being read, ask again."""
     url = f"http://{host}{path}" + ("?" + urllib.parse.urlencode(args) if args else "")
     bad, since = 0, time.time()
