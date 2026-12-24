@@ -72,6 +72,7 @@ static void beatLoop() {            // tells the wallpaper where the music is, a
   const int late = (int)(millis() - beatAt) - OUTPUT_MS + (timing - TIMING_MOST / 2) * TIMING_STEP;
   wallpaper.beat(Song::BAR * tick, beats ? max(0.0f, (beatTicks + late / tick) / Song::BAR) : -1);
 }
+static TaskHandle_t panelTask_;
 static volatile int offBeat;         // the last step of a wallpaper: how long after its beat (a half bar) it was seen, ms (before it: negative)
 static void offBeatLoop() {
   static uint32_t steps;
@@ -181,7 +182,7 @@ Stream &panelHereStart() {
   setVisual(visualSaved);
   host.in = term.out = xStreamBufferCreateWithCaps(8192, 1, MALLOC_CAP_SPIRAM);
   host.out = term.in = xStreamBufferCreateWithCaps(32768, 1, MALLOC_CAP_SPIRAM);   // the whole menu tree comes at once
-  xTaskCreatePinnedToCore(panelTask, "panel", 8192, nullptr, 1, nullptr, 0);
+  xTaskCreatePinnedToCore(panelTask, "panel", 8192, nullptr, 1, &panelTask_, 0);
   if (xTaskCreatePinnedToCoreWithCaps(artTask, "art", 6144, nullptr, 0, nullptr, 0, MALLOC_CAP_SPIRAM) == pdPASS) wallpaper.threaded();   // its stack is not in internal RAM
   return host;
 }
@@ -241,7 +242,7 @@ void ledLoop() {                    // called from loop()
 
 String panelVisualJson() {          // /visual on the web
   return "{\"visual\":" + String(visual) + ",\"slices\":" + String((uint32_t)slices) + ",\"slice_us\":" + String((uint32_t)sliceTop) +
-         ",\"refresh_ms\":" + String(ui.refreshMs()) + ",\"draw_ms\":" + String(ui.drawMs()) + ",\"send_ms\":" + String(panel.sendMs()) + ",\"wave_ms\":" + String(panel.waveMs()) + ",\"steps\":" + String(wallpaper.steps()) + ",\"off_beat_ms\":" + String((int)offBeat) + ",\"refreshes\":" + String(panel.partials()) + ",\"dropouts\":" + String((uint32_t)meter.dropouts) + ",\"cpu\":" + String(lroundf(cpuNow * 100)) + "}";
+         ",\"refresh_ms\":" + String(ui.refreshMs()) + ",\"draw_ms\":" + String(ui.drawMs()) + ",\"send_ms\":" + String(panel.sendMs()) + ",\"wave_ms\":" + String(panel.waveMs()) + ",\"steps\":" + String(wallpaper.steps()) + ",\"stack_left\":" + String(panelTask_ ? (int)uxTaskGetStackHighWaterMark(panelTask_) : 0) + ",\"off_beat_ms\":" + String((int)offBeat) + ",\"refreshes\":" + String(panel.partials()) + ",\"dropouts\":" + String((uint32_t)meter.dropouts) + ",\"cpu\":" + String(lroundf(cpuNow * 100)) + "}";
 }
 
 void displayStart() {}
