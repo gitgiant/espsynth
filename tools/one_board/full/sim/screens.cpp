@@ -81,9 +81,8 @@ static void run(int ms = 400) {
     eink::KeyEvent e;
     while (keys_.poll(e)) ui.onKey(e);
     ui.tick();
-    terminalLoop();
+    terminalLoop();   // calls blepadLoop() itself, as on the board: do not call it here
     k0Loop();
-    blepadLoop();
   }
 }
 static void report(std::initializer_list<uint8_t> k, int ms) {
