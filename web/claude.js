@@ -24,6 +24,8 @@ const CL_SCHEMA = clObject({
   playlist: clObject({write: {type: "boolean", description: "true: clips replaces the pattern clips of the playlist"},
                       clips: clList({track: clInt, pattern: clInt, bar: clInt, bars: clInt})})});
 
+// The effects' own On switches: clChain sets them, so Claude is not told of them.
+const clSwitch = new Set(FX_NAMES.slice(1).map((_, i) => fxOn(i + 1)));
 const clNow = ch => new Map(clSettings.map(id => [id, state[rowOf(ch, id)][id]]));
 function clText(id, v) {                       // a setting as Claude reads and writes it: a choice, or a number in its unit
   const p = PARAMS[id];
@@ -45,15 +47,17 @@ function clPosition(id, text) {                // the knob position for such a t
   return Math.max(0, Math.min(1, v));
 }
 function clDescribed(values) {                 // a sound as text: what differs from the defaults
-  return PATCH_IDS.filter(id => Math.abs(values.get(id) - PARAMS[id].def) > 1e-4).map(id => PARAMS[id].name + "=" + clText(id, values.get(id))).join(", ") || "the defaults";
+  const off = SLOTS.filter(s => { const n = Math.round(values.get(s)); return n && values.get(fxOn(n)) < .5; });   // as good as an empty slot
+  return PATCH_IDS.filter(id => !clSwitch.has(id) && !off.includes(id) && Math.abs(values.get(id) - PARAMS[id].def) > 1e-4).map(id => PARAMS[id].name + "=" + clText(id, values.get(id))).join(", ") || "the defaults";
 }
-// An effect sounds only in a slot and switched on: gives it whichever of the two is missing.
-function clChain(values) {
+// An effect sounds only in a slot and switched on: gives it whichever of the two is missing. Those in `quiet` stay
+// in their slot, switched off, as the player left them.
+function clChain(values, quiet = new Set()) {
   const seen = new Set();
   for (const slot of SLOTS) {
     const n = Math.round(values.get(slot));
     if (n && seen.has(n)) values.set(slot, 0);
-    else if (n) { seen.add(n); values.set(fxOn(n), 1); }
+    else if (n) { seen.add(n); if (!quiet.has(n)) values.set(fxOn(n), 1); }
   }
   for (let n = 1; n < FX_NAMES.length; n++) {
     if (seen.has(n) || values.get(fxOn(n)) < .5) continue;
@@ -86,11 +90,16 @@ function clBuild(answer) {
     const values = clNow(ch);
     if (preset || start === "defaults") for (const id of PATCH_IDS) values.set(id, preset?.[PARAMS[id].name] ?? PARAMS[id].def);
     else if (start !== "current") bad(`there is no built-in sound "${start}"`);
+    const quiet = new Set(start === "current" ? SLOTS.map(s => Math.round(values.get(s))).filter(n => n && values.get(fxOn(n)) < .5) : []);
     for (const {name, value} of settings) {
       if (!clAllowed.has(ID[name])) bad(`there is no setting "${name}"`);
-      else try { values.set(ID[name], clPosition(ID[name], value)); } catch (e) { bad(String(e)); }
+      else try {
+        values.set(ID[name], clPosition(ID[name], value));
+        if (SLOTS.includes(ID[name])) quiet.delete(values.get(ID[name]));
+        for (const n of quiet) if (fxOn(n) === ID[name]) quiet.delete(n);
+      } catch (e) { bad(String(e)); }
     }
-    if (start !== "current" || settings.length) clChain(values);
+    if (start !== "current" || settings.length) clChain(values, quiet);
     sounds[ch] = name;
     for (const id of clSettings) change(ch, id, values.get(id));
   }
@@ -133,6 +142,7 @@ function clSystem() {
   const lines = [], told = new Map();          // a control like one before it (the matrix's eight slots) is not spelled out again
   let group = "";
   for (const id of clSettings) {
+    if (clSwitch.has(id)) continue;
     const p = PARAMS[id];
     if (p.group !== group) lines.push(`[${group = p.group}]`);
     const range = p.curve === "ENUM" ? p.choices.join(" | ") : `${p.lo} to ${p.hi} ${p.unit}`, like = range.length > 40 && told.get(range);
@@ -151,8 +161,8 @@ channels: start is what the settings are put on top of: current (the channel as 
 A value is a number in the unit shown, without the unit, or one of the listed choices word for word.
 
 - mode picks the kind of voice. Oscillator, Mix and Unison settings act in Analog, Formant (the oscillators through a mouth: voVowel runs A E I O U, for choirs and talking sounds) and Wavetable, which uses its table instead of the oscillators' waves; FM uses the four operators (an algorithm such as 4>3>2>1 reads: 4 modulates 3, and so on; the last ones are heard); Pluck is a plucked string; Modal is something struck (moHard: soft to hard mallet). Osc 1's octave, semitone and fine tune Pluck, Modal, Sampler and Granular. Sampler, Drum kit and Granular (a sample as a cloud of grains, to stretch or freeze it) need a sample: use them only with one that is listed as loaded. A loop in the Sampler plays in time by itself (smpLoop Auto, smpFit Stretch): one note at key 60 as long as it should play, attack at its shortest, filter Off or wide open; another key moves its pitch, not its time. Use the User tables only if the channel already does.
-- fold bends the oscillators' sum back on itself (West Coast): best on one Sine or Triangle, moved by an envelope or velocity through the matrix. The matrix's Position is the table position, the vowel, or the place in the sample.
-- An effect is heard when it stands in a slot (fx1 to fx6, in order) and its own switch is On.
+- fold bends the oscillators' sum back on itself (West Coast): best on one Sine or Triangle, moved by an envelope or velocity through the matrix. The matrix's Position is the table position, the vowel, or the place in the sample; FM amount moves o1Bend too. Key counts three octaves either way of C4 as the whole amount; Random is one number for each note, so notes differ a little. l1Fade lets LFO 1's vibrato come in after a note has started. o1Bend: oscillator 2 bends oscillator 1's phase (o2Level can be 0), for glassy to harsh tones.
+- An effect is heard when it stands in a slot (fx1 to fx6, in order).
 - The filter and its envelope, the amp envelope, the LFOs and the matrix act in every mode.
 - Up to 24 notes sound at once on a small processor, and chords are common: use unison of 3 or 4 and more than three or four effects only where the sound needs them.
 - The player's keys play every note equally hard, so a sound must be complete without velocity: get life from envelopes, LFOs and effects.

@@ -4,7 +4,7 @@
 // and the side list), the piano roll (roll*.js), the playlist (playlist*.js, auto.js), files, sampler, drum kit, MIDI mappings,
 // browser output, pins, k0.js and extras.js (the numpad, scales, chords, the e-ink board), rack.js (the channels and the
 // sound browser), claude.js, then start.js. Function declarations are shared by all of them from the start; consts are not.
-const PROTOCOL = 24;
+const PROTOCOL = 25;
 const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, LISTEN:8, AUDIO:0x97, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12, SONG_SAVE:0x13, SONG_LOAD:0x14, SONG_DELETE:0x15, SONG_NEW:0x16, AUTO:0x25, EXTRAS:0x2D, UNDONE:0x2E, HISTORY:0x2F, EXTRA_NAMES:0x89,
              SEQ_EDIT:0x20, SEQ_LENGTH:0x21, TRANSPORT:0x22, PL_EDIT:0x23, PL_MUTE:0x24, RECORD:0x26, PING:0x27, PONG:0x93, REC_NOTES:0x94, MIDI_MAP:0x28, MIDI_LEARN:0x29, MIDI_HEARD:0x95, MIDI_ACTION:0x96, K0:0x2A,
              HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, PATTERN:0x84, PLAYLIST:0x85, SONG_LIST:0x86, SAMPLE_LIST:0x87, KIT:0x2B, FAVS:0x2C, TABLE_LIST:0x88, METER:0x90, SCOPE_DATA:0x91, PLAYHEAD:0x92};
@@ -46,9 +46,9 @@ const PRESETS = {
   "Fold Bloom": {group:"Showcase", hint:"Fold: two sines open into metal and close again as LFO 2 moves the folder. Hold a low chord.",
             o1Wave:0, o2Wave:0, o2Fine:.55, o2Level:.8, fold:.35, foldSide:.3, attack:.7, decay:.6, sustain:1, release:.8, cutoff:.7, resonance:.1,
             l2Wave:1, l2Rate:.18, m2Src:2, m2Dst:14, m2Amt:.68, choOn:1, choMix:.4, reverbOn:1, reverbSend:.5, fx1:4, fx2:6},
-  "Tape Keys": {group:"Showcase", hint:"FM: an electric piano on a worn tape. LFO 2 slowly bends the pitch, the bitcrusher takes the shine off.",
+  "Tape Keys": {group:"Showcase", hint:"FM: an electric piano on a worn tape. LFO 2 slowly bends the pitch, each note is a little out of tune, the bitcrusher takes the shine off.",
             mode:1, fmAlgo:4, f2Level:.4, f2Decay:.8, f2Sustain:.15, f3Level:.6, f3Decay:.7, f3Sustain:0, f4Ratio:14, f4Level:.25, f4Decay:.4, f4Sustain:0,
-            attack:0, decay:1, sustain:0, release:.45, cutoff:.7, resonance:0, l2Rate:.4, m2Src:2, m2Dst:1, m2Amt:.525, limOn:1, limGain:.3,
+            attack:0, decay:1, sustain:0, release:.45, cutoff:.7, resonance:0, l2Rate:.4, m2Src:2, m2Dst:1, m2Amt:.525, m3Src:9, m3Dst:1, m3Amt:.52, limOn:1, limGain:.3,
             crsOn:1, crsBits:.6, crsRate:.72, crsMix:.6, choOn:1, choMix:.35, reverbOn:1, reverbSend:.3, fx1:11, fx2:10, fx3:4, fx4:6},
   "FM Growl": {group:"Showcase", hint:"FM: LFO 2 opens and shuts the FM amount in time with the song. Hold a low note.",
             mode:1, fmAlgo:0, f1Ratio:1, f2Ratio:1, f2Level:.45, f2Sustain:1, f3Ratio:2, f3Level:.35, f3Sustain:1, f4Ratio:1, f4Level:.3, f4Sustain:1, fmFeedback:.5,
@@ -60,9 +60,9 @@ const PRESETS = {
   "Fuzz Guitar": {group:"Showcase", hint:"Pluck: a string into distortion and a slow flanger. Two notes a fifth apart make a power chord.",
             mode:2, o1Oct:1, plDecay:.9, plDamp:.2, plTone:.6, attack:0, sustain:1, release:.3, cutoff:.9, resonance:0, keyTrack:.3,
             drvOn:1, drvAmt:.8, drvTone:.55, flgOn:1, flgRate:.15, flgDepth:.7, flgFeed:.45, flgMix:.5, echoOn:1, echoSend:.2, reverbOn:1, reverbSend:.2, fx1:1, fx2:9, fx3:5, fx4:6},
-  "Vocal Lead": {group:"Showcase", hint:"Formant: a singer. Each note slides from oo to ah, with vibrato and glide. Play a slow tune.",
+  "Vocal Lead": {group:"Showcase", hint:"Formant: a singer. Each note slides from oo to ah, glides, and gets its vibrato late. Play a slow tune.",
             mode:6, voVowel:.55, o1Wave:2, o2Level:0, noise:.04, play:2, glide:.42, attack:.3, decay:.5, sustain:.95, release:.45, cutoff:.9, resonance:0,
-            l1Rate:.74, m1Src:1, m1Dst:1, m1Amt:.535, e1Attack:.4, e1Decay:1, e1Sustain:.7, m2Src:3, m2Dst:13, m2Amt:.2, limOn:1, limGain:.42, echoOn:1, echoSend:.25, reverbOn:1, reverbSend:.4, fx1:11, fx2:5, fx3:6},
+            l1Rate:.74, m1Src:1, m1Dst:1, m1Amt:.535, e1Attack:.4, e1Decay:1, e1Sustain:.7, m2Src:3, m2Dst:13, m2Amt:.2, l1Fade:.3, limOn:1, limGain:.42, echoOn:1, echoSend:.25, reverbOn:1, reverbSend:.4, fx1:11, fx2:5, fx3:6},
   "Robot Talk": {group:"Showcase", hint:"Formant: a random LFO speaks a new vowel every 8th, in time with the song. Hold a chord.",
             mode:6, voVowel:.5, voShift:.42, o1Wave:3, o1Width:.3, o1Level:.6, o2Fine:.52, o2Level:.6, attack:.05, decay:.5, sustain:1, release:.3, cutoff:1, resonance:0,
             l2Wave:4, l2Sync:10, m2Src:2, m2Dst:13, m2Amt:1, echoOn:1, echoSync:9, echoSend:.3, fx1:5},
@@ -649,6 +649,11 @@ const OSC_BOXES = ["Oscillator 1", "Oscillator 2", "Oscillator 3"];
 const voiceBar = card("Voice", "bar wide");
 for (const id of [...patchIds("Voice"), ...patchIds("FM")]) addField(voiceBar, id, null);
 placed.add("Voice"); placed.add("FM");
+// The three modes that play a sample stand together at the end of the list. (Their numbers stay: songs keep them.)
+const modeList = voiceBar.querySelector('[data-param="mode"] select') || voiceBar.querySelector("select"), sampleModes = document.createElement("optgroup");
+sampleModes.label = "Samples";
+sampleModes.append(...[...modeList.options].filter(o => ["Sampler", "Drum kit", "Granular"].includes(o.text)));
+modeList.append(sampleModes);
 const oscTable = patchTable("Oscillators", OSC_BOXES, ["1", "2", "3"]);
 const opTable = patchTable("Operators", [1, 2, 3, 4].map(n => "Operator " + n), ["1", "2", "3", "4"]);
 opTable.classList.add("wide");
@@ -696,12 +701,12 @@ matrixAdd.onclick = () => { matrixOpen.add(matrixRows.find(r => r.row.hidden).n)
 // Only the boxes that the patch's Mode uses show, and in them only what does something. A plucked string has no
 // oscillators, but oscillator 1's Octave, Semitone and Fine tune it, so those three stay, as "Tuning". By Mode:
 // its boxes, how many columns of the oscillator table, and the settings that do nothing.
-const WAVES = ["o1Wave", "o1Width", "o2Wave", "o2Width", "o2Sync", "o3Wave", "o3Width"], ONE = ["o1Wave", "o1Width", "o1Level"];
+const WAVES = ["o1Wave", "o1Width", "o1Bend", "o2Wave", "o2Width", "o2Sync", "o3Wave", "o3Width"], ONE = ["o1Wave", "o1Width", "o1Level", "o1Bend"];
 const MODES = [
   {boxes: ["Mix", "Unison"], osc: 3}, {boxes: ["FM"], osc: 0}, {boxes: ["Pluck"], osc: 1, unused: ONE},
   {boxes: ["Wavetable", "Mix", "Unison"], osc: 3, unused: WAVES}, {boxes: ["Sampler"], osc: 1, unused: ONE}, {boxes: ["Drum kit"], osc: 0},
   {boxes: ["Formant", "Mix", "Unison"], osc: 3}, {boxes: ["Modal"], osc: 1, unused: ONE},
-  {boxes: ["Granular", "Sampler"], osc: 1, unused: [...ONE, "smpStart", "smpEnd", "smpLoop", "smpLoopAt", "smpPlay", "smpFit", "smpBeats", "smpFade"]}];
+  {boxes: ["Granular", "Sampler"], osc: 1, unused: [...ONE, "smpStart", "smpEnd", "smpLoop", "smpLoopAt", "smpPlay", "smpFit", "smpBeats", "smpFade", "smpSlice", "smpDetail"]}];
 const MODE_BOXES = [...new Set(MODES.flatMap(m => m.boxes))].filter(g => g !== "FM");
 function showMode(mode) {
   const m = MODES[Math.round(mode)] || MODES[0], unused = m.unused || [], fm = m.boxes.includes("FM");

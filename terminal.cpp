@@ -193,6 +193,9 @@ String text(int id, float v) {
   else snprintf(b, sizeof b, *p.unit ? "%.1f %s" : "%.1f", x, p.unit);
   return b;
 }
+// The same on its own row in a menu: there the three types that play a sample are told as one family.
+bool playsSamples(int mode) { return mode == 4 || mode == 5 || mode == 8; }
+String rowText(int id, float v) { return (id == P_mode && playsSamples(lroundf(v)) ? "Samples: " : "") + text(id, v); }
 
 // ---------- the menus ----------
 
@@ -290,7 +293,7 @@ void paramNode(int parent, int id, int8_t ch) {
   const Ref r = {(uint8_t)id, ch};
   const float v = engine.getParam(rowOf(r), id);
   const int n = node(parent, ",\"k\":\"v\",\"n\":" + quoted(p.label) + ",\"max\":" + String(steps(p)) +
-                     ",\"v\":" + String(toPos(p, v)) + ",\"x\":" + quoted(text(id, v)));
+                     ",\"v\":" + String(toPos(p, v)) + ",\"x\":" + quoted(rowText(id, v)));
   refs[n] = r;
 }
 
@@ -320,7 +323,7 @@ struct Batch {
   void param(int id) {
     const Ref &r = refs[id];
     const float v = engine.getParam(rowOf(r), r.param);
-    add(id, toPos(PARAM_INFO[r.param], v), text(r.param, v));
+    add(id, toPos(PARAM_INFO[r.param], v), rowText(r.param, v));
   }
   void flush() {
     if (n) say(s + "]}");
@@ -714,7 +717,7 @@ void fromTerminal(Line &from, const char *json) {
       songTurned(rowOf(r), r.param);
 #endif
       Batch b;
-      b.line(id, text(r.param, engine.getParam(rowOf(r), r.param)));
+      b.line(id, rowText(r.param, engine.getParam(rowOf(r), r.param)));
       b.flush();
       if (r.param == P_tempo || r.param == P_mode) sendStatus();
     } else if (id == nChannel || id == homeChannel) {

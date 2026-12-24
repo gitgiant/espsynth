@@ -234,16 +234,17 @@ ENGINE_HOT void Engine::analogSource(Voice &v, const ChanCoefs &c, float base, c
     gainEnd[o] = clamp(c.level[o] + mod[MD_LEVEL1 + o], 0.0f, 1.0f) * c.uniGain;
     widthEnd[o] = (uint32_t)(clamp(c.width[o] + mod[MD_WIDTH], 0.05f, 0.95f) * 4294967296.0f);
   }
+  const float bendEnd = c.bend * clamp(1.0f + mod[MD_FM], 0.0f, 2.0f);
   const float ringEnd = c.ring * c.uniGain, subEnd = c.sub, noiseEnd = clamp(c.noise + mod[MD_NOISE], 0.0f, 1.0f);
   if (!v.primed) {
     for (int o = 0; o < OSCS; o++) { v.incNow[o] = incEnd[o]; v.oscGain[o] = gainEnd[o]; v.widthNow[o] = widthEnd[o]; }
-    v.ringGain = ringEnd; v.subGain = subEnd; v.noiseGain = noiseEnd;
+    v.ringGain = ringEnd; v.subGain = subEnd; v.noiseGain = noiseEnd; v.bend = bendEnd;
   }
   int32_t dwidth[OSCS];
   for (int o = 0; o < OSCS; o++) dwidth[o] = (int32_t)(widthEnd[o] - v.widthNow[o]) / BLOCK;
 
   // Oscillators, once for each stacked copy.
-    const bool ringOn = v.ringGain > 0 || ringEnd > 0;
+  const bool bendOn = v.bend > 0 || bendEnd > 0, ringOn = v.ringGain > 0 || ringEnd > 0 || bendOn;
   for (int u = 0; u < c.unison; u++) {
     const float scale = c.uniRatio[u] * 4294967296.0f;
     uint32_t inc[OSCS];
@@ -283,11 +284,18 @@ ENGINE_HOT void Engine::analogSource(Voice &v, const ChanCoefs &c, float base, c
              c.wave[o] >= SAW ? sawTab[t] : sineTab, v.widthNow[o], dwidth[o]);
     };
     if (ringOn) {
-      // Ring modulation needs oscillators 1 and 2 on their own before they are mixed.
+      // Ring modulation and FM from 2 need oscillators 1 and 2 on their own before they are mixed.
       float a[BLOCK], b[BLOCK];
       for (int i = 0; i < BLOCK; i++) a[i] = b[i] = 0;
-      run(0, a, 1.0f, 0.0f);
       run(1, b, 1.0f, 0.0f);
+      if (bendOn) {
+        // The saw table has to leave room for what the bending adds on top.
+        const float reach = (float)inc[0] + 3.0f * (bendEnd > v.bend ? bendEnd : v.bend) * (float)inc[1];
+        int t = __builtin_clz((reach < 2147483648.0f ? (uint32_t)reach : 0x7FFFFFFFu) | 1) - 1;
+        if (t < 0) t = 0; else if (t >= SAW_TABLES) t = SAW_TABLES - 1;
+        bendRun(c.wave[0], a, v.phase[0][u], inc[0], dinc[0], 1.0f / TAB_AMP, 0, c.wave[0] >= SAW ? sawTab[t] : sineTab,
+                v.widthNow[0], dwidth[0], b, v.bend, (bendEnd - v.bend) * PER_SAMPLE);
+      } else run(0, a, 1.0f, 0.0f);
       float ga = v.oscGain[0], gb = v.oscGain[1], gr = v.ringGain;
       const float da = (gainEnd[0] - ga) * PER_SAMPLE, db = (gainEnd[1] - gb) * PER_SAMPLE, dr = (ringEnd - gr) * PER_SAMPLE;
       for (int i = 0; i < BLOCK; i++) {
@@ -326,7 +334,7 @@ ENGINE_HOT void Engine::analogSource(Voice &v, const ChanCoefs &c, float base, c
     v.noise = x;
   }
   for (int o = 0; o < OSCS; o++) { v.incNow[o] = incEnd[o]; v.oscGain[o] = gainEnd[o]; v.widthNow[o] = widthEnd[o]; }
-  v.ringGain = ringEnd; v.subGain = subEnd; v.noiseGain = noiseEnd;
+  v.ringGain = ringEnd; v.subGain = subEnd; v.noiseGain = noiseEnd; v.bend = bendEnd;
 }
 
 // FM source: four sine operators. An operator's output, at its own level and envelope, either
@@ -451,6 +459,12 @@ ENGINE_HOT void Engine::renderVoice(Voice &v, float *out) {
   for (int l = 0; l < 2; l++)
     src[MS_LFO1 + l] = c.lfoKey[l] ? lfoStep(c.lfoWave[l], v.lfoPhase[l], lfoRate(c, l), v.lfoHeld[l], v.noise) : chanLfo[v.ch][l];
   for (int e = 0; e < 2; e++) src[MS_ENV1 + e] = v.mLevel[e] = envStep(v.mStage[e], v.mLevel[e], c.mod[e]);
+  if (v.lfoFade < 1.0f) {                      // LFO 1 comes in slowly
+    v.lfoFade += c.lfoFade;
+    if (v.lfoFade < 1.0f) src[MS_LFO1] *= v.lfoFade;
+  }
+  src[MS_KEY] = clamp((v.pitch - 60.0f) * (1.0f / 36.0f), -1.0f, 1.0f);   // three octaves either way of C4
+  src[MS_RANDOM] = v.random;
   src[MS_VELOCITY] = v.velRaw;
   src[MS_WHEEL] = p[P_modWheel];
   src[MS_LFO1_WHEEL] = src[MS_LFO1] * p[P_modWheel];

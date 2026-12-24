@@ -26,6 +26,26 @@ static ENGINE_INLINE void resonance(float inc, float loss, float &keep, float &p
   pull = loss * loss + 4.0f * r * s * s;
 }
 
+// FM from 2: oscillator 1 (as oscLoop in voice.cpp), pushed back and forth along its wave by oscillator 2, `by`.
+// Depth is in cycles. The push is on the phase, so the note stays in tune. In flash: internal RAM is short.
+void Engine::bendRun(int wave, float *out, uint32_t &phase, uint32_t inc, int32_t dinc, float g, float dg, const int16_t *tab,
+                     uint32_t width, int32_t dwidth, const float *by, float depth, float dDepth) {
+  uint32_t p = phase;
+  for (int i = 0; i < BLOCK; i++) {
+    const uint32_t at = p + ((uint32_t)(int32_t)(by[i] * depth * 268435456.0f) << 4);
+    float s;
+    if (wave == TRIANGLE) s = fabsf((float)(int32_t)at) * (2.0f * TAB_AMP / 2147483648.0f) - TAB_AMP;
+    else if (wave == PULSE) { s = tabRead(tab, at + width) - tabRead(tab, at); width += dwidth; }
+    else s = tabRead(tab, at);
+    out[i] += s * g;
+    g += dg;
+    p += inc;
+    inc += dinc;
+    depth += dDepth;
+  }
+  phase = p;
+}
+
 // ---- Fold ----
 // The oscillators' sum bends back each time it gets too high or too low, as sin() does; more Fold, more
 // bends, more overtones. Fold offset pushes it to one side (even overtones). Taking the mean of sin()

@@ -224,7 +224,7 @@ void soundMenus(int sound) {
   group(voice, "Formant"); then(FOR_FORMANT);
   group(voice, "Modal"); then(FOR_MODAL);
   group(voice, "Wavetable"); then(FOR_WAVETABLE);
-  static const int OSC[3][3] = {{P_o1Wave, P_o1Width, -1}, {P_o2Wave, P_o2Width, P_o2Sync}, {P_o3Wave, P_o3Width, -1}};   // not for a wavetable
+  static const int OSC[3][3] = {{P_o1Wave, P_o1Width, P_o1Bend}, {P_o2Wave, P_o2Width, P_o2Sync}, {P_o3Wave, P_o3Width, -1}};   // not for a wavetable
   for (int i = 0; i < 3; i++) {
     const int osc = menuNode(voice, ("Osc " + String(i + 1)).c_str());
     for (int p = 0; p < PARAM_COUNT; p++) {
@@ -242,7 +242,7 @@ void soundMenus(int sound) {
   group(voice, "Pluck"); then(FOR_PLUCK);
   for (int p : {P_smpSlot, P_smpRoot}) paramNode(voice, p, CUR);
   then(FOR_SAMPLER | FOR_GRAINS);
-  for (int p : {P_smpLoop, P_smpFit, P_smpBeats}) paramNode(voice, p, CUR);
+  for (int p : {P_smpLoop, P_smpFit, P_smpBeats, P_smpSlice, P_smpDetail}) paramNode(voice, p, CUR);
   nLoopTempo = otherNode(voice, 'a', "Song at its tempo");
   for (int p : {P_smpFade, P_smpStart, P_smpEnd, P_smpLoopAt, P_smpPlay}) paramNode(voice, p, CUR);
   then(FOR_SAMPLER);

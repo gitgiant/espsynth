@@ -17,6 +17,7 @@ class Wallpaper : public eink::Picture {
   void beat(uint32_t barMs, float bars) { barMs_ = barMs; bars_ = bars; barsAt_ = millis(); }   // a bar's length, and how many have been played (-1: it does not play)
   uint32_t seenAt() override { const uint32_t t = seenAt_; seenAt_ = 0; return t; }
   void touch() { touched_ = millis(); }          // a key: the pictures may move again
+  uint32_t artMs() const { return art_; }        // about how long it takes to draw one ahead
   uint32_t steps() const { return steps_; }      // how many have been shown
   // The next picture is drawn ahead, so that a step takes only the panel's own time. A task of its own calls work() again
   // and again once threaded() is called; without one, it is drawn on the spot.
@@ -34,6 +35,7 @@ class Wallpaper : public eink::Picture {
   volatile Scene scene_ = MOON;
   volatile bool fresh_ = false;
   volatile uint32_t touched_ = 0, barMs_ = 2000;
+  volatile uint32_t art_ = 0;
   float bars_ = -1;
   uint32_t barsAt_ = 0, seenAt_ = 0, beatAt_ = 0, target_ = 0;   // beatAt_: of the step that is due; target_: of the last one, shown or left out
   uint32_t stepMs() const;                       // from one step to the next: a bar, or a half, or more when that is too short for the panel

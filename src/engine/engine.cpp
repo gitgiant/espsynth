@@ -269,6 +269,8 @@ Engine::Voice *Engine::startNote(uint8_t ch, uint8_t note, uint8_t velocity, flo
   for (int l = 0; l < 2; l++) { v->lfoPhase[l] = 0; v->lfoHeld[l] = randomUnit(); }
   rng = rng * 1664525u + 1013904223u;
   v->noise = rng;
+  v->random = (float)(int32_t)((rng ^ (rng >> 15)) * 2654435761u) * (1.0f / 2147483648.0f);
+  v->lfoFade = 0;
   float x = velocity / 127.0f;
   v->velRaw = x;
   v->vel = 0.25f + 0.75f * x * x;  // soft keys stay audible
@@ -357,6 +359,7 @@ void Engine::noteStart(int ch, uint8_t key, uint8_t velocity, float pitch) {
     v->vel *= lv * lv;
     return;
   }
+  if (c.mode == MODE_SAMPLER && c.smpSlice) { sliceStart(ch, key, velocity, pitch - key); return; }
   const float from = lastPitch[ch];
   lastPitch[ch] = pitch;
   const int glide = from >= 0 ? c.glideBlocks : 0;
@@ -390,7 +393,7 @@ void Engine::noteStart(int ch, uint8_t key, uint8_t velocity, float pitch) {
 void Engine::noteEnd(int ch, int key) {
   if (isAway(ch)) { sendAway(AW_OFF, ch, key); return; }
   if (cc[ch].mode == MODE_KIT) return;        // a drum plays to its end
-  if (cc[ch].play != PLAY_POLY) {
+  if (cc[ch].play != PLAY_POLY && !(cc[ch].mode == MODE_SAMPLER && cc[ch].smpSlice)) {
     MonoKey *keys = monoKeys[ch];
     int &n = monoN[ch];
     for (int i = 0; i < n; i++) if (keys[i].key == key) { for (int j = i + 1; j < n; j++) keys[j - 1] = keys[j]; n--; break; }
@@ -414,7 +417,7 @@ void Engine::noteMove(int ch, uint8_t from, uint8_t to) {
   Voice *v = nullptr;
   for (auto &x : voices)
     if (x.active && x.ch == ch && x.note == from && x.stage < RELEASE && (!v || x.started > v->started)) v = &x;
-  if (!v || cc[ch].mode == MODE_KIT) { noteEnd(ch, from); noteStart(ch, to, VELOCITY, to); return; }
+  if (!v || cc[ch].mode == MODE_KIT || (cc[ch].mode == MODE_SAMPLER && cc[ch].smpSlice)) { noteEnd(ch, from); noteStart(ch, to, VELOCITY, to); return; }
   MonoKey *keys = monoKeys[ch];
   int n = 0;   // each key once
   for (int i = 0; i < monoN[ch]; i++) if (keys[i].key != to) keys[n++] = keys[i];
@@ -507,6 +510,8 @@ void Engine::updateChannel(int ch, bool steps) {
       c.lfoKey[l] = p[first + 2] >= 0.5f;
       c.lfoSync[l] = (uint8_t)p[LFO_SYNC[l]] % SYNC_CHOICES;
     }
+    const float fade = paramReal(P_l1Fade, p[P_l1Fade]);
+    c.lfoFade = fade > 0 ? BLOCK / (fade * sr) : 1.0f;
     for (int o = 0; o < OSCS; o++) {
       const int first = OSC_PARAM[o];
       c.wave[o] = (uint8_t)p[first + O_WAVE];
@@ -529,6 +534,9 @@ void Engine::updateChannel(int ch, bool steps) {
     static const uint8_t BEATS[] = {0, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 128};
     c.smpBeats = BEATS[(uint8_t)p[P_smpBeats] % sizeof(BEATS)];
     c.smpFade = paramReal(P_smpFade, p[P_smpFade]) * 0.001f;
+    c.smpSlice = (uint8_t)p[P_smpSlice];
+    c.smpDetail = p[P_smpDetail];
+    c.smpKey = (uint8_t)roundf(paramReal(P_smpRoot, p[P_smpRoot]));
     c.smpRev++;
     c.kitKey = (uint8_t)roundf(paramReal(P_kitKey, p[P_kitKey]));
     c.smpToEnd = p[P_smpPlay] >= 0.5f;
@@ -570,13 +578,14 @@ void Engine::updateChannel(int ch, bool steps) {
   }
 
   // Oscillators.
+  c.bend = c.mode == MODE_WAVETABLE ? 0 : p[P_o1Bend] * p[P_o1Bend];
   int reads = 0;                                                   // table reads per sample for one copy
   for (int o = 0; o < OSCS; o++) {
     const int first = OSC_PARAM[o];
     c.ratio[o] = fastExp2((c.semis[o] + (p[first + O_FINE] - 0.5f)) * (1.0f / 12.0f));   // fine: +/-50 cents
     c.level[o] = p[first + O_LEVEL];
     c.width[o] = 0.05f + 0.9f * p[first + O_WIDTH];
-    const bool on = c.level[o] > 0 || (targets & (1u << (MD_LEVEL1 + o))) || (o < 2 && p[P_ring] > 0);
+    const bool on = c.level[o] > 0 || (targets & (1u << (MD_LEVEL1 + o))) || (o < 2 && (p[P_ring] > 0 || (o == 1 && c.bend > 0)));
     // (A wavetable oscillator reads two frames. It has no waves and no sync.)
     if (on) reads += (c.mode == MODE_WAVETABLE || c.wave[o] == PULSE || (o == 1 && c.sync)) ? 2 : 1;
   }
@@ -587,6 +596,7 @@ void Engine::updateChannel(int ch, bool steps) {
   for (int u = 0; u < UNISON_MAX; u++) c.uniRatio[u] = fastExp2(UNI_SPREAD[c.unison - 1][u] * spread);
   c.uniGain = UNI_GAIN[c.unison - 1];
   if (c.ring > 0) reads++;
+  if (c.bend > 0) reads++;
   int cost = 2 + reads * c.unison;
   if (c.sub > 0) cost += c.subWave ? 2 : 1;
   if (c.noise > 0 || (targets & (1u << MD_NOISE))) cost++;

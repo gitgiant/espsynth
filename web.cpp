@@ -8,6 +8,7 @@
 #include <WebServer.h>
 #include <WebSocketsServer.h>
 #include <Update.h>
+#include <Preferences.h>
 #include <esp_ota_ops.h>
 #include <esp_core_dump.h>
 #include "audio.h"
@@ -844,7 +845,29 @@ static void onUpdateDone() {
 
 // ---------- setup ----------
 
+// The last restarts, newest first, over updates and power cuts: "build:reason", and where the memory lived through it (not a
+// power cut) how long it had run and its lowest free internal memory. /crash shows them.
+static RTC_NOINIT_ATTR struct { uint32_t magic, up, lowest; } lived;
+static String restarts;
+static void noteRestart() {
+  Preferences p;
+  if (!p.begin("restarts", false)) return;
+  String now = String(BUILD_ID) + ":" + String((int)esp_reset_reason());
+  if (lived.magic == 0x5EC0DE) now += " after " + String((uint32_t)lived.up) + " s, lowest " + String((uint32_t)lived.lowest);
+  restarts = now + "|" + p.getString("last", "");
+  for (int i = 0, n = 0; i < (int)restarts.length(); i++) if (restarts[i] == '|' && ++n == 8) { restarts = restarts.substring(0, i); break; }
+  p.putString("last", restarts);
+  p.end();
+}
+static void noteLiving() {
+  static uint32_t last;
+  if (millis() - last < 1000) return;
+  last = millis();
+  lived = {0x5EC0DE, last / 1000, ESP.getMinFreeHeap()};
+}
+
 void webStart() {
+  noteRestart();
   http.on("/", [] {
     http.sendHeader("Content-Encoding", "gzip");
     http.sendHeader("Cache-Control", "no-cache");
@@ -883,7 +906,7 @@ void webStart() {
     }
 #endif
     http.sendHeader("Cache-Control", "no-cache");
-    http.send(200, "application/json", s + "}");
+    http.send(200, "application/json", s + ",\"restarts\":\"" + restarts + "\"}");
   });
   http.on("/link", [] { http.sendHeader("Cache-Control", "no-cache"); http.send(200, "text/plain", matrixLinkText() + ensembleLinkText()); });   // matrixlink.h
   http.on("/pins", [] { http.sendHeader("Cache-Control", "no-cache"); http.send(200, "application/json", pinsJson()); });
@@ -911,6 +934,7 @@ void webStart() {
 }
 
 void webLoop() {
+  noteLiving();
   http.handleClient();
   ws.loop();
   history.tick(millis());

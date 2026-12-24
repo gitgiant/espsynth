@@ -242,7 +242,7 @@ void ledLoop() {                    // called from loop()
 
 String panelVisualJson() {          // /visual on the web
   return "{\"visual\":" + String(visual) + ",\"slices\":" + String((uint32_t)slices) + ",\"slice_us\":" + String((uint32_t)sliceTop) +
-         ",\"refresh_ms\":" + String(ui.refreshMs()) + ",\"draw_ms\":" + String(ui.drawMs()) + ",\"send_ms\":" + String(panel.sendMs()) + ",\"wave_ms\":" + String(panel.waveMs()) + ",\"steps\":" + String(wallpaper.steps()) + ",\"stack_left\":" + String(panelTask_ ? (int)uxTaskGetStackHighWaterMark(panelTask_) : 0) + ",\"off_beat_ms\":" + String((int)offBeat) + ",\"refreshes\":" + String(panel.partials()) + ",\"dropouts\":" + String((uint32_t)meter.dropouts) + ",\"cpu\":" + String(lroundf(cpuNow * 100)) + "}";
+         ",\"refresh_ms\":" + String(ui.refreshMs()) + ",\"draw_ms\":" + String(ui.drawMs()) + ",\"send_ms\":" + String(panel.sendMs()) + ",\"wave_ms\":" + String(panel.waveMs()) + ",\"art_ms\":" + String(wallpaper.artMs()) + ",\"steps\":" + String(wallpaper.steps()) + ",\"stack_left\":" + String(panelTask_ ? (int)uxTaskGetStackHighWaterMark(panelTask_) : 0) + ",\"off_beat_ms\":" + String((int)offBeat) + ",\"refreshes\":" + String(panel.partials()) + ",\"dropouts\":" + String((uint32_t)meter.dropouts) + ",\"cpu\":" + String(lroundf(cpuNow * 100)) + "}";
 }
 
 void displayStart() {}
