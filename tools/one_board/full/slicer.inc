@@ -31,7 +31,7 @@ void slicePick(int row) {
 }
 String sliceHelp() {
   if (openId != nSlices) return "";
-  static uint32_t at[SLICES_MAX + 1];
+  static auto &at = engineBig<uint32_t[SLICES_MAX + 1]>();   // (not in internal RAM)
   const int n = engine.slices(cur, at), last = blepadSliceLast();
   if (!n) return sliceValue(P_mode) != 4 ? "Not a Sampler sound" : "Not sliced: press M1";
   return last >= 0 ? "Slice " + String(last + 1) + " of " + String(n) : String(n) + " slices";
@@ -90,7 +90,7 @@ void sliceKey(const char *json) {
 }
 void sliceOpened(int id) { if (id == nSlices) { openId = id; sliceShow(true); } }
 void sliceLoop() {   // the numpad follows the sound, whatever is open
-  static uint32_t at[SLICES_MAX + 1];
+  static auto &at = engineBig<uint32_t[SLICES_MAX + 1]>();   // (not in internal RAM)
   const int n = engine.slices(cur, at);
   const ParamInfo &r = PARAM_INFO[P_smpRoot];
   blepadSlices((int)lroundf(r.lo + (r.hi - r.lo) * engine.getParam(cur, P_smpRoot)), n);
