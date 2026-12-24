@@ -6,6 +6,7 @@
 #include <WebServer.h>
 #include <WebSocketsServer.h>
 #include <Update.h>
+#include <esp_ota_ops.h>
 #include "audio.h"
 #include "control.h"
 #include "favs.h"
@@ -790,6 +791,12 @@ void webStart() {
 #ifdef OTA_PASSWORD
   http.on("/update", HTTP_POST, onUpdateDone, onUpdateChunk);
 #endif
+  // Which board this is, which build it runs and from which of the two firmware slots (tools/one_board/full/ota.py).
+  http.on("/board", [] {
+    http.sendHeader("Cache-Control", "no-cache");
+    http.send(200, "application/json", String("{\"name\":\"" BOARD_NAME "\",\"build\":\"" BUILD_ID "\",\"slot\":\"") + esp_ota_get_running_partition()->label +
+              "\",\"up\":" + String(millis() / 1000) + ",\"free\":" + String(ESP.getFreeHeap()) + ",\"lowest\":" + String(ESP.getMinFreeHeap()) + "}");
+  });
   http.on("/pins", [] { http.sendHeader("Cache-Control", "no-cache"); http.send(200, "application/json", pinsJson()); });
   // The OLED: /oled?demo=1 plays the smoothness demo, /oled?fps=30 and
   // /oled?khz=400 set its frame rate and bus speed until a restart.

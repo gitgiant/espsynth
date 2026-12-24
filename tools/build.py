@@ -219,12 +219,12 @@ def compile_firmware():
     arduino_cli("compile", "--output-dir", str(ROOT / "build"), str(sketch_dir()))
 
 
-def flash_ota(host):
+def flash_ota(host, bin_path=ROOT / "build" / "esp32synth.ino.bin"):
     text = (ROOT / "secrets.h").read_text(encoding="utf-8")
     m = re.search(r'^\s*#define\s+OTA_PASSWORD\s+"([^"]+)"', text, re.M)
     if not m:
         sys.exit("secrets.h has no OTA_PASSWORD, so Wi-Fi updates are off. Flash over USB instead.")
-    firmware = (ROOT / "build" / "esp32synth.ino.bin").read_bytes()
+    firmware = Path(bin_path).read_bytes()
     boundary = uuid.uuid4().hex
     body = (f'--{boundary}\r\nContent-Disposition: form-data; name="firmware"; filename="esp32synth.ino.bin"\r\n'
             "Content-Type: application/octet-stream\r\n\r\n").encode() + firmware + f"\r\n--{boundary}--\r\n".encode()

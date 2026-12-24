@@ -9,7 +9,7 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): the presen
 - Design questions one at a time, a recommended answer first. Mock-ups before screens are rebuilt.
 - Every new 3MF is opened on GiantBook. Don't start prints.
 - Numpad keys by their caps: ○ △ □ ✕, M1-M5.
-- No need to ask before loading the e-ink board; say when it restarts and is back.
+- No need to ask before loading the e-ink board; say when it restarts and is back. `.local` names do not resolve on the VM: use the address.
 
 ## Now
 - **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. http://eink-synth.local. `synth.local` is the older DevKit board: same sources, its own displays.
@@ -18,7 +18,7 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): the presen
 - **Case:** layout H, mock-up A (now 194 mm, for the speaker's cable). Next print `onebox_test_speaker`; `docs/STATUS.md`, "One-board case".
 
 ## Build and check
-- E-ink board: `SPEAKER=1 BLEPAD=1 sh tools/one_board/full/build.sh [PORT]`. It builds a copy with this board's own `board.h`, `pins.h`, `k0_ble.cpp` and `panel_here.cpp`. Where the shared sources differ by board they say `#if BOARD_...` (`board.h`); no text patching any more. Run `screens.sh` after touching `terminal.cpp` or the `.inc` files.
+- E-ink board: `SPEAKER=1 BLEPAD=1 sh tools/one_board/full/build.sh 192.168.0.61` builds and sends over Wi-Fi (`ota.py`: waits for 60 s of silence, refuses the older board, checks the new build started; tested 2026-12-24). No USB cable needed; `/dev/ttyUSB0` in place of the address is the way back if a build does not start. `http://192.168.0.61/board`: the build it runs. The script builds a copy with this board's own `board.h`, `pins.h`, `k0_ble.cpp` and `panel_here.cpp`. Where the shared sources differ by board they say `#if BOARD_...` (`board.h`); no text patching any more. Run `screens.sh` after touching `terminal.cpp` or the `.inc` files.
 - Older board: `python3 tools/build.py compile | usb | ota --host IP`.
 - No board needed: `tools/one_board/full/screens.sh` (screens and keys, draws them), `padplay_test.sh`, `tools/engine_check.py [section]`, `tools/build.py reccheck | synccheck`.
 - On a board: `tools/one_board/full/watch.py` (figures; restarts it), `tools/fx_cost.py`, `tools/device_test.py HOST`, `tools/page_check.py HOST`.
