@@ -129,7 +129,7 @@ int groupMenu(int parent, const char *name, const char *called = nullptr) { cons
 // The sound itself, in three menus beside the presets, what is turned most at the top of each. screens.cpp checks that
 // no parameter of a patch is left out. Voice lists only what the sound's type (P_mode) uses, as the page does
 // (MODE_BOXES and UNUSED in app.js): each row of it and of the oscillators has the types it is for, a bit each.
-enum { ANALOG = 1, FM = 2, PLUCK = 4, WAVETABLE = 8, SAMPLER = 16, KIT = 32, OSCS = ANALOG | WAVETABLE, ALL = 63 };
+enum { FOR_ANALOG = 1, FOR_FM = 2, FOR_PLUCK = 4, FOR_WAVETABLE = 8, FOR_SAMPLER = 16, FOR_KIT = 32, FOR_OSCS = FOR_ANALOG | FOR_WAVETABLE, FOR_ALL = 63 };
 struct ModeRow { uint16_t menu, id; uint8_t types; };
 ModeRow *modeRows;
 int modeRowCount, modeShown;
@@ -164,11 +164,11 @@ void soundMenus(int sound) {
   int from = nextId;
   auto then = [&](uint8_t types) { rowsFor(voice, from, types); from = nextId; };
   paramNode(voice, P_mode, CUR);
-  then(ALL);
+  then(FOR_ALL);
   nCard = node(voice, ",\"k\":\"l\",\"n\":\"Card\",\"stay\":1");
   nIntoSlot = otherNode(nCard, 'l', "Into slot");
-  then(SAMPLER | KIT);
-  group(voice, "Wavetable"); then(WAVETABLE);
+  then(FOR_SAMPLER | FOR_KIT);
+  group(voice, "Wavetable"); then(FOR_WAVETABLE);
   static const int OSC[3][3] = {{P_o1Wave, P_o1Width, -1}, {P_o2Wave, P_o2Width, P_o2Sync}, {P_o3Wave, P_o3Width, -1}};   // not for a wavetable
   for (int i = 0; i < 3; i++) {
     const int osc = menuNode(voice, ("Osc " + String(i + 1)).c_str());
@@ -176,24 +176,24 @@ void soundMenus(int sound) {
       if (PARAM_INFO[p].scope != PS_PATCH || strcmp(PARAM_INFO[p].group, ("Oscillator " + String(i + 1)).c_str())) continue;
       const int row = nextId;
       paramNode(osc, p, CUR);
-      rowsFor(osc, row, p == OSC[i][0] || p == OSC[i][1] || p == OSC[i][2] ? ALL & ~WAVETABLE : ALL);
+      rowsFor(osc, row, p == OSC[i][0] || p == OSC[i][1] || p == OSC[i][2] ? FOR_ALL & ~FOR_WAVETABLE : FOR_ALL);
     }
   }
   for (const char *g : {"Mix", "Unison"}) groupMenu(voice, g);
-  then(OSCS);
+  then(FOR_OSCS);
   group(voice, "FM");
   for (int i = 1; i <= 4; i++) groupMenu(voice, ("Operator " + String(i)).c_str(), ("Op " + String(i)).c_str());
-  then(FM);
-  group(voice, "Pluck"); then(PLUCK);
-  group(voice, "Sampler"); then(SAMPLER);
-  group(voice, "Drum kit"); then(KIT);
+  then(FOR_FM);
+  group(voice, "Pluck"); then(FOR_PLUCK);
+  group(voice, "Sampler"); then(FOR_SAMPLER);
+  group(voice, "Drum kit"); then(FOR_KIT);
   for (int p : {P_o1Oct, P_o1Semi, P_o1Fine}) paramNode(voice, p, CUR);   // these tune a string and a sample
-  then(PLUCK | SAMPLER);
+  then(FOR_PLUCK | FOR_SAMPLER);
   paramNode(voice, P_play, CUR);
   paramNode(voice, P_glide, CUR);
-  then(ALL & ~KIT);
+  then(FOR_ALL & ~FOR_KIT);
   nSaveCard = otherNode(voice, 'l', "Save to card");
-  then(SAMPLER | KIT);
+  then(FOR_SAMPLER | FOR_KIT);
 
   const int shape = menuAbout(sound, "Filter", "cutoff, attack, release");
   for (int p : {P_cutoff, P_resonance, P_attack, P_release, P_decay, P_sustain, P_filterType, P_keyTrack}) paramNode(shape, p, CUR);
