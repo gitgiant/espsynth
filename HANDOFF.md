@@ -4,8 +4,8 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present st
 
 ## Rules from the user
 - Commit and push straight to main, submodules (`eink/`, `keychron/`) first. Pull first, commit your own files by path. `secrets.h` stays out of git.
-- Tests are silent: send `MSG_SILENT` before notes, no `--loud`. Opening the synth board's serial port resets it (chime).
-- Keep output short: logs to files, show failures only.
+- Tests silent: send `MSG_SILENT` before notes, no `--loud`. Opening the synth board's serial port resets it (chime).
+- Short output: logs to files, show failures only.
 - Design questions one at a time, a recommended answer first. Mock-ups before screens are rebuilt.
 - Every new 3MF is opened on GiantBook. Don't start prints.
 - Numpad keys by their caps: ○ △ □ ✕, M1-M5.
