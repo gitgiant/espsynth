@@ -28,11 +28,12 @@ The effects never look at the sound itself, only at `VizData` (`src/display/viz.
 Both synths play one piece together, over the same link, MIDI-style. Asked, not answered: which split (recommended: the matrix synth plays the channels you pick). It needs a speaker on the matrix synth: the second NS4168 set.
 
 ## The case
-- **Size:** about 156 wide x 76 tall x 40 deep mm (estimate). The matrix board is 148 x 32.4; the phone battery (PWB363) is 141 x 68 x 18, so it fits flat behind it.
-- **Front layer:** matrix window along the top (129.4 x 32.4, sizes already proven by a test print), DevKit below it. **Back layer:** the battery, slid in from one end so it can come out.
-- Only the matrix's 3 signal wires, 3V3 and GND are needed. Matrix stays on 3V3, not 5V.
-- Without the battery inside: about 156 x 76 x 22 (estimate), with a USB cable.
-- Measure before drawing: where the battery's ports and button are, the DevKit with its USB plug, the matrix's depth behind its blocks.
+Layout being chosen by the user (mock-ups 2026-12-24, `/mnt/project-files/matrix-visualizer/mockups-strip-speaker-third-synth.png`). They want the matrix centred, the speaker kept for now, the 2.25" strip screen on it, the battery inside.
+- **1:** strip, matrix, speaker down the middle, 156 x 108 x 42; the ESP32 above the battery. **2:** strip and speaker side by side over the matrix, 156 x 80 x 54; the ESP32 behind the matrix.
+- **Third synth:** the third ESP32-S3 with only the 2.42" OLED, about 78 x 52 x 40, USB power. Mock-up only.
+- `case/matrix.py`: a lights-only model (156 x 80 x 54), superseded before printing; its battery tray, divider with the user's ESP32 holder and `bank_test()` can be reused.
+- Battery ports, on one short end (from the user's photo, about 1 mm): USB-A 15.6 from one edge, USB-C in/out in the middle (charge here), the other USB-C 16.7 from the far edge, its plastic cracked: unused. A short USB-A to C cable loops outside.
+- (estimate) The matrix's and the OLED's depth, 15 and 10. The strip's and OLED's windows failed their first test fit: a small window test comes first.
 
 ## Power
 - Battery's USB-A port to the DevKit's COM USB-C port, short A-to-C cable; the matrix is fed from the DevKit. Works (the user, 2026-12-24). It did not turn on with the first cable tried (type not confirmed, C-to-C suspected), so the case needs room for the USB-A plug.
