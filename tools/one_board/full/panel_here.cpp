@@ -63,7 +63,7 @@ static void visualLoop() {           // also while the panel refreshes, so that 
   const int64_t t = esp_timer_get_time();
   spectro.slice(samples, AUDIO_SAMPLE_RATE);
   slices = slices + 1;
-  sliceTop = max(sliceTop, (uint32_t)(esp_timer_get_time() - t));
+  sliceTop = max((uint32_t)sliceTop, (uint32_t)(esp_timer_get_time() - t));
 }
 static void pump() {
   link_.poll();
