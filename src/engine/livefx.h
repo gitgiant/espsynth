@@ -56,6 +56,7 @@ class LiveFx {
   // the reader: how far behind it is and its speed, the same for what it fades from, and its loudness and mix
   float back = 0, step = 1, oldBack = 0, oldStep = 1, fade = 1, gain = 1, oldGain = 1, readWet = 0;
   bool reading = false;
+  uint32_t pitchFrom = 0;                        // since when `pitch` is written
   float pitchWet = 0, pitchAt = 0, pitchStep = 0;
   float crushWet = 0, crushHeld[2] = {}, crushPhase = 0;
   Svf filter = {}, buildUp = {}, dropped = {}, dj = {};

@@ -28,14 +28,14 @@ const uint16_t *LiveFx::ticksOf(int fx) {
 bool LiveFx::begin(float sampleRate) {
   if (ready) return true;
   sr = sampleRate;
-  auto make = [](size_t bytes) { void *p = engineBigAlloc(bytes); if (p) memset(p, 0, bytes); return p; };
-  if (!ring) ring = (int16_t *)make(RING * 4);
-  if (!echo) echo = (int16_t *)make(ECHO_LEN * 4);
-  if (!pitch) pitch = (float *)make(PITCH_LEN * 8);
-  if (!flange) flange = (float *)make(FLANGE_LEN * 8);
+  // Not cleared (it would hold up the audio's own use of PSRAM): each is read only where it has been written.
+  if (!ring) ring = (int16_t *)engineBigAlloc(RING * 4);
+  if (!echo) echo = (int16_t *)engineBigAlloc(ECHO_LEN * 4);
+  if (!pitch) pitch = (float *)engineBigAlloc(PITCH_LEN * 8);
+  if (!flange) flange = (float *)engineBigAlloc(FLANGE_LEN * 8);
   bool all = ring && echo && pitch && flange;
   for (int i = 0; i < LINES; i++) {
-    if (!lines[i]) lines[i] = (float *)make(LINE_LEN[i] * sizeof(float));
+    if (!lines[i] && (lines[i] = (float *)engineBigAlloc(LINE_LEN[i] * sizeof(float)))) memset(lines[i], 0, LINE_LEN[i] * sizeof(float));
     all = all && lines[i];
   }
   for (int i = 0; i < COUNT; i++) set(i, INFO[i].first, INFO[i].amount);
@@ -229,19 +229,24 @@ void LiveFx::read(const float *in[2], float *out[2]) {
   if (!any && fade >= 1) reading = false;
 }
 
-// Two readers run through a short memory at another speed, each faded in and out as it jumps back.
+// Two readers run through a short memory at another speed, each faded in and out as it jumps back. What was before the
+// key is in the ring.
 void LiveFx::shift(float *x[2]) {
   const float up = wetOf(UP), dn = wetOf(DOWN), wet = std::max(up, dn);
   if (up > 0 || dn > 0) pitchStep = 1 - exp2f(((up > 0 ? charOf(UP) + 1 : 0) - (dn > 0 ? charOf(DOWN) + 1 : 0)) / 12.0f);
   const int WIN = 2048;
   const float dw = (wet - pitchWet) * PER;
-  const bool heard = wet > 0 || pitchWet > 0;
+  if (wet == 0 && pitchWet == 0) { pitchFrom = t + BLOCK; return; }
+  auto past = [&](uint32_t n, float &l, float &r) {
+    if ((int32_t)(n - pitchFrom) >= 0) { const float *p = pitch + 2 * (n & (PITCH_LEN - 1)); l = p[0]; r = p[1]; }
+    else if (t + BLOCK - n <= valid) { const int16_t *p = ring + 2 * (n & (RING - 1)); l = p[0] * UNSCALE; r = p[1] * UNSCALE; }
+    else l = r = 0;
+  };
   for (int i = 0; i < BLOCK; i++) {
     const uint32_t n = t + i;
     float *to = pitch + 2 * (n & (PITCH_LEN - 1));
     to[0] = x[0][i];
     to[1] = x[1][i];
-    if (!heard) continue;
     pitchAt += pitchStep;                        // samples behind, 0..WIN
     if (pitchAt >= WIN) pitchAt -= WIN; else if (pitchAt < 0) pitchAt += WIN;
     float l = 0, r = 0;
@@ -253,7 +258,9 @@ void LiveFx::shift(float *x[2]) {
       e = e * e * (3 - 2 * e);
       const int whole = (int)d;
       const float part = d - whole;
-      const float *u = pitch + 2 * ((n - whole) & (PITCH_LEN - 1)), *v = pitch + 2 * ((n - whole - 1) & (PITCH_LEN - 1));
+      float u[2], v[2];
+      past(n - whole, u[0], u[1]);
+      past(n - whole - 1, v[0], v[1]);
       l += (u[0] + (v[0] - u[0]) * part) * e;
       r += (u[1] + (v[1] - u[1]) * part) * e;
     }
@@ -358,7 +365,7 @@ void LiveFx::flanger(float *x[2]) {
 void LiveFx::gates(float *x[2]) {
   const float was = tremolo * chop * drop;
   const float deep = wetOf(TREMOLO), cut = wetOf(CHOP);
-  const float wave = 1 - deep * (0.5f - 0.5f * cosf(PI2 * phase(TREMOLOS[charOf(TREMOLO)])));
+  const float wave = deep == 0 ? 1 : 1 - deep * (0.5f - 0.5f * cosf(PI2 * phase(TREMOLOS[charOf(TREMOLO)])));
   auto slew = [](float from, float to) { return from + std::min(std::max(to - from, -1.0f / 3), 1.0f / 3); };
   tremolo = slew(tremolo, wave);
   chop = slew(chop, cut > 0 && phase(CHOPS[charOf(CHOP)]) >= 0.5f ? 1 - cut : 1);
