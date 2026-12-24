@@ -1,5 +1,5 @@
 // The panel's screens when the numpad works it: a home screen and four tabs of four, opened by the numpad's top row
-// (○ △ □ ✕), with M1-M4 for the rows (blepad.cpp). build.sh puts this into its copy of terminal.cpp in place of
+// (○ △ □ ✕), with M1-M4 for the rows (blepad.cpp). △ Mix is not a menu but mixer.inc. build.sh puts this into its copy of terminal.cpp in place of
 // sendBar(), sendStatus() and sendTree(). Keys are called what the user's key caps say: ○ △ □ ✕ are Esc, Del, Tab
 // and Backspace, M5 is Fn. [x] is drawn as a key cap (eink/src/ui/ui.h, "keys" and "tabs").
 
@@ -48,8 +48,9 @@ String playText() { return !playing ? (rec & 1 ? "Record armed" : "Stopped") : r
 
 // The foot of every screen: what the numpad plays, then the channel, or for a while a note (the SD card, the octave).
 void sendBar() {
-  barWas = blepadText();
-  say("{\"t\":\"bar\",\"l\":" + quoted(barWas) + ",\"x\":" + quoted(cardNote.length() ? cardNote : "Ch " + String(cur + 1) + "   " + playText()) + "}");
+  const String help = mixHelp();
+  barWas = help + blepadText();
+  say("{\"t\":\"bar\",\"l\":" + quoted(help.length() ? help : blepadText()) + ",\"x\":" + quoted(cardNote.length() ? cardNote : "Ch " + String(cur + 1) + "   " + playText()) + "}");
 }
 
 // The sound's name for each channel: what the panel loaded, or the preset that has the same settings. A turned setting
@@ -70,6 +71,8 @@ void soundSeen(int ch) {
   }
 }
 String soundName() { return soundNames[cur].length() ? soundNames[cur] : text(P_mode, engine.getParam(cur, P_mode)) + " sound"; }
+
+#include "mixer.inc"
 
 void sendStatus() {
   const String tempo = text(P_tempo, engine.getParam(0, P_tempo)), number = String(pattern + 1);
@@ -106,7 +109,8 @@ void tabsLoop() {
     b.line(*w.id, w.was = t);
   }
   b.flush();
-  if (blepadText() != barWas) sendBar();
+  mixLoop();
+  if (mixHelp() + blepadText() != barWas) sendBar();
 }
 
 // Two rows of one name ("Type", "Follow") are told apart by what is put before it.
@@ -185,16 +189,7 @@ nFavs = -1;   // no Favourites here
   for (int g = 0; g < PRESET_GROUP_COUNT; g++) nPresets[g] = otherNode(presets, 'l', PRESET_GROUPS[g]);
   soundMenus(sound);
 
-  const int mix = menuNode(0, "△ Mix");
-  paramNode(mix, P_volume, 0);
-  const int channels = menuAbout(mix, "Channels", "level, pan, mute, solo, sends");
-  for (int ch = 0; ch < CHANNELS; ch++) {
-    const int strip = menuNode(channels, ("Channel " + String(ch + 1)).c_str());
-    for (int i = 0; i < PARAM_COUNT; i++)
-      if (PARAM_INFO[i].scope == PS_MIXER && !strcmp(PARAM_INFO[i].group, "Mixer")) paramNode(strip, i, ch);
-  }
-  groupMenus(menuAbout(mix, "Channel effects", "drive, EQ, compressor, chorus"), CUR, [](const ParamInfo &p) { return p.scope == PS_MIXER && strcmp(p.group, "Mixer"); });
-  groupMenus(menuNode(mix, "Echo and reverb"), 0, [](const ParamInfo &p) { return p.scope == PS_GLOBAL && (!strcmp(p.group, "Echo") || !strcmp(p.group, "Reverb")); });
+  sendMix();   // mixer.inc
 
   const int song = menuNode(0, "□ Song");
   nPatternMenu = menuNode(song, "Pattern");
@@ -230,7 +225,7 @@ nFavs = -1;   // no Favourites here
   namedParam(system, P_clockOut, "Send MIDI clock");
   paramNode(system, P_cpuLimit, 0);
 
-  say("{\"t\":\"tabs\",\"ids\":[" + String(sound) + "," + String(mix) + "," + String(song) + "," + String(setup) + "],\"keys\":[\"M1\",\"M2\",\"M3\",\"M4\"]}");
+  say("{\"t\":\"tabs\",\"ids\":[" + String(sound) + "," + String(nMix) + "," + String(song) + "," + String(setup) + "],\"keys\":[\"M1\",\"M2\",\"M3\",\"M4\"]}");
   openId = home;
   for (int g = 0; g < PRESET_GROUP_COUNT; g++) {
     String names;

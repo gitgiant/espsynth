@@ -232,8 +232,8 @@ def main():
     check(len(home_texts) == 4 and all(home_texts), f"the home page: {' | '.join(home_texts)}")
     check(t.bad == 0, "no damaged frames")
 
-    # Turn one value (Drive Tone of the channel it is on) and put it back.
-    tone = next((m for m in values if m["n"] == "Tone" and nodes[m["p"]]["n"] == "Drive"), None) or values[-1]
+    # Turn one value (Distortion Tone of the channel it is on) and put it back.
+    tone = next((m for m in values if m["n"] == "Tone" and nodes[m["p"]]["n"] == "Distortion"), None) or values[-1]
     was, to = tone["v"], tone["v"] + (3 if tone["v"] + 3 <= tone["max"] else -3)
     t.say(t="open", id=tone["p"])
     rows = [row[0] for m in t.read(1) if m["t"] == "vs" for row in m["s"]]

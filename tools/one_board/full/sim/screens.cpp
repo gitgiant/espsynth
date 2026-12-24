@@ -177,11 +177,46 @@ int main() {
   knob(4); shot("13-filter-scrolled");
   tap(CIRCLE); tap(M4); shot("18-movement"); tap(CIRCLE); tap(CIRCLE); is(terminalHome(), "and home");
   for (int i = 0; i < PARAM_COUNT; i++) if (PARAM_INFO[i].scope == PS_PATCH) is(terminalHas(i), PARAM_INFO[i].label);
-  tap(TRIANGLE); shot("20-mix"); const float vol = engine.getParam(0, P_volume);
-  tap(M1); knob(-4); is(engine.getParam(0, P_volume) < vol, "volume down"); shot("21-volume"); knobPress(); is(!terminalEditing(), "knob press: done");
-  tap(M1); knobHold(600); is(!terminalEditing() && !terminalHome(), "knob held while turning a value: done with it"); knobHold(600); is(terminalHome(), "knob held: back"); knobHold(600); is(terminalHome(), "held at home: nothing");
-  tap(TRIANGLE); tap(M1); knobPress(); knobHold(100); is(terminalEditing(), "a short press still chooses"); knobHold(100); is(!terminalEditing(), "and is done");
-  tap(M2); shot("22-channels"); tap(M1); shot("23-channel-1"); tap(TRIANGLE); tap(TRIANGLE); tap(M3); shot("24-effects"); tap(TRIANGLE); tap(M4); shot("25-echo-reverb"); tap(M2); shot("26-reverb");
+  // The Mix tab (mixer.inc).
+  auto par = [](int strip, int p) { return engine.getParam(strip, p); };
+  auto chain = [&](int strip) { std::string t; for (int i = 0; i < 6; i++) t += std::to_string((int)par(strip, P_fx1 + i)); return t; };
+  tap(TRIANGLE); shot("20-mix");
+  knob(2); is(terminalChannel() == 2, "the knob in the mixer: the channel");
+  tap(M1); is(terminalEditing(), "M1: the level"); knob(-8); is(par(2, P_level) < 0.77f && terminalChannel() == 2, "turned"); shot("21-level");
+  knobPress(); is(!terminalEditing() && !terminalHome(), "pressed: done with it"); tap(M2); knob(-5); is(par(2, P_pan) < 0.5f, "M2: pan"); knobHold(600); is(!terminalEditing() && !terminalHome(), "the knob held: done with it");
+  tap(M3); is(par(2, P_mute) == 1, "M3: mute"); shot("22-muted"); tap(M3); tap(M4); is(par(2, P_mute) == 0 && par(2, P_solo) == 1, "M4: solo"); tap(M4);
+  knobPress(); shot("23-no-effects"); tap(M1); shot("24-add"); tap(M1); is(chain(2) == "100000" && par(2, P_drvOn) == 1, "distortion added"); is(!terminalHome(), "and back in the mixer");
+  knob(1); knobPress(); tap(M4); is(chain(2) == "150000" && par(2, P_echoOn) == 1, "the fourth of those left: echo");
+  knob(1); tap(M1); knob(4); knobPress(); shot("25-chain"); is(chain(2) == "157000", "a filter, picked with the knob");
+  tap(M3); knob(-1); shot("26-moving"); is(chain(2) == "175000" || chain(2) == "175000", "moved up one"); knob(-3); is(chain(2) == "715000", "to the top, and no further"); knobPress();
+  tap(M2); is(par(2, P_fltOn) == 0, "off"); shot("27-off"); tap(M2); is(par(2, P_fltOn) == 1, "and on");
+  tap(M1); shot("28-filter"); tap(M2); const float hz = par(2, P_fltCut); knob(-4); shot("28a"); is(par(2, P_fltCut) < hz, "its cutoff turned"); knobPress();
+  tap(TRIANGLE); is(!terminalHome(), "back to the chain"); shot("28b-back"); tap(M4); is(chain(2) == "150000" && par(2, P_fltOn) == 0, "removed");
+  knob(3); shot("29-send"); tap(M1); knob(10); is(par(2, P_send1) > 0.04f && par(2, P_send2) == 0, "how much goes to FX 1"); knobPress(); knob(1); tap(M1); knob(4); is(par(2, P_send2) > 0, "and to FX 2"); knobPress();
+  tap(TRIANGLE); is(!terminalHome(), "triangle: out of the effects first"); knob(6); is(terminalChannel() == 7, "on the FX channels the numpad's channel stays");
+  knobPress(); tap(M1); shot("29b-add-to-fx"); for (int i = 0; i < 5; i++) knob(1); knobPress(); is(chain(8) == "600000" && par(8, P_reverbSend) == 1, "a reverb on FX 1, all of it"); shot("29c-fx1");
+  tap(TRIANGLE); knob(1); knobPress(); tap(M1); shot("29d-one-reverb"); tap(TRIANGLE); tap(TRIANGLE); tap(M1); knob(-5); is(par(9, P_level) < 0.8f && par(7, P_level) == PARAM_INFO[P_level].def, "an FX channel's own level"); knobPress();
+  tap(M4); is(par(9, P_solo) == 0, "no solo there");
+  knob(3); const float vol = par(0, P_volume); tap(M1); knob(-4); is(par(0, P_volume) < vol, "the master"); shot("29e-master"); knobPress(); knobPress();
+  report({TRIANGLE}, 100); knob(-5); report({}, 100); is(!terminalHome() && terminalChannel() == 2, "triangle held: the channel, also here"); shot("29f-channel");
+  tap(TRIANGLE); is(terminalHome(), "triangle: home");
+  for (int i = 0; i < PARAM_COUNT; i++) if (PARAM_INFO[i].scope == PS_MIXER && strcmp(PARAM_INFO[i].group, "Mixer") && strcmp(PARAM_INFO[i].group, "Chain") && strcmp(PARAM_INFO[i].label, "Effect")) is(terminalHas(i), PARAM_INFO[i].name);
+  terminalSetChannel(0);
+  // A mix as it might be, for a picture.
+  { static const float SEND[8][2] = {{.5f, .2f}, {.3f, 0}, {.4f, .6f}, {0, 0}, {.25f, .1f}, {0, .35f}, {0, 0}, {.7f, 0}}, LEVEL[8] = {.72f, .64f, .8f, .56f, .8f, .6f, .8f, .48f};
+    float was[Engine::STRIPS][PARAM_COUNT];
+    for (int ch = 0; ch < Engine::STRIPS; ch++) for (int i = 0; i < PARAM_COUNT; i++) was[ch][i] = engine.getParam(ch, i);
+    static const int SOUND[8] = {17, 49, 4, 6, 24, 12, 33, 9};
+    for (int ch = 0; ch < 8; ch++) {
+      terminalSetChannel(ch); twice(CIRCLE); digits(std::to_string(SOUND[ch]).c_str()); tap(ENTER);
+      engine.setParam(ch, P_level, LEVEL[ch]); engine.setParam(ch, P_send1, SEND[ch][0]); engine.setParam(ch, P_send2, SEND[ch][1]);
+      for (int i = 0; i < 6; i++) engine.setParam(ch, P_fx1 + i, 0);
+    }
+    engine.setParam(8, P_fx1, 6); engine.setParam(8, P_reverbSend, 1); engine.setParam(8, P_reverbOn, 1); engine.setParam(9, P_fx1, 5); engine.setParam(9, P_echoOn, 1); engine.setParam(9, P_echoSend, 1); engine.setParam(9, P_fx2, 7); engine.setParam(9, P_fltOn, 1);
+    engine.setParam(0, P_fx1, 1); engine.setParam(0, P_drvOn, 1); engine.setParam(0, P_fx2, 7); engine.setParam(0, P_fltOn, 1); engine.setParam(0, P_fx3, 3); engine.setParam(0, P_cpOn, 1); engine.setParam(0, P_cpKey, 2);
+    terminalSetChannel(0); tap(TRIANGLE); shot("29m-mix"); knobPress(); knob(4); tap(M1); shot("29n-send"); knobPress(); tap(TRIANGLE); knob(9); knobPress(); shot("29o-fx2"); tap(TRIANGLE); tap(TRIANGLE);
+    for (int ch = 0; ch < Engine::STRIPS; ch++) for (int i = 0; i < PARAM_COUNT; i++) engine.setParam(ch, i, was[ch][i]);
+    terminalSetChannel(0); is(terminalHome(), "home from the picture"); }
   tap(SQUARE); shot("30-song"); tap(M1); shot("31-pattern"); tap(M2); knob(1); is(terminalSongModeOn(), "plays the song"); tap(SQUARE); shot("32-song-mode"); tap(M2); shot("33-timing");
   tap(SQUARE); tap(M3); shot("34-scale"); tap(M1); knob(2); is(k0State().v[K0_ROOT] == 2, "the root in the menu"); tap(M3); knob(2); is(downGet() == 2, "a scale for going down"); shot("34b-going-down"); tap(M4); tap(M2); knob(1); is(smoothGet(), "smooth chords on"); shot("35-chord-shape"); tap(SQUARE); tap(SQUARE); shot("36-song-root"); tap(M4); shot("37-load-song");
   tap(CROSS); shot("40-setup"); tap(M1); tap(M1); knob(-1); is(!flipped_, "flip screen"); shot("41-screen"); tap(CROSS); tap(M2); shot("42-outputs");

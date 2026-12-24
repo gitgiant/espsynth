@@ -10,7 +10,7 @@ A multi-channel groovebox on the ESP32-S3: 8 synth channels, an FL-style piano r
 | Analog extras | PWM, oscillator sync, ring mod, noise, sub oscillator |
 | Modulation | Mod matrix: 2 LFOs, 2 mod envelopes, velocity, mod wheel. Any source to any destination, 8 slots |
 | Channels | 8 channels, each with its own patch and pattern data. One shared voice pool, rendered on both cores |
-| Mixer | FL-style: per-channel volume, pan, mute/solo, insert effects (drive, chorus, EQ, compressor), and sends to the shared reverb and delay |
+| Mixer | FL-style: per-channel volume, pan, mute/solo, a chain of up to six of twelve effects in any order, and sends to FX 1 and FX 2, which have chains of their own |
 | Wavetables | About 16 built-in generated tables, plus WAV import (single-cycle or Serum-style 2048-sample frames), stored in PSRAM |
 | Sequencer | Runs **on the ESP32** with sample-accurate timing; the page uploads the data |
 | Piano roll | FL mouse controls (left draw/move/resize, right-click delete, Ctrl-drag select, Alt bypasses snap, wheel scroll, Ctrl+wheel zoom), with touch equivalents (tool switcher, long-press delete, pinch zoom). Plus: velocity/pan/fine-pitch lane, slide notes and portamento, mono/legato mode, and a tools menu (quantize, swing, chop, arpeggiate, strum, randomize, ghost notes) |

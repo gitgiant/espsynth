@@ -4,7 +4,7 @@
 //   python tools/build.py render          (needs a C++ compiler on the PC: g++, clang++ or zig)
 //
 // Usage: render [out.wav] [name=value ...]     e.g.  render out.wav o1Wave=3 cutoff=0.4
-// The settings apply to every channel; the phrase plays on channels 1 and 2.
+// The settings apply to every channel (9.echoOn=1: to channel 9 only, which is the mixer's FX 1); the phrase plays on channels 1 and 2.
 // note=60 plays that one note instead of the phrase (hold=0.5 seconds held, seconds=2 in all,
 // vel=100; again=0.6 plays it a second time, that many seconds in). tools/preset_check.py uses
 // this to measure the page's presets. The knobs get a quarter of a second to settle before the
@@ -205,9 +205,11 @@ int main(int argc, char **argv) {
         engine.setParam(0, P_tempo, (value - t.lo) / (t.hi - t.lo));
         continue;
       }
-      int id = paramByName(name);
+      const char *dot = strchr(name, '.');
+      const int strip = dot ? atoi(name) - 1 : -1, id = paramByName(dot ? dot + 1 : name);
       if (id < 0) { fprintf(stderr, "unknown parameter %s\n", name); return 1; }
-      for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) engine.setParam(ch, id, value);
+      if (strip >= 0) engine.setParam(strip, id, value);
+      else for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) engine.setParam(ch, id, value);
     } else path = argv[i];
   }
 

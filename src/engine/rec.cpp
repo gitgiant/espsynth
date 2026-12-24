@@ -217,7 +217,7 @@ void Recorder::finish(int h, uint64_t endPos, int32_t endPass) {
 
 void Recorder::param(int ch, int id, float value, int64_t sample) {
   update();
-  if (!take || dead || id < 0 || id >= PARAM_COUNT || ch < 0 || ch >= Engine::NUM_CHANNELS) return;
+  if (!take || dead || id < 0 || id >= PARAM_COUNT || ch < 0 || ch >= Engine::STRIPS) return;
   Where w;
   if (!where(sample, w) || w.counting) return;
   const ParamInfo &p = PARAM_INFO[id];

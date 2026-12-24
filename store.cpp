@@ -16,12 +16,12 @@ static String currentSong;          // the name of the song last saved or loaded
 
 static String patchPath(const String &name) { return String(PATCH_DIR) + "/" + name + ".txt"; }
 
-// A patch file holds the channel's patch and its insert effects and sends: every mixer parameter
-// but the strip's own level, pan, mute and solo (and the wheel). The page's presets set the same
+// A patch file holds the channel's patch and its chain of effects: every mixer parameter
+// but the strip's own level, pan, mute, solo and sends (and the wheel). The page's presets set the same
 // ones (PATCH_IDS in web/app.js).
 static bool inPatchFile(int i) {
   if (PARAM_INFO[i].scope == PS_PATCH) return true;
-  return PARAM_INFO[i].scope == PS_MIXER && i != P_level && i != P_pan && i != P_mute && i != P_solo && i != P_modWheel;
+  return PARAM_INFO[i].scope == PS_MIXER && i != P_level && i != P_pan && i != P_mute && i != P_solo && i != P_send1 && i != P_send2 && i != P_modWheel;
 }
 
 bool storeInPatch(int param) { return inPatchFile(param); }
@@ -107,8 +107,24 @@ static bool writeFile(const char *path, const char *tmpPath, const uint8_t *data
 }
 
 // Applies "name=value" lines to a channel. `scopes` is a bit per ParamScope that may be set.
-// "[n]" lines switch the channel (state file only). A patch file sets only what inPatchFile allows.
+// "[n]" lines switch the channel (state files and songs). A patch file sets only what inPatchFile allows.
+// A channel's chain from the settings of before there were chains: the effects that were on, in the
+// order they had then. Every channel used to send a little to the echo and the reverb: only a send
+// that someone changed counts.
+static void chainFromBefore(int ch) {
+  static const uint8_t ONS[] = {P_drvOn, P_eqOn, P_cpOn, P_choOn}, SENDS[] = {P_echoSend, P_reverbSend}, SEND_ON[] = {P_echoOn, P_reverbOn};
+  int slot = P_fx1;
+  for (int i = 0; i < 4; i++) if (engine.getParam(ch, ONS[i]) >= 0.5f) engine.setParam(ch, slot++, 1 + i);
+  for (int i = 0; i < 2; i++) {
+    const float v = engine.getParam(ch, SENDS[i]);
+    if (v < 1e-4f || fabsf(v - PARAM_INFO[SENDS[i]].def) < 1e-4f) continue;
+    engine.setParam(ch, slot++, 5 + i);
+    engine.setParam(ch, SEND_ON[i], 1);
+  }
+}
 static void applyText(const String &text, int ch, uint8_t scopes, bool sections, bool patchFile = false) {
+  const bool before = text.startsWith("synth settings 1") || text.startsWith("synth patch 1") || text.startsWith("synth patch 2");
+  bool everyChannel = sections;   // the global lines, before the first [n]
   int at = 0;
   while (at < (int)text.length()) {
     int end = text.indexOf('\n', at);
@@ -116,7 +132,7 @@ static void applyText(const String &text, int ch, uint8_t scopes, bool sections,
     String line = text.substring(at, end);
     at = end + 1;
     line.trim();
-    if (sections && line.startsWith("[")) { ch = line.substring(1).toInt() - 1; continue; }
+    if (sections && line.startsWith("[")) { ch = line.substring(1).toInt() - 1; everyChannel = false; continue; }
     const int eq = line.indexOf('=');
     if (eq < 1) continue;
     const String name = line.substring(0, eq);
@@ -141,8 +157,12 @@ static void applyText(const String &text, int ch, uint8_t scopes, bool sections,
     const int id = paramByName(name.c_str());
     if (id < 0 || !(scopes & (1 << PARAM_INFO[id].scope))) continue;
     if (patchFile && !inPatchFile(id)) continue;
-    engine.setParam(ch, id, value);
+    if (everyChannel && PARAM_INFO[id].scope != PS_GLOBAL)   // the echo's settings, once the same for all channels
+      for (int c = 0; c < Engine::STRIPS; c++) engine.setParam(c, id, value);
+    else engine.setParam(ch, id, value);
   }
+  if (before)
+    for (int c = 0; c < Engine::NUM_CHANNELS; c++) if (sections || c == ch) chainFromBefore(c);
 }
 
 bool storeReadText(const String &path, String &text) { return readFile(path, text); }
@@ -160,7 +180,7 @@ static bool readFile(const String &path, String &text) {
 // The settings of the whole synth as text: global "name=value" lines, then "[n]" and each channel's
 // patch and mixer lines. Values at their default are left out.
 static String settingsText(bool forSong = false) {
-  String text = "synth settings 1\n";
+  String text = "synth settings 2\n";   // 1: from before the chains (chainFromBefore)
   appendParams(text, 0, PS_GLOBAL, true, forSong);
   for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) {
     text += "[" + String(ch + 1) + "]\n";
@@ -168,6 +188,10 @@ static String settingsText(bool forSong = false) {
     appendKit(text, ch, true);
     appendFavs(text, ch);
     appendParams(text, ch, PS_MIXER, true);
+  }
+  for (int bus = Engine::NUM_CHANNELS; bus < Engine::STRIPS; bus++) {   // the FX channels
+    text += "[" + String(bus + 1) + "]\n";
+    appendParams(text, bus, PS_MIXER, true);
   }
   return text;
 }
@@ -310,7 +334,7 @@ static bool songParse(const uint8_t *data, size_t len, bool apply, SongInfo &inf
       float keptValue[32];
       for (int i = 0; i < PARAM_COUNT && kept < 32; i++)
         if (boardsOwn(i)) { keptId[kept] = i; keptValue[kept++] = engine.getParam(0, i); }
-      for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++)
+      for (int ch = 0; ch < Engine::STRIPS; ch++)
         for (int i = 0; i < PARAM_COUNT; i++)
           if ((PARAM_INFO[i].scope != PS_GLOBAL || ch == 0) && !boardsOwn(i)) engine.setParam(ch, i, PARAM_INFO[i].def);
       for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) { kitDefaults(ch); favClear(ch); }
@@ -426,7 +450,7 @@ void storeLoop() {
 
 bool storeSavePatch(int ch, const String &name) {
   if (!storeNameOk(name)) return false;
-  String text = "synth patch 2\n";   // 2: with the insert effects and sends (1 had the patch only)
+  String text = "synth patch 3\n";   // 3: with the chain of effects (2: fixed effects and sends, 1: neither)
   appendParams(text, ch, PS_PATCH, false);
   appendKit(text, ch, false);
   appendFavs(text, ch);

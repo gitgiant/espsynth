@@ -5,9 +5,15 @@
 //   P(id, "Label", "Group", default, CURVE, lo, hi, "unit", SMOOTH|STEP, midiCC)
 //
 // P: part of a channel's patch (each of the 8 channels has its own; saved in patch files).
-// M: a channel's mixer strip (each channel has its own). The groups other than "Mixer" are the
-//    channel's insert effects; those and the Echo and Reverb sends are saved in patch files too
-//    (inPatchFile in store.cpp), the strip's level, pan, mute and solo are not.
+// M: a channel's mixer strip (each channel has its own). The groups other than "Mixer" are its
+//    effects: Chain says which of them the sound goes through, and in which order (slot 1 first; an
+//    effect that is in no slot does nothing); the others are named as the choices of a slot (but Filter
+//    effect, because a voice has a Filter too). "Effect"
+//    (On) is its switch in the chain. All of them are saved in patch files too (inPatchFile in
+//    store.cpp), the strip's level, pan, mute and solo are not. There is one reverb for all the
+//    channels (its room is global): a channel's Reverb sends it the sound as it is at that slot.
+//    The FX channels (Engine::BUSES, after the 8 channels) have these too, and none of P: they take
+//    what the channels send them (To FX 1, To FX 2) through a chain of their own.
 // G: global, one value for the whole synth (shared effects and master).
 //    Ids starting "dsp" are the displays' settings (display.cpp): the page puts them on its Display
 //    tab, a box per display (the group), and they belong to the board, not to songs (store.cpp).
@@ -18,7 +24,7 @@
 // midiCC is the MIDI controller number that moves it by default, or -1 (the MIDI mappings start
 // from these: midimap.h; the user can change them).
 // "st" as the unit of a LIN parameter means whole steps (semitones).
-// The Sync choices of the LFOs and the Echo are note values (T a triplet, a dot one and a half
+// The Sync choices of the LFOs, the Echo and the Tremolo are note values (T a triplet, a dot one and a half
 // times as long): the engine reads them by position (SYNC_TICKS in engine_dsp.h).
 // "key" as the unit of a LIN parameter means a MIDI key (whole steps), shown as a note name.
 // Glide is the one knob whose position 0 means Off (the page says so) rather than its lowest time.
@@ -157,12 +163,18 @@ M(level,        "Level",     "Mixer",    0.8f,  LIN,  0,     125,   "%",        
 M(pan,          "Pan",       "Mixer",    0.5f,  LIN,  -100,  100,   "pan",                      SMOOTH, 10)
 M(mute,         "Mute",      "Mixer",    0,     ENUM, 0,     1,     "Off|On",                   STEP,   -1)
 M(solo,         "Solo",      "Mixer",    0,     ENUM, 0,     1,     "Off|On",                   STEP,   -1)
-M(echoSend,     "Echo",      "Mixer",    0.2f,  LIN,  0,     100,   "%",                        SMOOTH, 94)
-M(reverbSend,   "Reverb",    "Mixer",    0.25f, LIN,  0,     100,   "%",                        SMOOTH, 91)
+M(send1,        "To FX 1",   "Mixer",    0,     LIN,  0,     100,   "%",                        SMOOTH, -1)
+M(send2,        "To FX 2",   "Mixer",    0,     LIN,  0,     100,   "%",                        SMOOTH, -1)
 M(modWheel,     "Mod wheel", "Mixer",    0,     LIN,  0,     100,   "%",                        SMOOTH,  1)
-M(drvOn,        "Effect",    "Drive",    0,     ENUM, 0,     1,     "Off|On",                   STEP,   -1)
-M(drvAmt,       "Amount",    "Drive",    0.4f,  LIN,  0,     100,   "%",                        SMOOTH, -1)
-M(drvTone,      "Tone",      "Drive",    0.8f,  EXP,  500,   16000, "Hz",                       SMOOTH, -1)
+M(fx1, "Slot 1", "Chain", 0, ENUM, 0, 12, "Empty|Distortion|EQ|Compressor|Chorus|Echo|Reverb|Filter|Phaser|Flanger|Bitcrusher|Limiter|Tremolo", STEP, -1)
+M(fx2, "Slot 2", "Chain", 0, ENUM, 0, 12, "Empty|Distortion|EQ|Compressor|Chorus|Echo|Reverb|Filter|Phaser|Flanger|Bitcrusher|Limiter|Tremolo", STEP, -1)
+M(fx3, "Slot 3", "Chain", 0, ENUM, 0, 12, "Empty|Distortion|EQ|Compressor|Chorus|Echo|Reverb|Filter|Phaser|Flanger|Bitcrusher|Limiter|Tremolo", STEP, -1)
+M(fx4, "Slot 4", "Chain", 0, ENUM, 0, 12, "Empty|Distortion|EQ|Compressor|Chorus|Echo|Reverb|Filter|Phaser|Flanger|Bitcrusher|Limiter|Tremolo", STEP, -1)
+M(fx5, "Slot 5", "Chain", 0, ENUM, 0, 12, "Empty|Distortion|EQ|Compressor|Chorus|Echo|Reverb|Filter|Phaser|Flanger|Bitcrusher|Limiter|Tremolo", STEP, -1)
+M(fx6, "Slot 6", "Chain", 0, ENUM, 0, 12, "Empty|Distortion|EQ|Compressor|Chorus|Echo|Reverb|Filter|Phaser|Flanger|Bitcrusher|Limiter|Tremolo", STEP, -1)
+M(drvOn,        "Effect",    "Distortion",    0,     ENUM, 0,     1,     "Off|On",                   STEP,   -1)
+M(drvAmt,       "Amount",    "Distortion",    0.4f,  LIN,  0,     100,   "%",                        SMOOTH, -1)
+M(drvTone,      "Tone",      "Distortion",    0.8f,  EXP,  500,   16000, "Hz",                       SMOOTH, -1)
 M(eqOn,         "Effect",    "EQ",       0,     ENUM, 0,     1,     "Off|On",                   STEP,   -1)
 M(eqLow,        "Low",       "EQ",       0.5f,  LIN,  -15,   15,    "dB",                       SMOOTH, -1)
 M(eqMid,        "Mid",       "EQ",       0.5f,  LIN,  -15,   15,    "dB",                       SMOOTH, -1)
@@ -174,13 +186,45 @@ M(cpRatio,      "Ratio",     "Compressor", 0.46f, EXP, 1,    20,    ":1",       
 M(cpAttack,     "Attack",    "Compressor", 0.5f, EXP, 0.001f, 0.1f, "s",                        STEP,   -1)
 M(cpRelease,    "Release",   "Compressor", 0.5f, EXP, 0.02f, 1,     "s",                        STEP,   -1)
 M(cpGain,       "Gain",      "Compressor", 0,   LIN,  0,     24,    "dB",                       SMOOTH, -1)
+M(cpKey,        "Follows",   "Compressor", 0,   ENUM, 0,     8,     "Itself|Ch 1|Ch 2|Ch 3|Ch 4|Ch 5|Ch 6|Ch 7|Ch 8", STEP, -1)
 M(choOn,        "Effect",    "Chorus",   0,     ENUM, 0,     1,     "Off|On",                   STEP,   -1)
 M(choRate,      "Rate",      "Chorus",   0.45f, EXP,  0.1f,  8,     "Hz",                       STEP,   -1)
 M(choDepth,     "Depth",     "Chorus",   0.5f,  LIN,  0,     100,   "%",                        SMOOTH, -1)
 M(choMix,       "Mix",       "Chorus",   0.5f,  LIN,  0,     100,   "%",                        SMOOTH, -1)
-G(echoTime,     "Time",      "Echo",     0.45f, EXP,  0.06f, 0.74f, "s",                        STEP,   -1)
-G(echoFeedback, "Feedback",  "Echo",     0.35f, LIN,  0,     100,   "%",                        SMOOTH, -1)
-G(echoSync,     "Sync",      "Echo",     0,     ENUM, 0,     15,    "Off|4/1|2/1|1/1|1/2|1/2T|1/4.|1/4|1/4T|1/8.|1/8|1/8T|1/16.|1/16|1/16T|1/32", STEP, -1)
+M(echoOn, "Effect", "Echo", 0, ENUM, 0, 1, "Off|On", STEP, -1)
+M(echoSend,     "Amount",    "Echo",     0.2f,  LIN,  0,     100,   "%",                        SMOOTH, 94)
+M(echoTime,     "Time",      "Echo",     0.45f, EXP,  0.06f, 0.74f, "s",                        STEP,   -1)
+M(echoFeedback, "Feedback",  "Echo",     0.35f, LIN,  0,     100,   "%",                        SMOOTH, -1)
+M(echoSync,     "Sync",      "Echo",     0,     ENUM, 0,     15,    "Off|4/1|2/1|1/1|1/2|1/2T|1/4.|1/4|1/4T|1/8.|1/8|1/8T|1/16.|1/16|1/16T|1/32", STEP, -1)
+M(reverbOn, "Effect", "Reverb", 0, ENUM, 0, 1, "Off|On", STEP, -1)
+M(reverbSend,   "Amount",    "Reverb",   0.25f, LIN,  0,     100,   "%",                        SMOOTH, 91)
+M(fltOn, "Effect", "Filter effect", 0, ENUM, 0, 1, "Off|On", STEP, -1)
+M(fltType, "Type", "Filter effect", 0, ENUM, 0, 3, "Low-pass|High-pass|Band-pass|Notch", STEP, -1)
+M(fltCut, "Cutoff", "Filter effect", 0.6f, EXP, 30, 16000, "Hz", SMOOTH, -1)
+M(fltRes, "Resonance", "Filter effect", 0.2f, LIN, 0, 100, "%", SMOOTH, -1)
+M(phsOn, "Effect", "Phaser", 0, ENUM, 0, 1, "Off|On", STEP, -1)
+M(phsRate, "Rate", "Phaser", 0.35f, EXP, 0.05f, 8, "Hz", STEP, -1)
+M(phsDepth, "Depth", "Phaser", 0.7f, LIN, 0, 100, "%", SMOOTH, -1)
+M(phsFeed, "Feedback", "Phaser", 0.4f, LIN, 0, 90, "%", SMOOTH, -1)
+M(phsMix, "Mix", "Phaser", 1, LIN, 0, 100, "%", SMOOTH, -1)
+M(flgOn, "Effect", "Flanger", 0, ENUM, 0, 1, "Off|On", STEP, -1)
+M(flgRate, "Rate", "Flanger", 0.25f, EXP, 0.05f, 8, "Hz", STEP, -1)
+M(flgDepth, "Depth", "Flanger", 0.6f, LIN, 0, 100, "%", SMOOTH, -1)
+M(flgFeed, "Feedback", "Flanger", 0.5f, LIN, 0, 90, "%", SMOOTH, -1)
+M(flgMix, "Mix", "Flanger", 0.8f, LIN, 0, 100, "%", SMOOTH, -1)
+M(crsOn, "Effect", "Bitcrusher", 0, ENUM, 0, 1, "Off|On", STEP, -1)
+M(crsBits, "Bits", "Bitcrusher", 0.4f, LIN, 1, 16, "bits", SMOOTH, -1)
+M(crsRate, "Rate", "Bitcrusher", 0.7f, EXP, 500, 44100, "Hz", SMOOTH, -1)
+M(crsMix, "Mix", "Bitcrusher", 1, LIN, 0, 100, "%", SMOOTH, -1)
+M(limOn, "Effect", "Limiter", 0, ENUM, 0, 1, "Off|On", STEP, -1)
+M(limGain, "Gain", "Limiter", 0.25f, LIN, 0, 24, "dB", SMOOTH, -1)
+M(limCeil, "Ceiling", "Limiter", 0.75f, LIN, -24, 0, "dB", SMOOTH, -1)
+M(limRelease, "Release", "Limiter", 0.5f, EXP, 0.01f, 1, "s", STEP, -1)
+M(trmOn, "Effect", "Tremolo", 0, ENUM, 0, 1, "Off|On", STEP, -1)
+M(trmMode, "Moves", "Tremolo", 0, ENUM, 0, 1, "Volume|Pan", STEP, -1)
+M(trmRate, "Rate", "Tremolo", 0.55f, EXP, 0.1f, 20, "Hz", STEP, -1)
+M(trmSync, "Sync", "Tremolo", 0, ENUM, 0, 15, "Off|4/1|2/1|1/1|1/2|1/2T|1/4.|1/4|1/4T|1/8.|1/8|1/8T|1/16.|1/16|1/16T|1/32", STEP, -1)
+M(trmDepth, "Depth", "Tremolo", 0.6f, LIN, 0, 100, "%", SMOOTH, -1)
 G(reverbSize,   "Size",      "Reverb",   0.6f,  LIN,  0,     100,   "%",                        SMOOTH, -1)
 G(reverbDamp,   "Damping",   "Reverb",   0.5f,  LIN,  0,     100,   "%",                        SMOOTH, -1)
 G(reverbType,   "Type",      "Reverb",   2,     ENUM, 0,     6,     "Small room|Room|Hall|Plate|Cathedral|Space|Shimmer", STEP, -1)

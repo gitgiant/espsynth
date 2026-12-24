@@ -134,7 +134,8 @@ async def look(tab, size):
     bad = await tab.js(CRAMPED)
     check(f"{size}: mixer has no cramped controls", not bad, bad)
     boxes = await tab.js("Object.keys(insertBoxes).filter(k => insertBoxes[k].offsetParent).join()")
-    check(f"{size}: mixer shows the channel's effect boxes", boxes == "Drive,EQ,Compressor,Chorus", boxes)
+    chain = await tab.js("chainOf(STRIP).map(fxGroup).sort().join()")
+    check(f"{size}: mixer shows a box for each effect in the channel's chain", ",".join(sorted(filter(None, boxes.split(",")))) == chain, boxes)
     await tab.shot(f"{size}_mixer")
     if await tab.js("(m => m.scrollHeight > m.clientHeight + 4)(document.querySelector('main'))"):
         await tab.js("(m => m.scrollTop = m.scrollHeight)(document.querySelector('main'))")

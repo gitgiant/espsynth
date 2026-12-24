@@ -1,4 +1,4 @@
-// The block: insert effects, voices spread over two cores, mixer, echo and reverb (Engine::renderBlock).
+// The block: voices spread over two cores, the channels' effects, mixer and reverb (Engine::renderBlock).
 // Arduino builds with -Os; the audio code is worth optimising for speed.
 #pragma GCC optimize("O2")
 
@@ -9,20 +9,25 @@
 #include <initializer_list>
 
 
-// A channel's insert effects, in place on one block of its buffer: drive, EQ, compressor,
-// chorus, each only if it is switched on. Every setting moves in a straight line across the
-// block from where the last block left it. An effect that did not run in the last block
-// starts from rest.
-ENGINE_HOT void Engine::insertBlock(int ch, float *x) {
+// A channel's effects, in place on one block of its buffer, in the chain's order. Every setting moves
+// in a straight line across the block from where the last block left it. An effect that did not run
+// in the last block starts from rest. keys: how loud each channel's voices are in this block, for
+// the compressor's Follows.
+ENGINE_HOT void Engine::insertBlock(int ch, float *x, const float *keys) {
   const auto &c = cc[ch].ins;
   InsState &s = ins[ch];
   const float PER_SAMPLE = 1.0f / BLOCK;
-  const uint8_t fresh = c.on & ~s.was;
+  const uint16_t fresh = c.on & ~s.was;
   s.was = c.on;
+  if (!(c.on & (1u << FX_TREMOLO))) s.pan = 0;
+  for (int at = 0; at < c.n; at++) {
+  const uint8_t fx = c.order[at];
+  const bool first = fresh & (1u << fx);
+  switch (fx) {
 
   // Drive: gain into a soft clipper, then a 6 dB low-pass (Tone) to take the edge off.
-  if (c.on & INS_DRIVE) {
-    if (fresh & INS_DRIVE) { s.drvPre = c.drvPre; s.drvPost = c.drvPost; s.drvK = c.drvK; s.drvLp = 0; }
+  case FX_DRIVE: {
+    if (first) { s.drvPre = c.drvPre; s.drvPost = c.drvPost; s.drvK = c.drvK; s.drvLp = 0; }
     float pre = s.drvPre, post = s.drvPost, k = s.drvK, lp = s.drvLp;
     const float dpre = (c.drvPre - pre) * PER_SAMPLE, dpost = (c.drvPost - post) * PER_SAMPLE, dk = (c.drvK - k) * PER_SAMPLE;
     for (int i = 0; i < BLOCK; i++) {
@@ -34,12 +39,12 @@ ENGINE_HOT void Engine::insertBlock(int ch, float *x) {
       x[i] = out;
     }
     s.drvPre = c.drvPre; s.drvPost = c.drvPost; s.drvK = c.drvK; s.drvLp = lp;
-  }
+  } break;
 
   // EQ: a low shelf and a high shelf (6 dB filters: the sound plus more or less of its low or
   // high part) and a mid band (a state-variable filter, as in the voices). A band at 0 dB is skipped.
-  if (c.on & INS_EQ) {
-    if (fresh & INS_EQ) {
+  case FX_EQ: {
+    if (first) {
       s.lowG = c.lowG; s.lowK = c.lowK; s.highG = c.highG; s.highK = c.highK;
       s.a1 = c.a1; s.a2 = c.a2; s.a3 = c.a3; s.m1 = c.m1;
       s.lowS = s.highS = s.ic1 = s.ic2 = 0;
@@ -85,15 +90,16 @@ ENGINE_HOT void Engine::insertBlock(int ch, float *x) {
     } else s.highS = 0;
     s.lowG = c.lowG; s.lowK = c.lowK; s.highG = c.highG; s.highK = c.highK;
     s.a1 = c.a1; s.a2 = c.a2; s.a3 = c.a3; s.m1 = c.m1;
-  }
+  } break;
 
   // Compressor: once per block, the block's loudest sample is compared with the threshold;
   // what is over it is turned down by the ratio. The gain follows that at the attack and
   // release speeds and is ramped across the block.
-  if (c.on & INS_COMP) {
-    if (fresh & INS_COMP) { s.cpGr = 0; s.cpGain = c.cpMakeup; }
+  case FX_COMP: {
+    if (first) { s.cpGr = 0; s.cpGain = c.cpMakeup; }
     float peak = 0;
     for (int i = 0; i < BLOCK; i++) { const float mag = fabsf(x[i]); if (mag > peak) peak = mag; }
+    if (c.cpKey) peak = keys[c.cpKey - 1];      // ducks under another channel (a kick, say)
     const float over = fastLog2(peak + 1e-9f) - c.cpThr;
     const float want = over > 0 ? -over * c.cpSlope : 0.0f;
     s.cpGr += (want - s.cpGr) * (want < s.cpGr ? c.cpAtk : c.cpRel);
@@ -102,13 +108,13 @@ ENGINE_HOT void Engine::insertBlock(int ch, float *x) {
     const float dgain = (end - gain) * PER_SAMPLE;
     for (int i = 0; i < BLOCK; i++) { gain += dgain; x[i] *= gain; }
     s.cpGain = end;
-  }
+  } break;
 
   // Chorus: two copies of the sound, each delayed by a time that an LFO keeps moving (a
   // quarter cycle apart), mixed with the original.
-  if (c.on & INS_CHORUS) {
+  case FX_CHORUS: {
     int16_t *buf = s.cho;
-    if (fresh & INS_CHORUS) {
+    if (first) {
       if (s.choDirty) memset(buf, 0, CHO_LEN * sizeof(int16_t));
       s.choMix = c.choMix;
     }
@@ -116,7 +122,7 @@ ENGINE_HOT void Engine::insertBlock(int ch, float *x) {
     s.choPhase += c.choInc;
     const float end1 = choBase[0] + c.choSwing * tabRead(sineTab, s.choPhase) * (1.0f / TAB_AMP);
     const float end2 = choBase[1] + c.choSwing * tabRead(sineTab, s.choPhase + 0x40000000u) * (1.0f / TAB_AMP);
-    if (fresh & INS_CHORUS) { s.choD1 = end1; s.choD2 = end2; }
+    if (first) { s.choD1 = end1; s.choD2 = end2; }
     float t1 = s.choD1, t2 = s.choD2, mix = s.choMix;
     const float dt1 = (end1 - t1) * PER_SAMPLE, dt2 = (end2 - t2) * PER_SAMPLE, dmix = (c.choMix - mix) * PER_SAMPLE;
     int w = s.choPos;
@@ -136,7 +142,228 @@ ENGINE_HOT void Engine::insertBlock(int ch, float *x) {
     }
     s.choPos = w;
     s.choD1 = end1; s.choD2 = end2; s.choMix = c.choMix;
+  } break;
+
+  // Echo: the sound, and what came out of the line, go into the line; the line is added to the sound.
+  case FX_ECHO: {
+    if (first) { s.fill = s.quiet = 0; s.echoFb = c.echoFb; s.echoAmt = c.echoAmt; }
+    const bool bus = ch >= NUM_CHANNELS;
+    const float SCALE = 8000.0f;                // the line holds 16-bit numbers: up to 4 times full scale
+    int w = s.echoPos, r = w - c.echoLen;
+    if (r < 0) r += DELAY_MAX;
+    float fb = s.echoFb * (1.0f / SCALE), amt = s.echoAmt * (1.0f / SCALE);
+    const float dfb = (c.echoFb - s.echoFb) * PER_SAMPLE * (1.0f / SCALE), damt = (c.echoAmt - s.echoAmt) * PER_SAMPLE * (1.0f / SCALE);
+    const bool old = s.fill >= c.echoLen;       // else nothing has come round yet
+    int loud = 0;
+    for (int i = 0; i < BLOCK; i++) {
+      fb += dfb; amt += damt;
+      const float wet = old ? (float)s.echo[r] : 0.0f;
+      float keep = (x[i] + wet * fb) * SCALE;
+      if (keep > 32767.0f) keep = 32767.0f; else if (keep < -32767.0f) keep = -32767.0f;
+      const int16_t k = (int16_t)keep;
+      s.echo[w] = k;
+      loud |= k;
+      x[i] = wet * amt + (bus ? 0.0f : x[i]);   // an FX channel gives the echoes alone
+      if (++w >= DELAY_MAX) w = 0;
+      if (++r >= DELAY_MAX) r = 0;
+    }
+    s.echoPos = w;
+    if (s.fill < DELAY_MAX) s.fill += BLOCK;
+    s.quiet = loud ? 0 : s.quiet + BLOCK;
+    s.echoFb = c.echoFb; s.echoAmt = c.echoAmt;
+  } break;
+
+  // Reverb: the sound as it is here goes to the one reverb, as loud as the channel's fader has it.
+  // On an FX channel the reverb takes the sound's place.
+  case FX_REVERB: {
+    float gv = mix[ch].rev;
+    const float dv = (cc[ch].revSend - gv) * PER_SAMPLE;
+    if (gv != 0 || cc[ch].revSend != 0) revFed = true;
+    for (int i = 0; i < BLOCK; i++) { gv += dv; revIn[i] += x[i] * gv; }
+    mix[ch].rev = cc[ch].revSend;
+    if (ch == revBus) memcpy(x, revWork, sizeof(float) * BLOCK);          // and comes back here, for the rest of the chain
+    else if (ch >= NUM_CHANNELS) memset(x, 0, sizeof(float) * BLOCK);
+  } break;
+
+  case FX_FILTER: {
+    if (first) { s.fA1 = c.fA1; s.fA2 = c.fA2; s.fA3 = c.fA3; s.fK = c.fK; s.fIc1 = s.fIc2 = 0; }
+    float a1 = s.fA1, a2 = s.fA2, a3 = s.fA3, k = s.fK, ic1 = s.fIc1, ic2 = s.fIc2;
+    const float d1 = (c.fA1 - a1) * PER_SAMPLE, d2 = (c.fA2 - a2) * PER_SAMPLE, d3 = (c.fA3 - a3) * PER_SAMPLE, dk = (c.fK - k) * PER_SAMPLE;
+    // What comes out, from the input, the band-pass and the low-pass.
+    static ENGINE_HOT_DATA const float OUT[4][3] = {{0, 0, 1}, {1, -1, -1}, {0, 1, 0}, {1, -1, 0}};
+    const float in = OUT[c.fltType & 3][0], band = OUT[c.fltType & 3][1], low = OUT[c.fltType & 3][2];
+    for (int i = 0; i < BLOCK; i++) {
+      a1 += d1; a2 += d2; a3 += d3; k += dk;
+      const float v3 = x[i] - ic2;
+      const float v1 = a1 * ic1 + a2 * v3, v2 = ic2 + a2 * ic1 + a3 * v3;
+      ic1 = 2.0f * v1 - ic1;
+      ic2 = 2.0f * v2 - ic2;
+      x[i] = in * x[i] + band * k * v1 + low * v2;
+    }
+    s.fIc1 = ic1; s.fIc2 = ic2;
+    s.fA1 = c.fA1; s.fA2 = c.fA2; s.fA3 = c.fA3; s.fK = c.fK;
+  } break;
+
+  // Phaser: four allpass filters in a row, their corner moved by an LFO, mixed with the sound: two notches that wander.
+  case FX_PHASER: {
+    s.phPhase += c.phInc;
+    const float gg = gAt(c.phMid + c.phSwing * tabRead(sineTab, s.phPhase) * (1.0f / TAB_AMP));
+    const float end = (gg - 1.0f) / (gg + 1.0f);
+    if (first) { s.phA = end; s.phFb = c.phFb; s.phMix = c.phMix; s.phLast = 0; for (float &z : s.phZ) z = 0; }
+    float a = s.phA, fb = s.phFb, mx = s.phMix, y = s.phLast, z0 = s.phZ[0], z1 = s.phZ[1], z2 = s.phZ[2], z3 = s.phZ[3];
+    const float da = (end - a) * PER_SAMPLE, dfb = (c.phFb - fb) * PER_SAMPLE, dmx = (c.phMix - mx) * PER_SAMPLE;
+    for (int i = 0; i < BLOCK; i++) {
+      a += da; fb += dfb; mx += dmx;
+      const float in = x[i] + y * fb;
+      const float y0 = a * in + z0; z0 = in - a * y0;
+      const float y1 = a * y0 + z1; z1 = y0 - a * y1;
+      const float y2 = a * y1 + z2; z2 = y1 - a * y2;
+      y = a * y2 + z3; z3 = y2 - a * y;
+      x[i] += (y - x[i]) * 0.5f * mx;
+    }
+    s.phA = end; s.phFb = c.phFb; s.phMix = c.phMix; s.phLast = y;
+    s.phZ[0] = z0; s.phZ[1] = z1; s.phZ[2] = z2; s.phZ[3] = z3;
+  } break;
+
+  // Flanger: the sound with a copy of itself a few milliseconds late, that time moved by an LFO, fed back.
+  case FX_FLANGER: {
+    const float SCALE = 8000.0f;
+    int16_t *buf = s.fl;
+    s.flPhase += c.flInc;
+    const float end = 0.0005f * sr + c.flSwing * (1.0f + tabRead(sineTab, s.flPhase) * (1.0f / TAB_AMP));
+    if (first) {
+      if (s.flDirty) memset(buf, 0, CHO_LEN * sizeof(int16_t));
+      s.flD = end; s.flFb = c.flFb; s.flMix = c.flMix;
+    }
+    s.flDirty = true;
+    float t = s.flD, fb = s.flFb, mx = s.flMix;
+    const float dt = (end - t) * PER_SAMPLE, dfb = (c.flFb - fb) * PER_SAMPLE, dmx = (c.flMix - mx) * PER_SAMPLE;
+    int w = s.flPos;
+    const int MASK = CHO_LEN - 1;
+    for (int i = 0; i < BLOCK; i++) {
+      t += dt; fb += dfb; mx += dmx;
+      const int n = (int)t;
+      const int a = buf[(w - n) & MASK], b = buf[(w - n - 1) & MASK];
+      const float wet = ((float)a + (float)(b - a) * (t - n)) * (1.0f / SCALE);
+      float keep = (x[i] + wet * fb) * SCALE;
+      if (keep > 32767.0f) keep = 32767.0f; else if (keep < -32767.0f) keep = -32767.0f;
+      buf[w] = (int16_t)keep;
+      x[i] = (x[i] + wet * mx) * (1.0f - 0.3f * mx);
+      w = (w + 1) & MASK;
+    }
+    s.flPos = w;
+    s.flD = end; s.flFb = c.flFb; s.flMix = c.flMix;
+  } break;
+
+  // Bitcrusher: holds a sample until the lower rate's next one is due, rounded to its steps.
+  case FX_CRUSH: {
+    if (first) { s.crHeld = 0; s.crPos = 1; s.crMix = c.crMix; }
+    float held = s.crHeld, pos = s.crPos, mx = s.crMix;
+    const float dmx = (c.crMix - mx) * PER_SAMPLE, step = c.crStep, per = fastExp2(-fastLog2(step));
+    for (int i = 0; i < BLOCK; i++) {
+      mx += dmx;
+      pos += c.crInc;
+      if (pos >= 1.0f) {
+        pos -= (float)(int)pos;
+        const float v = x[i] * per;
+        held = (float)(int)(v < 0 ? v - 0.5f : v + 0.5f) * step;
+      }
+      x[i] += (held - x[i]) * mx;
+    }
+    s.crHeld = held; s.crPos = pos; s.crMix = c.crMix;
+  } break;
+
+  // Limiter: Gain, then down at once (within a quarter of a block) when that would pass the Ceiling, and back up at
+  // the release speed. What the first moment still lets through is cut off at the Ceiling.
+  case FX_LIMITER: {
+    if (first) s.limGr = c.limGain;
+    float peak = 0;
+    for (int i = 0; i < BLOCK; i++) { const float mag = fabsf(x[i]); if (mag > peak) peak = mag; }
+    const float want = peak * c.limGain > c.limCeil ? c.limCeil / peak : c.limGain;
+    const float end = want < s.limGr ? want : s.limGr + (want - s.limGr) * c.limRel;
+    const int ramp = want < s.limGr ? BLOCK / 4 : BLOCK;
+    float gain = s.limGr;
+    const float dgain = (end - gain) / ramp, top = c.limCeil;
+    for (int i = 0; i < BLOCK; i++) {
+      if (i < ramp) gain += dgain;
+      const float y = x[i] * gain;
+      x[i] = y > top ? top : y < -top ? -top : y;
+    }
+    s.limGr = end;
+  } break;
+
+  // Tremolo: an LFO on the volume, or (Pan) on where the channel is between left and right (the mixer does it).
+  case FX_TREMOLO: {
+    s.trmPhase += c.trmSync ? syncInc[c.trmSync] : c.trmInc;
+    const float lfo = tabRead(sineTab, s.trmPhase) * (1.0f / TAB_AMP);
+    s.pan = c.trmPan ? lfo * c.trmDepth : 0.0f;
+    const float end = c.trmPan ? 1.0f : 1.0f - c.trmDepth * 0.5f * (1.0f + lfo);
+    if (first) s.trmGain = end;
+    float gain = s.trmGain;
+    const float dgain = (end - gain) * PER_SAMPLE;
+    for (int i = 0; i < BLOCK; i++) { gain += dgain; x[i] *= gain; }
+    s.trmGain = end;
+  } break;
   }
+  }
+}
+
+// A strip's chain on its buffer. After the last sound that comes in (`fed`) it runs on until what it still
+// gives (echoes, the chorus) has died away, then stops until the next.
+ENGINE_HOT bool Engine::chainBlock(int ch, bool fed, const float *keys) {
+  InsState &st = ins[ch];
+  float *x = chanBuf[ch];
+  const uint16_t on = cc[ch].ins.on;
+  if (!(on & (1u << FX_REVERB))) mix[ch].rev = 0;
+  if (!on) { st.was = 0; st.tail = 0; st.pan = 0; return fed; }
+  if (fed) st.tail = INS_TAIL;
+  else if (st.tail > 0) {
+    st.tail--;
+    memset(x, 0, sizeof(float) * BLOCK);
+  } else {
+    if (st.was & on & (1u << FX_CHORUS)) st.choDirty = false;   // it ran on through silence: its line is empty again
+    if (st.was & on & (1u << FX_FLANGER)) st.flDirty = false;
+    st.was = 0;
+    mix[ch].rev = cc[ch].revSend;
+    return false;
+  }
+  insertBlock(ch, x, keys);
+  if (!fed) {
+    bool rings = (on & (1u << FX_ECHO)) && st.quiet <= cc[ch].ins.echoLen;
+    for (int i = 0; i < BLOCK && !rings; i += 2) rings = fabsf(x[i]) > INS_SILENT;
+    if (rings) st.tail = INS_TAIL;
+  }
+  return true;
+}
+
+// A strip's buffer into the mix, with its level, pan (and auto-pan) and its meter.
+ENGINE_HOT void Engine::mixStrip(int ch, float *left, float *right) {
+  const ChanCoefs &c = cc[ch];
+  MixGains &m = mix[ch];
+  const float *cb = chanBuf[ch];
+  float toL = c.gainL, toR = c.gainR;
+  if (ins[ch].pan != 0) {                      // auto-pan: on from where Pan is, no further than the side
+    const float both = toL + toR;
+    float side = toR + both * 0.5f * ins[ch].pan;
+    if (side < 0) side = 0; else if (side > both) side = both;
+    toR = side;
+    toL = both - side;
+  }
+  float gl = m.l, gr = m.r, peak = 0;
+  const float dl = (toL - gl) * (1.0f / BLOCK), dr = (toR - gr) * (1.0f / BLOCK);
+  for (int i = 0; i < BLOCK; i++) {
+    const float s = cb[i];
+    gl += dl; gr += dr;
+    left[i] += s * gl;
+    right[i] += s * gr;
+    const float mag = fabsf(s);
+    if (mag > peak) peak = mag;
+  }
+  m.l = toL; m.r = toR;
+  if (ch >= NUM_CHANNELS) return;
+  peak *= 0.5f * (c.gainL + c.gainR);
+  if (peak > chanPeak[ch]) chanPeak[ch] = peak;
+  if (peak > dispPeak[ch].load(std::memory_order_relaxed)) dispPeak[ch].store(peak, std::memory_order_relaxed);
 }
 
 // Renders voices from the block's list until none are left. Both audio threads run this at
@@ -299,33 +526,27 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   }
   const uint32_t voiceTicks = engineTicks() - tv;
 
-  // Insert effects, on each channel that has sound in it. After a channel's last voice they
-  // run on for a moment (the chorus is still sounding), then stop until the next note.
+  // Effects, on each channel that has sound in it. After a channel's last voice they run on until
+  // what they still give (echoes, the chorus) has died away, then stop until the next note.
   const uint32_t ti = engineTicks();
-  for (int ch = 0; ch < NUM_CHANNELS; ch++) {
-    InsState &st = ins[ch];
-    const uint8_t on = cc[ch].ins.on;
-    if (!on) { st.was = 0; st.tail = 0; continue; }
-    if (used & (1u << ch)) st.tail = INS_TAIL;
-    else if (st.tail > 0) {
-      st.tail--;
-      memset(chanBuf[ch], 0, sizeof(float) * BLOCK);
-      used |= 1u << ch;
-    } else {
-      if (st.was & on & INS_CHORUS) st.choDirty = false;   // it ran through the whole tail: its line is empty again
-      st.was = 0;
-      continue;
-    }
-    insertBlock(ch, chanBuf[ch]);
-  }
-  ticksInserts += engineTicks() - ti;
-
-  // Mixer: each channel to the left/right bus and to the echo and reverb sends.
-  memset(left, 0, sizeof(float) * BLOCK);
-  memset(right, 0, sizeof(float) * BLOCK);
-  memset(echoIn, 0, sizeof(echoIn));
   memset(revIn, 0, sizeof(float) * BLOCK);
   revFed = false;
+  float keys[NUM_CHANNELS];                    // for a compressor that follows another channel
+  uint32_t keyed = 0;
+  for (int ch = 0; ch < STRIPS; ch++)
+    if ((cc[ch].ins.on & (1u << FX_COMP)) && cc[ch].ins.cpKey) keyed |= 1u << (cc[ch].ins.cpKey - 1);
+  for (int ch = 0; keyed >> ch; ch++) {
+    keys[ch] = 0;
+    if (keyed & used & (1u << ch)) for (int i = 0; i < BLOCK; i++) { const float mag = fabsf(chanBuf[ch][i]); if (mag > keys[ch]) keys[ch] = mag; }
+  }
+  revBus = -1;
+  for (int ch = STRIPS - 1; ch >= NUM_CHANNELS; ch--) if (cc[ch].ins.on & (1u << FX_REVERB)) revBus = ch;
+  for (int ch = 0; ch < NUM_CHANNELS; ch++) if (chainBlock(ch, used & (1u << ch), keys)) used |= 1u << ch;
+  ticksInserts += engineTicks() - ti;
+
+  // Mixer: each channel to the left/right bus.
+  memset(left, 0, sizeof(float) * BLOCK);
+  memset(right, 0, sizeof(float) * BLOCK);
   const int tapping = tapBuf ? tapCh.load(std::memory_order_relaxed) : -1;
   if (tapping >= 0 && !(used & (1u << tapping))) {   // the tapped channel is silent: silence
     const uint32_t at = tapWritten.load(std::memory_order_relaxed);
@@ -337,21 +558,14 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
     MixGains &m = mix[ch];
     if (used & (1u << ch)) {
       const float *cb = chanBuf[ch];
-      float gl = m.l, gr = m.r, ge = m.echo, gv = m.rev, peak = 0;
-      if (gv != 0 || c.revSend != 0) revFed = true;
-      const float dl = (c.gainL - gl) * (1.0f / BLOCK), dr = (c.gainR - gr) * (1.0f / BLOCK);
-      const float de = (c.echoSend - ge) * (1.0f / BLOCK), dv = (c.revSend - gv) * (1.0f / BLOCK);
-      for (int i = 0; i < BLOCK; i++) {
-        const float s = cb[i];
-        gl += dl; gr += dr; ge += de; gv += dv;
-        left[i] += s * gl;
-        right[i] += s * gr;
-        echoIn[i] += s * ge;
-        revIn[i] += s * gv;
-        const float mag = fabsf(s);
-        if (mag > peak) peak = mag;
+      for (int b = 0; b < BUSES; b++) {        // to the FX channels, as loud as the fader has it
+        float gain = m.send[b];
+        if (gain == 0 && c.send[b] == 0) continue;
+        const float dgain = (c.send[b] - gain) * (1.0f / BLOCK);
+        float *to = chanBuf[NUM_CHANNELS + b];
+        if (!(used & (1u << (NUM_CHANNELS + b)))) { memset(to, 0, sizeof(float) * BLOCK); used |= 1u << (NUM_CHANNELS + b); }
+        for (int i = 0; i < BLOCK; i++) { gain += dgain; to[i] += cb[i] * gain; }
       }
-      peak *= 0.5f * (c.gainL + c.gainR);
       if (ch == tapping) {
         const uint32_t at = tapWritten.load(std::memory_order_relaxed);
         const float g = 0.5f * (c.gainL + c.gainR) * 30000.0f;   // the output's scale (render())
@@ -361,22 +575,31 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
         }
         tapWritten.store(at + BLOCK, std::memory_order_release);
       }
-      if (peak > chanPeak[ch]) chanPeak[ch] = peak;
-      if (peak > dispPeak[ch].load(std::memory_order_relaxed)) dispPeak[ch].store(peak, std::memory_order_relaxed);
+      mixStrip(ch, left, right);
+    } else {
+      m.l = c.gainL; m.r = c.gainR;
     }
-    m = {c.gainL, c.gainR, c.echoSend, c.revSend};
+    for (int b = 0; b < BUSES; b++) m.send[b] = c.send[b];
   }
-
-  // Shared effects and master volume. (setMuted fades the master over 4 blocks.)
-  const float muteTarget = muted.load(std::memory_order_relaxed) ? 0.0f : 1.0f;
-  if (muteNow < muteTarget) muteNow += 0.25f;
-  else if (muteNow > muteTarget) muteNow -= 0.25f;
-  const float dvol = (g.vol * muteNow - volNow) * (1.0f / BLOCK);
   if (revOn) {                                 // the reverb: wait for the helper if it took it, else do it here
     if (!reverbJob(false)) while (revJob.load(std::memory_order_acquire) != 3) {}
     revQuiet = revPeak > 1e-6f ? 0 : revQuiet + 1;
     ticksHelpFx += revHelpTicks;
   }
+  const uint32_t tb = engineTicks();
+  for (int ch = NUM_CHANNELS; ch < STRIPS; ch++) {
+    if (!(used & (1u << ch))) memset(chanBuf[ch], 0, sizeof(float) * BLOCK);
+    if (chainBlock(ch, (used & (1u << ch)) || (ch == revBus && revOn), keys)) mixStrip(ch, left, right);
+    else { mix[ch].l = cc[ch].gainL; mix[ch].r = cc[ch].gainR; }
+  }
+  if (revBus >= 0) memset(revWork, 0, sizeof(float) * BLOCK);   // it is in the mix already
+  ticksInserts += engineTicks() - tb;
+
+  // Master volume. (setMuted fades the master over 4 blocks.)
+  const float muteTarget = muted.load(std::memory_order_relaxed) ? 0.0f : 1.0f;
+  if (muteNow < muteTarget) muteNow += 0.25f;
+  else if (muteNow > muteTarget) muteNow -= 0.25f;
+  const float dvol = (g.vol * muteNow - volNow) * (1.0f / BLOCK);
   if (clickAmp > 1e-4f) {                      // the metronome, into the master (revWork holds the reverb's output now)
     for (int i = 0; i < BLOCK; i++) {
       const float y = clickK * clickY1 - clickY2;
@@ -386,18 +609,9 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
       clickAmp *= clickDecay;
     }
   }
-  const float echoFb = g.echoFb;
-  const int echoLen = g.echoLen;
   float peak = 0;
   for (int i = 0; i < BLOCK; i++) {
-    int readPos = echoPos - echoLen;
-    if (readPos < 0) readPos += DELAY_MAX;
-    const float echo = echoBuf[readPos] * (1.0f / 32768.0f);
-    float keep = echoIn[i] + echo * echoFb;
-    if (keep > 1.0f) keep = 1.0f; else if (keep < -1.0f) keep = -1.0f;
-    echoBuf[echoPos] = (int16_t)(keep * 32767.0f);
-    if (++echoPos >= DELAY_MAX) echoPos = 0;
-    const float wet = echo + revWork[i];
+    const float wet = revWork[i];
     volNow += dvol;
     const float l = (left[i] + wet) * volNow, r = (right[i] + wet) * volNow;
     left[i] = l;
@@ -434,6 +648,7 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   if (governor) {
     loadAvg += ((float)(total - setupTicks) * blockShare - loadAvg) * 0.125f;
     if (budgetHold > 0) budgetHold--;
+    if (loadAvg > g.cpuLimit) overBlocks++;
     // Not while nothing plays: a heavy block then is parameter work (a preset arriving), and a cut
     // from nothing would drop the budget to the bottom just before the notes come.
     if (loadAvg > g.cpuLimit && !budgetHold && wanted) {
@@ -480,6 +695,7 @@ Engine::Stats Engine::takeStats() {
     s.cpu = ticksTotal / (blockTicks * blocks);
     s.peak = ticksPeak / blockTicks;
     s.effects = (ticksTotal - ticksVoices) / (blockTicks * blocks);
+    s.over = (float)overBlocks / blocks;
     s.inserts = ticksInserts / (blockTicks * blocks);
     s.second = (ticksHelper + ticksHelpFx) / (blockTicks * blocks);
     if (voiceBlocks) s.perVoice = ticksWork / (blockTicks * voiceBlocks);
@@ -499,6 +715,7 @@ Engine::Stats Engine::takeStats() {
   s.seqNotes = seqStarted;
   s.countIn = seqCount != 0;
   ticksTotal = ticksVoices = ticksPeak = blocks = voiceBlocks = 0;
+  overBlocks = 0;
   ticksWork = ticksHelper = ticksInserts = ticksHelpFx = 0;
   return s;
 }

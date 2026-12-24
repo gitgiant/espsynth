@@ -204,7 +204,7 @@ void Song::setTrackMute(uint16_t mask) {
 // ---- automations ----
 
 bool Song::setAuto(int index, const Auto &a) {
-  if (index < 0 || index >= AUTOS || a.ch >= 8 || a.len < 1 || a.len > maxBars() * BAR || a.count > MAX_POINTS) return false;
+  if (index < 0 || index >= AUTOS || a.ch >= 10 || a.len < 1 || a.len > maxBars() * BAR || a.count > MAX_POINTS) return false;
   waitFor(spareAutoFreeAt);
   Auto *s = spareAuto;
   s->ch = a.ch; s->param = a.param; s->len = a.len;

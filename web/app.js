@@ -1,17 +1,21 @@
 // The synth's page. PARAMS (the parameter table) is put in front of this file by
 // tools/build.py, straight from src/engine/param_list.h. Messages mirror protocol.h.
 // The page's script is this file, then the piano roll (roll.js, roll_tools.js, roll_view.js, roll_pointer.js), the playlist (playlist.js, playlist_view.js, auto.js), the Song tab (midifile.js, files.js), the Sampler box (sampler.js), the drum kit (kit.js), the Favourites row (favs.js), the MIDI mappings (midimap.js), the browser output (listen.js), the Pins tab (pins.js), the number pad row (k0.js), then start.js (the order is in tools/build.py).
-const PROTOCOL = 16;
+const PROTOCOL = 17;
 const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, LISTEN:8, AUDIO:0x97, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12, SONG_SAVE:0x13, SONG_LOAD:0x14, SONG_DELETE:0x15, SONG_NEW:0x16, AUTO:0x25,
              SEQ_EDIT:0x20, SEQ_LENGTH:0x21, TRANSPORT:0x22, PL_EDIT:0x23, PL_MUTE:0x24, RECORD:0x26, PING:0x27, PONG:0x93, REC_NOTES:0x94, MIDI_MAP:0x28, MIDI_LEARN:0x29, MIDI_HEARD:0x95, MIDI_ACTION:0x96, K0:0x2A,
              HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, PATTERN:0x84, PLAYLIST:0x85, SONG_LIST:0x86, SAMPLE_LIST:0x87, KIT:0x2B, FAVS:0x2C, TABLE_LIST:0x88, METER:0x90, SCOPE_DATA:0x91, PLAYHEAD:0x92};
 const CHANNELS = 8;
+const STRIPS = 10;                             // the mixer's: the channels, then FX 1 and FX 2, which they send to
 let CH = 0;                                    // the channel being played and edited
+let STRIP = 0;                                 // the mixer strip whose effects show: the channel, or an FX strip
+const MIXED = -1;                              // a control's `ch` when it shows STRIP
+const stripName = ch => ch < CHANNELS ? String(ch + 1) : "FX " + (ch - CHANNELS + 1);
 const ID = {};                                 // parameter name -> number
 PARAMS.forEach((p, i) => ID[p.name] = i);
 // A copy of the board's settings (the board is in charge): state[channel][parameter].
 // Scope "P" = the channel's patch, "M" = its mixer strip, "G" = global (kept in channel 0's row).
-const state = Array.from({length: CHANNELS}, () => PARAMS.map(p => p.def));
+const state = Array.from({length: STRIPS}, () => PARAMS.map(p => p.def));
 const rowOf = (ch, id) => PARAMS[id].scope === "G" ? 0 : ch;
 
 // Starting points for a channel: its patch, and its insert effects and sends (PATCH_IDS). Anything
@@ -27,189 +31,188 @@ const PRESETS = {
   EPiano:  {group:"Keys", hint:"FM tines (algorithm 4>3, 2>1): play harder for more bark. Chorus. Wheel adds tremolo.",
             mode:1, fmAlgo:4, f2Level:.32, f2Decay:.8, f2Sustain:.15, f3Level:.7, f3Decay:.7, f3Sustain:0, f4Ratio:14, f4Level:.35, f4Decay:.45, f4Sustain:0,
             attack:0, decay:1, sustain:0, release:.4, cutoff:1, resonance:0, m2Src:5, m2Dst:12, m2Amt:.85,
-            l1Rate:.66, m1Dst:7, m1Amt:.8, choOn:1, choRate:.35, choDepth:.35, choMix:.35, reverbSend:.2},
+            l1Rate:.66, m1Dst:7, m1Amt:.8, choOn:1, choRate:.35, choDepth:.35, choMix:.35, reverbSend:.2, reverbOn:1, fx1:4, fx2:6},
   Clav:    {group:"Keys", hint:"FM algorithm 3+4>2>1 through the high-pass filter. Velocity adds bite.",
             mode:1, fmAlgo:1, f2Ratio:3, f2Level:.5, f2Decay:.45, f2Sustain:.2, f3Level:.4, f3Decay:.4, f3Sustain:.1,
             f4Ratio:7, f4Level:.25, f4Decay:.25, f4Sustain:0, attack:0, decay:.6, sustain:.25, release:.15,
-            filterType:3, cutoff:.2, resonance:.1, m2Src:5, m2Dst:12, m2Amt:.85, reverbSend:.15},
+            filterType:3, cutoff:.2, resonance:.1, m2Src:5, m2Dst:12, m2Amt:.85, reverbSend:.15, reverbOn:1, fx1:6},
   "Perc Organ": {group:"Keys", hint:"FM algorithm 4>3, 1, 2 as drawbars, with a percussive third harmonic. Drive and a fast chorus.",
             mode:1, fmAlgo:6, f2Ratio:2, f2Level:.6, f2Sustain:1, f3Ratio:3, f3Level:.5, f3Decay:.35, f3Sustain:0, f4Ratio:6, f4Level:.1,
-            attack:.1, decay:.2, sustain:1, release:.15, filterType:4, drvOn:1, drvAmt:.25, choOn:1, choRate:.8, choDepth:.3, choMix:.5},
+            attack:.1, decay:.2, sustain:1, release:.15, filterType:4, drvOn:1, drvAmt:.25, choOn:1, choRate:.8, choDepth:.3, choMix:.5, fx1:1, fx2:4},
   Organ:   {group:"Keys", hint:"Three sine drawbars (8', 4', 2'), driven. Wheel pulls out the top drawbar.",
             o1Wave:0, o2Wave:0, o2Fine:.5, o2Oct:3, o2Level:.6, o3Wave:0, o3Oct:4, o3Level:.3,
-            attack:.05, decay:.2, sustain:1, release:.15, cutoff:.9, resonance:0, m1Src:6, m1Dst:10, m1Amt:.8, drvOn:1, drvAmt:.35},
+            attack:.05, decay:.2, sustain:1, release:.15, cutoff:.9, resonance:0, m1Src:6, m1Dst:10, m1Amt:.8, drvOn:1, drvAmt:.35, fx1:1},
   Harpsi:  {group:"Keys", hint:"A narrow pulse and an octave saw through the high-pass filter. Velocity brings in the octave.",
             o1Wave:3, o1Width:.15, o2Oct:3, o2Fine:.5, o2Level:.5, attack:0, decay:.95, sustain:0, release:.45,
-            filterType:3, cutoff:.12, resonance:.1, m2Src:5, m2Dst:9, m2Amt:.75, reverbSend:.3},
+            filterType:3, cutoff:.12, resonance:.1, m2Src:5, m2Dst:9, m2Amt:.75, reverbSend:.3, reverbOn:1, fx1:6},
   // ---- Pads ----
   Pad:     {group:"Pads", hint:"Three detuned saws, 2-voice unison, slow filter envelope, LFO 2 on the cutoff. Chorus. Wheel opens the filter.",
             o2Fine:.62, o3Oct:3, o3Level:.4, unison:1, uniDetune:.35, attack:.7, decay:.6, sustain:.8, release:.75,
             cutoff:.45, resonance:.2, filterEnv:.6, fAttack:.8, fDecay:.7, fSustain:.6, fRelease:.7,
-            l2Rate:.25, m2Src:2, m2Dst:5, m2Amt:.53, m1Src:6, m1Dst:5, m1Amt:.7, choOn:1, choMix:.4, reverbSend:.45},
+            l2Rate:.25, m2Src:2, m2Dst:5, m2Amt:.53, m1Src:6, m1Dst:5, m1Amt:.7, choOn:1, choMix:.4, reverbSend:.45, reverbOn:1, fx1:4, fx2:6},
   "PWM Pad": {group:"Pads", hint:"Two pulse waves whose width a triangle LFO 2 sweeps, square sub, LP 24. Chorus.",
             o1Wave:3, o2Wave:3, o2Fine:.56, o2Level:.8, sub:.4, subWave:1, attack:.72, decay:.6, sustain:.85, release:.8,
             filterType:1, cutoff:.5, resonance:.15, filterEnv:.6, fAttack:.75, fDecay:.7, fSustain:.6, fRelease:.7,
-            l2Wave:1, l2Rate:.3, m2Src:2, m2Dst:4, m2Amt:.85, choOn:1, choMix:.5, reverbSend:.45},
+            l2Wave:1, l2Rate:.3, m2Src:2, m2Dst:4, m2Amt:.85, choOn:1, choMix:.5, reverbSend:.45, reverbOn:1, fx1:4, fx2:6},
   Choir:   {group:"Pads", hint:"Wavetable Vowels, 2-voice unison; LFO 2 drifts through the vowels. Wheel shifts the vowel.",
             mode:3, wtTable:4, wtPos:.5, o2Level:.7, unison:1, uniDetune:.3, l2Rate:.3, m2Src:2, m2Dst:13, m2Amt:.75,
-            attack:.6, decay:.6, sustain:.85, release:.65, cutoff:.85, resonance:0, m1Src:6, m1Dst:13, m1Amt:.75, choOn:1, reverbSend:.5},
+            attack:.6, decay:.6, sustain:.85, release:.65, cutoff:.85, resonance:0, m1Src:6, m1Dst:13, m1Amt:.75, choOn:1, reverbSend:.5, reverbOn:1, fx1:4, fx2:6},
   Drift:   {group:"Pads", hint:"Wavetable Hollow, slowly scanned by LFO 2; a negative filter envelope makes each note bloom.",
             mode:3, wtTable:7, wtPos:.3, o2Level:.7, o2Fine:.56, o3Level:.5, o3Oct:1, o3Fine:.45, attack:.75, decay:.7, sustain:.9, release:.78,
             cutoff:.6, resonance:.2, filterEnv:.3, fDecay:.9, fSustain:0, fRelease:.8, l2Wave:1, l2Rate:.15, m2Src:2, m2Dst:13, m2Amt:.7,
-            reverbSend:.55, echoSend:.3},
+            reverbSend:.55, echoSend:.3, echoOn:1, reverbOn:1, fx1:5, fx2:6},
   Shimmer: {group:"Pads", hint:"Wavetable Octaves, 4-voice unison, high-pass filtered, with lots of reverb and echo.",
             mode:3, wtTable:8, wtPos:.4, o2Level:0, unison:3, uniDetune:.35, attack:.7, decay:.7, sustain:.8, release:.8,
-            filterType:3, cutoff:.35, resonance:.2, l2Rate:.25, m2Src:2, m2Dst:13, m2Amt:.7, reverbSend:.7, echoSend:.35},
+            filterType:3, cutoff:.35, resonance:.2, l2Rate:.25, m2Src:2, m2Dst:13, m2Amt:.7, reverbSend:.7, echoSend:.35, echoOn:1, reverbOn:1, fx1:5, fx2:6},
   Harmonics: {group:"Pads", hint:"Wavetable Overtone: the wheel climbs the harmonic series, and velocity starts higher.",
             mode:3, wtTable:15, wtPos:0, o2Level:.6, o2Fine:.55, attack:.5, decay:.6, sustain:.8, release:.7, cutoff:1, resonance:0,
-            m1Src:6, m1Dst:13, m1Amt:1, m2Src:5, m2Dst:13, m2Amt:.65, choOn:1, reverbSend:.4},
+            m1Src:6, m1Dst:13, m1Amt:1, m2Src:5, m2Dst:13, m2Amt:.65, choOn:1, reverbSend:.4, reverbOn:1, fx1:4, fx2:6},
   Sweep:   {group:"Pads", hint:"Wavetable Resonant: mod envelope 1 sweeps the position at each note. Echo.",
             mode:3, wtTable:3, wtPos:.1, o1Level:.7, o2Level:.6, o2Fine:.56, e1Decay:.7, e1Sustain:.2, m2Src:3, m2Dst:13, m2Amt:.9,
-            attack:0, decay:.6, sustain:.7, release:.4, cutoff:.9, resonance:0, echoSend:.35},
+            attack:0, decay:.6, sustain:.7, release:.4, cutoff:.9, resonance:0, echoSend:.35, echoOn:1, fx1:5},
   // ---- Strings & Brass ----
   Strings: {group:"Strings & Brass", hint:"Two pulse waves with LFO 2 on their width and a slow attack. Chorus.",
             o1Wave:3, o2Wave:3, o2Fine:.58, attack:.6, decay:.6, sustain:.85, release:.65, cutoff:.6, resonance:.1,
-            l2Rate:.4, m2Src:2, m2Dst:4, m2Amt:.8, choOn:1, reverbSend:.45},
+            l2Rate:.4, m2Src:2, m2Dst:4, m2Amt:.8, choOn:1, reverbSend:.45, reverbOn:1, fx1:4, fx2:6},
   Ensemble: {group:"Strings & Brass", hint:"Saws in octaves, 3-voice unison, a filter that follows the keys: a string machine. Lots of chorus.",
             o2Oct:3, o2Level:.5, unison:2, uniDetune:.4, attack:.7, decay:.6, sustain:.85, release:.7,
-            cutoff:.55, resonance:.15, keyTrack:.5, choOn:1, choDepth:.6, choMix:.5, reverbSend:.5},
+            cutoff:.55, resonance:.15, keyTrack:.5, choOn:1, choDepth:.6, choMix:.5, reverbSend:.5, reverbOn:1, fx1:4, fx2:6},
   Brass:   {group:"Strings & Brass", hint:"Saws through LP 24 with a slow filter attack: a brass swell. Velocity and the wheel open it.",
             o2Fine:.55, attack:.4, decay:.6, sustain:.8, release:.45, filterType:1, cutoff:.35, resonance:.1, keyTrack:.4,
             filterEnv:.78, fAttack:.62, fDecay:.65, fSustain:.5, fRelease:.45, m1Src:6, m1Dst:5, m1Amt:.7, m2Src:5, m2Dst:5, m2Amt:.62,
-            reverbSend:.35},
+            reverbSend:.35, reverbOn:1, fx1:6},
   "FM Brass": {group:"Strings & Brass", hint:"FM algorithm 4+(3>2)>1 with feedback; mod envelope 1 pushes the FM amount for a brassy rasp.",
             mode:1, fmAlgo:2, f2Level:.45, f2Sustain:.7, f3Level:.3, f3Sustain:.5, f4Level:.35, f4Sustain:.7, fmFeedback:.45,
             e1Attack:.55, e1Decay:.6, e1Sustain:.3, m2Src:3, m2Dst:12, m2Amt:.9,
-            attack:.35, decay:.5, sustain:.85, release:.4, cutoff:.75, resonance:0, reverbSend:.35},
+            attack:.35, decay:.5, sustain:.85, release:.4, cutoff:.75, resonance:0, reverbSend:.35, reverbOn:1, fx1:6},
   // ---- Bass ----
   Bass:    {group:"Bass", hint:"Pulse waves and a sine sub through LP 24 with a snappy filter envelope.",
             o1Wave:3, o2Wave:3, o2Fine:.53, sub:.6, attack:0, decay:.35, sustain:.5, release:.2,
-            filterType:1, cutoff:.25, resonance:.45, filterEnv:.75, fDecay:.35, fSustain:.15, fRelease:.2, echoSend:0, reverbSend:.1},
+            filterType:1, cutoff:.25, resonance:.45, filterEnv:.75, fDecay:.35, fSustain:.15, fRelease:.2, reverbSend:.1, reverbOn:1, fx1:6},
   // Mono, legato with a short glide: notes played over each other slide (a 303-style line).
   Acid:    {group:"Bass", hint:"Mono legato with glide: overlap notes to slide. Driven. Wheel raises the resonance.",
             o2Level:0, play:2, glide:.39, attack:0, decay:.35, sustain:.5, release:.15, filterType:1, cutoff:.3, resonance:.65,
-            filterEnv:.8, fDecay:.35, fSustain:0, fRelease:.2, m1Src:6, m1Dst:6, m1Amt:.8, drvOn:1, drvAmt:.5, drvTone:.7, echoSend:.15, reverbSend:.1},
+            filterEnv:.8, fDecay:.35, fSustain:0, fRelease:.2, m1Src:6, m1Dst:6, m1Amt:.8, drvOn:1, drvAmt:.5, drvTone:.7, echoSend:.15, reverbSend:.1, echoOn:1, reverbOn:1, fx1:1, fx2:5, fx3:6},
   Reese:   {group:"Bass", hint:"Two detuned saws, 2-voice unison, mono, a slow LFO 2 on the LP 24. Driven. Wheel detunes oscillator 2 further.",
             o1Fine:.42, o2Fine:.58, unison:1, uniDetune:.25, play:1, attack:.05, decay:.5, sustain:.9, release:.3,
             filterType:1, cutoff:.38, resonance:.2, l2Wave:1, l2Rate:.2, m2Src:2, m2Dst:5, m2Amt:.6,
-            m1Src:6, m1Dst:2, m1Amt:.56, drvOn:1, drvAmt:.4, echoSend:0, reverbSend:.1},
+            m1Src:6, m1Dst:2, m1Amt:.56, drvOn:1, drvAmt:.4, reverbSend:.1, reverbOn:1, fx1:1, fx2:6},
   "Sub Bass": {group:"Bass", hint:"A sine with a square sub an octave down, rounded by the filter, legato glide. Compressed, low end lifted by the EQ.",
             o1Wave:0, o2Level:0, sub:.45, subWave:1, play:2, glide:.3, attack:.1, decay:.5, sustain:1, release:.3,
-            cutoff:.32, resonance:0, cpOn:1, cpThresh:.5, cpRatio:.5, cpGain:.15, eqOn:1, eqLow:.7, echoSend:0, reverbSend:0},
+            cutoff:.32, resonance:0, cpOn:1, cpThresh:.5, cpRatio:.5, cpGain:.15, eqOn:1, eqLow:.7, fx1:2, fx2:3},
   Wobble:  {group:"Bass", hint:"LFO 1 restarts with each note and wobbles the LP 24; the wheel deepens the wobble. Mono, driven.",
             o2Wave:3, o2Fine:.52, sub:.5, play:1, attack:.05, decay:.5, sustain:.9, release:.25, filterType:1, cutoff:.25, resonance:.45,
-            l1Rate:.6, l1Key:1, m1Src:7, m1Dst:5, m1Amt:.8, m2Src:1, m2Dst:5, m2Amt:.62, drvOn:1, drvAmt:.45, echoSend:0, reverbSend:.1},
+            l1Rate:.6, l1Key:1, m1Src:7, m1Dst:5, m1Amt:.8, m2Src:1, m2Dst:5, m2Amt:.62, drvOn:1, drvAmt:.45, reverbSend:.1, reverbOn:1, fx1:1, fx2:6},
   Slap:    {group:"Bass", hint:"FM algorithm 4>3>2>1 (one stack) with feedback and a half-ratio carrier. Velocity adds snap. Compressed.",
             mode:1, fmAlgo:0, f1Ratio:0, f2Ratio:0, f2Level:.5, f2Decay:.5, f2Sustain:.3, f3Level:.4, f3Decay:.35, f3Sustain:0,
             fmFeedback:.3, f4Level:.3, f4Decay:.3, f4Sustain:0,
-            attack:0, decay:.6, sustain:.6, release:.2, cutoff:1, resonance:0, m2Src:5, m2Dst:12, m2Amt:.8, cpOn:1, echoSend:0, reverbSend:.1},
+            attack:0, decay:.6, sustain:.6, release:.2, cutoff:1, resonance:0, m2Src:5, m2Dst:12, m2Amt:.8, cpOn:1, reverbSend:.1, reverbOn:1, fx1:3, fx2:6},
   Growl:   {group:"Bass", hint:"Wavetable Sync: mod envelope 1 snaps through the table at each note. Wheel moves the table. Mono, driven.",
             mode:3, wtTable:9, wtPos:.1, o2Level:.5, o2Oct:1, o2Fine:.5, play:1, attack:0, decay:.5, sustain:.8, release:.2,
             filterType:1, cutoff:.6, resonance:.2, e1Decay:.55, e1Sustain:.3, m2Src:3, m2Dst:13, m2Amt:.85, m1Src:6, m1Dst:13, m1Amt:.75,
-            drvOn:1, drvAmt:.5, echoSend:0, reverbSend:.1},
+            drvOn:1, drvAmt:.5, reverbSend:.1, reverbOn:1, fx1:1, fx2:6},
   "String Bass": {group:"Bass", hint:"The plucked-string model an octave down, with a dark pick and heavy damping.",
-            mode:2, o1Oct:1, plDecay:.45, plDamp:.55, plTone:.3, attack:0, sustain:1, release:.2, cutoff:.6, resonance:0, echoSend:0, reverbSend:.15},
+            mode:2, o1Oct:1, plDecay:.45, plDamp:.55, plTone:.3, attack:0, sustain:1, release:.2, cutoff:.6, resonance:0, reverbSend:.15, reverbOn:1, fx1:6},
   // ---- Leads ----
   Lead:    {group:"Leads", hint:"Two saws through a resonant LP with key tracking. Echo.",
-            o2Fine:.56, attack:.05, decay:.4, sustain:.75, release:.35, cutoff:.6, resonance:.35, keyTrack:.5, filterEnv:.6, fDecay:.5, echoSend:.3},
+            o2Fine:.56, attack:.05, decay:.4, sustain:.75, release:.35, cutoff:.6, resonance:.35, keyTrack:.5, filterEnv:.6, fDecay:.5, echoSend:.3, echoOn:1, fx1:5},
   "Glide Lead": {group:"Leads", hint:"Three oscillators (one an octave down), legato glide, LP 24, driven. Echo.",
             o2Wave:3, o2Fine:.55, o3Oct:1, o3Level:.6, play:2, glide:.35, attack:.05, decay:.5, sustain:.85, release:.35,
-            filterType:1, cutoff:.5, resonance:.35, filterEnv:.65, fDecay:.55, fSustain:.4, keyTrack:.5, drvOn:1, drvAmt:.25, echoSend:.35},
+            filterType:1, cutoff:.5, resonance:.35, filterEnv:.65, fDecay:.55, fSustain:.4, keyTrack:.5, drvOn:1, drvAmt:.25, echoSend:.35, echoOn:1, fx1:1, fx2:5},
   Supersaw: {group:"Leads", hint:"Saws in octaves with 4-voice unison: big trance chords.",
-            o2Fine:.5, o2Oct:3, o2Level:.6, unison:3, uniDetune:.5, attack:.1, decay:.5, sustain:.8, release:.5, cutoff:.7, resonance:.15, reverbSend:.4},
+            o2Fine:.5, o2Oct:3, o2Level:.6, unison:3, uniDetune:.5, attack:.1, decay:.5, sustain:.8, release:.5, cutoff:.7, resonance:.15, reverbSend:.4, reverbOn:1, fx1:6},
   Sync:    {group:"Leads", hint:"Oscillator 2 hard-synced to 1; mod envelope 1 sweeps its pitch.",
             o1Level:0, o2Sync:1, o2Fine:.5, o2Semi:19/24, o3Level:.7, attack:.02, decay:.5, sustain:.8, release:.3, cutoff:.85, resonance:.1,
-            e1Decay:.6, e1Sustain:.25, m2Src:3, m2Dst:2, m2Amt:.82, echoSend:.25},
+            e1Decay:.6, e1Sustain:.25, m2Src:3, m2Dst:2, m2Amt:.82, echoSend:.25, echoOn:1, fx1:5},
   Chip:    {group:"Leads", hint:"A 12.5% pulse with no filter, mono: a game-console voice. Mod envelope 1 adds a pitch blip.",
             o1Wave:3, o1Width:.083, o2Level:0, play:1, filterType:4, attack:0, decay:.5, sustain:.8, release:.2,
-            e1Decay:.3, m2Src:3, m2Dst:1, m2Amt:.65, echoSend:.3, reverbSend:.1},
+            e1Decay:.3, m2Src:3, m2Dst:1, m2Amt:.65, echoSend:.3, reverbSend:.1, echoOn:1, reverbOn:1, fx1:5, fx2:6},
   Digital: {group:"Leads", hint:"Wavetable Digital: the wheel scans the table. Echo.",
             mode:3, wtTable:13, wtPos:.2, o2Level:.6, o2Fine:.56, attack:.02, decay:.5, sustain:.8, release:.35, cutoff:.85, resonance:.1,
-            m1Src:6, m1Dst:13, m1Amt:.9, echoSend:.3},
+            m1Src:6, m1Dst:13, m1Amt:.9, echoSend:.3, echoOn:1, fx1:5},
   Flute:   {group:"Leads", hint:"FM algorithm 1, 2, 3, 4 (four sines added) as a flute; operator 4's feedback is the breath. Compressed.",
             mode:1, fmAlgo:7, f2Ratio:2, f2Level:.15, f2Sustain:1, f3Ratio:3, f3Level:.05, f3Sustain:1, f4Level:.2, f4Decay:.4, f4Sustain:.3, fmFeedback:1,
-            attack:.45, decay:.6, sustain:.9, release:.4, cutoff:.75, resonance:0, cpOn:1, cpRatio:.3, cpGain:.4, reverbSend:.4},
+            attack:.45, decay:.6, sustain:.9, release:.4, cutoff:.75, resonance:0, cpOn:1, cpRatio:.3, cpGain:.4, reverbSend:.4, reverbOn:1, fx1:3, fx2:6},
   // ---- Plucks ----
   Pluck:   {group:"Plucks", hint:"Saws with a fast filter envelope and key tracking. Echo.",
             o2Fine:.53, attack:0, decay:.3, sustain:0, release:.35, cutoff:.35, resonance:.4, keyTrack:.5,
-            filterEnv:.8, fDecay:.3, fSustain:0, fRelease:.35, echoSend:.35},
+            filterEnv:.8, fDecay:.3, fSustain:0, fRelease:.35, echoSend:.35, echoOn:1, fx1:5},
   // Pluck mode: the string fades by itself, so the amp envelope only stops it when the key is let go.
   Guitar:  {group:"Plucks", hint:"The plucked-string model (Pluck mode), an octave down.",
             mode:2, plDecay:.75, plDamp:.35, plTone:.6, o1Oct:1, attack:0, sustain:1, release:.3, cutoff:.85, resonance:0, keyTrack:.5},
   Harp:    {group:"Plucks", hint:"The plucked-string model with a long, bright ring.",
-            mode:2, plDecay:.85, plDamp:.12, plTone:.35, attack:0, sustain:1, release:.65, cutoff:.9, resonance:0, reverbSend:.5},
+            mode:2, plDecay:.85, plDamp:.12, plTone:.35, attack:0, sustain:1, release:.65, cutoff:.9, resonance:0, reverbSend:.5, reverbOn:1, fx1:6},
   Stab:    {group:"Plucks", hint:"Root, fifth and octave from the three oscillators: one key plays a chord. Velocity brings in the octave.",
             o2Fine:.5, o2Semi:19/24, o3Oct:3, o3Level:.6, attack:0, decay:.45, sustain:0, release:.3, cutoff:.4, resonance:.3,
-            filterEnv:.75, fDecay:.4, fSustain:0, m2Src:5, m2Dst:10, m2Amt:.7, choOn:1, reverbSend:.45, echoSend:.3},
+            filterEnv:.75, fDecay:.4, fSustain:0, m2Src:5, m2Dst:10, m2Amt:.7, choOn:1, reverbSend:.45, echoSend:.3, echoOn:1, reverbOn:1, fx1:4, fx2:5, fx3:6},
   "Fold Pluck": {group:"Plucks", hint:"Wavetable Fold: mod envelope 1 and velocity fold the wave harder at the start of each note.",
             mode:3, wtTable:10, wtPos:.05, o2Level:.5, o2Fine:.55, attack:0, decay:.6, sustain:0, release:.5, cutoff:.9, resonance:0,
-            e1Decay:.5, m2Src:3, m2Dst:13, m2Amt:.9, m3Src:5, m3Dst:13, m3Amt:.65, echoSend:.3},
+            e1Decay:.5, m2Src:3, m2Dst:13, m2Amt:.9, m3Src:5, m3Dst:13, m3Amt:.65, echoSend:.3, echoOn:1, fx1:5},
   // ---- Bells & Mallets ----
   Bell:    {group:"Bells & Mallets", hint:"Ring modulation of two sines a 19th apart.",
             o1Wave:0, o2Wave:0, o1Level:.4, o2Level:0, o2Fine:.5, o2Oct:3, o2Semi:19/24, ring:1,
-            attack:0, decay:.75, sustain:0, release:.75, cutoff:.9, resonance:0, reverbSend:.45},
+            attack:0, decay:.75, sustain:0, release:.75, cutoff:.9, resonance:0, reverbSend:.45, reverbOn:1, fx1:6},
   Chime:   {group:"Bells & Mallets", hint:"FM algorithm 4>3, 2>1 with off-ratio modulators.",
             mode:1, fmAlgo:4, f1Decay:.95, f1Sustain:0, f2Ratio:3, f2Fine:.1667, f2Level:.45, f2Decay:.9, f2Sustain:0,
             f3Ratio:4, f3Level:.55, f3Decay:.8, f3Sustain:0, f4Ratio:11, f4Level:.35, f4Decay:.7, f4Sustain:0,
-            attack:0, decay:1, sustain:0, release:.85, cutoff:1, resonance:0, reverbSend:.45},
+            attack:0, decay:1, sustain:0, release:.85, cutoff:1, resonance:0, reverbSend:.45, reverbOn:1, fx1:6},
   Glass:   {group:"Bells & Mallets", hint:"Wavetable Bell; velocity moves the position. Echo.",
             mode:3, wtTable:6, wtPos:.2, o2Oct:3, o2Fine:.5, o2Level:.4, m2Src:5, m2Dst:13, m2Amt:.8,
-            attack:0, decay:.8, sustain:0, release:.75, cutoff:1, resonance:0, reverbSend:.45, echoSend:.3},
+            attack:0, decay:.8, sustain:0, release:.75, cutoff:1, resonance:0, reverbSend:.45, echoSend:.3, echoOn:1, reverbOn:1, fx1:5, fx2:6},
   Marimba: {group:"Bells & Mallets", hint:"FM algorithm (4>3)+2>1 with short modulator envelopes: a wooden mallet. Velocity brightens.",
             mode:1, fmAlgo:3, f1Decay:.7, f1Sustain:0, f2Ratio:4, f2Level:.35, f2Decay:.3, f2Sustain:0, f3Ratio:10, f3Level:.3, f3Decay:.2, f3Sustain:0,
             f4Level:.2, f4Decay:.2, f4Sustain:0, attack:0, decay:.75, sustain:0, release:.55, cutoff:1, resonance:0,
-            m2Src:5, m2Dst:12, m2Amt:.85, reverbSend:.35},
+            m2Src:5, m2Dst:12, m2Amt:.85, reverbSend:.35, reverbOn:1, fx1:6},
   Vibes:   {group:"Bells & Mallets", hint:"Sines with a high partial; LFO 2 on the volume is the motor tremolo.",
             o1Wave:0, o2Wave:0, o2Oct:4, o2Level:.15, o2Fine:.5, attack:0, decay:.95, sustain:0, release:.8, cutoff:1, resonance:0,
-            l2Rate:.66, m2Src:2, m2Dst:7, m2Amt:.3, reverbSend:.45},
+            l2Rate:.66, m2Src:2, m2Dst:7, m2Amt:.3, reverbSend:.45, reverbOn:1, fx1:6},
   Tubular: {group:"Bells & Mallets", hint:"FM algorithm 4>1+2+3: one modulator on three carriers tuned to a tube's uneven partials.",
             mode:1, fmAlgo:5, f1Decay:.95, f1Sustain:0, f2Ratio:2, f2Fine:.38, f2Level:.5, f2Decay:.85, f2Sustain:0,
             f3Ratio:5, f3Fine:.08, f3Level:.35, f3Decay:.7, f3Sustain:0, f4Level:.25, f4Decay:.8, f4Sustain:0,
-            attack:0, decay:1, sustain:0, release:.85, cutoff:1, resonance:0, reverbSend:.5},
+            attack:0, decay:1, sustain:0, release:.85, cutoff:1, resonance:0, reverbSend:.5, reverbOn:1, fx1:6},
   // ---- Drums & Perc ----
   Kick:    {group:"Drums & Perc", hint:"A sine with a fast pitch drop from mod envelope 1. Compressed.",
             o1Wave:0, o1Oct:0, o2Wave:0, o2Oct:0, o2Fine:.5, attack:0, decay:.52, sustain:0, release:.45, cutoff:1, resonance:0,
-            e1Decay:.27, e1Release:.27, m2Src:3, m2Dst:1, m2Amt:.87, m3Src:5, m3Dst:7, m3Amt:1, cpOn:1, echoSend:0, reverbSend:0},
+            e1Decay:.27, e1Release:.27, m2Src:3, m2Dst:1, m2Amt:.87, m3Src:5, m3Dst:7, m3Amt:1, cpOn:1, fx1:3},
   Snare:   {group:"Drums & Perc", hint:"A pitch-dropping triangle and noise through the high-pass filter.",
             o1Wave:1, o1Oct:1, o1Semi:.75, o2Level:0, noise:1, attack:0, decay:.42, sustain:0, release:.38,
-            filterType:3, cutoff:.33, resonance:.1, e1Decay:.2, e1Release:.2, m2Src:3, m2Dst:1, m2Amt:.75, m3Src:5, m3Dst:7, m3Amt:1,
-            echoSend:0, reverbSend:.3},
+            filterType:3, cutoff:.33, resonance:.1, e1Decay:.2, e1Release:.2, m2Src:3, m2Dst:1, m2Amt:.75, m3Src:5, m3Dst:7, m3Amt:1, reverbSend:.3, reverbOn:1, fx1:6},
   Clap:    {group:"Drums & Perc", hint:"Band-passed noise; a saw LFO 1, restarted with each note, chops it into claps. Compressed.",
             o1Level:0, o2Level:0, noise:1, attack:0, decay:.45, sustain:0, release:.4, filterType:2, cutoff:.55, resonance:.3,
-            l1Wave:2, l1Rate:1, l1Key:1, m2Src:1, m2Dst:7, m2Amt:.25, m3Src:5, m3Dst:7, m3Amt:1, cpOn:1, cpRatio:.3, cpGain:.5, echoSend:0, reverbSend:.35},
+            l1Wave:2, l1Rate:1, l1Key:1, m2Src:1, m2Dst:7, m2Amt:.25, m3Src:5, m3Dst:7, m3Amt:1, cpOn:1, cpRatio:.3, cpGain:.5, reverbSend:.35, reverbOn:1, fx1:3, fx2:6},
   Hat:     {group:"Drums & Perc", hint:"Noise through a high-pass filter.",
             o1Level:0, o2Level:0, noise:1, attack:0, decay:.25, sustain:0, release:.25, filterType:3, cutoff:.9, resonance:.3,
-            m3Src:5, m3Dst:7, m3Amt:1, echoSend:0, reverbSend:.1},
+            m3Src:5, m3Dst:7, m3Amt:1, reverbSend:.1, reverbOn:1, fx1:6},
   "Open Hat": {group:"Drums & Perc", hint:"The hat with a long decay and a little resonance.",
             o1Level:0, o2Level:0, noise:1, attack:0, decay:.6, sustain:0, release:.55, filterType:3, cutoff:.85, resonance:.45,
-            m3Src:5, m3Dst:7, m3Amt:1, echoSend:0, reverbSend:.15},
+            m3Src:5, m3Dst:7, m3Amt:1, reverbSend:.15, reverbOn:1, fx1:6},
   Tom:     {group:"Drums & Perc", hint:"A sine with a pitch-drop envelope that follows the keys: play low to high for floor to rack toms.",
             o1Wave:0, o2Wave:1, o2Level:.3, o2Fine:.5, noise:.1, attack:0, decay:.6, sustain:0, release:.5, cutoff:.8, resonance:0,
-            e1Decay:.45, e1Release:.45, m2Src:3, m2Dst:1, m2Amt:.7, m3Src:5, m3Dst:7, m3Amt:1, echoSend:0, reverbSend:.3},
+            e1Decay:.45, e1Release:.45, m2Src:3, m2Dst:1, m2Amt:.7, m3Src:5, m3Dst:7, m3Amt:1, reverbSend:.3, reverbOn:1, fx1:6},
   Cowbell: {group:"Drums & Perc", hint:"Two square waves a fifth apart through a band-pass: the drum-machine cowbell.",
             o1Wave:3, o2Wave:3, o1Oct:3, o2Oct:3, o2Semi:19/24, o2Fine:.5, attack:0, decay:.5, sustain:0, release:.45,
-            filterType:2, cutoff:.52, resonance:.3, m3Src:5, m3Dst:7, m3Amt:1, echoSend:0, reverbSend:.15},
+            filterType:2, cutoff:.52, resonance:.3, m3Src:5, m3Dst:7, m3Amt:1, reverbSend:.15, reverbOn:1, fx1:6},
   // ---- FX ----
   Random:  {group:"FX", hint:"LFO 2 set to Random: sample-and-hold steps on a resonant LP 24. Echo.",
             o2Fine:.56, attack:.05, decay:.5, sustain:.9, release:.4, filterType:1, cutoff:.4, resonance:.6,
-            l2Wave:4, l2Rate:.78, m2Src:2, m2Dst:5, m2Amt:.72, echoSend:.4},
+            l2Wave:4, l2Rate:.78, m2Src:2, m2Dst:5, m2Amt:.72, echoSend:.4, echoOn:1, fx1:5},
   Riser:   {group:"FX", hint:"Hold a key: mod envelope 2 (2 s attack) lifts the pitch, the filter and the noise together.",
             o2Fine:.6, noise:.4, unison:1, attack:.9, decay:.5, sustain:1, release:.7, filterType:1, cutoff:.3, resonance:.4,
             e2Attack:1, e2Decay:1, e2Sustain:1, e2Release:.7, m2Src:4, m2Dst:1, m2Amt:.79, m3Src:4, m3Dst:5, m3Amt:.85, m4Src:4, m4Dst:11, m4Amt:.75,
-            reverbSend:.5, echoSend:.3},
+            reverbSend:.5, echoSend:.3, echoOn:1, reverbOn:1, fx1:5, fx2:6},
   Zap:     {group:"FX", hint:"Mod envelope 1 drops the pitch four octaves in a blink. Echo.",
             o1Wave:3, o2Wave:3, o2Fine:.5, o2Level:.7, play:1, attack:0, decay:.45, sustain:0, release:.35, cutoff:.9, resonance:0,
-            e1Decay:.45, e1Release:.45, m2Src:3, m2Dst:1, m2Amt:1, echoSend:.4},
+            e1Decay:.45, e1Release:.45, m2Src:3, m2Dst:1, m2Amt:1, echoSend:.4, echoOn:1, fx1:5},
   Wind:    {group:"FX", hint:"Noise through a resonant band-pass that follows the keys (play a tune); LFO 2 gusts the cutoff.",
             o1Level:0, o2Level:0, noise:1, attack:.8, decay:.6, sustain:1, release:.85, filterType:2, cutoff:.5, resonance:.75, keyTrack:1,
-            l2Rate:.25, m2Src:2, m2Dst:5, m2Amt:.7, reverbSend:.5},
+            l2Rate:.25, m2Src:2, m2Dst:5, m2Amt:.7, reverbSend:.5, reverbOn:1, fx1:6},
   Robot:   {group:"FX", hint:"Ring modulator (oscillator 1 x 2); a square LFO 2 flips oscillator 2's pitch for a mechanical warble.",
             o1Level:.2, o2Wave:0, o2Level:0, o2Oct:3, o2Semi:17/24, o2Fine:.5, ring:1, attack:.05, decay:.5, sustain:.8, release:.3,
-            cutoff:.7, resonance:.2, l2Wave:3, l2Rate:.6, m2Src:2, m2Dst:2, m2Amt:.62, echoSend:.3},
+            cutoff:.7, resonance:.2, l2Wave:3, l2Rate:.6, m2Src:2, m2Dst:2, m2Amt:.62, echoSend:.3, echoOn:1, fx1:5},
   "Comb Drone": {group:"FX", hint:"Wavetable Comb with a fifth and a sub; LFO 2 scans the table, a random LFO 1 nudges oscillator 3.",
             mode:3, wtTable:12, wtPos:.2, o2Level:.7, o2Oct:1, o2Fine:.5, o3Level:.5, o3Semi:19/24, attack:.85, decay:.7, sustain:1, release:.7,
             cutoff:.7, resonance:.1, l2Wave:1, l2Rate:.1, m2Src:2, m2Dst:13, m2Amt:.8, l1Wave:4, l1Rate:.3, m3Src:1, m3Dst:3, m3Amt:.53,
-            reverbSend:.6},
+            reverbSend:.6, reverbOn:1, fx1:6},
 };
 let octave = 4;
 const $ = id => document.getElementById(id);
@@ -284,7 +287,7 @@ function connect() {
     switch (type) {
       case MSG.STATE: {                        // one channel's settings: on connect, or after a patch load
         const ch = d.getUint8(1);
-        if (ch >= CHANNELS) break;
+        if (ch >= STRIPS) break;
         for (let i = 0; i < PARAMS.length; i++) show(ch, i, d.getFloat32(2 + 4 * i, true));
         if (ch in loading) { if (source[ch]?.saved) source[ch].snap = snapshot(ch); delete loading[ch]; }
         if (ch === CH) showPicker();
@@ -292,7 +295,7 @@ function connect() {
       }
       case MSG.PARAMS: {                       // changed on another page or a MIDI controller
         const ch = d.getUint8(1);
-        if (ch >= CHANNELS) break;
+        if (ch >= STRIPS) break;
         // A change made here and not sent yet wins (it is sent with the value then shown, so an
         // automation move that crossed it would otherwise be sent back to the board).
         for (let o = 2; o + 5 <= d.byteLength; o += 5)
@@ -375,11 +378,11 @@ function valueText(p, v) {
 }
 
 // Every control on the page registers here. `ch` is the channel it shows, or null for the
-// controls of the Synth tab, which show whichever channel is selected.
+// controls of the Synth tab, which show whichever channel is selected (MIXED: whichever strip).
 const widgets = PARAMS.map(() => []);
 function refresh(ch, id) {
   const row = rowOf(ch, id);
-  for (const w of widgets[id]) if (w.ch === null ? row === CH : w.ch === row) w.show(state[row][id]);
+  for (const w of widgets[id]) if (row === chOf(w)) w.show(state[row][id]);
   favRefresh(ch, id);
 }
 function show(ch, id, v) { state[rowOf(ch, id)][id] = v; refresh(ch, id); }
@@ -390,7 +393,7 @@ function show(ch, id, v) { state[rowOf(ch, id)][id] = v; refresh(ch, id); }
 // selected one); host: where its mapped dot shows; band: a slider that shows the mapped range.
 const NOT_LEARNABLE = ["cpuLimit", "outSpeaker", "outPhones", "outBrowser"];   // the board's, not for playing
 const learnEls = [];
-const chOf = r => r.ch === null ? CH : r.ch;
+const chOf = r => r.ch === null ? CH : r.ch === MIXED ? STRIP : r.ch;
 let learnHold = {};                             // a long press under way
 function learnable(el, kind, targets, ch = null, host = el, band = null) {
   const r = {el, kind, targets, ch, host, band};
@@ -437,7 +440,7 @@ function setParam(ch, id, v) {                 // a change made here: show it, t
 
 // Wires a slider to a parameter. Double-click puts it back to its default.
 function bindSlider(input, out, id, ch) {
-  const p = PARAMS[id], at = () => ch === null ? CH : ch;
+  const p = PARAMS[id], at = () => chOf({ch});
   input.min = 0; input.max = 1; input.step = p.unit === "st" || p.unit === "key" || p.unit === "n" ? 1 / (p.hi - p.lo) : 0.001;   // whole semitones
   input.oninput = () => setParam(at(), id, +input.value);
   input.ondblclick = () => setParam(at(), id, p.def);
@@ -454,7 +457,7 @@ function bindToggle(button, id, ch) {
 // Wires a drop-down list to a parameter with choices.
 function bindSelect(select, id, ch) {
   PARAMS[id].choices.forEach((name, i) => select.add(new Option(name, i)));
-  select.onchange = () => setParam(ch === null ? CH : ch, id, +select.value);
+  select.onchange = () => setParam(chOf({ch}), id, +select.value);
   widgets[id].push({ch, show: v => { select.value = Math.round(v); }});
   learnable(select, 0, [id], ch, select.parentElement);
 }
@@ -474,7 +477,7 @@ function addControl(parent, boxes, id, ch) {
     const row = el("div", p.choices.join("").length > 10 ? "choice tall" : "choice", `<span>${p.label}</span><span class="seg"></span>`);
     const buttons = p.choices.map((name, i) => {
       const b = el("button", "", name);
-      b.onclick = () => setParam(ch === null ? CH : ch, id, i);
+      b.onclick = () => setParam(chOf({ch}), id, i);
       row.lastChild.appendChild(b);
       return b;
     });
@@ -519,16 +522,66 @@ function addMatrix(parent) {
   parent.appendChild(fs);
 }
 
-// A channel's insert effects are the mixer parameters outside the strip itself. Their boxes sit
-// under the strips and show the selected channel.
+// The effects are the mixer parameters outside the strip itself. Their boxes sit under the strips
+// and show the selected strip's; showChain keeps the ones in its chain, in the chain's order.
 const patchBoxes = {}, globalBoxes = {}, insertBoxes = {}, displayBoxes = {};
 PARAMS.forEach((p, id) => {
   if (p.scope === "P" && p.group !== "Mod matrix") addControl(pageOf(p.group), patchBoxes, id, null);
-  if (p.scope === "M" && p.group !== "Mixer") addControl($("inserts"), insertBoxes, id, null);
+  if (p.scope === "M" && p.group !== "Mixer" && p.group !== "Chain") addControl($("inserts"), insertBoxes, id, MIXED);
   if (p.scope === "G" && p.name.startsWith("dsp")) addControl($("displays"), displayBoxes, id, 0);   // a box per display (param_list.h)
   else if (p.scope === "G" && p.name !== "tempo") addControl($("globals"), globalBoxes, id, 0);   // the tempo is in the header
 });
+globalBoxes["Reverb"].firstChild.textContent = "Reverb room (shared by every Reverb)";
 addMatrix(pageOf("Mod matrix"));
+
+// ---- a strip's chain of effects ----
+// Slots 1-6 hold the numbers of the effects in the order the sound goes through them; each effect
+// can be in a chain once. Its on/off switch is the first parameter of its group.
+const SLOTS = [1, 2, 3, 4, 5, 6].map(n => ID["fx" + n]);
+const FX_NAMES = PARAMS[SLOTS[0]].choices;
+const fxGroup = n => FX_NAMES[n] === "Filter" ? "Filter effect" : FX_NAMES[n];   // the voice has a Filter box too
+const fxOn = n => PARAMS.findIndex(p => p.scope === "M" && p.group === fxGroup(n) && p.label === "Effect");
+const chainOf = strip => SLOTS.map(id => Math.round(state[strip][id])).filter(n => n > 0);
+function setChain(strip, chain) { SLOTS.forEach((id, i) => { if (state[strip][id] !== (chain[i] || 0)) setParam(strip, id, chain[i] || 0); }); }
+function showChain() {
+  const box = $("chain"), chain = chainOf(STRIP), strip = STRIP;
+  box.replaceChildren();
+  chain.forEach((n, i) => {
+    const on = state[strip][fxOn(n)] >= .5, chip = el("div", "seg fx" + (on ? " on" : ""));
+    const button = (text, title, act, off = false) => {
+      const b = el("button", "", text);
+      b.title = title; b.disabled = off; b.onclick = act;
+      chip.append(b);
+      return b;
+    };
+    const move = by => { const c = [...chain]; c.splice(i, 1); c.splice(i + by, 0, n); setChain(strip, c); };
+    button("\u25c2", "Earlier in the chain", () => move(-1), i === 0);
+    button(FX_NAMES[n], on ? "Turn it off (it stays in the chain)" : "Turn it on", () => setParam(strip, fxOn(n), on ? 0 : 1)).classList.toggle("sel", on);
+    button("\u25b8", "Later in the chain", () => move(1), i === chain.length - 1);
+    button("\u2715", "Remove " + FX_NAMES[n], () => { setParam(strip, fxOn(n), 0); setChain(strip, chain.filter(x => x !== n)); });
+    box.append(chip);
+  });
+  if (chain.length < SLOTS.length) {
+    const add = el("select");
+    add.id = "fxAdd";
+    add.add(new Option("+ Add effect", 0));
+    FX_NAMES.forEach((name, n) => { if (n && !chain.includes(n)) add.add(new Option(name, n)); });
+    add.onchange = () => { const n = +add.value; if (n) { setParam(strip, fxOn(n), 1); setChain(strip, [...chain, n]); } };
+    box.append(add);
+  }
+  for (let n = 1; n < FX_NAMES.length; n++) {
+    const fs = insertBoxes[fxGroup(n)], at = chain.indexOf(n);
+    fs.hidden = at < 0;
+    fs.style.order = at;
+  }
+}
+let chainDue = false;
+function chainSoon() {                         // a preset moves many slots at once: draw once
+  if (chainDue) return;
+  chainDue = true;
+  requestAnimationFrame(() => { chainDue = false; showChain(); });
+}
+for (const id of [...SLOTS, ...FX_NAMES.map((_, n) => n).slice(1).map(fxOn)]) widgets[id].push({ch: MIXED, show: chainSoon});
 
 // The Oscillators page shows only the boxes that the patch's Mode uses, and in them only the
 // controls that do something. A plucked string has no oscillators, but oscillator 1's Octave,
@@ -568,28 +621,47 @@ for (let ch = 0; ch < CHANNELS; ch++) {
     `<div class="fader"><div class="bar"><i></i></div><input type="range" class="level"></div><output class="levelOut"></output>` +
     `<div class="cap"><span>Pan</span><output class="panOut"></output></div><input type="range" class="small pan">` +
     `<div class="ms"><button class="m" title="Mute">M</button><button class="s" title="Solo">S</button></div>` +
-    `<div class="cap"><span>Echo</span></div><input type="range" class="small echo">` +
-    `<div class="cap"><span>Reverb</span></div><input type="range" class="small rev">`);
+    `<div class="cap"><span>FX 1</span><output class="s1Out"></output></div><input type="range" class="small s1">` +
+    `<div class="cap"><span>FX 2</span><output class="s2Out"></output></div><input type="range" class="small s2">`);
   const q = c => s.querySelector(c);
   q(".name").onclick = () => selectChannel(ch);
   bindSlider(q(".level"), q(".levelOut"), ID.level, ch);
-  for (const [c, out, id] of [[".pan", ".panOut", ID.pan], [".echo", null, ID.echoSend], [".rev", null, ID.reverbSend]])
-    bindSlider(q(c), out && q(out), id, ch).host = q(c).previousElementSibling;   // the dot goes on its caption
+  for (const [c, out, id] of [[".pan", ".panOut", ID.pan], [".s1", ".s1Out", ID.send1], [".s2", ".s2Out", ID.send2]])
+    bindSlider(q(c), q(out), id, ch).host = q(c).previousElementSibling;   // the dot goes on its caption
   bindToggle(q(".m"), ID.mute, ch);
   bindToggle(q(".s"), ID.solo, ch);
   $("strips").appendChild(s); strips.push(s);
   levelBars[ch] = [q(".bar i"), b.querySelector("i"), q(".name i")];
 }
+for (let ch = CHANNELS; ch < STRIPS; ch++) {   // FX 1 and FX 2: what the channels send to them, through their own chain
+  const s = el("div", "strip fxStrip",
+    `<button class="name">${stripName(ch)}</button>` +
+    `<div class="fader"><input type="range" class="level"></div><output class="levelOut"></output>` +
+    `<div class="cap"><span>Pan</span><output class="panOut"></output></div><input type="range" class="small pan">` +
+    `<div class="ms"><button class="m" title="Mute">M</button></div>`);
+  const q = c => s.querySelector(c);
+  q(".name").onclick = () => selectStrip(ch);
+  bindSlider(q(".level"), q(".levelOut"), ID.level, ch);
+  bindSlider(q(".pan"), q(".panOut"), ID.pan, ch).host = q(".pan").previousElementSibling;
+  bindToggle(q(".m"), ID.mute, ch);
+  $("strips").appendChild(s); strips.push(s);
+}
+function selectStrip(strip) {                  // whose effects show
+  STRIP = strip;
+  strips.forEach((s, i) => s.classList.toggle("cur", i === strip));
+  $("insertsTitle").textContent = strip < CHANNELS ? `Channel ${strip + 1} effects, in order` : `${stripName(strip)} effects, in order`;
+  PARAMS.forEach((p, id) => { if (p.scope === "M") refresh(strip, id); });
+  showChain();
+  mmBadges();
+}
 function selectChannel(ch) {
   allOff();
   CH = ch;
   chanButtons.forEach((b, i) => b.classList.toggle("sel", i === ch));
-  strips.forEach((s, i) => s.classList.toggle("cur", i === ch));
-  $("insertsTitle").textContent = `Channel ${ch + 1} effects (drive, then EQ, compressor, chorus)`;
-  PARAMS.forEach((p, id) => { if (p.scope !== "G") refresh(ch, id); });
+  PARAMS.forEach((p, id) => { if (p.scope === "P") refresh(ch, id); });
+  selectStrip(ch);
   showPicker();
   rollDraw();
-  mmBadges();
 }
 // Tabs: Synth, Piano roll, Playlist, Mixer, Song, Display (the displays' settings), Pins (pins.js). The piano roll and the playlist take the keyboard's place
 // on the screen; opening one of them while stopped makes Play play its pattern or the song.
@@ -604,14 +676,14 @@ function selectTab(name) {
   pinsShown(name === "Pins");
 }
 for (const t of TABS) $("tab" + t).onclick = () => selectTab(t);
-for (let ch = 0; ch < CHANNELS; ch++) PARAMS.forEach((p, id) => refresh(ch, id));
+for (let ch = 0; ch < STRIPS; ch++) PARAMS.forEach((p, id) => refresh(ch, id));
 
 
 // ---- the preset picker: built-in presets and the patches saved on the synth ----
-// Picking a preset or a saved patch sets the channel's patch and its insert effects and sends
+// Picking a preset or a saved patch sets the channel's patch and its chain of effects
 // (PATCH_IDS, the same as a patch file holds: inPatchFile in store.cpp). The strip's level, pan,
-// mute and solo and the wheel stay as they are.
-const NOT_IN_PATCH = ["level", "pan", "mute", "solo", "modWheel"];
+// mute, solo and sends and the wheel stay as they are.
+const NOT_IN_PATCH = ["level", "pan", "mute", "solo", "send1", "send2", "modWheel"];
 const PATCH_IDS = PARAMS.map((p, id) => id).filter(id => PARAMS[id].scope === "P" || (PARAMS[id].scope === "M" && !NOT_IN_PATCH.includes(PARAMS[id].name)));
 const inPatch = new Set(PATCH_IDS);
 // What each channel was last set from, on this page only: {name, saved, snap}, snap being the

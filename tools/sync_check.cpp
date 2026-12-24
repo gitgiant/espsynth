@@ -223,6 +223,8 @@ static void sync() {
   eng.setParam(0, P_sustain, 0);
   eng.setParam(0, P_release, 0);
   eng.setParam(0, P_echoSend, 1);
+  eng.setParam(0, P_echoOn, 1);
+  eng.setParam(0, P_fx1, 5);
   eng.setParam(0, P_echoFeedback, 0);
   struct { int choice; float bpm; double seconds; } echoes[] = {{10, 120, 0.25}, {7, 120, 0.5}, {9, 100, 0.45}, {7, 60, 1.0}, {3, 120, 2.0}, {2, 120, 2.0}};
   for (auto &k : echoes) {

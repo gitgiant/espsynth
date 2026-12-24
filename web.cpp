@@ -243,7 +243,7 @@ static void onAuto(uint8_t client, uint8_t *p, size_t len) {
 // Parameters that automation clips moved since the last call, to every page (with the meter, so
 // about 10 times a second while a song plays): one MSG_PARAMS per channel.
 static void sendAutoMoves() {
-  for (int ch = 0; ch < CHANNELS; ch++) {
+  for (int ch = 0; ch < Engine::STRIPS; ch++) {
     static uint8_t msg[2 + 5 * PARAM_COUNT];
     msg[0] = MSG_PARAMS; msg[1] = ch;
     size_t len = 2;
@@ -371,7 +371,7 @@ static void followSignature() {
 static void sendState(uint8_t client) {
   const uint8_t hello[] = {MSG_HELLO, PROTOCOL_VERSION, PARAM_COUNT, CHANNELS};
   toPage(client, hello, sizeof(hello));
-  for (int ch = 0; ch < CHANNELS; ch++) sendChannel(client, ch);
+  for (int ch = 0; ch < Engine::STRIPS; ch++) sendChannel(client, ch);
   sendPatchList(client);
   sendSongList(client);
   sendSampleList(client);
@@ -478,7 +478,7 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
   if (p[0] != MSG_PING && client != TERMINAL) activeClient = client;   // the terminal does no MIDI actions
   const int ch = len >= 2 ? p[1] : 0;
   // Byte 1 is a channel, except in these.
-  if (p[0] != MSG_PANIC && p[0] != MSG_SILENT && p[0] != MSG_LISTEN && (p[0] & 0xF0) != 0x20 && ch >= CHANNELS) return;
+  if (p[0] != MSG_PANIC && p[0] != MSG_SILENT && p[0] != MSG_LISTEN && (p[0] & 0xF0) != 0x20 && ch >= (p[0] == MSG_PARAMS ? Engine::STRIPS : CHANNELS)) return;
   switch (p[0]) {
     case MSG_NOTE_ON:
       if (len >= 4) {
@@ -639,6 +639,13 @@ static uint8_t recFlags();
 static void sendMeter() {
   Meter m;
   if (!audioMeter(m) || !(ws.connectedClients() || terminalOpen)) return;
+  // Notes give way when the board is too busy. When effects are a good part of the reason, say so.
+  static uint32_t toldBusy = 0;
+  if (m.stats.over > 0.05f && m.stats.inserts > 0.15f && (!toldBusy || millis() - toldBusy > 10000)) {
+    toldBusy = millis();
+    terminalNote("Too many effects at once");
+    sendNotice(-1, "Too many effects at once: notes are cut short", true);
+  }
   auto pct = [](float x) { return (uint16_t)constrain(x * 10000.0f, 0.0f, 65535.0f); };
   const uint16_t v[4] = {pct(m.stats.cpu), pct(m.stats.peak), pct(m.stats.perVoice), pct(m.stats.effects)};
   uint8_t msg[19 + CHANNELS] = {MSG_METER};

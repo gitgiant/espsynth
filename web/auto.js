@@ -35,7 +35,7 @@ function autoSend(i, now = false) {            // the whole automation; while dr
 }
 
 const autoUsed = i => autos[i].pts.length || [...clips.values()].some(c => c.kind === 1 && c.index === i);
-const autoName = a => PARAMS[a.param].label + (PARAMS[a.param].scope === "G" ? "" : " " + (a.ch + 1));
+const autoName = a => PARAMS[a.param].label + (PARAMS[a.param].scope === "G" ? "" : " " + stripName(a.ch));
 const normOf = (p, v) => p.curve === "ENUM" ? v / Math.max(1, p.hi) : v;     // a parameter's value -> 0..1
 const autoValue = (p, n) => p.curve === "ENUM" ? Math.round(n * p.hi) : n;    // 0..1 -> its value
 function autoText(p, n) {
@@ -194,7 +194,7 @@ function drawAutoClip(g, c, x, y, w, h) {
 }
 
 // ---- the editor's bar ----
-for (let ch = 0; ch < CHANNELS; ch++) $("autoCh").add(new Option(`Channel ${ch + 1}`, ch));
+for (let ch = 0; ch < STRIPS; ch++) $("autoCh").add(new Option(ch < CHANNELS ? `Channel ${ch + 1}` : stripName(ch), ch));
 {
   let group = null;
   PARAMS.forEach((p, i) => {

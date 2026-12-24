@@ -10,9 +10,9 @@
 // into its own filter (with a filter envelope) and amp envelope, added to its channel's
 // buffer. Two LFOs, two more envelopes, velocity and the mod wheel can each be sent to
 // pitch, pulse width, cutoff and so on through 8 matrix slots. A channel's buffer then goes
-// through its insert effects (drive, EQ, compressor, chorus; each can be switched off), and the
-// mixer gives it a level, pan, mute/solo and sends to the shared echo and reverb, then a
-// master volume, limiter and soft clip.
+// through its chain of effects (up to six of twelve, in any order; one of them sends to the shared
+// reverb), and the mixer gives it a level, pan and mute/solo, then a master volume, limiter and
+// soft clip.
 //
 // Threads: one control thread calls noteOn/noteOff/setParam/...; one audio thread calls
 // render() and takeStats(). Nothing here blocks or allocates.
@@ -31,6 +31,9 @@ class Engine {
   static const int BLOCK = 32;        // frames per render block; modulation updates once per block
   static const int NUM_VOICES = 24;
   static const int NUM_CHANNELS = 8;
+  // The mixer's strips: the channels, then the FX channels, which play no notes but what the channels
+  // send them. setParam and getParam take a strip where they say channel.
+  static const int BUSES = 2, STRIPS = NUM_CHANNELS + BUSES;
 
   // Call once, before anything else. `wait` sleeps about a millisecond on the control thread
   // (see Song::init); leave it out when one thread both edits and renders.
@@ -206,6 +209,7 @@ class Engine {
     float effects;    // the audio thread's time outside voices (inserts, mixer, echo, limiter; the reverb when the second thread did not take it)
     float inserts;    // the insert effects' part of `effects`
     float second;     // work done by the second thread (voices and the reverb), same scale (cpu is the audio thread alone)
+    float over;         // the share of the time the load was over the CPU limit, so that notes were cut short, 0..1
     float helperShare;   // the second thread's part of the voice work, 0..1
     uint8_t voices;   // voices sounding now
     uint8_t level[NUM_CHANNELS];   // each channel's loudest moment after its fader, 0..255
@@ -304,11 +308,23 @@ class Engine {
     float uniRatio[UNISON_MAX], uniGain;       // each stacked copy's detune; gain that keeps loudness level
     float cutIdx, envIdx, keyIdx;              // cutoff, envelope depth and key tracking as steps in gTab
     float res, k;                              // resonance 0..1 and the filter damping it gives
-    float gainL, gainR, echoSend, revSend;     // mixer targets
+    float gainL, gainR, revSend, send[BUSES];  // mixer targets
     bool silent;                               // muted, or another channel is soloed
     // Insert effects (see insertBlock).
     struct {
-      uint8_t on;                              // a bit per effect that is switched on (INS_...)
+      uint8_t order[6], n;                     // the chain: the effects (FX_...) that are switched on, first to last
+      uint16_t on;                             // the same, a bit each (1 << FX_...)
+      uint8_t cpKey;                           // whose level the compressor follows: 0 its own, or a channel from 1
+      uint8_t fltType, trmPan, trmSync;
+      float fA1, fA2, fA3, fK;                 // filter
+      uint32_t phInc, flInc, trmInc;           // LFO steps per block
+      float phMid, phSwing, phFb, phMix;       // phaser: its sweep in gTab steps
+      float flSwing, flFb, flMix;
+      float crStep, crInc, crMix;              // bitcrusher: the size of a step, and its rate against the engine's
+      float limGain, limCeil, limRel, trmDepth;
+      float echoFb, echoAmt, echoTimeSeen;
+      int echoLen, echoFree;                   // the echo in samples: in use, and by its own Time
+      float rateSeen[4];                       // knob positions phInc, flInc, trmInc and limRel were worked out from
       float drvPre, drvPost, drvK;             // gain into the clipper, gain after it, tone filter
       float lowG, lowK, highG, highK;          // shelves: gain - 1 and the filter coefficient
       float a1, a2, a3, m1;                    // the mid band
@@ -317,11 +333,11 @@ class Engine {
       float choSwing, choMix, choRateSeen;
     } ins;
   };
-  struct MixGains { float l = 0, r = 0, echo = 0, rev = 0; };
+  struct MixGains { float l = 0, r = 0, rev = 0, send[BUSES] = {}; };
   // A channel's insert effects: what the block is ramping away from, and what the effects remember.
   struct InsState {
-    uint8_t was = 0;                           // the effects that ran in the last block
-    int tail = 0;                              // blocks still to run after the channel's last voice (the chorus rings on)
+    uint16_t was = 0;                          // the effects that ran in the last block
+    int tail = 0;                              // blocks still to run once the channel has gone silent
     float drvPre = 0, drvPost = 0, drvK = 0, drvLp = 0;
     float lowG = 0, lowK = 0, lowS = 0, highG = 0, highK = 0, highS = 0;
     float a1 = 0, a2 = 0, a3 = 0, m1 = 0, ic1 = 0, ic2 = 0;
@@ -331,6 +347,20 @@ class Engine {
     int choPos = 0;
     bool choDirty = false;                     // the chorus's delay line may hold old sound
     int16_t *cho = nullptr;
+    float fA1 = 0, fA2 = 0, fA3 = 0, fK = 0, fIc1 = 0, fIc2 = 0;       // filter
+    uint32_t phPhase = 0, flPhase = 0, trmPhase = 0;
+    float phA = 0, phFb = 0, phMix = 0, phLast = 0, phZ[4] = {};       // phaser: allpass coefficient, feedback, mix, memories
+    float flD = 0, flFb = 0, flMix = 0;                                // flanger
+    int flPos = 0;
+    bool flDirty = false;
+    int16_t *fl = nullptr;
+    float crHeld = 0, crPos = 1, crMix = 0;                            // bitcrusher
+    float limGr = 1, trmGain = 1, pan = 0;                             // limiter; tremolo (pan: what it adds to the pan, -1..1)
+    // Echo: `fill` is how much of its line holds sound from since it was switched on (the rest is old
+    // and counts as silence), `quiet` the samples since something was last written to it.
+    int echoPos = 0, fill = 0, quiet = 0;
+    float echoFb = 0, echoAmt = 0;
+    int16_t *echo = nullptr;
   };
 
   void push(Event e);
@@ -357,7 +387,11 @@ class Engine {
   void updateChannel(int ch, bool steps);
   void renderVoice(Voice &v, float *out);
   void workVoices(float (*bufs)[BLOCK], uint32_t &usedMask, uint32_t &ticks, uint32_t &count);
-  void insertBlock(int ch, float *x);
+  void insertBlock(int ch, float *x, const float *keys);
+  bool chainBlock(int ch, bool fed, const float *keys);        // the chain with its tail; false when there is nothing to hear
+  void mixStrip(int ch, float *left, float *right);
+  int revBus = -1;                             // the FX channel that the reverb comes back on, -1: straight into the mix
+  int echoLength(int ch) const;                // in samples, from its Sync or Time
   float gAt(float idx) const;
   void analogSource(Voice &v, const ChanCoefs &c, float base, const float *mod, float *tmp);
   void fmSource(Voice &v, const ChanCoefs &c, float base, const float *mod, float *tmp);
@@ -385,7 +419,7 @@ class Engine {
   float kitScale = 0;                          // Drum kit: a sample's step per Hz of its rate, for a voice at middle C
   KitPad kit[NUM_CHANNELS][KIT_PADS];
   // Tempo: the Tempo parameter, or the clock's (setClockTempo). syncInc is an LFO's phase step a
-  // block for each Sync choice; the echo's length follows its own Sync choice.
+  // block for each Sync choice; an echo's length follows its own Sync choice.
   std::atomic<int> clockMilli{0}, tempoMilli{120000};
   int clockSeen = 0, echoMilli = 0;
   uint32_t syncInc[16] = {};
@@ -396,12 +430,13 @@ class Engine {
 
   // Parameters: `target` is written by the control thread, `cur` follows it on the audio thread.
   // Global parameters live in channel 0's row.
-  std::atomic<float> target[NUM_CHANNELS][PARAM_COUNT];
-  float cur[NUM_CHANNELS][PARAM_COUNT];
+  // (`target` is in PSRAM, made in init: it is read only while something changes.)
+  std::atomic<float> (*target)[PARAM_COUNT] = nullptr;
+  float cur[STRIPS][PARAM_COUNT];
   std::atomic<uint32_t> dirty{0};              // one bit per channel whose targets changed
   uint32_t moving = 0;                         // channels still gliding to their targets
   std::atomic<uint32_t> changeCount{0};
-  std::atomic<uint32_t> autoMarks[NUM_CHANNELS][(PARAM_COUNT + 31) / 32] = {};
+  std::atomic<uint32_t> autoMarks[STRIPS][(PARAM_COUNT + 31) / 32] = {};
   std::atomic<float> bendRatio[NUM_CHANNELS];
   std::atomic<bool> muted{false}, isQuiet{true}, isPlaying{false};
   float smoothK = 1;
@@ -412,11 +447,10 @@ class Engine {
   Event evq[EVQ];
   std::atomic<uint32_t> evHead{0}, evTail{0};
 
-  ChanCoefs cc[NUM_CHANNELS];
-  MixGains mix[NUM_CHANNELS];                  // mixer gains in use (they ramp to the targets)
+  ChanCoefs cc[STRIPS];
+  MixGains mix[STRIPS];                        // mixer gains in use (they ramp to the targets)
   struct {
-    int echoLen;
-    float echoFb, revFb, revDamp, vol, cpuLimit;
+    float revFb, revDamp, vol, cpuLimit;
     float revAp, revOut, revShimmer;            // the reverb type's allpass gain, output trim and shimmer feedback
     int revPre;                                 // its pre-delay, in samples
   } g;
@@ -434,12 +468,13 @@ class Engine {
   float gTab[GT_MAX];
   int gtN = 0;
 
-  float chanBuf[NUM_CHANNELS][BLOCK];
-  InsState ins[NUM_CHANNELS];
+  float chanBuf[STRIPS][BLOCK];
+  InsState ins[STRIPS];
   static const int CHO_LEN = 1024;             // a chorus delay line (23 ms at 44.1 kHz), a power of two
-  int16_t *choBuf = nullptr;                   // every channel's chorus line, allocated in init
+  int16_t *choBuf = nullptr;                   // every channel's chorus line, then every flanger line, allocated in init
   float choBase[2] = {0, 0};                   // the chorus's two delays at rest, in samples
   float toneBase = 0, toneSpan = 0, midBase = 0, midSpan = 0;   // knob ranges as steps in gTab, like cutBase
+  float fltBase = 0, fltSpan = 0;
   float eqLowIdx = 0, eqHighIdx = 0;
   float ratioBase = 0, ratioSpan = 0;          // the compressor's Ratio knob as powers of two
 
@@ -456,6 +491,7 @@ class Engine {
 
   // Voice stealing by the clock (setGovernor).
   bool governor = false;
+  uint32_t overBlocks = 0;                      // see Stats.over
   int budgetNow = 0, budgetHold = 0, budgetWait = 0;
   float loadAvg = 0, blockShare = 0;           // recent block time as a share of real time; 1 / a block's ticks
   // Each channel's own two LFOs. They never stop, and every voice whose LFO is set to
@@ -463,7 +499,6 @@ class Engine {
   uint32_t chanLfoPhase[NUM_CHANNELS][2];
   float chanLfo[NUM_CHANNELS][2], chanLfoHeld[NUM_CHANNELS][2];
   uint32_t rng = 12345;
-  float echoIn[BLOCK];
   // The reverb runs one block behind the mixer, so that the second thread can work on it while
   // this one renders voices: revIn takes this block's sends, revWork holds the last block's,
   // which the reverb turns into its output in place. (Its pre-delay is a block shorter to make
@@ -483,12 +518,11 @@ class Engine {
   bool reverbJob(bool helper);
 
   static const int DELAY_MAX = 96000;          // 2 s at 48 kHz (a synced echo of a whole note at 120 bpm)
-  int16_t *echoBuf = nullptr;                  // allocated in init (see engineBigAlloc)
+  int16_t *echoBuf = nullptr;                  // every channel's echo line, allocated in init (see engineBigAlloc)
   float *ksBuf = nullptr;                      // every voice's string, allocated in init
   int16_t *wtBuf = nullptr;                    // the wavetables (see wavetables.h), allocated and worked out in init
   float wtGain[WT_TABLES * WT_FRAMES];
   std::atomic<Sample *> smp[SAMPLE_SLOTS] = {};   // the Sampler's sounds (setSample)
-  int echoPos = 0;
 
   // The reverb (reverbBlock). Its delay lines live in PSRAM (internal RAM is for Wi-Fi); the
   // type scales their lengths, up to REV_SCALE_MAX times the Freeverb lengths.

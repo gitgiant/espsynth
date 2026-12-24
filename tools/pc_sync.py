@@ -21,7 +21,7 @@ async def tempo_kit(tab, check, size="wide"):
     await tab.wait("ws && ws.readyState === 1 && !outdated")
     await asyncio.sleep(1)
     # ---- what is on the page ----
-    boxes = await tab.js("['Transport', 'MIDI clock', 'Echo'].map(g => [...globalBoxes[g].querySelectorAll('[data-param]')].map(r => r.dataset.param).join('+')).join(' | ')")
+    boxes = await tab.js("['Transport', 'MIDI clock', 'Echo'].map(g => [...(globalBoxes[g] || insertBoxes[g]).querySelectorAll('[data-param]')].map(r => r.dataset.param).join('+')).join(' | ')")
     check(f"{size}: the Mixer tab has Swing and the time signature, the clock switches and the echo's Sync",
           boxes.startswith("swing+sigBeats+sigUnit | clockIn+clockOut | ") and "echoSync" in boxes, boxes)
     lfo = await tab.js("['LFO 1', 'LFO 2'].map(g => [...patchBoxes[g].querySelectorAll('[data-param]')].map(r => r.dataset.param).join('+')).join(' | ')")

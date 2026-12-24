@@ -84,7 +84,7 @@ DRY = dict(o1Wave=0, o1Oct=2, o1Semi=0.5, o1Fine=0.5, o1Width=0.5, o1Level=1, o2
            m1Src=0, m2Src=0, m3Src=0, mode=0, play=0,
            fmAlgo=0, fmFeedback=0, f1Ratio=1, f1Fine=0, f1Level=1, f1Attack=0, f1Sustain=1, f2Ratio=1, f2Fine=0, f2Level=0,
            f2Attack=0, f2Sustain=1, f3Level=0, f4Level=0, plDecay=0.9, plDamp=0, plTone=0.7, wtTable=0, wtPos=0,
-           drvOn=0, eqOn=0, cpOn=0, choOn=0)
+           drvOn=0, eqOn=0, cpOn=0, choOn=0, fx1=1, fx2=2, fx3=3, fx4=4, fx5=0, fx6=0, send1=0, send2=0)   # the four are in the chain, switched off
 
 
 async def snapshot(ws, ch, note=69, vel=127, wait=0.25, **values):

@@ -12,10 +12,22 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "tools" / "out"
 EXE = OUT / ("render.exe" if sys.platform == "win32" else "render")
+OUT = OUT / "_".join(sys.argv[1:])     # sections named on the command line can run at the same time as others
+OUT.mkdir(parents=True, exist_ok=True)
 RATE = 44100
 failures = []
 # A plain, dry patch: the filter wide open, no effects, full sustain.
 DRY = dict(cutoff=1, resonance=0, filterEnv=0.5, keyTrack=0, echoSend=0, reverbSend=0, attack=0, sustain=1, release=0.2, m1Src=0)
+
+
+FX_ON = dict(drvOn=1, eqOn=2, cpOn=3, choOn=4, echoOn=5, reverbOn=6, fltOn=7, phsOn=8, flgOn=9, crsOn=10, limOn=11, trmOn=12)
+
+
+def chained(values):
+    """The settings with the effects that are switched on in the chain, in their usual order, unless they say one."""
+    if any(k.startswith("fx") for k in values):
+        return values
+    return {**values, **{f"fx{n}": FX_ON[k] for n, k in enumerate((k for k in FX_ON if values.get(k)), 1)}}
 
 
 def check(what, ok, detail=""):
@@ -27,7 +39,7 @@ def check(what, ok, detail=""):
 def render(note=69, hold=1.5, seconds=2.0, vel=127, **values):
     path = OUT / "check.wav"
     args = [str(EXE), str(path), f"note={note}", f"hold={hold}", f"seconds={seconds}", f"vel={vel}"]
-    args += [f"{k}={v}" for k, v in {**DRY, **values}.items()]
+    args += [f"{k}={v}" for k, v in chained({**DRY, **values}).items()]
     r = subprocess.run(args, capture_output=True, text=True)
     if r.returncode:
         sys.exit(f"render failed: {r.stderr.strip()}")
@@ -38,7 +50,7 @@ def render(note=69, hold=1.5, seconds=2.0, vel=127, **values):
 def render_phrase(**values):
     """The test phrase (an arpeggio, then a five-note chord on a second channel); returns (samples, what render printed)."""
     path = OUT / "check.wav"
-    r = subprocess.run([str(EXE), str(path)] + [f"{k}={v}" for k, v in values.items()], capture_output=True, text=True)
+    r = subprocess.run([str(EXE), str(path)] + [f"{k}={v}" for k, v in chained(values).items()], capture_output=True, text=True)
     if r.returncode:
         sys.exit(f"render failed: {r.stderr.strip()}")
     with wave.open(str(path)) as w:
@@ -293,6 +305,94 @@ def inserts():
     check("the same note again sounds the same: nothing is left in the chorus", rms(a - b) < 2e-4 * rms(a), f"difference {rms(a - b) / rms(a):.6f}")
     z = render(69, **{**sine, **every, "o1Wave": 2, "o2Level": 1, "drvAmt": 1, "eqLow": 1, "eqMid": 1, "eqHigh": 1, "cpGain": 1})
     check("everything turned up stays finite and inside full scale", np.all(np.isfinite(z)) and np.abs(z).max() <= 1.0, f"peak {np.abs(z).max():.3f}")
+
+    # ---- the chain ----
+    same = lambda a, b: rms(a - b) < 1e-4 * rms(a)
+    dry = render(69, **sine)
+    check("an effect that is on but in no slot does nothing", same(dry, render(69, **sine, drvOn=1, fx1=0)))
+    check("one in a slot but off does nothing", same(dry, render(69, **sine, drvOn=0, fx1=1)))
+    pair = dict(drvOn=1, drvAmt=0.8, fltOn=1, fltCut=0.45)
+    a, b = render(69, **sine, **pair, fx1=1, fx2=7), render(69, **sine, **pair, fx1=7, fx2=1)
+    check("the order counts: a filter after the distortion takes off its harmonics, before it does not",
+          harm(part(b, 0.5))[1] > 3 * harm(part(a, 0.5))[1], f"{harm(part(a, 0.5))[1]:.3f} after, {harm(part(b, 0.5))[1]:.3f} before")
+    check("empty slots and one named twice change nothing", same(a, render(69, **sine, **pair, fx2=1, fx4=7, fx6=1)))
+
+    cut = lambda note, **v: gain(note, fltOn=1, fltRes=0.31, **v)     # Resonance 31% is flat (a Butterworth filter)
+    mid = 0.5547                                                      # 975 Hz
+    g = [cut(83, fltCut=mid), cut(107, fltCut=mid), cut(47, fltCut=mid)]
+    check("Filter low-pass: -3 dB at its cutoff, 24 dB down two octaves over, flat under", abs(g[0] + 3) < 0.7 and -27 < g[1] < -22 and abs(g[2]) < 0.3, " ".join(f"{v:+.1f}" for v in g) + " dB")
+    g = [cut(83, fltCut=mid, fltType=1), cut(59, fltCut=mid, fltType=1), cut(107, fltCut=mid, fltType=1)]
+    check("Filter high-pass: the other way round", abs(g[0] + 3) < 0.7 and -27 < g[1] < -22 and abs(g[2]) < 0.6, " ".join(f"{v:+.1f}" for v in g) + " dB")
+    g = [cut(83, fltCut=mid, fltType=2), cut(47, fltCut=mid, fltType=2), cut(83, fltCut=mid, fltType=3), cut(47, fltCut=mid, fltType=3)]
+    check("Filter band-pass and notch", abs(g[0]) < 0.3 and g[1] < -12 and g[2] < -20 and abs(g[3]) < 0.6, " ".join(f"{v:+.1f}" for v in g) + " dB")
+
+    env = lambda z, n=441: np.sqrt(np.mean(z[:len(z) // n * n].reshape(-1, n) ** 2, axis=1))
+    dips = lambda **v: (lambda e: 20 * np.log10(e.max() / max(e.min(), 1e-6)))(env(part(render(83, seconds=3, hold=2.9, **sine, **v), 0.5, 2.3)))
+    swing = [dips(), dips(phsOn=1, phsRate=0.7, phsDepth=1, phsFeed=0), dips(phsOn=1, phsRate=0.7, phsDepth=1, phsMix=0), dips(flgOn=1, flgRate=0.7, flgDepth=1), dips(flgOn=1, flgRate=0.7, flgDepth=1, flgMix=0)]
+    check("Phaser and Flanger: notches pass over a tone; not at Mix 0", swing[0] < 0.5 and swing[1] > 12 and swing[2] < 0.5 and swing[3] > 6 and swing[4] < 0.5, " ".join(f"{v:.1f}" for v in swing) + " dB")
+    for name, v in (("Phaser", dict(phsOn=1, phsFeed=1, phsDepth=1)), ("Flanger", dict(flgOn=1, flgFeed=1, flgDepth=1)), ("Filter", dict(fltOn=1, fltRes=1, fltCut=0.5))):
+        z = render(45, seconds=6, hold=3, release=0, **v)
+        check(f"{name} turned up: finite, and dies away after the note", np.all(np.isfinite(z)) and rms(part(z, 5.4, 0.5)) < 1e-3 * rms(part(z, 2, 0.5)), f"{rms(part(z, 5.4, 0.5)):.6f}")
+
+    z = tone(69, crsOn=1, crsBits=0.0667, crsRate=1)                  # 2 bits: steps of a half
+    check("Bitcrusher: fewer bits, fewer levels", len(np.unique(np.round(np.abs(render(69, vel=127, level=1, **sine, crsOn=1, crsBits=0.2, crsRate=1)[8820:17640]), 3))) < 12)
+    a, b = tone(69, crsOn=1, crsBits=1, crsRate=1), tone(69, crsOn=1, crsBits=1, crsRate=0.4)
+    check("Bitcrusher: 16 bits at the full rate is clean, a low rate is not", off_harmonics_db(a, 440) < -50 and rms(b - tone(69)) > 0.2 * rms(b), f"{off_harmonics_db(a, 440):.0f} dB")
+
+    a = [np.abs(part(render(69, vel=v, **sine, limOn=1, limGain=1, limCeil=0.5), 0.0, 1.0)).max() for v in (30, 127)]
+    check("Limiter: nothing passes the Ceiling, soft and loud notes come out alike", a[1] < 1.02 * a[0] and a[0] > 0.05, f"peaks {a[0]:.3f} {a[1]:.3f}")
+    check("Limiter with no Gain leaves a quiet sound alone", same(dry, render(69, **sine, limOn=1, limGain=0, limCeil=1)))
+
+    e = env(part(render(69, seconds=3, hold=2.9, **sine, trmOn=1, trmDepth=1, trmSync=10), 0.5, 2.0))   # 1/8 at 120: 4 a second
+    turns = np.sum((e[1:-1] > e[:-2]) & (e[1:-1] >= e[2:]))
+    check("Tremolo in sync at 1/8: four a second, down to silence", abs(turns - 8) <= 1 and e.min() < 0.02 * e.max(), f"{turns} in 2 s")
+    x, _ = render_phrase(note=69, hold=2.9, seconds=3, **{**DRY, **sine}, trmOn=1, trmMode=1, trmDepth=1, trmRate=0.6)
+    l, r = env(x[0::2][22050:]), env(x[1::2][22050:])
+    check("Tremolo on Pan goes from side to side and keeps the sum", l.min() < 0.05 * l.max() and r.min() < 0.05 * r.max() and np.ptp((l + r)[:200]) < 0.05 * (l + r).max(), f"sum moves {np.ptp((l + r)[:200]) / (l + r).max():.3f}")
+
+    z = render(69, hold=0.1, seconds=2, release=0, **sine, echoOn=1, echoSend=1, echoFeedback=0.5, echoSync=7)   # 1/4 at 120: half a second
+    e = [rms(part(z, t, 0.08)) for t in (0.01, 0.3, 0.51, 0.8, 1.01, 1.51)]
+    check("Echo: repeats half a second apart, each weaker, silence between", e[2] > 0.5 * e[0] and 0.3 < e[4] / e[2] < 0.55 and e[5] < e[4] and e[1] < 1e-3 and e[3] < 1e-3, " ".join(f"{v:.3f}" for v in e))
+    z = render(69, hold=0.1, seconds=2, release=0, **sine, echoOn=1, echoSend=1, echoFeedback=0, echoSync=3)     # a whole note: two seconds
+    check("Echo: nothing old comes out before the first repeat", rms(part(z, 0.3, 1.6)) == 0)
+    a = render(69, hold=0.1, seconds=2, release=0, **sine, reverbOn=1, reverbSend=1)
+    check("Reverb rings on after the note, and is quiet without its slot", rms(part(a, 0.4, 0.3)) > 1e-3 and rms(part(render(69, hold=0.1, seconds=2, release=0, **sine, reverbOn=1, reverbSend=1, fx1=0), 0.4, 0.3)) == 0)
+
+    # ---- the FX channels (strips 9 and 10): what the channels send them, through a chain of their own ----
+    bus = lambda **v: {k.replace("fx1_", "9.").replace("fx2_", "10."): x for k, x in v.items()}
+    note = dict(note=69, hold=0.1, seconds=2, release=0, **sine)
+    base = render(**note)
+    check("an FX channel that nothing is sent to is silent", same(base, render(**note, **bus(fx1_echoOn=1, fx1_echoSend=1, fx1_fx1=5))))
+    z = render(**note, send1=1)
+    check("with no effects it gives what it is sent: twice as loud", rms(z - 2 * base) < 0.02 * rms(z), f"{rms(z - 2 * base) / rms(z):.4f}")
+    z = render(**note, send1=0.5, **bus(fx1_echoOn=1, fx1_echoSend=1, fx1_echoFeedback=0, fx1_echoSync=7, fx1_fx1=5)) - base
+    e = [rms(part(z, t, 0.08)) for t in (0.01, 0.51, 1.01)]
+    check("an echo there gives the echoes alone, as much as is sent", e[0] < 1e-3 and abs(e[1] / rms(part(base, 0.01, 0.08)) - 0.35) < 0.03 and e[2] < 1e-3, " ".join(f"{v:.4f}" for v in e))
+    z = render(**note, send1=0.5, **bus(fx1_echoOn=1, fx1_echoSend=1, fx1_echoSync=7, fx1_fx1=5, fx1_mute=1))
+    check("muted, it is not heard", same(base, z))
+    wet = lambda **v: render(**note, send2=1, **bus(fx2_reverbOn=1, fx2_reverbSend=1, fx2_fx1=6, **v)) - base
+    a, b, c = wet(), wet(fx2_level=0.4), wet(fx2_fltOn=1, fx2_fltCut=0.95, fx2_fltType=1, fx2_fx2=7)
+    r = [rms(part(x, 0.3, 0.5)) for x in (a, b, c)]
+    check("a reverb on FX 2 rings; that channel's level and the effects after it work on the reverb", r[0] > 1e-3 and abs(r[1] / r[0] - 0.25) < 0.02 and r[2] < 0.1 * r[0], " ".join(f"{v:.5f}" for v in r))
+    one = render(**note, reverbOn=1, reverbSend=1, fx1=6) - base
+    check("as loud as the same reverb on the channel itself", abs(db(rms(part(one, 0.3, 0.5)) / r[0])) < 0.5, f"{db(rms(part(one, 0.3, 0.5)) / r[0]):+.2f} dB")
+    check("a muted channel sends nothing", np.abs(render(**note, send1=1, mute=1)).max() == 0)
+
+    # The sends, and an FX channel's own settings, follow automation clips as any setting does.
+    song = ["bars 1", "0 380 1 69 100", "clip 1 0 384 1", "auto 1 1 send1 384", "point 0 0", "point 384 1", "aclip 2 0 384 1"]
+    x, _ = seq_render(song, 1.9)
+    e = [rms(part(x, t, 0.05)) for t in (0.1, 1.0, 1.8)]
+    check("a send follows an automation clip from 0 to 100%", abs(e[1] / e[0] - 1.5 / 1.06) < 0.06 and abs(e[2] / e[0] - 1.9 / 1.06) < 0.06, " ".join(f"{v:.4f}" for v in e))
+    x, _ = seq_render(song[:3] + ["auto 1 9 level 384", "point 0 0", "point 384 0.8", "aclip 2 0 384 1"], 1.9, send1=1)
+    e = [rms(part(x, t, 0.05)) for t in (0.05, 1.8)]
+    check("and so does FX 1's own level", e[1] > 1.6 * e[0], " ".join(f"{v:.4f}" for v in e))
+
+    # The compressor follows channel 2: it ducks while that one plays (a pattern: channel 1 holds, 2 hits at the second beat).
+    duck = ["bars 1", "0 380 1 69 100", "96 48 2 33 127"]
+    x, _ = seq_render(duck, 1.8, cpOn=1, cpKey=2, cpThresh=0, cpRatio=1, cpAttack=0, cpRelease=0.3)
+    plain, _ = seq_render(duck, 1.8)
+    e = [at(part(x, t, 0.2), 440) / at(part(plain, t, 0.2), 440) for t in (0.2, 0.52, 1.4)]
+    check("Compressor following channel 2 ducks while it plays, and comes back", abs(e[0] - 1) < 0.05 and e[1] < 0.4 and e[2] > 0.9, " ".join(f"x{v:.2f}" for v in e))
 
 
 def two_threads():

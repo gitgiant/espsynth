@@ -44,8 +44,7 @@ void Engine::init(float sampleRate, void (*wait)()) {
     gTab[gtN++] = tanf((float)M_PI * f / sr);
   }
 
-  if (!echoBuf) echoBuf = (int16_t *)engineBigAlloc(DELAY_MAX * sizeof(int16_t));
-  memset(echoBuf, 0, DELAY_MAX * sizeof(int16_t));
+  if (!echoBuf) echoBuf = (int16_t *)engineBigAlloc(STRIPS * DELAY_MAX * sizeof(int16_t));   // read only where the echo has written (InsState::fill)
   for (auto b : combBuf) memset(b, 0, COMB_MAX * sizeof(float));
   for (auto b : apBuf) memset(b, 0, AP_MAX * sizeof(float));
   memset(preBuf, 0, PRE_MAX * sizeof(float));
@@ -64,9 +63,14 @@ void Engine::init(float sampleRate, void (*wait)()) {
   if (!scopeBuf) scopeBuf = (int16_t *)engineBigAlloc(SCOPE_LEN * sizeof(int16_t));
   if (!ksBuf) ksBuf = (float *)engineBigAlloc(NUM_VOICES * KS_LEN * sizeof(float));
   for (int i = 0; i < NUM_VOICES; i++) voices[i].ks = ksBuf + i * KS_LEN;
-  if (!choBuf) choBuf = (int16_t *)engineBigAlloc(NUM_CHANNELS * CHO_LEN * sizeof(int16_t));
-  memset(choBuf, 0, NUM_CHANNELS * CHO_LEN * sizeof(int16_t));
-  for (int ch = 0; ch < NUM_CHANNELS; ch++) { ins[ch] = InsState(); ins[ch].cho = choBuf + ch * CHO_LEN; }
+  if (!choBuf) choBuf = (int16_t *)engineBigAlloc(2 * STRIPS * CHO_LEN * sizeof(int16_t));
+  memset(choBuf, 0, 2 * STRIPS * CHO_LEN * sizeof(int16_t));
+  for (int ch = 0; ch < STRIPS; ch++) {
+    ins[ch] = InsState();
+    ins[ch].cho = choBuf + ch * CHO_LEN;
+    ins[ch].fl = choBuf + (STRIPS + ch) * CHO_LEN;
+    ins[ch].echo = echoBuf + ch * DELAY_MAX;
+  }
   if (!wtBuf) {
     wtBuf = (int16_t *)engineBigAlloc(WT_SAMPLES * sizeof(int16_t));
     float *work = (float *)engineBigAlloc(2562 * sizeof(float));
@@ -83,6 +87,7 @@ void Engine::init(float sampleRate, void (*wait)()) {
   };
   knob(P_drvTone, toneBase, toneSpan);
   knob(P_eqMidHz, midBase, midSpan);
+  knob(P_fltCut, fltBase, fltSpan);
   eqLowIdx = GT_PER_OCT * log2f(EQ_LOW_HZ / GT_BASE_HZ);
   eqHighIdx = GT_PER_OCT * log2f(EQ_HIGH_HZ / GT_BASE_HZ);
   ratioBase = log2f(PARAM_INFO[P_cpRatio].lo);
@@ -98,17 +103,20 @@ void Engine::init(float sampleRate, void (*wait)()) {
   for (int ch = 0; ch < NUM_CHANNELS; ch++) {
     for (int pad = 0; pad < KIT_PADS; pad++) kit[ch][pad] = kitDefault(pad);
     bendRatio[ch].store(1.0f);
-    for (int i = 0; i < PARAM_COUNT; i++) { cur[ch][i] = PARAM_INFO[i].def; target[ch][i].store(cur[ch][i]); }
   }
+  if (!target) target = (std::atomic<float>(*)[PARAM_COUNT])engineBigAlloc(STRIPS * sizeof(*target));
+  for (int ch = 0; ch < STRIPS; ch++)
+    for (int i = 0; i < PARAM_COUNT; i++) { cur[ch][i] = PARAM_INFO[i].def; target[ch][i].store(cur[ch][i]); }
   for (auto &c : cc) {      // nothing has been worked out yet (knob positions are never negative)
     for (EnvCoefs *e : {&c.amp, &c.filt, &c.mod[0], &c.mod[1], &c.fmEnv[0], &c.fmEnv[1], &c.fmEnv[2], &c.fmEnv[3]}) e->seen[0] = -1;
     c.lfoRateSeen[0] = c.lfoRateSeen[1] = c.plDecaySeen = -1;
-    c.ins.cpSeen[0] = c.ins.cpSeen[1] = c.ins.choRateSeen = -1;
+    c.ins.cpSeen[0] = c.ins.cpSeen[1] = c.ins.choRateSeen = c.ins.echoTimeSeen = -1;
+    for (float &x : c.ins.rateSeen) x = -1;
   }
-  for (int ch = 0; ch < NUM_CHANNELS; ch++) updateChannel(ch, true);
+  for (int ch = 0; ch < STRIPS; ch++) updateChannel(ch, true);
   updateGlobal();
   updateMixer();
-  for (int ch = 0; ch < NUM_CHANNELS; ch++) mix[ch] = {cc[ch].gainL, cc[ch].gainR, cc[ch].echoSend, cc[ch].revSend};
+  for (int ch = 0; ch < STRIPS; ch++) mix[ch] = {cc[ch].gainL, cc[ch].gainR, cc[ch].revSend, {cc[ch].send[0], cc[ch].send[1]}};
   volNow = g.vol;
 }
 
@@ -121,6 +129,7 @@ void Engine::push(Event e) {
   evHead.store(h + 1, std::memory_order_release);
 }
 
+static inline bool stripOk(int ch) { return ch >= 0 && ch < Engine::STRIPS; }
 static inline bool channelOk(int ch) { return ch >= 0 && ch < Engine::NUM_CHANNELS; }
 
 void Engine::noteOn(int ch, uint8_t note, uint8_t velocity) {
@@ -160,7 +169,7 @@ void Engine::setBend(int ch, float semitones) {
 }
 
 void Engine::setParam(int ch, int id, float value) {
-  if (id < 0 || id >= PARAM_COUNT || !channelOk(ch)) return;
+  if (id < 0 || id >= PARAM_COUNT || !stripOk(ch)) return;
   ch = slot(ch, id);
   value = paramClamp(id, value);
   if (target[ch][id].load(std::memory_order_relaxed) == value) return;
@@ -189,7 +198,7 @@ Engine::KitPad Engine::kitPad(int ch, int pad) const {
 }
 
 float Engine::getParam(int ch, int id) const {
-  if (id < 0 || id >= PARAM_COUNT || !channelOk(ch)) return 0;
+  if (id < 0 || id >= PARAM_COUNT || !stripOk(ch)) return 0;
   return target[slot(ch, id)][id].load(std::memory_order_relaxed);
 }
 
@@ -379,7 +388,7 @@ void Engine::slideTo(int ch, float pitch, int blocks) {
 void Engine::followParams() {
   moving |= dirty.exchange(0, std::memory_order_acquire);
   if (!moving) return;
-  for (int ch = 0; ch < NUM_CHANNELS; ch++) {
+  for (int ch = 0; ch < STRIPS; ch++) {
     if (!(moving & (1u << ch))) continue;
     bool gliding = false, steps = false;
     for (int i = 0; i < PARAM_COUNT; i++) {
@@ -529,8 +538,16 @@ void Engine::updateChannel(int ch, bool steps) {
 
   // Insert effects. Gains are worked out as powers of two, so that none of this needs a slow function.
   auto &n = c.ins;
-  n.on = (p[P_drvOn] >= 0.5f ? INS_DRIVE : 0) | (p[P_eqOn] >= 0.5f ? INS_EQ : 0) |
-         (p[P_cpOn] >= 0.5f ? INS_COMP : 0) | (p[P_choOn] >= 0.5f ? INS_CHORUS : 0);
+  if (steps) {                                                     // the chain; an effect counts once, in its first slot
+    n.n = 0;
+    n.on = 0;
+    for (int slot = P_fx1; slot <= P_fx6; slot++) {
+      const int fx = (int)p[slot];
+      if (fx <= FX_NONE || fx >= FX_TYPES || p[FX_ON[fx]] < 0.5f || (n.on & (1u << fx))) continue;
+      n.on |= 1u << fx;
+      n.order[n.n++] = (uint8_t)fx;
+    }
+  }
   // Drive: up to 30 dB into the clipper, and half of that (in dB) taken off again after it,
   // so that turning it up makes the sound dirtier rather than just louder.
   n.drvPre = fastExp2(p[P_drvAmt] * 5.0f);
@@ -557,7 +574,42 @@ void Engine::updateChannel(int ch, bool steps) {
   n.cpMakeup = fastExp2(paramReal(P_cpGain, p[P_cpGain]) * DB_TO_LOG2);
   n.choSwing = p[P_choDepth] * 0.004f * sr;                        // up to 4 ms either way
   n.choMix = p[P_choMix];
+  // Filter: the same state-variable filter as the EQ's mid band.
+  const float gf = gAt(fltBase + fltSpan * p[P_fltCut]);
+  n.fK = 2.0f - 1.9f * p[P_fltRes];
+  n.fA1 = 1.0f / (1.0f + gf * (gf + n.fK));
+  n.fA2 = gf * n.fA1;
+  n.fA3 = gf * n.fA2;
+  // Phaser: sweeps two octaves either way round 800 Hz. Flanger: up to 5 ms.
+  n.phMid = GT_PER_OCT * 5.32f;
+  n.phSwing = p[P_phsDepth] * 2.0f * GT_PER_OCT;
+  n.phFb = p[P_phsFeed] * 0.9f;
+  n.phMix = p[P_phsMix];
+  n.flSwing = p[P_flgDepth] * 0.0025f * sr;
+  n.flFb = p[P_flgFeed] * 0.9f;
+  n.flMix = p[P_flgMix];
+  n.crStep = 2.0f * fastExp2(-paramReal(P_crsBits, p[P_crsBits]));
+  n.crInc = 500.0f / sr * fastExp2(p[P_crsRate] * 6.4627f);        // 500 Hz to 44.1 kHz (param_list.h)
+  n.crMix = p[P_crsMix];
+  n.limGain = fastExp2(paramReal(P_limGain, p[P_limGain]) * DB_TO_LOG2);
+  n.limCeil = fastExp2(paramReal(P_limCeil, p[P_limCeil]) * DB_TO_LOG2);
+  n.trmDepth = p[P_trmDepth];
+  n.echoFb = p[P_echoFeedback] * 0.85f;
+  n.echoAmt = p[P_echoSend] * 0.7f;
   if (steps) {
+    n.cpKey = (uint8_t)p[P_cpKey];
+    n.fltType = (uint8_t)p[P_fltType];
+    n.trmPan = p[P_trmMode] >= 0.5f;
+    n.trmSync = (uint8_t)p[P_trmSync] % SYNC_CHOICES;
+    auto lfo = [&](int id, float &seen, uint32_t &inc) {
+      if (seen != p[id]) { seen = p[id]; inc = (uint32_t)(paramReal(id, p[id]) * BLOCK / sr * 4294967296.0f); }
+    };
+    lfo(P_phsRate, n.rateSeen[0], n.phInc);
+    lfo(P_flgRate, n.rateSeen[1], n.flInc);
+    lfo(P_trmRate, n.rateSeen[2], n.trmInc);
+    if (n.rateSeen[3] != p[P_limRelease]) { n.rateSeen[3] = p[P_limRelease]; n.limRel = 1.0f - expf(-BLOCK / (paramReal(P_limRelease, p[P_limRelease]) * sr)); }
+    if (n.echoTimeSeen != p[P_echoTime]) { n.echoTimeSeen = p[P_echoTime]; n.echoFree = (int)(paramReal(P_echoTime, p[P_echoTime]) * sr + 0.5f); }
+    n.echoLen = echoLength(ch);
     if (n.cpSeen[0] != p[P_cpAttack]) { n.cpSeen[0] = p[P_cpAttack]; n.cpAtk = 1.0f - expf(-BLOCK / (paramReal(P_cpAttack, p[P_cpAttack]) * sr)); }
     if (n.cpSeen[1] != p[P_cpRelease]) { n.cpSeen[1] = p[P_cpRelease]; n.cpRel = 1.0f - expf(-BLOCK / (paramReal(P_cpRelease, p[P_cpRelease]) * sr)); }
     if (n.choRateSeen != p[P_choRate]) {
@@ -577,24 +629,24 @@ float Engine::gAt(float idx) const {
 void Engine::updateMixer() {
   bool anySolo = false;
   for (int ch = 0; ch < NUM_CHANNELS; ch++) if (cur[ch][P_solo] >= 0.5f) anySolo = true;
-  for (int ch = 0; ch < NUM_CHANNELS; ch++) {
+  for (int ch = 0; ch < STRIPS; ch++) {
     const float *p = cur[ch];
+    const bool bus = ch >= NUM_CHANNELS;
     ChanCoefs &c = cc[ch];
-    const bool on = p[P_mute] < 0.5f && (!anySolo || p[P_solo] >= 0.5f);
+    const bool on = p[P_mute] < 0.5f && (!anySolo || bus || p[P_solo] >= 0.5f);
     c.silent = !on;
     const float lv = p[P_level] * 1.25f;                // 0.8 on the knob is unity
     const float gain = on ? lv * lv : 0.0f;
     // Pan keeps left + right constant, so on today's single (mono) amp it changes nothing.
     c.gainL = gain * 2.0f * (1.0f - p[P_pan]);
     c.gainR = gain * 2.0f * p[P_pan];
-    c.echoSend = gain * p[P_echoSend] * 0.7f;
-    c.revSend = gain * p[P_reverbSend] * 0.0375f;
+    c.revSend = (bus ? 1.0f : gain) * p[P_reverbSend] * 0.0375f;   // on an FX channel it comes back before the fader
+    for (int b = 0; b < BUSES; b++) c.send[b] = bus ? 0.0f : gain * p[P_send1 + b];
   }
 }
 
 void Engine::updateGlobal() {
   const float *p = cur[0];
-  g.echoFb = p[P_echoFeedback] * 0.85f;
   int type = (int)p[P_reverbType];
   if (type < 0 || type >= REV_TYPES) type = REV_HALL;
   if (type != revType) setReverbType(type);
@@ -643,20 +695,23 @@ void Engine::updateTempo() {
     // An LFO in sync goes round once in its note value: a share of a cycle each block.
     for (int i = 1; i < SYNC_CHOICES; i++) syncInc[i] = (uint32_t)(seqInc / SYNC_TICKS[i]);
   }
-  const int sync = (int)p[P_echoSync];
-  float len;
-  if (sync > 0 && sync < SYNC_CHOICES) {
-    // A clock's small corrections must not move the echo (that is heard as a wobble in pitch): it
-    // follows a clock only once the tempo is half a percent away from the one it was set for.
-    const int away = milli > echoMilli ? milli - echoMilli : echoMilli - milli;
-    if (ext <= 0 || away > echoMilli / 200) echoMilli = milli;
+  // A clock's small corrections must not move an echo (that is heard as a wobble in pitch): it
+  // follows a clock only once the tempo is half a percent away from the one it was set for.
+  const int away = milli > echoMilli ? milli - echoMilli : echoMilli - milli;
+  if (ext > 0 && away <= echoMilli / 200) return;
+  if (away == 0) return;
+  echoMilli = milli;
+  for (int ch = 0; ch < STRIPS; ch++) cc[ch].ins.echoLen = echoLength(ch);
+}
+
+int Engine::echoLength(int ch) const {
+  const int sync = (int)cur[ch][P_echoSync];
+  float len = cc[ch].ins.echoFree;
+  if (sync > 0 && sync < SYNC_CHOICES && echoMilli > 0) {
     len = SYNC_TICKS[sync] * (60000.0f / Song::TPQ) * sr / echoMilli;
     while (len >= DELAY_MAX - 1) len *= 0.5f;    // longer than the line: half the note value, and so on
-  } else {
-    echoMilli = 0;
-    len = paramReal(P_echoTime, p[P_echoTime]) * sr;
   }
-  g.echoLen = len >= DELAY_MAX - 1 ? DELAY_MAX - 1 : len < 1 ? 1 : (int)(len + 0.5f);
+  return len >= DELAY_MAX - 1 ? DELAY_MAX - 1 : len < BLOCK ? BLOCK : (int)(len + 0.5f);
 }
 
 // A new reverb type: set its delay line lengths and clear the lines, a few a block (clearing

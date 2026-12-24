@@ -51,10 +51,15 @@ if [ -n "$BLEPAD" ]; then
   # The numpad does what the panel's dial and buttons do, which the case hides.
   echo 'bool terminalHome() { return openId == home; }' >> $S/terminal.cpp
   # The screens made for it (tabs.inc): a home screen and four tabs, in place of the panel's one menu.
-  cp $H/tabs.inc $H/entry.inc $S/
+  cp $H/tabs.inc $H/entry.inc $H/mixer.inc $S/
   edit terminal.cpp '/^void sendBar() {/,/^}/c\void sendBar();' 'void sendBar();'
   edit terminal.cpp '/^void sendStatus() {/,/^}/c\void sendStatus();' 'void sendStatus();'
   edit terminal.cpp '/^void sendTree() {/,/^}/c\#include "tabs.inc"' '#include "tabs.inc"'
+  # The Mix tab (mixer.inc): its keys, what it adds, and settings that are the picked strip's (AT_STRIP) while it is open.
+  edit terminal.cpp 's/^const int8_t CUR = -1;.*/&\nconst int8_t AT_STRIP = -2;\nint mixStrip();\nint mixRow();\nvoid mixKey(const char *json);\nvoid mixAdd(int i);\nvoid mixOpened(int id);\nString mixHelp();\nvoid mixLoop();\nint mixTurning();/; s/r\.ch == CUR ? cur : r\.ch;/r.ch == CUR ? cur : r.ch == AT_STRIP ? mixStrip() : r.ch;/' 'r.ch == AT_STRIP ? mixStrip()'
+  edit terminal.cpp 's/^  if (jsonIs(json, "t", "at")) {/  if (jsonIs(json, "t", "d")) {\n    mixKey(json);\n  } else if (jsonIs(json, "t", "at")) {/; s/^    if (id == nCard || id == nIntoSlot || id == nSaveCard) return/    if (id == nAddFx) return mixAdd(i);\n&/' 'return mixAdd(i);'
+  edit terminal.cpp 's/^    openId = id;$/    mixOpened(id);\n&/' 'mixOpened(id);'
+  edit terminal.cpp 's/p\.scope == PS_GLOBAL ? 0 : cur\([;,]\)/p.scope == PS_GLOBAL ? 0 : mixRow()\1/; s/^bool terminalEditing() { return /&mixTurning() >= 0 || /; s/^int terminalCursorParam() {/&\n  if (mixTurning() >= 0) return mixTurning();/' 'return mixTurning();'
   # Saved sounds with the number that a double tap of ○ takes (entry.inc): they come after the presets.
   edit terminal.cpp 's/^void sendLists() {/String numbered(const String \&lines);\n&/; s/sendList(nPatches, patches, "")/sendList(nPatches, numbered(patches), "")/' 'numbered(patches)'
   # The sound's name on the home screen (soundSeen, tabs.inc).

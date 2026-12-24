@@ -19,6 +19,10 @@ _Updated 2026-12-23 11:45 UTC, cloud thread. Last trimmed 2026-12-21. Full histo
 
 ## Where things stand (newest first)
 
+**Mixer with effect chains (2026-12-24, cloud thread): engine, e-ink Mix tab and web page done, checked on a computer; on the board: not yet.** Each channel has six slots for any of twelve effects in any order, plus sends to FX 1 and FX 2 (strips 8 and 9, their own chain). The reverb is one room shared by all; each effect once a chain. Sends and FX strips can be automated and recorded.
+Files: `src/engine/mix.cpp` (insertBlock, mixStrip), `tools/one_board/full/mixer.inc`, `web/app.js` (showChain). Protocol 17: reload the page. Old patches and songs get a chain from what was switched on; untouched default echo and reverb sends are dropped. MIDI learn covers channels 1-8 only. "Too many effects at once" shows when the CPU limit cuts notes.
+**Ask:** the sound of each effect, sidechain (Compressor, Follows), moving effects with the numpad.
+
 **One board: synth on the CrowPanel's own ESP32-S3 (2026-12-23, VM, `one-board` and `ble-numpad` merged into main): works, DAC wired, not heard yet.** The test firmware (`tools/one_board/`: real engine and `audio.cpp`, real panel driver, no page, MIDI or files) is on the panel (MAC 7c:4f:ad:28:b8:b4, 8 MB). 24 three-saw voices, 0 late buffers with the screen idle, partial or full, Wi-Fi off or on, and in 3 minutes of changing chords with the screen never at rest. Audio core 43% + 31% on the other, the same as on the synth; the screen adds about 30 points to core 0, none to the audio core. With all audio on one core: 71%, heavy patches lose voices. Table: PLAN.md "One board".
 **DAC on the 2x10 header:** BCK 15, LCK 16, DIN 17, XSMT 18, VIN 3V3, SCK and GND to GND. Left: 3, 8, 9 knobs, 19, 20 USB host, 14, 21, 38 free (no room for the matrix, OLED and number displays together).
 **Restore the panel's old firmware** (backup verified): `esptool --port /dev/ttyUSB0 --baud 230400 write-flash 0 ~/esp-backups/crowpanel-7c4fad28b8b4-20261222-full8M.bin`

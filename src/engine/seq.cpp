@@ -195,7 +195,7 @@ ENGINE_HOT void Engine::seqAuto(uint64_t pos) {
     if (c.kind != CLIP_AUTO || t >= c.start + c.len || (c.flags & CLIP_MUTED) || (l.mute >> c.track & 1)) continue;
     if (autoSkip.load(std::memory_order_relaxed) >> c.index & 1) continue;   // being recorded
     const Song::Auto &a = *song.liveAuto(c.index);
-    if (!a.count || a.ch >= NUM_CHANNELS || a.param >= PARAM_COUNT) continue;
+    if (!a.count || a.ch >= STRIPS || a.param >= PARAM_COUNT) continue;
     const uint64_t rel = pos - ((uint64_t)c.start << 32);
     const uint32_t whole = (uint32_t)((rel >> 32) + c.offset) % a.len;
     float v = Song::autoAt(a, whole + (float)(uint32_t)rel * (1.0f / 4294967296.0f));

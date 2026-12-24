@@ -93,6 +93,12 @@ input[type=text] { font:inherit; color:var(--text); background:var(--bg); border
 .strip .ms button { flex:1; padding:5px 0; }
 .strip .ms .m.sel { background:#c0453a; border-color:#c0453a; color:#fff; }
 .strip .cap { color:var(--dim); font-size:11px; align-self:stretch; display:flex; justify-content:space-between; margin-bottom:-4px; }
+.fxStrip { background:var(--bg); }
+#chain { flex-wrap:wrap; gap:8px; }
+#chain .fx { flex:none; }
+#chain .fx button { flex:none; min-width:32px; min-height:34px; padding:6px 10px; }
+#chain .fx:not(.on) button { color:var(--dim); }
+#inserts fieldset[hidden] { display:none; }
 /* Transport (header) and piano roll */
 #transport { gap:6px; flex-wrap:nowrap; }
 #play { min-width:58px; }
