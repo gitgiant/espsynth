@@ -1,3 +1,4 @@
+#pragma GCC optimize("O3")   // its pictures are drawn pixel by pixel, on what the sound leaves of a core
 #include "wallpaper.h"
 #include <math.h>
 #include <new>
@@ -37,14 +38,21 @@ void Wallpaper::sound(const uint8_t *levels) {
   if (levels) for (int i = 0; i < POINTS; i++) if (levels[i]) { b_->heard[i] = max(b_->heard[i], levels[i]); any_ = true; }
 }
 
-bool Wallpaper::due(int halves) {
-  const uint32_t now = millis(), gone = now - steppedAt_;
-  const int32_t at = half_ < 0 ? -1 : half_ / halves;
-  if (gone < 900) { if (at >= 0) stepped_ = at; return false; }   // the panel needs its time: none is better than one off the beat
-  if (at < 0 ? gone < barMs_ * halves / 2 : at == stepped_) return false;
-  stepped_ = at;
-  if (at >= 0 && now - halfAt_ > 80) return false;                 // the panel was busy when it came: the next one
-  steppedAt_ = now;
+uint32_t Wallpaper::stepMs() const {
+  uint32_t ms = max((uint32_t)(hears() ? barMs_ / 2 : barMs_), (uint32_t)50);
+  while (ms < SHORTEST_MS) ms *= 2;
+  return ms;
+}
+
+bool Wallpaper::due() {
+  const uint32_t now = millis(), each = stepMs();
+  beatAt_ = 0;
+  if (bars_ < 0) return now - steppedAt_ >= each;   // no music: at its own pace
+  const float steps = (bars_ * barMs_ + (now - barsAt_)) / each;
+  const uint32_t left = (1 - (steps - floorf(steps))) * each, at = now + left;
+  if (left > EARLY_MS || at - target_ < each / 2) return false;
+  if (left < LATE_MS) { target_ = at; return false; }   // the picture or the panel was not ready: none is better than one off the beat
+  beatAt_ = at;
   return true;
 }
 
@@ -83,12 +91,12 @@ bool Wallpaper::fresh() {
   if (!b_ || h_ <= 0) return true;                // it does not know its place yet: draw() tells it
   const uint32_t now = millis();
   auto fits = [&](const Job &j) { return j.scene == scene_ && j.y == y_ && j.h == h_; };
-  const bool step = due(hears() ? 1 : 2);
+  const bool step = due();
   if (asked_ || fresh_) return fresh_;
   if (!ready_) {
     if (!fits(shown_)) ask(shown_.scene == scene_ ? shown_.frame : 0);
     else if (!hears()) ask(shown_.frame + 1);
-    else if (any_ && now - steppedAt_ + AHEAD_MS > barMs_ / 2) {
+    else if (any_ && now - steppedAt_ + AHEAD_MS > stepMs()) {
       if (scene_ == RIDGES) {                     // one line after another, from the top down: only that one changes
         memcpy(b_->ridge[line_], b_->heard, POINTS);
         line_ = (line_ + 1) % LINES;
@@ -104,10 +112,10 @@ bool Wallpaper::fresh() {
     if (asked_) return false;
   }
   if (!fits(job_)) ready_ = false;                // the scene was changed meanwhile
-  else if (!fits(shown_)) take();                 // a new scene: at once
+  else if (!fits(shown_)) take();   // a new scene: at once
   else if (step) {
     const uint32_t still = now - touched_, awake = scene_ == BEACH ? DAY * barMs_ : scene_ == FLIGHT ? TRIP * barMs_ : (uint32_t)AWAKE_MS;
-    if (hears() || (still > AFTER_KEY_MS && still < awake)) { take(); steps_++; }   // not while keys are played: they come first
+    if (hears() || (still > AFTER_KEY_MS && still < awake)) { take(); steps_++; steppedAt_ = now; seenAt_ = target_ = beatAt_; }   // not while keys are played: they come first
   }
   return fresh_;
 }

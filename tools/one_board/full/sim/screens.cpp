@@ -98,7 +98,8 @@ Stream &panelHereStart() { host.in = &up; host.out = &downward; term.in = &downw
 namespace eink {
 const int Panel::BYTES;
 void Panel::begin(void (*)()) {}
-uint32_t Panel::show(bool) { partials_ = 0; shownFlip_ = flip_; shownDark_ = dark_; return 1; }
+static uint32_t seenAt_;
+uint32_t Panel::show(bool, uint32_t at, const bool*) { if (at) seenAt_ = at; partials_ = 0; shownFlip_ = flip_; shownDark_ = dark_; return 1; }
 }
 static eink::Panel panel;
 static eink::Keys keys_;
@@ -125,7 +126,8 @@ static void onFrame(uint8_t ch, const uint8_t *d, int n) {
 }
 
 static bool beatOn_;
-static uint32_t stepAt_, latest_;   // the wallpaper's last step, and how long after its beat the latest one came
+static uint32_t latest_;   // the wallpaper's steps with music: how far off the bar the worst was meant to be seen,
+static int early_;         // and the shortest time the panel had for one
 static void run(int ms = 400) {
   for (int t = 0; t < ms; t += 5) {
     simNow += 5;
@@ -133,9 +135,9 @@ static void run(int ms = 400) {
     eink::KeyEvent e;
     while (keys_.poll(e)) ui.onKey(e);
     if (simNow % 200 == 0) wallpaper.work();   // on the board a task of its own: a picture takes a while
-    wallpaper.beat(2000, beatOn_ ? simNow / 1000 : -1);
+    wallpaper.beat(2000, beatOn_ ? simNow / 2000.0f : -1);
     ui.tick();
-    if (static uint32_t n; wallpaper.steps() != n) { n = wallpaper.steps(); stepAt_ = simNow; latest_ = max(latest_, (uint32_t)(simNow % 1000)); }
+    if (static uint32_t n; wallpaper.steps() != n) { n = wallpaper.steps(); if (beatOn_) { const int off = eink::seenAt_ % 2000; latest_ = max(latest_, (uint32_t)min(off, 2000 - off)); early_ = min(early_, (int)(eink::seenAt_ - simNow)); } }
     terminalLoop();   // calls blepadLoop() itself, as on the board: do not call it here
     k0Loop();
   }
@@ -447,7 +449,7 @@ int main() {
       if (wallpaper.hears()) { for (int i = 0; i < 90; i++) play({}, 0, 1); memcpy(was, panel.canvas.getBuffer(), sizeof was); play({}, 0, 30); is(same(), "silence: it stands still"); play({60, 67}, 10, 14); is(!same(), "and goes on with a sound"); }
       else { report({}, 100); run(2600); is(!same(), "it moves"); run(s == 5 ? 164000 : s == 4 ? 122000 : 62000); memcpy(was, panel.canvas.getBuffer(), sizeof was); run(9000); is(same(), "and stops a while after the last key");
         if (s >= 4) { report({DOT}, 100); report({}, 100); for (int i = 0; i < (s == 4 ? 60 : 81); i++) { run(1600); char n[24]; snprintf(n, sizeof n, "beach/%c%02d", s == 4 ? 'b' : 'f', i); shot(n); } } }
-      { report({}, 100); beatOn_ = true; run(1500); latest_ = 0; const uint32_t n = wallpaper.steps(); if (wallpaper.hears()) play({60, 67}, 60, 80); else run(8000); is(wallpaper.steps() - n >= 3 && latest_ <= 80, "with the music: steps, all on the beat"); beatOn_ = false; }
+      { report({}, 100); beatOn_ = true; run(1500); latest_ = 0; early_ = 9999; const uint32_t n = wallpaper.steps(); if (wallpaper.hears()) play({60, 67}, 60, 80); else run(8000); is(wallpaper.steps() - n >= 3 && latest_ <= 5 && early_ >= 760, "with the music: steps, all on the beat"); beatOn_ = false; }
       single(false); report({K1, STAR}, 300); shot((name + "-chords").c_str()); report({}, 100);
     }
     panel.dark(false); shot("77-beach-light");

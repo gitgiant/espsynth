@@ -14,7 +14,8 @@ class Wallpaper : public eink::Picture {
   bool hears() const { return scene_ == SUNSET || scene_ == RIDGES; }
   void sound(const uint8_t *levels);             // Spectro::ROWS of them, low notes first; nullptr: silence
   // From the synth: how long a bar is; which one plays, in half bars, -1: none. While it plays the steps are on its beat.
-  void beat(uint32_t barMs, int32_t half) { barMs_ = barMs; if (half != half_) { half_ = half; halfAt_ = millis(); } }
+  void beat(uint32_t barMs, float bars) { barMs_ = barMs; bars_ = bars; barsAt_ = millis(); }   // a bar's length, and how many have been played (-1: it does not play)
+  uint32_t seenAt() override { const uint32_t t = seenAt_; seenAt_ = 0; return t; }
   void touch() { touched_ = millis(); }          // a key: the pictures may move again
   uint32_t steps() const { return steps_; }      // how many have been shown
   // The next picture is drawn ahead, so that a step takes only the panel's own time. A task of its own calls work() again
@@ -25,17 +26,18 @@ class Wallpaper : public eink::Picture {
   bool under() const override { return true; }
   void draw(GFXcanvas1 &c, int y, int h) override;
  private:
-  static const int POINTS = Spectro::ROWS, LINES = 17, ROWS_DEEP = 11, AWAKE_MS = 60000, DAY = 60, SLOT = 9, TRIP = 9 * SLOT /* frames */, AFTER_KEY_MS = 600, AHEAD_MS = 700;   // AHEAD_MS: a picture of the sound is begun this long before it is shown
+  static const int POINTS = Spectro::ROWS, LINES = 17, ROWS_DEEP = 11, AWAKE_MS = 60000, DAY = 60, SLOT = 9, TRIP = 9 * SLOT /* frames */, AFTER_KEY_MS = 600, AHEAD_MS = 700,   // a picture of the sound is begun this long before its step
+      SHORTEST_MS = 1300, EARLY_MS = 950, LATE_MS = 760;   // a step begins this long before its beat: drawing, sending, the panel's own 430; later than LATE_MS it would miss it
  
   struct Buffers { uint8_t ridge[LINES][POINTS], land[ROWS_DEEP][POINTS], heard[POINTS], one[eink::W / 8 * eink::H], other[eink::W / 8 * eink::H]; float shore[eink::W], wet[eink::W], hill[eink::W], crest[3][eink::W], force[3][eink::W]; uint8_t things[eink::W / 8 * eink::H], edges[eink::W / 8 * eink::H]; };   // one, other: the scene as it is, and its next picture
   Buffers *b_ = nullptr;
   volatile Scene scene_ = MOON;
   volatile bool fresh_ = false;
   volatile uint32_t touched_ = 0, barMs_ = 2000;
-  volatile int32_t half_ = -1;
-  volatile uint32_t halfAt_ = 0;                 // when that came
-  int32_t stepped_ = -1;                         // half_ at the last step
-  bool due(int halves);                          // is it time for a step? every so many half bars
+  float bars_ = -1;
+  uint32_t barsAt_ = 0, seenAt_ = 0, beatAt_ = 0, target_ = 0;   // beatAt_: of the step that is due; target_: of the last one, shown or left out
+  uint32_t stepMs() const;                       // from one step to the next: a bar, or a half, or more when that is too short for the panel
+  bool due();                                    // is it time for a step?
   struct Job { Scene scene; int frame, y, h; } job_ = {}, shown_ = {MOON, 0, -1, 0};
   volatile bool threaded_ = false, asked_ = false;   // asked_: job_ and next_ are work()'s until it is false again
   bool ready_ = false;                           // next_ holds job_, not shown yet

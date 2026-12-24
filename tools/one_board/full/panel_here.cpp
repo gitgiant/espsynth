@@ -63,21 +63,24 @@ static volatile bool beats;            // from the synth's meter, 10 times a sec
 static volatile uint32_t beatTicks, beatAt;
 static const int TIMING_STEP = 25, OUTPUT_MS = 12;   // the sound is heard this much after the engine makes it (audio.cpp's buffers)
 static volatile int timing = TIMING_MOST / 2;
-static void beatLoop() {            // a step of a wallpaper starts early by the time a refresh takes, so that it is seen on the beat
+static float tickMs() {
   const ParamInfo &p = PARAM_INFO[P_tempo];
-  const float tick = 60000 / ((p.lo + (p.hi - p.lo) * engine.getParam(0, P_tempo)) * Song::TPQ);   // ms
-  const uint32_t ahead = max(0, (int)(millis() - beatAt + ui.refreshMs()) - OUTPUT_MS + (timing - TIMING_MOST / 2) * TIMING_STEP);
-  wallpaper.beat(Song::BAR * tick, beats ? (int32_t)((beatTicks + ahead / tick) / (Song::BAR / 2)) : -1);
+  return 60000 / ((p.lo + (p.hi - p.lo) * engine.getParam(0, P_tempo)) * Song::TPQ);
 }
-static volatile int offBeat;         // the last step of a wallpaper: how long after its beat the panel was done, ms (before it: negative)
+static void beatLoop() {            // tells the wallpaper where the music is, as it is heard; it sees to it that its steps are seen on the beat
+  const float tick = tickMs();
+  const int late = (int)(millis() - beatAt) - OUTPUT_MS + (timing - TIMING_MOST / 2) * TIMING_STEP;
+  wallpaper.beat(Song::BAR * tick, beats ? max(0.0f, (beatTicks + late / tick) / Song::BAR) : -1);
+}
+static volatile int offBeat;         // the last step of a wallpaper: how long after its beat (a half bar) it was seen, ms (before it: negative)
 static void offBeatLoop() {
   static uint32_t steps;
   if (wallpaper.steps() == steps) return;
   steps = wallpaper.steps();
   if (!beats) return;
-  const ParamInfo &p = PARAM_INFO[P_tempo];
-  const float tick = 60000 / ((p.lo + (p.hi - p.lo) * engine.getParam(0, P_tempo)) * Song::TPQ), half = Song::BAR / 2;
-  const float past = fmodf(beatTicks + (millis() - beatAt - OUTPUT_MS) / tick, half);
+  const float tick = tickMs(), half = Song::BAR / 2;
+  float past = fmodf(beatTicks + ((int)(panel.doneAt() - beatAt) - OUTPUT_MS) / tick, half);
+  if (past < 0) past += half;
   offBeat = lroundf((past > half / 2 ? past - half : past) * tick);
 }
 static void visualLoop() {           // also while the panel refreshes, so that no sound is missed
@@ -238,7 +241,7 @@ void ledLoop() {                    // called from loop()
 
 String panelVisualJson() {          // /visual on the web
   return "{\"visual\":" + String(visual) + ",\"slices\":" + String((uint32_t)slices) + ",\"slice_us\":" + String((uint32_t)sliceTop) +
-         ",\"refresh_ms\":" + String(ui.refreshMs()) + ",\"off_beat_ms\":" + String((int)offBeat) + ",\"refreshes\":" + String(panel.partials()) + ",\"dropouts\":" + String((uint32_t)meter.dropouts) + ",\"cpu\":" + String(lroundf(cpuNow * 100)) + "}";
+         ",\"refresh_ms\":" + String(ui.refreshMs()) + ",\"draw_ms\":" + String(ui.drawMs()) + ",\"send_ms\":" + String(panel.sendMs()) + ",\"wave_ms\":" + String(panel.waveMs()) + ",\"steps\":" + String(wallpaper.steps()) + ",\"off_beat_ms\":" + String((int)offBeat) + ",\"refreshes\":" + String(panel.partials()) + ",\"dropouts\":" + String((uint32_t)meter.dropouts) + ",\"cpu\":" + String(lroundf(cpuNow * 100)) + "}";
 }
 
 void displayStart() {}
