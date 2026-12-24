@@ -16,6 +16,7 @@ class Wallpaper : public eink::Picture {
   // From the synth: how long a bar is; which one plays, in half bars, -1: none. While it plays the steps are on its beat.
   void beat(uint32_t barMs, int32_t half) { barMs_ = barMs; half_ = half; }
   void touch() { touched_ = millis(); }          // a key: the pictures may move again
+  uint32_t steps() const { return steps_; }      // how many have been drawn
   bool fresh() override;
   bool under() const override { return true; }
   void draw(GFXcanvas1 &c, int y, int h) override;
@@ -31,7 +32,7 @@ class Wallpaper : public eink::Picture {
   bool due(int halves);                          // is it time for a step? every so many half bars
   int drawnY_ = -1, drawnH_ = 0;
   bool any_ = false;                             // heard has something in it
-  uint32_t steppedAt_ = 0;
+  uint32_t steppedAt_ = 0, steps_ = 0;
   int frame_ = 0, line_ = 0, newest_ = 0;
   void picture(GFXcanvas1 &c, int y, int h, int scene, int frame);
   void ridges(GFXcanvas1 &c, int y, int h);

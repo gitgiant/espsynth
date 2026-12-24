@@ -68,6 +68,7 @@ void Wallpaper::draw(GFXcanvas1 &c, int y, int h) {
   uint8_t *rows = c.getBuffer() + y * (eink::W / 8);
   const size_t bytes = min((size_t)h * (eink::W / 8), sizeof b_->drawn);
   if (b_ && !fresh_ && y == drawnY_ && h == drawnH_) { memcpy(rows, b_->drawn, bytes); return; }
+  if (fresh_) steps_++;
   fresh_ = false;
   c.fillRect(0, y, eink::W, h, DARK);
   switch (scene_) {

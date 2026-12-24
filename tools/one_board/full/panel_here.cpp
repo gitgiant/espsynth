@@ -69,6 +69,17 @@ static void beatLoop() {            // a step of a wallpaper starts early by the
   const uint32_t ahead = max(0, (int)(millis() - beatAt + ui.refreshMs()) - OUTPUT_MS + (timing - TIMING_MOST / 2) * TIMING_STEP);
   wallpaper.beat(Song::BAR * tick, beats ? (int32_t)((beatTicks + ahead / tick) / (Song::BAR / 2)) : -1);
 }
+static volatile int offBeat;         // the last step of a wallpaper: how long after its beat the panel was done, ms (before it: negative)
+static void offBeatLoop() {
+  static uint32_t steps;
+  if (wallpaper.steps() == steps) return;
+  steps = wallpaper.steps();
+  if (!beats) return;
+  const ParamInfo &p = PARAM_INFO[P_tempo];
+  const float tick = 60000 / ((p.lo + (p.hi - p.lo) * engine.getParam(0, P_tempo)) * Song::TPQ), half = Song::BAR / 2;
+  const float past = fmodf(beatTicks + (millis() - beatAt - OUTPUT_MS) / tick, half);
+  offBeat = lroundf((past > half / 2 ? past - half : past) * tick);
+}
 static void visualLoop() {           // also while the panel refreshes, so that no sound is missed
   static uint32_t last;
   static int16_t *samples;
@@ -97,7 +108,7 @@ static void panelTask(void *) {
   ui.begin(panel, link_, keys);
   ui.picture(&songView, 1);
   panel.begin(pump);
-  for (;;) { pump(); ui.tick(); files.tick(); }
+  for (;;) { pump(); ui.tick(); offBeatLoop(); files.tick(); }
 }
 
 // ---- how it looks ("Flip screen", "Dark mode", "Trails" and "Visualizer" in the menu) ----
@@ -225,7 +236,7 @@ void ledLoop() {                    // called from loop()
 
 String panelVisualJson() {          // /visual on the web
   return "{\"visual\":" + String(visual) + ",\"slices\":" + String((uint32_t)slices) + ",\"slice_us\":" + String((uint32_t)sliceTop) +
-         ",\"refreshes\":" + String(panel.partials()) + ",\"dropouts\":" + String((uint32_t)meter.dropouts) + ",\"cpu\":" + String(lroundf(cpuNow * 100)) + "}";
+         ",\"refresh_ms\":" + String(ui.refreshMs()) + ",\"off_beat_ms\":" + String((int)offBeat) + ",\"refreshes\":" + String(panel.partials()) + ",\"dropouts\":" + String((uint32_t)meter.dropouts) + ",\"cpu\":" + String(lroundf(cpuNow * 100)) + "}";
 }
 
 void displayStart() {}

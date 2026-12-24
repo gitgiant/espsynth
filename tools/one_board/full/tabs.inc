@@ -29,7 +29,7 @@ String barWas;
 // strip. What helps to get the numpad going stays until there is a sound (from the page or a song, say).
 int visualWas;
 bool visualHeard;
-bool wallpaperOn() { return panelVisual() >= VISUAL_WALL; }   // always there; help is a line at the foot then
+bool wallpaperOn() { return panelVisual() >= VISUAL_WALL; }   // always there: how to get the numpad going stands over it
 bool visualOn() { return panelVisual() && (visualHeard || wallpaperOn()); }
 void sendVisual() {
   static int helpWas = -1;
@@ -53,7 +53,7 @@ const char *hintLine(int line) {
   static const char *const CHORDS[] = {"", "", "while held:  [Enter] major / minor   [+] partner scale   [Num] dom 7th   [/] sus   [*] 7th to 13th",
                                        "chord held:  [Knob] rotates, pressed: color     [0] bass  [-] lead: [Knob] moves it     [M1]: type"};
   static const char *const NOTES[] = {CONTROLS, "[1-9] notes of the scale     [0] the note below, [Knob] moves it", "hold [.] chords     hold [M1], [Knob] pressed and turned: scale     [○] [✕] together: help", TABS};
-  if (visualOn() && !(chordHome() && line < 2)) return "";
+  if (visualOn() && !(chordHome() && line < 2) && !(wallpaperOn() && blepadHelp() == HELP_NO_NUMPAD)) return "";
   switch (blepadHelp()) {
     case HELP_NO_NUMPAD: return NONE[line];
     case HELP_CHORDS: return CHORDS[line];
@@ -80,7 +80,6 @@ String barText() {
 // At home the same in one line of text, without a bar: then what plays, or for a while a note.
 String homeFoot() {
   const String now = cardNote.length() ? cardNote : playing || rec & 1 ? playText() : String();
-  if (wallpaperOn() && !now.length() && blepadHelp() == HELP_NO_NUMPAD) return "No numpad: switch it on, its side switch on BT";
   if (wallpaperOn() && !now.length() && blepadHelp() == HELP_SILENT) return barText() + "      No sound? Press M5 and - together";
   return barText() + (now.length() ? "      " + now : now);
 }
