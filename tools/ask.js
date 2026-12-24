@@ -65,7 +65,7 @@ const show = lines => console.log(lines.join("\n"));
   }
   if (command === "undo") {
     if (!page("clDone.length")) fail("There is nothing to undo.");
-    globalThis.expected = page("clDone.at(-1).before");
+    globalThis.expected = page("({...clDone.at(-1).before, values: clNumbered(clDone.at(-1).before.values)})");
     console.log("Undoing " + page("clDone.at(-1).answer.name"));
     page(`$("clUndo").onclick()`);
   } else {
