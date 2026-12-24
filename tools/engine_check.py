@@ -701,6 +701,15 @@ def automation():
           f"{held[:4]}, the line ends at {end_value:.4f}")
     check("the song loops: the parameter is not reset at the loop", tick.max() < 3840 and target[-1] == target[after][0] if after.any() else False)
 
+    # The line between two points, bent: 0 to 1 over 4 bars, read at each quarter.
+    for name, tension, shape, want in (("curve, tension 50", 50, 0, [.0595, .1824, .4481]), ("curve, tension -50", -50, 0, [.5555, .8176, .9405]),
+                                       ("double curve", 50, 1, [.0912, .5, .9088]), ("hold", 0, 2, [0, 0, 0]), ("stairs of 4", 0, 3, [1 / 3, 2 / 3, 1])):
+        (OUT / "pattern.txt").write_text(f"pattern 2\nbars 1\nauto 1 1 cutoff 1536\npoint 0 0 {tension} {shape}\npoint 1536 1\naclip 1 0 1536 1\nclip 2 0 1536 2\n")
+        _, said = render_phrase(pattern=OUT / "pattern.txt", seconds=8, watch="cutoff", cutoff=0.65)
+        w = np.array([[float(v) for v in l.split()[1:]] for l in said.splitlines() if l.startswith("watch ")])
+        got = [w[np.searchsorted(w[:, 0] / 256, t + 2), 1] for t in (384, 768, 1152)]
+        check(f"between points: {name}", all(abs(g - v) < 0.01 for g, v in zip(got, want)), " ".join(f"{g:.3f}" for g in got))
+
 
 def write_wav(path, x, rate=RATE, width=2, channels=1, as_float=False):
     """x in -1..1 (one column per channel, or one column copied to each)."""

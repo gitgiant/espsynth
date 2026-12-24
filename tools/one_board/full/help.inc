@@ -16,8 +16,7 @@ const char *helpLines() {
       "[Knob] moves the cursor\n[Knob] press: steps of 1/4 to 1/32\n[Knob] pressed and turned: note up, down\n[Knob] held down: back to the song\n[1-9] put their note or chord at the cursor\n[M1] deletes the notes at the cursor\n[M2] [M3] shorter, longer\n"
       "[M4] how many bars, or hold + [Knob]\n[M5] play this pattern, stop\n[M5] hold: record into it\n[△] + [Knob] another channel's notes";
   static const char *const AUTOMATION =
-      "[Knob] moves the cursor\n[Knob] press: steps of 1/4 to 1/32\n[Knob] pressed and turned: value up, down\n[Knob] held down: back to the song\n[M1] puts a point in or takes it out\n[M2] [M3] lower, higher\n[M4] how many bars, or hold + [Knob]\n"
-      "[M5] play the song from the frame, stop";
+      "[Knob] moves the cursor\n[Knob] press: steps of 1/4 to 1/32\n[Knob] pressed and turned: value up, down\n[Knob] held down: back to the song\n[M1] puts a point in or takes it out\n[M1] + [Knob] bends the line, pressed: its shape\n[M2] [M3] lower, higher\n[M4] how many bars, or hold + [Knob]\n[M5] play the song from the frame, stop";
   static const char *const MIXER =
       "[Knob] picks the channel, or an effect\n[Knob] press: into its effects, or done\n[Knob] held down: back\n[M1] to [M4] what stands beside them\n[1-9] play as always\n[M5] play / stop, hold: record\n"
       "\n[○] [△] [□] [✕] other tabs; again: back\n[△] + [Knob] channel\n[✕] + [Knob] volume, pressed: tempo";

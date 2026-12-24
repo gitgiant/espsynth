@@ -1064,9 +1064,13 @@ bool terminalSongKeys() { return songOpen(); }
 void terminalSongRow(int row, int by) {
   if (openId == nSongTab) songChange(ed.top + row, by);
   else if (row == 3) songSetBars(songBars() + by);
+  else if (row == 0 && openId == nLine) lineBend(by, false);
   songShow();
 }
-void terminalSongOpen(int row) { if (openId == nSongTab) songEnter(ed.top + row); }
+void terminalSongOpen(int row) {
+  if (openId == nSongTab) songEnter(ed.top + row);
+  else if (row == 0 && openId == nLine) { lineBend(0, true); songShow(); }
+}
 void terminalSongDeep(int by) {
   if (openId == nSongTab) ed.top = constrain(ed.top + by, 0, Song::TRACKS - 4);
   else if (openId == nNotes) notesMove(by);

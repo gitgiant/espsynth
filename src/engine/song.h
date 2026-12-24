@@ -44,9 +44,11 @@ static const uint8_t CLIP_PATTERN = 0, CLIP_AUTO = 1;   // kinds
 static const uint8_t CLIP_MUTED = 1;                     // flags
 
 // An automation's point: where (ticks from the automation's start) and the value, 0..65535 for the
-// parameter's whole range (an enum's steps spread evenly over it). 4 bytes, also on the wire.
-struct AutoPoint { uint16_t tick, value; };
-static_assert(sizeof(AutoPoint) == 4, "AutoPoint must be 4 bytes: it is the wire format");
+// parameter's whole range (an enum's steps spread evenly over it). `shape` and `tension` (-100..100, 0:
+// straight) are those of the line from here to the next point. 6 bytes, also on the wire.
+struct AutoPoint { uint16_t tick, value; int8_t tension; uint8_t shape; };
+static const uint8_t SHAPE_CURVE = 0, SHAPE_DOUBLE = 1, SHAPE_HOLD = 2, SHAPE_STAIRS = 3, SHAPES = 4;
+static_assert(sizeof(AutoPoint) == 6, "AutoPoint must be 6 bytes: it is the wire format");
 static_assert(sizeof(Clip) == 12, "Clip must be 12 bytes: it is the wire format");
 
 class Song {
@@ -84,8 +86,8 @@ class Song {
     Clip clips[MAX_CLIPS];
   };
 
-  // An automation: one parameter of one channel (a global one: any channel) moved along straight
-  // lines between points. An automation clip plays it as a pattern clip plays a pattern: from its
+  // An automation: one parameter of one channel (a global one: any channel) moved along the
+  // lines between points, straight or bent (bend()). An automation clip plays it as a pattern clip plays a pattern: from its
   // offset, repeating every `len` ticks. Before the first point the line holds the first value,
   // after the last the last.
   struct Auto {
@@ -129,6 +131,7 @@ class Song {
   const Buf *live(int pattern) const { return pat[pattern].load(std::memory_order_acquire); }
   const List *liveList() const { return lst.load(std::memory_order_acquire); }
   const Auto *liveAuto(int index) const { return aut[index].load(std::memory_order_acquire); }
+  static float bend(int shape, int tension, float t);   // how far from one point to the next at t, both 0..1
   static float autoAt(const Auto &a, float tick);   // the line's value at `tick` (0..len), 0..1
   void blockDone() { blocks.fetch_add(1, std::memory_order_release); }
   // Control thread: until the audio thread has finished `n` more blocks (gives up after about 50 ms).

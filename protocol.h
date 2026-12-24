@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 
-const uint8_t PROTOCOL_VERSION = 21;
+const uint8_t PROTOCOL_VERSION = 22;
 
 enum : uint8_t {
   // page -> board
@@ -51,7 +51,8 @@ enum : uint8_t {
                             //   by track and start; an add replaces a clip on the same two. Passed on as it came.
   MSG_PL_MUTE      = 0x24,  // uint16 muted tracks (a bit each). Passed on to the other pages.
   MSG_AUTO         = 0x25,  // automation (0..31), channel, parameter id, uint16 length in ticks, then points
-                            //   { uint16 tick, uint16 value 0..65535 }: replaces the whole automation (no points:
+                            //   { uint16 tick, uint16 value 0..65535, int8 tension -100..100, uint8 shape 0..3 }
+                            //   (the line to the next point: Song::bend()): replaces the whole automation (no points:
                             //   empty). Both ways: on connect the board sends every automation that has points;
                             //   a page's is passed on as it came (or, if refused, the board's goes back to it).
   MSG_RECORD       = 0x26,  // 0, then 1 or 0: the Record button (see src/engine/rec.h). Play while it is on

@@ -1,6 +1,7 @@
 #include "song.h"
 #include <string.h>
 #include <algorithm>
+#include <math.h>
 #include "platform.h"
 
 int Song::BAR = 4 * Song::TPQ, Song::BEAT = Song::TPQ;
@@ -209,13 +210,32 @@ bool Song::setAuto(int index, const Auto &a) {
   Auto *s = spareAuto;
   s->ch = a.ch; s->param = a.param; s->len = a.len;
   int n = 0;
-  for (int i = 0; i < a.count; i++) if (a.pts[i].tick <= a.len) s->pts[n++] = a.pts[i];
+  for (int i = 0; i < a.count; i++) if (a.pts[i].tick <= a.len) {
+    AutoPoint &p = s->pts[n++] = a.pts[i];
+    p.tension = std::min(100, std::max(-100, (int)p.tension));
+    if (p.shape >= SHAPES) p.shape = SHAPE_CURVE;
+  }
   std::stable_sort(s->pts, s->pts + n, [](const AutoPoint &x, const AutoPoint &y) { return x.tick < y.tick; });
   s->count = n;
   spareAuto = aut[index].exchange(s, std::memory_order_acq_rel);
   spareAutoFreeAt = blocks.load(std::memory_order_acquire) + 2;
   changeCount++;
   return true;
+}
+
+// Positive tension stays near the first point and hurries at the end, negative the other way round. A double curve
+// is that twice, mirrored about the middle. Stairs: 4 steps, more with positive tension (to 16), fewer with negative.
+// web/auto.js has the same as autoBend().
+float Song::bend(int shape, int tension, float t) {
+  if (shape == SHAPE_HOLD) return t < 1 ? 0 : 1;
+  if (shape == SHAPE_STAIRS) {
+    const int steps = 4 + (tension > 0 ? tension * 12 / 100 : tension * 2 / 100);
+    return std::min(1.0f, floorf(t * steps) / (steps - 1));
+  }
+  if (!tension) return t;
+  const float k = tension * 0.06f;
+  if (shape == SHAPE_DOUBLE) return t < 0.5f ? 0.5f * expm1f(k * 2 * t) / expm1f(k) : 1 - 0.5f * expm1f(k * 2 * (1 - t)) / expm1f(k);
+  return expm1f(k * t) / expm1f(k);
 }
 
 float Song::autoAt(const Auto &a, float tick) {
@@ -226,5 +246,5 @@ float Song::autoAt(const Auto &a, float tick) {
   if (lo == 0) return a.pts[0].value * (1.0f / 65535);
   if (lo == n) return a.pts[n - 1].value * (1.0f / 65535);
   const AutoPoint &p = a.pts[lo - 1], &q = a.pts[lo];
-  return (p.value + (q.value - p.value) * (tick - p.tick) / (float)(q.tick - p.tick)) * (1.0f / 65535);
+  return (p.value + (q.value - p.value) * bend(p.shape, p.tension, (tick - p.tick) / (float)(q.tick - p.tick))) * (1.0f / 65535);
 }

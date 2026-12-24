@@ -38,7 +38,7 @@ async def midi_files(tab, check):
     check("the Song tab shows the open song and the saved lists", got.startswith("Now: "), got)
     await tab.shot("wide_song")
     head = await tab.js('fetch("/song.sng").then(r => r.arrayBuffer()).then(b => new TextDecoder().decode(new Uint8Array(b, 0, 8)))')
-    check("Download song gets a song file", head == "SYNSONG4", head)
+    check("Download song gets a song file", head == "SYNSONG6", head)
 
     r = json.loads(await tab.js(ROUND_TRIP))
     check("a MIDI file written and read back gives the same notes (slide notes left out)", r["same"] and r["sent"] == 300, str(r))

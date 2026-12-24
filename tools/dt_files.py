@@ -59,7 +59,7 @@ async def put_back(a, backup):
 async def song_file_checks(a, b):
     print("Songs and files (the open song is downloaded first and put back at the end)")
     code, backup = http_get("/song.sng")
-    check("the open song downloads as a SYNSONG4 file", code == 200 and backup[:8] == b"SYNSONG4", f"{len(backup)} bytes")
+    check("the open song downloads as a SYNSONG6 file", code == 200 and backup[:8] == b"SYNSONG6", f"{len(backup)} bytes")
     if code != 200:
         return
     OUT.mkdir(exist_ok=True)

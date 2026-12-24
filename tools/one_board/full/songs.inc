@@ -218,8 +218,8 @@ void songAutomate() {
   const int len = min((int)songWidth(), Song::maxBars() * Song::BAR), ch = PARAM_INFO[ed.lastParam].scope == PS_GLOBAL ? 0 : ed.lastStrip;
   const uint16_t v = lroundf(65535 * constrain(lineOf(ed.lastParam, engine.getParam(ch, ed.lastParam)), 0.0f, 1.0f));
   m->n = 2;
-  m->pts[0] = {0, v};
-  m->pts[1] = {(uint16_t)len, v};
+  m->pts[0] = {0, v, 0, 0};
+  m->pts[1] = {(uint16_t)len, v, 0, 0};
   m->send(index, ch, ed.lastParam, len);
   ed.top = constrain(ed.top, max(0, track - 3), track);
   ClipEdits e;
@@ -303,12 +303,27 @@ void pointEdit(bool toggle, float by) {   // a point put in or taken out; or mov
     if (i < 0) {
       if (m->n == Song::MAX_POINTS) { note("No more points fit"); return; }
       i = m->n++;
-      m->pts[i] = {(uint16_t)ed.in, (uint16_t)lroundf(65535 * Song::autoAt(a, ed.in))};
+      m->pts[i] = {(uint16_t)ed.in, (uint16_t)lroundf(65535 * Song::autoAt(a, ed.in)), 0, 0};
     }
     const int choices = PARAM_INFO[a.param].curve == PC_ENUM ? lroundf(PARAM_INFO[a.param].hi) : 0;
     if (choices && by) by = by > 0 ? 1.0f / choices : -1.0f / choices;
     m->pts[i].value = constrain((int)lroundf(m->pts[i].value + by * 65535), 0, 65535);
   }
+  m->send(ed.index, a.ch, a.param, a.len);
+}
+// The line under the cursor, from its point to the next: more or less bent, or another shape.
+void lineBend(int by, bool shape) {
+  static const char *const NAMES[SHAPES] = {"Curve", "Double curve", "Hold", "Stairs"};
+  AutoMessage *m = autoMessage();
+  const Song::Auto &a = engine.song.getAuto(ed.index);
+  if (!m || a.count < 2) return;
+  memcpy(m->pts, a.pts, (m->n = a.count) * sizeof(AutoPoint));
+  int i = 0;
+  while (i < m->n - 2 && m->pts[i + 1].tick < ed.in + ed.step) i++;
+  AutoPoint &p = m->pts[i];
+  if (shape) p.shape = (p.shape + 1) % SHAPES;
+  else p.tension = constrain(p.tension + 10 * by, -100, 100);
+  note(String(NAMES[p.shape]) + (p.shape == SHAPE_HOLD ? String() : ", tension " + String(p.tension)));
   m->send(ed.index, a.ch, a.param, a.len);
 }
 String lineValue() {

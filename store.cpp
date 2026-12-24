@@ -205,16 +205,16 @@ static bool saveState() {
   return ok;
 }
 
-// A song: "SYNSONG4", the number of patterns, then for each: uint16 length in ticks, uint16 note
+// A song: "SYNSONG6", the number of patterns, then for each: uint16 length in ticks, uint16 note
 // count, the notes (10 bytes each, as on the wire); then uint16 muted tracks, uint16 clip count, the
 // clips (12 bytes each, as on the wire); then uint8 automation count and for each: channel, the
 // parameter's name (uint8 length, then the name: ids change when parameters are added), uint16
-// length, uint16 point count, the points (4 bytes each); then uint32 length and the settings text
+// length, uint16 point count, the points (6 bytes each, as on the wire; 4, without their curves, before SYNSONG5); then uint32 length and the settings text
 // (settingsText: tempo, every channel's patch and mixer). /song.bin is the same without the settings
-// ("SYNSONG3"; state.txt holds them). "SYNSONG2" has no automations, "SYNSONG1" no playlist either.
+// ("SYNSONG5"; state.txt holds them). SYNSONG4 and 3 are those two before curves, "SYNSONG2" has no automations, "SYNSONG1" no playlist either.
 static void songBytes(std::vector<uint8_t> &data, bool settings) {
   data.assign(SONG_MAGIC, SONG_MAGIC + 8);
-  data[7] = settings ? '4' : '3';
+  data[7] = settings ? '6' : '5';
   data.push_back(Song::PATTERNS);
   for (int p = 0; p < Song::PATTERNS; p++) {
     const Song::Buf &b = engine.song.get(p);
@@ -280,13 +280,13 @@ struct Reader {
 };
 
 // Reads a song (any of the versions above). With apply false it only checks that the whole file is
-// there; with apply it replaces the song, and a SYNSONG4 file every setting too (parameters it does not
+// there; with apply it replaces the song, and a SYNSONG4 or 6 file every setting too (parameters it does not
 // mention go to their defaults).
 static bool songParse(const uint8_t *data, size_t len, bool apply, SongInfo &info) {
   Reader r{data, len};
   char magic[8];
   uint8_t patterns = 0;
-  if (!r.get(magic, 8) || memcmp(magic, SONG_MAGIC, 7) || magic[7] < '1' || magic[7] > '4' ||
+  if (!r.get(magic, 8) || memcmp(magic, SONG_MAGIC, 7) || magic[7] < '1' || magic[7] > '6' ||
       !r.get(&patterns, 1) || patterns > Song::PATTERNS) return false;
   const char ver = magic[7];
   info = SongInfo();
@@ -319,14 +319,16 @@ static bool songParse(const uint8_t *data, size_t len, bool apply, SongInfo &inf
       char name[64] = {0};
       uint16_t h[2];
       if (!r.get(&ch, 1) || !r.get(&n, 1) || n >= sizeof(name) || !r.get(name, n) || !r.get(h, 4) ||
-          h[1] > Song::MAX_POINTS || !r.get(a.pts, h[1] * sizeof(AutoPoint))) return false;
+          h[1] > Song::MAX_POINTS) return false;
+      for (int k = 0; k < h[1]; k++) { a.pts[k] = {}; r.get(&a.pts[k], ver >= '5' ? sizeof(AutoPoint) : 4); }
+      if (!r.ok) return false;
       const int id = paramByName(name);
       if (id < 0 || !h[1] || i >= Song::AUTOS) continue;   // empty, or a parameter that no longer exists
       a.ch = ch; a.param = id; a.len = h[0]; a.count = h[1];
       if (apply ? engine.song.setAuto(i, a) : true) info.autos++;
     }
   }
-  if (ver >= '4') {
+  if (ver == '4' || ver == '6') {
     uint32_t n = 0;
     if (!r.get(&n, 4) || n > len - r.at) return false;
     info.settings = true;

@@ -83,8 +83,9 @@ static bool loadPattern(const char *path, bool isEdit) {
       continue;
     }
     float fv;
-    if (sscanf(line, " point %d %f", &a, &fv) == 2 && autoN >= 0 && au.count < Song::MAX_POINTS) {
-      au.pts[au.count++] = {(uint16_t)a, (uint16_t)lroundf(fv * 65535)};
+    d = e = 0;   // a point's tension and shape, if they are there
+    if (sscanf(line, " point %d %f %d %d", &a, &fv, &d, &e) >= 2 && autoN >= 0 && au.count < Song::MAX_POINTS) {
+      au.pts[au.count++] = {(uint16_t)a, (uint16_t)lroundf(fv * 65535), (int8_t)d, (uint8_t)e};
       continue;
     }
     if (sscanf(line, " aclip %d %d %d %d %d", &a, &b, &c, &d, &e) >= 4) {

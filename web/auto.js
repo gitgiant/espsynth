@@ -1,5 +1,5 @@
 // ---- automation clips ----
-// An automation moves one parameter of one channel along straight lines between points (the board's
+// An automation moves one parameter of one channel along lines between points, straight or bent (the board's
 // Song::Auto in src/engine/song.h); an automation clip on the playlist plays it as a pattern clip
 // plays a pattern, repeating past its length. While the song plays the board moves the parameter
 // and sends the new values to every page, so the knobs follow.
@@ -16,7 +16,8 @@ function autoOnMsg(d) {                        // MSG_AUTO from the board
   const i = d.getUint8(1);
   if (i >= AUTOS) return;
   const pts = [];
-  for (let o = 6; o + 4 <= d.byteLength; o += 4) pts.push({tick: d.getUint16(o, true), value: d.getUint16(o + 2, true) / 65535});
+  for (let o = 6; o + 6 <= d.byteLength; o += 6)
+    pts.push({tick: d.getUint16(o, true), value: d.getUint16(o + 2, true) / 65535, tension: d.getInt8(o + 4), shape: d.getUint8(o + 5)});
   autos[i] = {ch: d.getUint8(2), param: d.getUint8(3), len: d.getUint16(4, true), pts};
   if (i === autoSel) autoShow();
   plDraw();
@@ -26,13 +27,45 @@ let autoSendTimer = 0;
 function autoSend(i, now = false) {            // the whole automation; while dragging at most every 50 ms
   clearTimeout(autoSendTimer);
   const go = () => {
-    const a = autos[i], d = new DataView(new ArrayBuffer(6 + 4 * a.pts.length));
+    const a = autos[i], d = new DataView(new ArrayBuffer(6 + 6 * a.pts.length));
     d.setUint8(0, MSG.AUTO); d.setUint8(1, i); d.setUint8(2, a.ch); d.setUint8(3, a.param); d.setUint16(4, a.len, true);
-    a.pts.forEach((p, k) => { d.setUint16(6 + 4 * k, p.tick, true); d.setUint16(8 + 4 * k, Math.round(p.value * 65535), true); });
+    a.pts.forEach((p, k) => {
+      const o = 6 + 6 * k;
+      d.setUint16(o, p.tick, true); d.setUint16(o + 2, Math.round(p.value * 65535), true);
+      d.setInt8(o + 4, p.tension || 0); d.setUint8(o + 5, p.shape || 0);
+    });
     send(d.buffer);
   };
   if (now) go(); else autoSendTimer = setTimeout(go, 50);
 }
+
+// How far the line is from one point to the next at t, both 0..1: Song::bend() in src/engine/song.cpp.
+const SHAPE = {CURVE: 0, DOUBLE: 1, HOLD: 2, STAIRS: 3};
+function autoBend(p, t) {
+  const tension = p.tension || 0, k = tension * 0.06, part = x => Math.expm1(k * x) / Math.expm1(k);
+  if (p.shape === SHAPE.HOLD) return t < 1 ? 0 : 1;
+  if (p.shape === SHAPE.STAIRS) {
+    const steps = 4 + Math.trunc(tension * (tension > 0 ? 12 : 2) / 100);
+    return Math.min(1, Math.floor(t * steps) / (steps - 1));
+  }
+  if (!tension) return t;
+  return p.shape !== SHAPE.DOUBLE ? part(t) : t < 0.5 ? part(2 * t) / 2 : 1 - part(2 * (1 - t)) / 2;
+}
+// The line from p to q as places to draw through, {tick, value}, without p itself.
+function autoLine(p, q) {
+  if (!p.shape && !p.tension) return [q];
+  if (p.shape === SHAPE.HOLD) return [{tick: q.tick, value: p.value}, q];
+  const out = [];
+  if (p.shape === SHAPE.STAIRS) {
+    let was = p.value;
+    for (let i = 1; i < 256; i++) {
+      const v = p.value + (q.value - p.value) * autoBend(p, i / 256), tick = p.tick + (q.tick - p.tick) * i / 256;
+      if (v !== was) { out.push({tick, value: was}, {tick, value: v}); was = v; }
+    }
+  } else for (let i = 1; i < 24; i++) out.push({tick: p.tick + (q.tick - p.tick) * i / 24, value: p.value + (q.value - p.value) * autoBend(p, i / 24)});
+  return [...out, q];
+}
+const autoTrace = pts => pts.flatMap((p, k) => k ? autoLine(pts[k - 1], p) : [p]);
 
 const autoUsed = i => autos[i].pts.length || [...clips.values()].some(c => c.kind === 1 && c.index === i);
 const autoName = a => PARAMS[a.param].label + (PARAMS[a.param].scope === "G" ? "" : " " + stripName(a.ch));
@@ -100,7 +133,7 @@ function autoPaint() {
   if (!a.pts.length) return;
   g.beginPath();
   g.moveTo(aX(0), aY(a.pts[0].value));
-  for (const p of a.pts) g.lineTo(aX(p.tick), aY(p.value));
+  for (const p of autoTrace(a.pts)) g.lineTo(aX(p.tick), aY(p.value));
   g.lineTo(aX(a.len), aY(a.pts[a.pts.length - 1].value));
   g.strokeStyle = "hsl(150 60% 60%)"; g.lineWidth = 2; g.stroke();
   g.lineTo(aX(a.len), AH); g.lineTo(aX(0), AH); g.closePath();
@@ -179,7 +212,7 @@ function drawAutoClip(g, c, x, y, w, h) {
     g.beginPath();
     for (let base = c.start - c.offset; base < c.start + c.len; base += L) {
       if (base + L <= c.start) continue;
-      const seg = [{tick: 0, value: a.pts[0].value}, ...a.pts, {tick: L, value: a.pts[a.pts.length - 1].value}];
+      const seg = [{tick: 0, value: a.pts[0].value}, ...autoTrace(a.pts), {tick: L, value: a.pts[a.pts.length - 1].value}];
       seg.forEach((p, k) => {
         const t = Math.max(c.start, Math.min(c.start + c.len, base + p.tick));
         const px = pTickX(t), py = top + (1 - p.value) * room;

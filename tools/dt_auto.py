@@ -7,7 +7,7 @@ AUTO = 31                      # the checks use the last automation and put it b
 def auto_msg(index, ch, param, length, pts):
     """MSG_AUTO: points are (tick, value 0..1)."""
     return bytes([0x25, index, ch, param]) + struct.pack("<H", length) + \
-        b"".join(struct.pack("<HH", t, round(v * 65535)) for t, v in pts)
+        b"".join(struct.pack("<HHbB", t, round(v * 65535), 0, 0) for t, v in pts)
 
 
 async def new_page_auto(index, timeout=2.0):
