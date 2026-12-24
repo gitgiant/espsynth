@@ -38,6 +38,8 @@ async def main():
                         await ws.send(bytes([2, i % 8, 36 + 3 * i + step % 5]))
                     slowest = max(slowest, (await get())["slice_us"])
                 b = await get()
+                if show and b["slices"] == a["slices"]:
+                    sys.exit(f"{name}: nothing was drawn. Is the panel on its home screen?")
                 print(f"{name:13} cpu {sum(cpu) / len(cpu):5.1f}% (top {max(cpu):.1f}, block {max(peak):.1f})  second core {sum(second) / len(second):5.1f}%  "
                       f"dropouts {b['dropouts'] - a['dropouts']}  slices {b['slices'] - a['slices']}  slowest {slowest / 1000:.1f} ms  refreshes {a['refreshes']} to {b['refreshes']}")
         finally:

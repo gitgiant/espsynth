@@ -321,7 +321,8 @@ int main() {
     play({36, 48, 55, 64}, 20, 26); play({41, 48, 57, 65}, 20, 26); shot("72-visual-whole");
     panel.dark(true); shot("73-visual-dark"); panel.dark(false);
     tap(CROSS); shot("74-setup-over"); is(!terminalHome(), "a tab opens over it"); while (!terminalHome()) { run(500); tap(CROSS); }
-    linked = false; run(700); shot("75-visual-no-numpad"); is(ink(0, 236) > 500, "without the numpad: how to get it going"); linked = true;
+    linked = false; run(700); shot("75-visual-no-numpad"); is(ink(0, 236) > 500, "without the numpad: how to get it going");
+    play({48, 60}, 4, 8); is(blepadHelp() == HELP_NO_NUMPAD && ink(140, 236) > 6000, "until there is a sound: the visualizer"); shot("75b-visual-no-numpad"); linked = true;
     visual_ = VISUAL_OFF; run(700); shot("76-visual-off"); single(!chords); sent = ""; }
   // Every setting of the synth is somewhere in the tabs, but for the displays this board does not have.
   sent = "";

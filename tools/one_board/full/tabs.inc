@@ -24,10 +24,16 @@ Watched watched[] = {{&hHint[0], hint0}, {&hHint[1], hint1}, {&hHint[2], hint2},
 String barWas;
 
 // The visualizer (spectro.h) takes the place of the hints. While a chord mode shows its keys it is never more than a
-// strip, and what helps to get the numpad going stays.
-bool visualOn() { const int h = blepadHelp(); return panelVisual() && h != HELP_NO_NUMPAD && h != HELP_SILENT; }
+// strip. What helps to get the numpad going stays until there is a sound (from the page or a song, say).
 int visualWas;
+bool visualHeard;
+bool visualOn() { return panelVisual() && visualHeard; }
 void sendVisual() {
+  static int helpWas = -1;
+  const int help = blepadHelp();
+  if (help == HELP_NO_NUMPAD && help != helpWas) visualHeard = false;
+  helpWas = help;
+  if ((help != HELP_NO_NUMPAD && help != HELP_SILENT) || !engine.quiet()) visualHeard = true;
   const int now = !visualOn() ? 0 : chordHome() ? 1 : panelVisual() == VISUAL_WHOLE ? 2 : 3;
   static const int TOP[] = {0, 178, 36, 132};
   if (now == visualWas) return;
