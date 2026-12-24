@@ -5,7 +5,7 @@ String fxFoot();
 
 void fxShow(bool anyway = false) {
   if (openId != nLiveFx) return;
-  static FxLook looks[2];
+  static auto &looks = engineBig<FxLook[2]>();
   static int now;
   FxLook l;
   memset(&l, 0, sizeof l);

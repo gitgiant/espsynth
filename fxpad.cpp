@@ -1,5 +1,6 @@
 #include "fxpad.h"
 #include "audio.h"
+#include "src/engine/platform.h"
 #include <Preferences.h>
 #include <mutex>
 
@@ -9,7 +10,8 @@ struct Kept {                          // over a restart. A new version number: 
   Combo combo[FX_COMBOS];
 };
 static const uint8_t VERSION = 1;
-static Kept now_, saved;
+static Kept now_;
+static auto &saved = engineBig<Kept>();
 static std::mutex busy;
 static bool mode, windowOpen;
 static uint16_t downBy[FX_HANDS], stays;
@@ -241,7 +243,7 @@ void fxpadStart() {
   now_ = {VERSION, 2, 2, 0};
   now_.djRes = 20;
   for (int i = 0; i < LiveFx::COUNT; i++) { order[i] = i; now_.character[i] = LiveFx::INFO[i].first; now_.amount[i] = LiveFx::INFO[i].amount; }
-  static Kept was;
+  Kept was;
   Preferences p;
   if (p.begin("livefx", true) && p.getBytes("set", &was, sizeof was) == sizeof was && was.version == VERSION) now_ = was;
   p.end();
@@ -257,7 +259,7 @@ void fxpadStart() {
 // Written as store.cpp writes: 3 s after the last change, and only when the synth has been silent for 3 s.
 void fxpadLoop() {
   static uint32_t lookedAt, changedAt, soundAt;
-  static Kept was;
+  static auto &was = engineBig<Kept>();
   const uint32_t ms = millis();
   if (ms - lookedAt < 200) return;
   lookedAt = ms;
