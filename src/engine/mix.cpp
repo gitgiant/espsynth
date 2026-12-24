@@ -559,6 +559,7 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
     clockPub = {rendered, seqPos, seqInc, len, start, seqTotal, countEnd, seqLoops, swingA, seqOn, seqSong, seqPat};
     clockSeq.store(s + 2, std::memory_order_release);
   }
+  fx.clock(seqPos, seqInc, seqOn && !seqCount && !seqWait);
   seqBlock();
   isPlaying.store(seqOn, std::memory_order_relaxed);
   const uint32_t setupTicks = engineTicks() - t0;   // parameters and note starts: left out of the governor's figure
@@ -639,6 +640,14 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   if (revBuses > 1) revBus = -1;
   if (cc[MASTER].ins.on & (1u << FX_REVERB)) revBus = MASTER;
   for (int ch = 0; ch < NUM_CHANNELS; ch++) if (chainBlock(ch, used & (1u << ch), keys)) used |= 1u << ch;
+  if (const int ch = fx.targetNow(); ch >= 0) {   // Live FX on one channel, which is mono until its pan
+    float *x = chanBuf[ch], side[BLOCK];
+    if (!(used & (1u << ch))) memset(x, 0, sizeof side);
+    used |= 1u << ch;
+    memcpy(side, x, sizeof side);
+    fx.process(x, side);
+    for (int i = 0; i < BLOCK; i++) x[i] = 0.5f * (x[i] + side[i]);
+  }
   ticksInserts += engineTicks() - ti;
 
   // Mixer: each channel to the left/right bus.
@@ -695,6 +704,11 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
     masterBlock(left, right, keys, revOn);
     memset(revWork, 0, sizeof(float) * BLOCK);
   } else masterBlock(left, right, keys, revOn);
+  if (fx.targetNow() == LiveFx::MIX) {
+    for (int i = 0; i < BLOCK; i++) { left[i] += revWork[i]; right[i] += revWork[i]; }
+    memset(revWork, 0, sizeof(float) * BLOCK);
+    fx.process(left, right);
+  }
   ticksInserts += engineTicks() - tb;
 
   // Master volume. (setMuted fades the master over 4 blocks.)

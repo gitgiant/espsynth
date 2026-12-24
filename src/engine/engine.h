@@ -23,6 +23,7 @@
 #include <atomic>
 #include <math.h>
 #include <stdint.h>
+#include "livefx.h"
 #include "loopfind.h"
 #include "params.h"
 #include "song.h"
@@ -80,6 +81,8 @@ class Engine {
   void seqStop();
   void seqPattern(int pattern);                // the pattern to play; while playing it switches at once, same position
   bool playing() const { return isPlaying.load(std::memory_order_relaxed); }
+
+  LiveFx fx;                                   // effects while a key is held (livefx.h)
 
   // Recording (see rec.h). seqCountIn: the next seqPlay or seqPlaySong first counts `bars` bars
   // with the metronome, playing nothing, then starts. The metronome clicks on every beat while

@@ -285,7 +285,7 @@ def render(extra):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["page", "compile", "usb", "ota", "render", "reccheck", "synccheck", "linkcheck", "enscheck"])
+    ap.add_argument("command", choices=["page", "compile", "usb", "ota", "render", "reccheck", "synccheck", "linkcheck", "enscheck", "fxcheck"])
     ap.add_argument("--port", default=None, help="COM port for usb (default: sketch.yaml's default_port)")
     ap.add_argument("--host", default="synth.local", help="name or IP address for ota")
     args, extra = ap.parse_known_args()
@@ -309,6 +309,8 @@ def main():
         sys.exit(subprocess.run([str(build_tool("sync_check"))]).returncode)
     elif args.command == "enscheck":
         sys.exit(subprocess.run([str(build_tool("ensemble_check"))]).returncode)
+    elif args.command == "fxcheck":
+        sys.exit(subprocess.run([str(build_tool("livefx_check"))]).returncode)
     elif args.command == "linkcheck":
         sys.exit(subprocess.run([str(build_tool("link_check"))]).returncode)
 
