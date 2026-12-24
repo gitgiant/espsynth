@@ -654,14 +654,14 @@ def main():
                     ("dac_clamp", at(k, 128, 128 - H / 2 + EY), 0, 0)], "onebox_case")        # the DAC's clamp in the screen's window
         flat = bed_flat(lay)
         P.save(flat, "onebox_bed")
-        P.save_3mf([("numpad_bed", at(flat, 128, 128), 0, 0)], "onebox_bed")
+        P.save_3mf([("numpad_bed", at(flat, 128, 128), 0, 0)], "onebox_bed", support=False)
         P.save_3mf([("onebox_back", at(back_down(bk), 128, 128), 0, 0)], "onebox_back")
         t = {n: front_down(b) for n, b in test_pieces(lay, sh).items()}
         for n, b in t.items():
             P.save(b, f"onebox_test_{n}")
         P.save_3mf([("dac_knob", at(t["dac_knob"], 118, 128), 0, 0), ("dac_clamp", at(k, 160, 128), 0, 0)], "onebox_test_1_dac_knob")
         P.save_3mf([("dac", at(t["dac"], 118, 128), 0, 0), ("dac_clamp", at(k, 165, 128), 0, 0)], "onebox_test_dac")
-        P.save_3mf([("numpad_frame", at(t["bed"], 72, 128), 0, 0), ("numpad_bed", at(flat, 184, 128), 0, 0)], "onebox_test_bed")
+        P.save_3mf([("numpad_frame", at(t["bed"], 72, 128), 0, 0), ("numpad_bed", at(flat, 184, 128), 0, 0)], "onebox_test_bed", support=False)
         P.save_3mf([("eink", at(t["eink"], 128, 128), 0, 0)], "onebox_test_2_eink")
         P.save_3mf([("numpad", at(t["numpad"], 128, 128), 0, 0)], "onebox_test_3_numpad")
         fl, top = test_top()
