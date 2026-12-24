@@ -439,6 +439,33 @@ static void clockIn() {
   eng.seqStop();
 }
 
+// The displays' copy of the mix (Engine::setMixTap) does not follow the volume: lights with no sound.
+static void mixTap() {
+  printf("\nThe displays' copy of the mix\n");
+  static int16_t tap[8192];
+  eng.setMixTap(tap, 8192);
+  int peaks[2];
+  for (int k = 0; k < 2; k++) {
+    reset();
+    if (k) eng.setParam(0, P_volume, 0);
+    run(now() + 4410);
+    heard.clear();
+    eng.tapMix(true);
+    eng.noteOn(0, 57, 100);
+    run(now() + 8192);
+    eng.tapMix(false);
+    eng.noteOff(0, 57);
+    peaks[k] = 0;
+    for (int16_t v : tap) if (abs(v) > peaks[k]) peaks[k] = abs(v);
+    float out = 0;
+    for (float v : heard) out = fmaxf(out, fabsf(v));
+    if (k) check("volume 0 is silent", out == 0, "peak %.5f", out);
+    else check("at the default volume it is as loud as the output", fabsf(out - peaks[0] / 32767.0f) < 0.1f * out, "%.3f and %.3f", out, peaks[0] / 32767.0f);
+  }
+  check("at volume 0 it still has the sound", peaks[0] > 300 && peaks[1] > peaks[0] / 2,   // the oscillators start elsewhere each time
+        "%d and %d", peaks[0], peaks[1]);
+}
+
 int main(int argc, char **argv) {
   eng.init(SR);
   const char *only = argc > 1 ? argv[1] : "";
@@ -447,6 +474,7 @@ int main(int argc, char **argv) {
   if (!*only || !strcmp(only, "sync")) sync();
   if (!*only || !strcmp(only, "kit")) kit();
   if (!*only || !strcmp(only, "clock")) clockIn();
+  if (!*only || !strcmp(only, "tap")) mixTap();
   printf("\n%s\n", failures ? "FAILED" : "all ok");
   return failures ? 1 : 0;
 }

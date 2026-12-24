@@ -7,6 +7,7 @@
 #include <lwip/sockets.h>
 #include <freertos/idf_additions.h>
 #include <esp_heap_caps.h>
+#include <esp_memory_utils.h>
 #include <new>
 
 template <class T> static T *make() { return new (heap_caps_calloc(1, sizeof(T), MALLOC_CAP_SPIRAM)) T(); }
@@ -34,6 +35,7 @@ static bool tell(int s, const uint8_t *m, size_t len, const sockaddr_in &to) { r
 static bool on() { return engine.getParam(0, P_linkOn) >= 0.5f; }
 static String addressText(uint32_t a) { return IPAddress(a).toString(); }
 
+static volatile bool stackOutside;
 static void startTask(TaskFunction_t run, int priority, int core) {   // the stack in PSRAM where that is allowed: internal RAM is for Wi-Fi
   if (xTaskCreatePinnedToCoreWithCaps(run, "link", 4096, nullptr, priority, nullptr, core, MALLOC_CAP_SPIRAM) != pdPASS)
     xTaskCreatePinnedToCore(run, "link", 4096, nullptr, priority, nullptr, core);
@@ -47,6 +49,7 @@ static volatile uint32_t sent, failed, workUs, client;
 
 static void sendTask(void *) {
   Analyzer *analyzer = make<Analyzer>();
+  stackOutside = esp_ptr_external_ram(&analyzer);
   VizData *d = make<VizData>();
   int16_t *samples = (int16_t *)heap_caps_calloc(Analyzer::FFT_N, 2, MALLOC_CAP_SPIRAM);
   uint8_t msg[vizlink::MOST], gridSent[sizeof d->grid];
@@ -110,7 +113,7 @@ void matrixLinkStart() { startTask(sendTask, 2, 0); }   // above the panel, whic
 String matrixLinkState() { return !on() ? "Off" : client ? "Host: the matrix synth is connected" : "Host: looking for the matrix synth"; }
 String matrixLinkText() {
   return matrixLinkState() + "\n" + (client ? addressText(client) + ", " : String()) + String((uint32_t)sent) + " frames sent, " + String((uint32_t)failed) +
-         " failed, " + String((uint32_t)workUs) + " us of work a frame\n";
+         " failed, " + String((uint32_t)workUs) + " us of work a frame, stack in " + (stackOutside ? "PSRAM" : "internal RAM") + "\n";
 }
 void matrixLinkWant(bool, int, bool) {}
 bool matrixLinkRead(VizData &, float &) { return false; }

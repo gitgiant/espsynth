@@ -706,6 +706,15 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
       clickAmp *= clickDecay;
     }
   }
+  if (mixTapOn.load(std::memory_order_acquire)) {   // for the displays: setMixTap
+    const uint32_t at = mixTapWritten.load(std::memory_order_relaxed);
+    const float k = 0.5f * 0.504f * 32767.0f * muteNow;   // both sides; the default volume, 60%
+    for (int i = 0; i < BLOCK; i++) {
+      const float v = (left[i] + right[i] + 2.0f * revWork[i]) * k;
+      mixTapBuf[(at + i) & mixTapMask] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+    }
+    mixTapWritten.store(at + BLOCK, std::memory_order_release);
+  }
   float peak = 0;
   for (int i = 0; i < BLOCK; i++) {
     const float wet = revWork[i];
