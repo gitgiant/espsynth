@@ -1,6 +1,7 @@
 #!/bin/sh
 # The whole synth, web page and all, on the CrowPanel's own chip, its screen as the e-ink terminal.
 #   SPEAKER=1 BLEPAD=1 sh tools/one_board/full/build.sh [/dev/ttyUSB0]   build, and with a port flash
+#   SPEAKER=1 BLEPAD=1 sh tools/one_board/full/build.sh 192.168.0.61     build and send over Wi-Fi (ota.py)
 # is the one in daily use. SPEAKER: the NS4168 amp plays the left side only (at 3.3 V), so it gets both sides mixed.
 # BLEPAD: the numpad over Bluetooth, and the screens made for it. Without those two it is the bare synth.
 #   tools/one_board/full/screens.sh                   its screens, pressed through and drawn on this computer
@@ -26,6 +27,7 @@ cat > $S/board.h <<EOF
 #define BOARD_PANEL 1
 #define BOARD_NUMPAD $([ -n "$BLEPAD" ] && echo 1 || echo 0)
 #define BOARD_MONO $([ -n "$SPEAKER" ] && echo 1 || echo 0)
+#define BUILD_ID "$(git describe --always --dirty --exclude '*') $(date +%m-%d\ %H:%M:%S)"
 EOF
 if [ ! -f secrets.h ]; then
   printf '#pragma once\n#define WIFI_SSID ""\n#define WIFI_PASSWORD ""\n' > $S/secrets.h
@@ -69,4 +71,8 @@ EOF
   X="--library $N"
 fi
 arduino-cli compile -j 0 --fqbn $F --library eink $X --build-path $B $S
-[ -z "$1" ] || arduino-cli upload --fqbn $F --input-dir $B -p "$1" $S
+case "$1" in
+  "") ;;
+  /dev/*) arduino-cli upload --fqbn $F --input-dir $B -p "$1" $S ;;
+  *) tools/out/venv/bin/python tools/one_board/full/ota.py "$1" ;;
+esac

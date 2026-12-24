@@ -5,3 +5,4 @@
 #define BOARD_PANEL 0          // 1: the e-ink terminal runs on this same chip (panel_here.cpp), not at the end of a cable
 #define BOARD_NUMPAD 0         // 1: the numpad over Bluetooth (blepad.cpp) and the panel's screens made for it (tabs.inc)
 #define BOARD_MONO 0           // 1: the amp plays one side only, so it gets both sides mixed
+#define BUILD_ID ""            // the commit and time it was built from, where the build script fills it in
