@@ -71,14 +71,17 @@ int main() {
   }
   padSet(PAD_SCALE, 0); got = "";
   keys({SLASH, K1}); is("sus4", "+48 +53 +55 "); keys({SLASH}, 300); keys({}); got = "";
-  keys({K0, K1}); is("sub bass", "+36 +48 +52 +55 "); keys({}); got = "";
+  keys({K0, K1}); is("bass", "+48 +52 +55 +36 "); keys({}); got = "";
   auto bass = [&](int by) { checks++; if (!padBass(by, t)) { failed++; printf("FAIL 0 is held\n"); } };
   auto over = [&](const char *want) { got = padChord(); is("the chord with its bass", want); };
   keys({K1}); checks++; if (padBass(1, t)) { failed++; printf("FAIL 0 is not held\n"); }
-  got = ""; keys({K1, K0}); is("0 with the chord held", "+36 "); bass(1); is("the bass, a step up", "-36 +38 "); over("C/D"); bass(1); is("and another", "-38 +40 "); over("C/E"); text("C Major | Triad sub | E2 C3 E3 G3");
+  got = ""; keys({K1, K0}); is("0 with the chord held", "+36 "); bass(1); is("the bass, a step up", "-36 +38 "); over("C/D"); bass(1); is("and another", "-38 +40 "); over("C/E"); text("C Major | Triad bass | E2 C3 E3 G3");
   bass(5); got = ""; over("C"); bass(2); is("onto a note of the chord", "+50 -50 +52 "); got = ""; bass(1); is("which goes on sounding", "+53 "); bass(-12); got = ""; over("C/A");
   keys({K1}); is("0 let go", "-33 "); over("C"); got = ""; keys({K1, K0}); is("from the root again", "+36 "); bass(2); got = ""; keys({K1, K0, PLUS}); is("+: the bass goes along", "-52 +51 -40 +39 "); over("Cm/D#"); keys({K1, K0}); got = ""; over("C/E");
-  keys({K0}); is("the chord let go", "-40 -48 -52 -55 "); bass(1); is("nothing to move", ""); keys({K0, K4}); is("the next chord: its root", "+41 +53 +57 +60 "); bass(-1); is("a step down", "-41 +40 "); over("F/E"); keys({}); silent("a moved bass");
+  keys({K0}); is("the chord let go: the bass stays", "-48 -52 -55 "); bass(1); is("and walks on", "-40 +41 "); over("F"); text("C Major | Triad bass | F2"); keys({K0, PLUS}); bass(-1); is("along the partner scale", "-41 +39 "); keys({K0}); bass(1); got = ""; keys({K0, K4}); is("the next chord: its root", "+53 +57 +60 -40 +41 "); bass(-1); is("a step down", "-41 +40 "); over("F/E"); keys({}); silent("a moved bass");
+  keys({K1, K0}); bass(2); keys({K1, K0, K5}); got = ""; keys({K0, K5}); is("one chord into the next", "-48 -52 "); bass(1); is("one bass", "-43 +45 "); keys({K5}); is("0 goes first", "-45 "); keys({}); got = "";
+  keys({K1, K0}); keys({K0}); got = ""; keys({K0, K1}); is("the same chord again strikes it again", "+48 +52 +55 -36 +36 "); keys({K0}); got = ""; keys({}); is("0 last", "-36 ");
+  keys({K1, K0}); keys({K0}); padSilence(); silent("stopped"); got = ""; keys({K0, PLUS}); keys({}); is("and it stays so", "");
   keys({K1, K0}); bass(99); bass(-99); keys({}); silent("to both ends"); got = "";
   keys({K1, K0, ENTER}); got = ""; bass(2); is("flipped to minor: E flat, not E", "-36 +38 -38 +39 "); over("Cm/D#"); keys({K1, K0}); got = ""; over("C/E"); keys({}); got = "";
   keys({K1, K0, NUM}); got = ""; bass(-1); is("dominant: B flat, not B", "-36 +34 "); keys({}); keys({K2, K0, ENTER}); got = ""; bass(2); is("D major: F sharp", "-38 +40 -40 +42 "); over("D/F#"); keys({}); got = "";
