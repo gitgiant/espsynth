@@ -4,7 +4,7 @@
 // and Backspace, M5 is Fn. [x] is drawn as a key cap (eink/src/ui/ui.h, "keys" and "tabs").
 
 // Lines that follow the numpad, looked at a few times a second (tabsLoop) and sent when they have changed.
-int hHint[4], hSound, hWhere, hChord, hNotes, hKey[9], nEntry, eName, eDigits, eRange, eMeans, nScale, nBattery, nVoice, nPatternMenu, nTiming;
+int hHint[4], hSound, hWhere, hChord, hNotes, hKey[9], nEntry, eName, eDigits, eRange, eMeans, nScale, nBattery, nVoice, nPatternMenu;
 struct Watched { int *id; String (*text)(); String was; };
 String hint0(), hint1(), hint2(), hint3();
 bool chordHome() { return blepadHelp() == HELP_CHORDS; }   // the home screen shows the chords in place of the song and the hints
@@ -88,12 +88,12 @@ void sendStatus() {
     b.add(homeChannel, cur, "");
     b.add(nPlays, songMode, songMode ? "The song" : "The pattern");
     b.add(nPattern, pattern, number);
-    b.line(nPatternMenu, number + (songMode ? ", plays the song" : ", plays the pattern"));
-    b.line(nTiming, tempo);
+    b.line(nPatternMenu, (songMode ? String("the song") : number) + ",  " + tempo);
   }
   sendBar();
 }
 
+void showMode();
 void tabsLoop() {
   static uint32_t at;
   if (!out || millis() - at < 300) return;
@@ -107,13 +107,14 @@ void tabsLoop() {
     b.line(*w.id, w.was = t);
   }
   b.flush();
+  showMode();
   mixLoop();
   if (mixHelp() + blepadText() != barWas) sendBar();
 }
 
 // Two rows of one name ("Type", "Follow") are told apart by what is put before it.
-void namedParam(int parent, int id, const char *name) {
-  paramNode(parent, id, 0);
+void namedParam(int parent, int id, const char *name, int8_t ch = 0) {
+  paramNode(parent, id, ch);
   say("{\"t\":\"v\",\"id\":" + String(nextId - 1) + ",\"n\":" + quoted(name) + "}");
 }
 int menuAbout(int parent, const char *name, const char *about) { return node(parent, ",\"k\":\"m\",\"n\":" + quoted(name) + ",\"x\":" + quoted(about)); }
@@ -126,29 +127,81 @@ void group(int parent, const char *name) { for (int i = 0; i < PARAM_COUNT; i++)
 int groupMenu(int parent, const char *name, const char *called = nullptr) { const int m = menuNode(parent, called ? called : name); group(m, name); return m; }
 
 // The sound itself, in three menus beside the presets, what is turned most at the top of each. screens.cpp checks that
-// no parameter of a patch is left out.
+// no parameter of a patch is left out. Voice lists only what the sound's type (P_mode) uses, as the page does
+// (MODE_BOXES and UNUSED in app.js): each row of it and of the oscillators has the types it is for, a bit each.
+enum { ANALOG = 1, FM = 2, PLUCK = 4, WAVETABLE = 8, SAMPLER = 16, KIT = 32, OSCS = ANALOG | WAVETABLE, ALL = 63 };
+struct ModeRow { uint16_t menu, id; uint8_t types; };
+ModeRow *modeRows;
+int modeRowCount, modeShown;
+const int MODE_ROWS = 96;
+void rowsFor(int menu, int from, uint8_t types) {   // for the menu's nodes since `from`
+  for (int id = from; id < nextId && id < MAX_NODES; id++)
+    if (parents[id] == menu && modeRowCount < MODE_ROWS) modeRows[modeRowCount++] = {(uint16_t)menu, (uint16_t)id, types};
+}
+void showMode() {
+  const int mode = lroundf(engine.getParam(cur, P_mode));
+  if (mode == modeShown || !modeRows) return;
+  modeShown = mode;
+  int open = openId;
+  for (int i = 0; i < modeRowCount; i++) {
+    const ModeRow &r = modeRows[i];
+    if (r.id == openId && !(r.types >> mode & 1)) open = nVoice;   // a part that this sound does not have
+    bool first = true;
+    for (int j = 0; j < i; j++) first &= modeRows[j].menu != r.menu;
+    if (!first) continue;
+    String ids;
+    for (int j = i; j < modeRowCount; j++) if (modeRows[j].menu == r.menu && modeRows[j].types >> mode & 1) ids += (ids.length() ? "," : "") + String(modeRows[j].id);
+    say("{\"t\":\"rows\",\"id\":" + String(r.menu) + ",\"ids\":[" + ids + "]}");
+  }
+  if (open != openId) say("{\"t\":\"go\",\"id\":" + String(open) + "}");
+}
+
 void soundMenus(int sound) {
+  if (!modeRows) modeRows = (ModeRow *)ps_malloc(MODE_ROWS * sizeof(ModeRow));
+  modeRowCount = 0;
+  modeShown = -1;
   const int voice = nVoice = menuNode(sound, "Voice");
+  int from = nextId;
+  auto then = [&](uint8_t types) { rowsFor(voice, from, types); from = nextId; };
   paramNode(voice, P_mode, CUR);
-  const int osc = menuAbout(voice, "Oscillators", "1, 2, 3, mix, unison");
-  for (int i = 0; i < 3; i++) groupMenu(osc, ("Oscillator " + String(i + 1)).c_str(), ("Osc " + String(i + 1)).c_str());
-  for (const char *g : {"Mix", "Unison"}) groupMenu(osc, g);
+  then(ALL);
+  nCard = node(voice, ",\"k\":\"l\",\"n\":\"Card\",\"stay\":1");
+  nIntoSlot = otherNode(nCard, 'l', "Into slot");
+  then(SAMPLER | KIT);
+  group(voice, "Wavetable"); then(WAVETABLE);
+  static const int OSC[3][3] = {{P_o1Wave, P_o1Width, -1}, {P_o2Wave, P_o2Width, P_o2Sync}, {P_o3Wave, P_o3Width, -1}};   // not for a wavetable
+  for (int i = 0; i < 3; i++) {
+    const int osc = menuNode(voice, ("Osc " + String(i + 1)).c_str());
+    for (int p = 0; p < PARAM_COUNT; p++) {
+      if (PARAM_INFO[p].scope != PS_PATCH || strcmp(PARAM_INFO[p].group, ("Oscillator " + String(i + 1)).c_str())) continue;
+      const int row = nextId;
+      paramNode(osc, p, CUR);
+      rowsFor(osc, row, p == OSC[i][0] || p == OSC[i][1] || p == OSC[i][2] ? ALL & ~WAVETABLE : ALL);
+    }
+  }
+  for (const char *g : {"Mix", "Unison"}) groupMenu(voice, g);
+  then(OSCS);
+  group(voice, "FM");
+  for (int i = 1; i <= 4; i++) groupMenu(voice, ("Operator " + String(i)).c_str(), ("Op " + String(i)).c_str());
+  then(FM);
+  group(voice, "Pluck"); then(PLUCK);
+  group(voice, "Sampler"); then(SAMPLER);
+  group(voice, "Drum kit"); then(KIT);
+  for (int p : {P_o1Oct, P_o1Semi, P_o1Fine}) paramNode(voice, p, CUR);   // these tune a string and a sample
+  then(PLUCK | SAMPLER);
   paramNode(voice, P_play, CUR);
   paramNode(voice, P_glide, CUR);
-  const int fm = menuNode(voice, "FM");
-  group(fm, "FM");
-  for (const char *g : {"Operator 1", "Operator 2", "Operator 3", "Operator 4"}) groupMenu(fm, g);
-  groupMenu(voice, "Pluck");
-  groupMenu(voice, "Wavetable");
-  const int sampler = groupMenu(voice, "Sampler"), samples = menuNode(sampler, "Samples");
-  nCard = node(samples, ",\"k\":\"l\",\"n\":\"Card\",\"stay\":1");
-  nIntoSlot = otherNode(nCard, 'l', "Into slot");
-  nSaveCard = otherNode(samples, 'l', "Save to card");
-  groupMenu(voice, "Drum kit");
+  then(ALL & ~KIT);
+  nSaveCard = otherNode(voice, 'l', "Save to card");
+  then(SAMPLER | KIT);
 
   const int shape = menuAbout(sound, "Filter", "cutoff, attack, release");
   for (int p : {P_cutoff, P_resonance, P_attack, P_release, P_decay, P_sustain, P_filterType, P_keyTrack}) paramNode(shape, p, CUR);
-  groupMenu(shape, "Filter envelope", "Filter env");
+  for (int p = 0; p < PARAM_COUNT; p++) {   // its own envelope, told from the sound's
+    if (PARAM_INFO[p].scope != PS_PATCH || strcmp(PARAM_INFO[p].group, "Filter envelope")) continue;
+    const char *label = PARAM_INFO[p].label;
+    namedParam(shape, p, ("Filter env " + String((char)tolower(*label)) + (label + 1)).c_str(), CUR);
+  }
 
   const int movement = menuAbout(sound, "Movement", "LFOs, mod envelopes, matrix");
   for (const char *g : {"LFO 1", "LFO 2"}) groupMenu(movement, g);
@@ -202,30 +255,30 @@ nFavs = -1;   // no Favourites here
   nPatternMenu = menuNode(song, "Pattern");
   nPattern = valueNode(nPatternMenu, "Pattern", Song::PATTERNS - 1);
   nPlays = valueNode(nPatternMenu, "Plays", 1);
-  nTiming = menuNode(song, "Timing");
-  for (int p : {P_tempo, P_swing, P_sigBeats, P_sigUnit}) paramNode(nTiming, p, 0);
+  // The tempo and the beat, with the pattern: half of them are on the knob too.
+  for (int p : {P_tempo, P_swing, P_sigBeats, P_sigUnit}) paramNode(nPatternMenu, p, 0);
   nK0Menu = nScale = menuNode(song, "Scale");
   k0Nodes = 0;
   for (uint8_t what : {K0_ROOT, K0_SCALE}) k0Node(nK0Menu, what);   // the octave is on M1 and M2 at home
   nDown = node(nK0Menu, ",\"k\":\"v\",\"n\":\"Going down\",\"max\":" + String(downMax()) + ",\"v\":" + String(downGet()) + ",\"x\":" + quoted(downText(downGet())));
-  nK0Chords = menuAbout(nK0Menu, "Chords", "type, smooth, 7th, bass");
+  nK0Chords = menuAbout(song, "Chords", "type, smooth, 7th, bass");
   k0Node(nK0Chords, K0_CHORD);
   nSmooth = switchNode(nK0Chords, "Smooth chords", smoothGet());
   for (uint8_t what : {K0_QUALITY, K0_SEVENTH, K0_NINTH, K0_ELEVENTH, K0_THIRTEENTH, K0_SUB, K0_BASS}) k0Node(nK0Chords, what);
   nSongs = otherNode(song, 'l', "Load song");
 
   const int setup = menuNode(0, "✕ Setup");
-  nFlip = switchNode(menuAbout(setup, "Screen", "flip"), "Flip screen", panelFlipped());
+  nFlip = switchNode(setup, "Flip screen", panelFlipped());
   const int outputs = menuNode(setup, "Outputs");
   for (int p : {P_outSpeaker, P_outPhones, P_outBrowser}) paramNode(outputs, p, 0);
   const int numpad = menuAbout(setup, "Numpad", "battery, what the buttons do");
   nBattery = node(numpad, ",\"k\":\"t\",\"n\":\"Battery\"");
-  explain(numpad, "Play keys", "[1-9]|Notes of the scale.  Chords: 8 and 9 are 1 and 2, higher\n[0]|The note below, or a sub bass with chords\n[+]|Hold: notes or chords\n"
+  explain(numpad, "Keys", "[1-9]|Notes of the scale.  Chords: 8 and 9 are 1 and 2, higher\n[0]|The note below, or a sub bass with chords\n[+]|Hold: notes or chords\n"
           "[Num]|While held: major becomes minor, minor major\n[/]|While held: sus4\n[*]|While held: add the 7th\n[-]|While held: add the 9th\n"
-          "[M5] or [.]|Play / stop.  Hold: arm record\n[Knob]|With a chord held: rotates it, its notes lower or higher\n[Knob]|Pressed and turned: right 7th, 9th, 13th; left sus, minor, dim\n[Enter]|Hold and turn the knob: chord type\n");
-  explain(numpad, "Tab keys", "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[○] and [Knob]|Hold and turn: presets, then my patches\n[△] and [Knob]|Hold and turn: channels\n[□] and [Knob]|Hold and turn: patterns\n[✕] and [Knob]|Hold and turn: volume.  Pressed and turned: tempo\n[○] [△] [□] [✕]|Tap twice quickly: type the number, then [Enter]\n[M1] to [M4]|In a tab: choose that row\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n[Knob]|In a tab, held down: back\n"
-          "[M1] [M2]|At home: octave down / up\n[M3] [M4]|At home: channel down / up\n[Knob]|At home: mod wheel.  Press: back to 0\n");
-  explain(numpad, "Pad keys", "[M5] and [-]|Number pad mode: needed after switching it on\n[M5] and [○]|Hold for 4 seconds to pair it\n[M5] and [0]|Its lights on / off\n");
+          "[M5] or [.]|Play / stop.  Hold: arm record\n[Knob]|With a chord held: rotates it, its notes lower or higher\n[Knob]|Pressed and turned: right 7th, 9th, 13th; left sus, minor, dim\n[Enter]|Hold and turn the knob: chord type\n"
+          "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[○] and [Knob]|Hold and turn: presets, then my patches\n[△] and [Knob]|Hold and turn: channels\n[□] and [Knob]|Hold and turn: patterns\n[✕] and [Knob]|Hold and turn: volume.  Pressed and turned: tempo\n[○] [△] [□] [✕]|Tap twice quickly: type the number, then [Enter]\n[M1] to [M4]|In a tab: choose that row\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n[Knob]|In a tab, held down: back\n"
+          "[M1] [M2]|At home: octave down / up\n[M3] [M4]|At home: channel down / up\n[Knob]|At home: mod wheel.  Press: back to 0\n"
+          "[M5] and [-]|Number pad mode: needed after switching it on\n[M5] and [○]|Hold for 4 seconds to pair it\n[M5] and [0]|Its lights on / off\n");
   nK0Panic = otherNode(numpad, 'a', "All notes off");
   const int system = menuAbout(setup, "System", "MIDI clock, CPU limit");
   namedParam(system, P_clockIn, "Follow MIDI clock");
@@ -245,6 +298,7 @@ nFavs = -1;   // no Favourites here
   sendCardList("Reading the card...");
   for (Watched &w : watched) w.was = "\n";   // all of them again
   for (int ch = 0; ch < CHANNELS; ch++) if (!soundNames[ch].length()) soundSeen(ch);
+  showMode();
   sendStatus();
   sendFavCells();
   say("{\"t\":\"ready\",\"home\":" + String(home) + ",\"menu\":" + String(menu) + "}");

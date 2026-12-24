@@ -114,6 +114,7 @@ enum : uint8_t { CIRCLE = 0x29, TRIANGLE = 0x4C, SQUARE = 0x2B, CROSS = 0x2A, M1
 
 bool terminalHas(int param);
 int terminalPresetAt();
+void terminalNudge(int param, int clicks);
 String terminalSoundName();
 String terminalText(int param);
 
@@ -169,12 +170,22 @@ int main() {
   tap(CIRCLE); is(!terminalHome(), "circle opens Sound"); shot("10-sound");
   report({K1}, 200); is(sent.find("90:48") != std::string::npos, "the middle plays with a tab open"); report({}, 100); sent = "";
   tap(M1); shot("14-presets"); tap(M2); tap(M1); is(!terminalHome(), "a preset picked"); shot("15-preset-picked");
-  tap(CIRCLE); is(!terminalHome(), "back to the tab's top"); tap(M2); shot("16-voice"); tap(M2); shot("17-oscillators"); tap(M1); shot("17b-oscillator-1");
-  tap(CIRCLE); tap(CIRCLE); tap(CIRCLE); tap(M3); shot("11-filter-envelope");
+  tap(CIRCLE); is(!terminalHome(), "back to the tab's top"); tap(M2); shot("16-voice"); const int type = value(P_mode);
+  { // Voice shows what the sound's type uses
+    terminalNudge(P_mode, 0 - (int)value(P_mode)); run(700); tap(M2); shot("17b-oscillator-1");
+    static const char *const TYPES[] = {"analog", "fm", "pluck", "wavetable", "sampler", "kit"};
+    const int osc = terminalOpen();
+    terminalNudge(P_mode, 3 - (int)value(P_mode)); run(700); is(terminalOpen() == osc, "a wavetable has the oscillator too"); shot("17c-wavetable-osc");
+    terminalNudge(P_mode, 1 - (int)value(P_mode)); run(700); is(terminalOpen() != osc && !terminalHome(), "FM has none: back in Voice");
+    for (int m = 0; m < 6; m++) { terminalNudge(P_mode, m - (int)value(P_mode)); run(700); shot((std::string("17-voice-") + TYPES[m]).c_str()); }
+    terminalNudge(P_mode, 4 - (int)value(P_mode)); run(700); tap(M2); shot("17d-card"); is(terminalOpen() != osc, "the card, one level down"); tap(CIRCLE);
+    tap(M1); is(terminalEditing(), "the type turned"); knob(-1); run(700); is(terminalEditing() && value(P_mode) == 3, "and still being turned when the rows change"); knobPress();
+    terminalNudge(P_mode, type - (int)value(P_mode)); run(700); }
+  run(500); tap(CIRCLE); tap(M3); shot("11-filter-envelope");
   const float cut = value(P_cutoff);
   tap(M1); knob(-5); is(terminalEditing() && value(P_cutoff) < cut, "the cutoff turned"); shot("12-cutoff-turned");
   tap(M2); is(terminalEditing(), "another row while turning"); tap(M2); is(!terminalEditing(), "the same row again: done");
-  knob(4); shot("13-filter-scrolled");
+  knob(4); shot("13-filter-scrolled"); knob(9); shot("13b-filter-env"); is(terminalHas(P_fAttack), "its envelope in the same list");
   tap(CIRCLE); tap(M4); shot("18-movement"); tap(CIRCLE); tap(CIRCLE); is(terminalHome(), "and home");
   for (int i = 0; i < PARAM_COUNT; i++) if (PARAM_INFO[i].scope == PS_PATCH) is(terminalHas(i), PARAM_INFO[i].label);
   // The Mix tab (mixer.inc).
@@ -224,10 +235,10 @@ int main() {
     terminalSetChannel(0); tap(TRIANGLE); shot("29m-mix"); knobPress(); knob(4); tap(M1); shot("29n-send"); knobPress(); tap(TRIANGLE); knob(9); knobPress(); shot("29o-fx2"); tap(TRIANGLE); tap(TRIANGLE);
     for (int ch = 0; ch < Engine::STRIPS; ch++) for (int i = 0; i < PARAM_COUNT; i++) engine.setParam(ch, i, was[ch][i]);
     terminalSetChannel(0); is(terminalHome(), "home from the picture"); }
-  tap(SQUARE); shot("30-song"); tap(M1); shot("31-pattern"); tap(M2); knob(1); is(terminalSongModeOn(), "plays the song"); tap(SQUARE); shot("32-song-mode"); tap(M2); shot("33-timing");
-  tap(SQUARE); tap(M3); shot("34-scale"); tap(M1); knob(2); is(k0State().v[K0_ROOT] == 2, "the root in the menu"); tap(M3); knob(2); is(downGet() == 2, "a scale for going down"); shot("34b-going-down"); tap(M4); tap(M2); knob(1); is(smoothGet(), "smooth chords on"); shot("35-chord-shape"); tap(SQUARE); tap(SQUARE); shot("36-song-root"); tap(M4); shot("37-load-song");
-  tap(CROSS); shot("40-setup"); tap(M1); tap(M1); knob(-1); is(!flipped_, "flip screen"); shot("41-screen"); tap(CROSS); tap(M2); shot("42-outputs");
-  tap(CROSS); tap(M3); shot("43-numpad"); tap(M2); shot("44-buttons-playing"); tap(CROSS); tap(M3); shot("45-buttons-screen"); tap(CROSS); tap(CROSS); tap(M4); shot("46-system");
+  tap(SQUARE); shot("30-song"); tap(M1); shot("31-pattern"); tap(M2); knob(1); is(terminalSongModeOn(), "plays the song"); tap(SQUARE); shot("32-song-mode");
+  tap(M2); shot("34-scale"); tap(M1); knob(2); is(k0State().v[K0_ROOT] == 2, "the root in the menu"); tap(M3); knob(2); is(downGet() == 2, "a scale for going down"); shot("34b-going-down"); tap(SQUARE); tap(M3); tap(M2); knob(1); is(smoothGet(), "smooth chords on"); shot("35-chord-shape"); tap(SQUARE); shot("36-song-root"); tap(M4); shot("37-load-song");
+  tap(CROSS); shot("40-setup"); tap(M1); knob(-1); is(!flipped_, "flip screen, on the tab itself"); shot("41-screen"); knobPress(); tap(M2); shot("42-outputs");
+  tap(CROSS); tap(M3); shot("43-numpad"); tap(M2); shot("44-keys"); knob(30); shot("45-keys-end"); tap(CROSS); tap(CROSS); tap(M4); shot("46-system");
   tap(CROSS); tap(CROSS); is(terminalHome(), "home from Setup"); tap(DOT); report({K1}, 200); shot("50-playing"); report({}, 100);
   // Every setting of the synth is somewhere in the tabs, but for the displays this board does not have.
   sent = "";
