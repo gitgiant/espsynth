@@ -178,6 +178,8 @@ int main() {
   report({K1}, 100); sent = ""; report({K1, ENTER}, 100); is(sent.find("90:51") != std::string::npos, "Enter: C becomes minor"); shot("03d-enter-flip"); sent = ""; report({K1}, 100); is(sent.find("90:52") != std::string::npos, "and back");
   sent = ""; report({K1, PLUS}, 900); is(sent.find("90:51") != std::string::npos && k0State().v[K0_SCALE] == 0, "+ with a chord: the partner scale, still chords"); shot("03e-partner"); report({}, 100);
   report({K1, PLUS}, 300); knob(1); run(400); shot("03g-scale-step"); is(blepadText().startsWith("Chords C in Dorian"), "+ held and the knob: a brighter scale"); knob(-3); is(blepadText().startsWith("Chords C in Locrian"), "and darker"); report({}, 100); is(k0State().v[K0_SCALE] == 0, "let go: the scale set");
+  report({K1, PLUS}, 100); report({K1, PLUS, 0x6E}, 600); knob(1); run(400); shot("03h-key-step"); is(blepadText().startsWith("Chords G in Major"), "+ held, the knob pressed and turned: a fifth up"); knob(-1); report({K1, PLUS}, 60); knobPress(); report({}, 100);
+  is(terminalHome() && k0State().v[K0_ROOT] == 0, "and down again");
   sent = ""; report({K1, NUM}, 300); is(sent.find("90:58") != std::string::npos, "Num with a chord: a dominant 7th"); shot("03f-dominant"); report({}, 100);
   report({K1, ENTER}, 100); knob(1); is(k0State().v[K0_CHORD] == 1, "Enter and the knob with a chord held: the type"); knob(-1); report({}, 100); is(k0State().v[K0_CHORD] == 0, "and back to triads"); sent = "";
   report({K4, 0x6E}, 100); knob(1); shot("03b-chord-bent"); sent = ""; report({K4}, 100); knob(1); is(sent.find("80:53") == 0 && sent.find("90:65") != std::string::npos, "the knob turned: voicing"); report({K4}, 100); report({}, 100);

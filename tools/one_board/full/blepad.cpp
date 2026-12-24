@@ -107,6 +107,7 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
     if (in(now, 0x6E) && !in(held, 0x6E)) { 
       knobAt = millis(); knobUsed = false; knobHeld = true;
       if (in(now, 0x58)) { knobUsed = true; enterUsed(); }   // for Enter: not back
+      if (in(now, 0x57)) knobUsed = true;   // for +
       for (uint8_t t : TABS) if (in(now, t)) knobUsed = tabUsed = true;   // for the tab's key: neither back nor the tab
     }
     if (!in(now, 0x6E) && knobHeld) { knobHeld = false; knobUpAt = millis(); }
@@ -139,9 +140,9 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
       if (by) __atomic_fetch_add(knobHeld ? &scales : &types, by, __ATOMIC_RELAXED);
       return;
     }
-    if (by && !knobHeld) {   // + held: another scale, on any screen
-      xSemaphoreTake(lock, portMAX_DELAY); const bool done = padScaleStep(by, millis()); xSemaphoreGive(lock);
-      if (done) return;
+    if (in(held, 0x57)) {   // + held: another scale, pressed another key, on any screen
+      if (by) { xSemaphoreTake(lock, portMAX_DELAY); knobHeld ? padKeyStep(by, millis()) : padScaleStep(by, millis()); xSemaphoreGive(lock); }
+      return;
     }
     if (!atHome) {
       if (by) __atomic_fetch_add(&clicks, by, __ATOMIC_RELAXED);

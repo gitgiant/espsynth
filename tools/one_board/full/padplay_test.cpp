@@ -78,6 +78,9 @@ int main() {
   checks++; if (padGet(PAD_PARTNER) != 0 || padGet(PAD_PARTNER + 1) != 1) { failed++; puts("FAIL partners"); } padSet(PAD_PARTNER, 2); got = "";
   keys({K1, PLUS}); got = ""; padScaleStep(1, t); text("Chords C in Dorian | C3 D#3 G3 "); padScaleStep(1, t); is("Mixolydian: major again", "-51 +52 "); padScaleStep(2, t); text("Chords C in Lydian | C3 E3 G3 ");
   padScaleStep(1, t); text("Chords C in Lydian | C3 E3 G3 "); padScaleStep(-9, t); text("Chords C in Locrian | C3 D#3 F#3 "); got = ""; keys({K1}); is("+ let go: major", "-51 -54 +52 +55 "); text("Chords C | C3 E3 G3 "); keys({}); keys({PLUS, K1}); text("Chords C in Minor | C3 D#3 G3 "); keys({}); got = "";
+  keys({K1, PLUS}); got = ""; padKeyStep(1, t); text("Chords G in Major | G3 B3 D4 "); keys({K1}); is("the key stays", ""); keys({}); keys({K1}); is("and next time", "-55 -59 -62 +55 +59 +62 ");
+  keys({K1, PLUS}); padKeyStep(-2, t); text("Chords F in Major | F3 A3 C4 "); padKeyStep(1, t); padKeyStep(12, t); text("Chords C in Major | C3 E3 G3 "); keys({}); silent("keys"); got = "";
+  checks++; if (padGet(PAD_ROOT) != 0 || padGet(PAD_SCALE) != 0 || padKeyStep(1, t)) { failed++; puts("FAIL the key"); }
   checks++; if (padScaleStep(1, t)) { failed++; puts("FAIL a step without +"); }
   for (int s = 0; s < 21; s++) {
     padSet(PAD_SCALE, s); keys({K1, PLUS}); for (int i = 0; i < 8; i++) padScaleStep(1, t); for (int i = 0; i < 16; i++) padScaleStep(-1, t); keys({K1}); keys({}); silent("stepped"); got = ""; keys({K3});

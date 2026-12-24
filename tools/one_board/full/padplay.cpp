@@ -313,6 +313,19 @@ bool padScaleStep(int by, uint32_t ms) {
   namePads();
   return true;
 }
+bool padKeyStep(int by, uint32_t ms) {
+  if (!partner) return false;
+  now_ms = ms;
+  k0_profile_t *p = k0_profile();
+  p->root = ((p->root + 7 * by) % 12 + 12) % 12;   // within the octave set: the pitch does not wander off
+  stepped = ownScale();                            // heard in the scale that stays, not in its partner
+  useScale();
+  follow();
+  flipHeld(ms);
+  look();
+  namePads();
+  return true;
+}
 static void setBend(int to, uint32_t ms) {
   static const uint8_t keys[][3] = {{S_BKSP}, {}, {S_TAB}, {}, {}, {}, {S_MINUS}};   // the 7th and 9th: shape() is 1: 0 is no key here
   static_assert(S_KNOB_PRESS == 0, "0 is taken for none");

@@ -25,6 +25,8 @@ const int PAD_COUNT = 9;          // chords: 1-9
 bool padBend(int by, bool pressed, uint32_t ms);
 // The knob while + is held: a brighter scale clockwise, a darker one back, until + is let go. False if + is not held.
 bool padScaleStep(int by, uint32_t ms);
+// And pressed and turned: the root a fifth up clockwise, a fifth down back. It stays.
+bool padKeyStep(int by, uint32_t ms);
 const char *padChord();           // the name of the chord struck last, as it is now; "" before one and for notes
 const char *padName(int i);       // and of the ones on 1-9, with nothing held
 int padGet(int what);
