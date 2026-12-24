@@ -34,6 +34,7 @@ bool storeSongLoad(const String &name, SongInfo &info);   // replaces the song a
 bool storeSongDelete(const String &name);
 void storeSongNew();                            // empties the patterns, playlist and automations (sounds stay)
 const String &storeSongName();                  // the song last saved or loaded, "" after New
+bool storeSongChanged();                        // it is not as it was then (looked at about once a second; not while it plays, but for its notes)
 // For downloads and uploads: a saved song's file (or with "" the current song, built now), and a file
 // from the PC, checked and saved under a name. Patches the same way (text files).
 bool storeSongFile(const String &name, std::vector<uint8_t> &data);

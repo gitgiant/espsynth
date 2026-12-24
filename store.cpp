@@ -15,6 +15,9 @@ static const size_t READ_MAX = 64 * 1024;    // a text file: with every setting 
 static bool mounted = false;
 static uint32_t savedChanges = 0, savedSong = 0, savedMap = 0;
 static String currentSong;          // the name of the song last saved or loaded ("" after New)
+static uint32_t cleanSong;          // songMark() as it was then
+static const char *NAME_FILE = "/song.txt", *NAME_TMP = "/song.txt.tmp";   // the two of them, over a restart
+static String savedName;            // that file
 
 static String patchPath(const String &name) { return String(PATCH_DIR) + "/" + name + ".txt"; }
 
@@ -373,12 +376,67 @@ static void loadSong() {
 
 static String songPath(const String &name) { return String(SONG_DIR) + "/" + name + ".sng"; }
 
+// A number for what a song's file holds, to tell whether the open song has changed. Not in it: the volume, which is turned
+// for the room, the wheel, and what an automation moves, which is left where it stopped.
+static uint32_t songMark() {
+  static uint32_t notes, of = ~0u;
+  auto add = [](uint32_t h, const void *data, size_t n) { for (const uint8_t *p = (const uint8_t *)data; n--; p++) h = (h ^ *p) * 16777619u; return h; };
+  static bool moved[Engine::STRIPS][PARAM_COUNT];
+  if (const uint32_t now = engine.song.changes(); now != of) {
+    of = now;
+    memset(moved, 0, sizeof moved);
+    uint32_t h = 2166136261u;
+    for (int p = 0; p < Song::PATTERNS; p++) {
+      const Song::Buf &b = engine.song.get(p);
+      h = add(add(h, &b, 4), b.notes, b.count * sizeof(SeqNote));
+    }
+    const Song::List &l = engine.song.list();
+    h = add(add(h, &l.mute, 2), l.clips, l.count * sizeof(Clip));
+    for (int i = 0; i < Song::AUTOS; i++) {
+      const Song::Auto &a = engine.song.getAuto(i);
+      if (!a.count || a.param >= PARAM_COUNT) continue;
+      const uint16_t head[] = {(uint16_t)i, a.ch, a.param, a.len, a.count};
+      h = add(add(h, head, sizeof head), a.pts, a.count * sizeof(AutoPoint));
+      if (a.ch < Engine::STRIPS) moved[PARAM_INFO[a.param].scope == PS_GLOBAL ? 0 : a.ch][a.param] = true;
+    }
+    notes = h;
+  }
+  uint32_t h = notes;
+  for (int ch = 0; ch < Engine::STRIPS; ch++)
+    for (int i = 0; i < PARAM_COUNT; i++) {
+      if ((PARAM_INFO[i].scope == PS_GLOBAL && ch) || boardsOwn(i) || i == P_modWheel || i == P_volume || moved[ch][i]) continue;
+      const float v = engine.getParam(ch, i);
+      if (fabsf(v - PARAM_INFO[i].def) < 0.0005f) continue;   // so that a parameter that is new in the firmware changes nothing
+      const int32_t is[] = {ch, i, (int32_t)lroundf(v * 1000)};
+      h = add(h, is, sizeof is);
+    }
+  for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++)
+    for (int pad = 0; pad < Engine::KIT_PADS; pad++) {
+      const Engine::KitPad k = engine.kitPad(ch, pad);
+      const int32_t is[] = {k.slot, (int32_t)lroundf(k.tune * 100), (int32_t)lroundf(k.level * 100), (int32_t)lroundf(k.decay * 100), k.choke};
+      h = add(h, is, sizeof is);
+    }
+  return h;
+}
+
+bool storeSongChanged() {
+  static uint32_t at, song, params;
+  static bool changed;
+  static String of;
+  if (!currentSong.length()) return false;
+  const uint32_t now = millis(), s = engine.song.changes(), p = engine.changes();
+  if (of == currentSong && ((s == song && p == params) || now - at < 1000 || (engine.playing() && s == song))) return changed;
+  at = now; song = s; params = p; of = currentSong;
+  return changed = songMark() != cleanSong;
+}
+
 bool storeSongSave(const String &name) {
   if (!storeNameOk(name)) return false;
   std::vector<uint8_t> data;
   songBytes(data, true);
   if (!writeFile(songPath(name).c_str(), "/songs.tmp", data.data(), data.size())) return false;
   currentSong = name;
+  cleanSong = songMark();
   return true;
 }
 
@@ -387,6 +445,7 @@ bool storeSongLoad(const String &name, SongInfo &info) {
   if (!storeNameOk(name) || !readBytes(songPath(name), data, SONG_MAX) || !songParse(data.data(), data.size(), false, info)) return false;
   songParse(data.data(), data.size(), true, info);
   currentSong = name;
+  cleanSong = songMark();
   return true;
 }
 
@@ -432,6 +491,11 @@ void storeStart() {
   }
   applySignature();
   loadSong();
+  if (readFile(NAME_FILE, text)) {
+    const int line = text.indexOf('\n');
+    savedName = text;
+    if (line > 0 && storeNameOk(text.substring(0, line))) { currentSong = text.substring(0, line); cleanSong = strtoul(text.c_str() + line + 1, nullptr, 10); }
+  }
   midimapLoad();
   savedChanges = engine.changes() + favChanges();
   savedMap = midimapChanges();
@@ -449,6 +513,7 @@ void storeLoop() {
   if (!mounted || now - lastChange <= 3000 || now - lastSound <= 3000) return;
   if (count != savedChanges) saveState();
   if (song != savedSong) saveSong();
+  if (const String name = currentSong + "\n" + String(cleanSong); name != savedName) { savedName = name; writeFile(NAME_FILE, NAME_TMP, name); }
   if (map != savedMap) { midimapSave(); savedMap = map; }   // not tried again and again when the flash is full
 }
 

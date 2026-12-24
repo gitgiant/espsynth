@@ -90,6 +90,7 @@ function plUndo(back = true) {
   if (!step) return;
   const ops = step.map(([b, a]) => { const want = back ? b : a; return want ? {add: 1, c: want} : {add: 0, c: back ? a : b}; });
   plEdit(ops, false);
+  send(new Uint8Array([MSG.UNDONE, 0, back ? 1 : 0]).buffer);
   (back ? plHistory.redo : plHistory.undo).push(step);
   plSel.clear();
   for (const op of ops) if (op.add) plSel.add(cspot(op.c));

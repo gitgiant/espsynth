@@ -143,7 +143,7 @@ void songTap(int track) {
   Clip in[IN_FRAME];
   const int n = inFrame(track, in, IN_FRAME);
   ClipEdits e;
-  if (n) cutFrame(e, in, n);
+  if (n) { cutFrame(e, in, n); note("Taken out: bar " + barOf(ed.at) + (ed.bars > 1 ? " to " + barOf(ed.at + songWidth() - 1) : String())); }
   else { const Clip c = nextFor(track); fillFrame(e, track, c.kind, c.index); sayBlock(c.kind, c.index); }
   e.send();
 }
@@ -248,7 +248,14 @@ int notesHere(SeqNote *to, int most) {   // of the channel, that start at the cu
     if (p.notes[i].ch == cur && p.notes[i].start >= ed.in && p.notes[i].start < ed.in + ed.step) to[n++] = p.notes[i];
   return n;
 }
-void notesDelete() { SeqNote s[32]; NoteEdits e; for (int i = 0, n = notesHere(s, 32); i < n; i++) e.op(false, s[i]); e.send(); }
+void notesDelete() {
+  SeqNote s[32];
+  const int n = notesHere(s, 32);
+  NoteEdits e;
+  for (int i = 0; i < n; i++) e.op(false, s[i]);
+  e.send();
+  note(!n ? String("No note here") : n == 1 ? String("Note deleted") : String(n) + " notes deleted");
+}
 void notesLonger(int by) {
   SeqNote s[32];
   const int n = notesHere(s, 32);
@@ -299,6 +306,7 @@ void pointEdit(bool toggle, float by) {   // a point put in or taken out; or mov
   if (i >= 0 && toggle) {
     if (m->n < 2) { note("It keeps its last point"); return; }   // without any it is no automation
     memmove(m->pts + i, m->pts + i + 1, (--m->n - i) * sizeof(AutoPoint));
+    note("Point deleted");
   } else {
     if (i < 0) {
       if (m->n == Song::MAX_POINTS) { note("No more points fit"); return; }

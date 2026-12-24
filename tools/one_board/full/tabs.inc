@@ -4,7 +4,7 @@
 // and Backspace, M5 is Fn. [x] is drawn as a key cap (eink/src/ui/ui.h, "keys" and "tabs").
 
 // Lines that follow the numpad, looked at a few times a second (tabsLoop) and sent when they have changed.
-int hHint[4], hSound, hFoot, hChord, hNotes, hKey[9], nEntry, eName, eDigits, eRange, eMeans, nScale, nBattery, nVoice, nPatternMenu;
+int hHint[4], hSound, hLow, hFoot, hChord, hNotes, hKey[9], nEntry, eName, eDigits, eRange, eMeans, nScale, nBattery, nVoice, nPatternMenu;
 struct Watched { int *id; String (*text)(); String was; };
 String hint0(), hint1(), hint2(), hint3();
 bool chordHome() { return blepadHelp() == HELP_CHORDS; }   // the home screen shows the chords in place of the song and the hints
@@ -20,6 +20,7 @@ String automateText();
 String homeFoot();
 int nAutomate;   // songs.inc
 String batteryText() { const int b = blepadBattery(); return b < 0 ? String("not known") : String(b) + " %"; }
+String batteryLow() { const int b = blepadBattery(); return b < 0 || b > 20 ? String() : "Numpad " + String(b) + " %"; }   // home shows it only then
 String voiceText() { return text(P_mode, engine.getParam(cur, P_mode)); }
 Watched watched[] = {{&hHint[0], hint0}, {&hHint[1], hint1}, {&hHint[2], hint2}, {&hHint[3], hint3}, {&nScale, scaleText}, {&nBattery, batteryText}, {&nVoice, voiceText}, {&hChord, chordText}, {&nAutomate, automateText}, {&hFoot, homeFoot}, {&hNotes, chordNotes},
   {&hKey[0], keyText<0>}, {&hKey[1], keyText<1>}, {&hKey[2], keyText<2>}, {&hKey[3], keyText<3>}, {&hKey[4], keyText<4>}, {&hKey[5], keyText<5>}, {&hKey[6], keyText<6>}, {&hKey[7], keyText<7>}, {&hKey[8], keyText<8>}};
@@ -124,10 +125,11 @@ void sendStatus() {
   {
     Batch b;
     const bool song = !chordHome();   // the chords take their place
-    const String name = storeSongName().length() ? storeSongName() : String("Unsaved song");
+    const String name = storeSongName().length() ? storeSongName() + (storeSongChanged() ? " *" : "") : String("Unsaved song");   // *: changed since it was saved
     b.line(hSong, song ? soundName(cur) : String());
     b.line(hChannel, song ? name : String());
-    b.line(hSound, song ? String() : soundName(cur) + "     " + name);
+    b.line(hLow, song ? batteryLow() : String());
+    b.line(hSound, song ? String() : soundName(cur) + "     " + name + (batteryLow().length() ? "     " : "") + batteryLow());
     b.add(homeChannel, cur, "");
     b.add(nPlays, songMode, songMode ? "The song" : "The pattern");
     b.add(nPattern, pattern, number);
@@ -142,6 +144,10 @@ void tabsLoop() {
   if (!out || millis() - at < 300) return;
   at = millis();
   static bool chordsWere;
+  static bool changed;
+  if (storeSongChanged() != changed) { changed = !changed; sendStatus(); }
+  static String low;
+  if (batteryLow() != low) { low = batteryLow(); sendStatus(); }
   if (chordHome() != chordsWere) { chordsWere = !chordsWere; sendStatus(); }
   Batch b;
   for (Watched &w : watched) {
@@ -279,6 +285,7 @@ void sendTree() {
   hSong = textNode(14, 42, 2);
   hChannel = textNode(14, 78, 1);
   hFoot = textNode(14, 260, 1);
+  hLow = textNode(616, 32, 1);
   hSound = node(home, ",\"k\":\"t\",\"keys\":1,\"px\":14,\"py\":132");
   for (int i = 0; i < 4; i++) hHint[i] = node(home, ",\"k\":\"t\",\"keys\":1,\"px\":14,\"py\":" + String(122 + 28 * i));
   hChord = textNode(14, 56, 3);

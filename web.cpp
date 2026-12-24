@@ -163,6 +163,7 @@ static void sendNotice(int client, const String &text, bool problem) {
   const size_t n = min((size_t)text.length(), (size_t)120);
   memcpy(msg + 2, text.c_str(), n);
   sendTo(client, msg, 2 + n);
+  if (!problem) terminalNote(text);   // saved, loaded, deleted: the panel says so too
 }
 
 static void sendSongList(int client) {
@@ -576,6 +577,9 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
       break;
     case MSG_PL_EDIT:
       onPlaylistEdit(client, p, len);
+      break;
+    case MSG_UNDONE:
+      if (len >= 3) terminalNote(p[2] ? "Undone" : "Done again");
       break;
     case MSG_AUTO:
       onAuto(client, p, len);

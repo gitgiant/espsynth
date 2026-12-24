@@ -16,7 +16,7 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present st
 - **Claude tab** (`web/claude.js`, on the synth's page): asks the Claude API from the browser (key kept there), checks the answer, Apply / Undo. Check: `node tools/claude_check.js` (stand-ins); the windows: `node tools/windows_check.js`. `tools/ask.js` does the same from a Claude session on the VM, no key: `now`, `check`, `apply`, `undo`.
 - **New sounds** (Formant, Modal, Granular, Fold; `docs/STATUS.md`, top): on the board, not heard yet; the faster version is not measured. New parameters go at the end of `param_list.h`.
 - **Web page is windows now**, FL Studio style, with Arrange (`web/windows.js`, `rack.js`; `docs/STATUS.md`, top). Settings only the e-ink board has: one list, `extras.cpp`, feeds its menus and the page.
-- **Song tab and help on the e-ink** (`songs.inc`, `help.inc`): no real keys tried. Next: a handle for curves on the page.
+- **Song tab and help on the e-ink** (`songs.inc`, `help.inc`): no real keys tried.
 - **Not tested since the cleanup of 2026-12-24:** the older board.
 - **Case:** layout H, mock-up A (now 194 mm, for the speaker's cable). Speaker corner fits; DAC holder fits; next prints `onebox_case` and `onebox_back`; `docs/STATUS.md`, "One-board case".
 - **Planned:** older board as an LED matrix visualizer for the e-ink synth: `docs/MATRIX.md`.

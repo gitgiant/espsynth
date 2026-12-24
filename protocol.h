@@ -87,6 +87,7 @@ enum : uint8_t {
                             //   board -> page: the numpad's battery in % (255: not known), how many settings, their
                             //   values, then the names of the chords on 1-9, separated by '\n'   (on connect and when
                             //   anything changes; never from a board without them)
+  MSG_UNDONE       = 0x2E,  // page -> board: 0, then 1 undone or 0 done again: the e-ink panel says so
 
   // board -> page
   MSG_EXTRA_NAMES  = 0x89,  // what MSG_EXTRAS counts: a line for each, "group\tname\tchoice|choice..."   (on connect,

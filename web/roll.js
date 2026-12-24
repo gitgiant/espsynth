@@ -167,6 +167,7 @@ function undo(back = true) {                   // back: undo; otherwise redo
   if (!step) return;
   const ops = step.map(([b, a]) => { const want = back ? b : a; return want ? {add: 1, n: want} : {add: 0, n: back ? a : b}; });
   edit(ops, false);
+  send(new Uint8Array([MSG.UNDONE, 0, back ? 1 : 0]).buffer);
   (back ? h.redo : h.undo).push(step);
   selected.clear();                            // the notes the step brought back are selected
   for (const op of ops) if (op.add && op.n.ch === CH) selected.add(spot(op.n));

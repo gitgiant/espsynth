@@ -62,7 +62,10 @@ void webTerminalMessage(uint8_t *p, size_t n) {
 bool storeInPatch(int id) { return PARAM_INFO[id].scope == PS_PATCH; }
 String storeListPatches() { return "Warm bass\nGlass keys\nRain pad\n"; }
 String storeListSongs() { return "First song\nNight drive\n"; }
-const String &storeSongName() { static String s; return s; }
+static String songName_;
+static bool songChanged_;
+const String &storeSongName() { return songName_; }
+bool storeSongChanged() { return songChanged_; }
 String sampleName(int slot) { return slot ? "" : "kick"; }
 bool cardBusy() { return false; }
 void cardLoop() {}
@@ -415,7 +418,7 @@ int main() {
     panel.dark(true); shot("73-visual-dark"); panel.dark(false);
     tap(CROSS); shot("74-setup-over"); is(!terminalHome(), "a tab opens over it"); while (!terminalHome()) { run(500); tap(CROSS); }
     linked = false; run(700); shot("75-visual-no-numpad"); is(ink(0, 236) > 500, "without the numpad: how to get it going");
-    play({48, 60}, 4, 8); is(blepadHelp() == HELP_NO_NUMPAD && ink(140, 236) > 6000, "until there is a sound: the visualizer"); shot("75b-visual-no-numpad"); linked = true; run(700); panelSetVisual(VISUAL_WALL); linked = false; run(700); shot("75c-moon-no-numpad"); is(ink(100, 236) > 6000, "without the numpad: the wallpaper all the same"); linked = true; panelSetVisual(VISUAL_WHOLE); run(700);
+    play({48, 60}, 4, 8); is(blepadHelp() == HELP_NO_NUMPAD && ink(140, 236) > 6000, "until there is a sound: the visualizer"); shot("75b-visual-no-numpad"); linked = true; run(700); panelSetVisual(VISUAL_WALL); linked = false; run(700); shot("75c-moon-no-numpad"); is(ink(100, 236) > 6000, "without the numpad: the wallpaper all the same"); linked = true; battery = 14; songName_ = "Jazzy Chords"; songChanged_ = true; run(700); shot("75d-low-unsaved"); report({DOT}, 600); report({}, 700); shot("75e-low-chords"); report({DOT}, 600); report({}, 100); battery = 87; songName_ = ""; songChanged_ = false; panelSetVisual(VISUAL_WHOLE); run(700);
     // The wallpapers, with the texts over them.
     panel.dark(true);
     static const char *const NAMES[] = {"moon", "sunset", "ridges", "planets", "beach", "flight"};

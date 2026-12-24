@@ -473,7 +473,7 @@ void sendStatus() {
   const String where = songMode ? String("the song") : "pattern " + String(pattern + 1);
   {
     Batch b;
-    b.line(hSong, storeSongName().length() ? storeSongName() : String("Unsaved song"));
+    b.line(hSong, storeSongName().length() ? storeSongName() + (storeSongChanged() ? " *" : "") : String("Unsaved song"));
     b.line(hChannel, "Channel " + String(cur + 1) + ": " + text(P_mode, engine.getParam(cur, P_mode)));
     b.line(hPlay, state + "  (" + where + ")");
     b.line(hTempo, tempo);
