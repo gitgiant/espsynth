@@ -307,7 +307,7 @@ const char *padName(int i) { return i >= 0 && i < PAD_COUNT ? padNames[i] : ""; 
 static bool padHeld() { for (uint8_t k : down) if (isPad(k)) return true; return false; }
 bool padBend(int by, bool pressed, uint32_t ms) {
   if (!chords || !padHeld()) return false;
-  if (!pressed) setBend(bend + by, ms);
+  if (pressed) setBend(bend + by, ms);
   else if (turn + by >= -MOST_TURN && turn + by <= MOST_TURN) { turn += by; revoice(k0_profile()->channel - 1); }
   look();
   return true;

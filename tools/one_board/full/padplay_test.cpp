@@ -102,18 +102,18 @@ int main() {
   // the knob as a joystick, spice and spread
   auto named = [](const char *want) { got = padChord(); is("name", want); };
   got = padName(0); for (int i = 1; i < 7; i++) got += std::string(" ") + padName(i); is("the seven", "C Dm Em F G Am Bdim");
-  checks++; if (padBend(1, false, t)) { failed++; printf("FAIL the knob bends nothing\n"); }
+  checks++; if (padBend(1, true, t)) { failed++; printf("FAIL the knob bends nothing\n"); }
   keys({K1}); got = "";
-  padBend(1, false, t); is("richer: 7th", "+59 "); named("Cmaj7"); padBend(1, false, t); is("9th", "+62 "); named("Cmaj9");
-  padBend(1, false, t); is("13th", "+69 "); named("Cmaj13"); padBend(1, false, t); is("no further", "");
-  for (int i = 0; i < 3; i++) padBend(-1, false, t);
+  padBend(1, true, t); is("richer: 7th", "+59 "); named("Cmaj7"); padBend(1, true, t); is("9th", "+62 "); named("Cmaj9");
+  padBend(1, true, t); is("13th", "+69 "); named("Cmaj13"); padBend(1, true, t); is("no further", "");
+  for (int i = 0; i < 3; i++) padBend(-1, true, t);
   is("back to plain", "-69 -62 -59 "); named("C");
-  padBend(-1, false, t); is("sus", "-52 +53 "); named("Csus4"); padBend(-1, false, t); is("minor", "-53 +51 "); named("Cm");
-  padBend(-1, false, t); is("dim", "-55 +54 "); named("Cdim"); padBend(1, false, t); is("minor again", "-54 +55 "); named("Cm");
+  padBend(-1, true, t); is("sus", "-52 +53 "); named("Csus4"); padBend(-1, true, t); is("minor", "-53 +51 "); named("Cm");
+  padBend(-1, true, t); is("dim", "-55 +54 "); named("Cdim"); padBend(1, true, t); is("minor again", "-54 +55 "); named("Cm");
   keys({}); is("let go", "-48 -51 -55 "); keys({K1}); is("sprung back", "+48 +52 +55 ");
-  padBend(1, true, t); is("voicing up", "-48 +60 "); padBend(1, true, t); is("and up", "-52 +64 "); named("C"); text("Chords C | G3 C4 E4 ");
-  padBend(1, false, t); is("7th in the turned chord", "+59 "); got = ""; keys({}); silent("turned"); got = "";
-  keys({K2}); padBend(-1, true, t); is("voicing down", "+50 +53 +57 -57 +45 "); keys({K2, K3}); keys({K3}); keys({}); silent("turned, two chords"); got = "";
+  padBend(1, false, t); is("voicing up", "-48 +60 "); padBend(1, false, t); is("and up", "-52 +64 "); named("C"); text("Chords C | G3 C4 E4 ");
+  padBend(1, true, t); is("7th in the turned chord", "+59 "); got = ""; keys({}); silent("turned"); got = "";
+  keys({K2}); padBend(-1, false, t); is("voicing down", "+50 +53 +57 -57 +45 "); keys({K2, K3}); keys({K3}); keys({}); silent("turned, two chords"); got = "";
   keys({K8, K1}); is("spice", "+48 +52 +55 +59 +62 +69 "); named("Cmaj13"); keys({K8, K2}); named("Dm11"); keys({}); silent("spice"); got = "";
   keys({K1}); got = ""; keys({K1, K9}); is("spread", "+60 +64 +67 "); keys({K1}); is("and off", "-60 -64 -67 "); keys({}); got = "";
   keys({K9, K1}); keys({K1, K9, STAR}); keys({K9}); keys({}); silent("spread with a 7th"); got = "";
