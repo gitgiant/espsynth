@@ -786,11 +786,12 @@ void webStart() {
 #ifdef OTA_PASSWORD
   http.on("/update", HTTP_POST, onUpdateDone, onUpdateChunk);
 #endif
-  // Which board this is, which build it runs and from which of the two firmware slots (tools/one_board/full/ota.py).
+  // Which board this is, which build it runs and from which of the two firmware slots (tools/one_board/full/ota.py), and the selected channel (tools/ask.js).
   http.on("/board", [] {
     http.sendHeader("Cache-Control", "no-cache");
     http.send(200, "application/json", String("{\"name\":\"" BOARD_NAME "\",\"build\":\"" BUILD_ID "\",\"slot\":\"") + esp_ota_get_running_partition()->label +
-              "\",\"up\":" + String(millis() / 1000) + ",\"free\":" + String(ESP.getFreeHeap()) + ",\"lowest\":" + String(ESP.getMinFreeHeap()) + "}");
+              "\",\"up\":" + String(millis() / 1000) + ",\"free\":" + String(ESP.getFreeHeap()) + ",\"lowest\":" + String(ESP.getMinFreeHeap()) +
+              ",\"channel\":" + String(terminalChannel() + 1) + "}");
   });
 #if BOARD_PANEL
   // The visualizer on the panel: /visual tells what it costs, /visual?show=0, 1 or 2 sets it (off, strip, whole).
