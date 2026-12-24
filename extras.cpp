@@ -14,6 +14,7 @@ static const struct Row { const char *group, *name; int most; int (*get)(); void
   {"Chords", "Smooth chords", 1, [] { return (int)smoothGet(); }, [](int v) { smoothSet(v); }, onOff},
   {"Chords", "Bass slide", SLIDE_MOST, slideGet, slideSet, slideText},
   {"Screen", "Wallpaper", VISUALS - 1, panelVisual, panelSetVisual, visualText},
+  {"Screen", "Picture timing", TIMING_MOST, panelTiming, panelSetTiming, panelTimingText},
   {"Screen", "Dark mode", 1, [] { return (int)panelDark(); }, [](int v) { panelSetDark(v); }, onOff},
   {"Screen", "Trails", 1, [] { return (int)panelTrails(); }, [](int v) { panelSetTrails(v); }, onOff},
   {"Screen", "Flip screen", 1, [] { return (int)panelFlipped(); }, [](int v) { panelFlip(v); }, onOff},

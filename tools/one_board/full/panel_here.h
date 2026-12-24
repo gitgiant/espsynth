@@ -6,6 +6,10 @@ bool panelFlipped();         // the picture is turned by 180 degrees, for a pane
 void panelFlip(bool on);     // kept over a restart
 int panelVisual();           // the visualizer on the home screen (spectro.h): VISUAL_...
 void panelSetVisual(int v);  // kept over a restart
+const int TIMING_MOST = 24;     // when a wallpaper steps: 12 is on the beat as measured, each one more is 25 ms earlier
+int panelTiming();
+void panelSetTiming(int v);
+String panelTimingText(int v);
 String panelVisualJson();     // what it shows, and its cost
 enum { VISUAL_OFF, VISUAL_STRIP, VISUAL_WHOLE, VISUAL_WALL /* and on: wallpaper.h's scenes */, VISUALS = VISUAL_WALL + 6 };
 struct SongLook;

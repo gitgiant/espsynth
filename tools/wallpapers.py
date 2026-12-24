@@ -6,9 +6,11 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-W, H = 792, 200
+W, H = 792, 272
+UP = 36                # the scenes are drawn around a middle of 200 rows: y is 0 this far down
 HORIZON = 112          # of the sunset: under it the terrain is drawn by wallpaper.cpp
 Y, X = np.mgrid[0:H, 0:W].astype(float)
+Y -= UP
 
 
 def blue_noise(n=64):
@@ -38,7 +40,7 @@ def blue_noise(n=64):
     return (rank + 0.5) / (n * n)
 
 
-NOISE = np.tile(blue_noise(), (4, 13))[:H, :W]
+NOISE = np.tile(blue_noise(), (5, 13))[:H, :W]
 
 
 def dots(grey):
@@ -48,7 +50,7 @@ def dots(grey):
 def stars(n, seed, bottom):
     r, m = np.random.default_rng(seed), np.zeros((H, W), bool)
     for _ in range(n):
-        x, y = int(r.integers(4, W - 4)), int(bottom * r.random() ** 1.3) + 2
+        x, y = int(r.integers(4, W - 4)), int((bottom + UP) * r.random() ** 1.3) + 2
         m[y, x] = True
         if r.random() < 0.22:
             m[y:y + 2, x:x + 2] = True
@@ -67,7 +69,7 @@ def moon():
     """The moon over the sea; its reflection glitters."""
     sea = 118
     d = np.hypot(X - 560, Y - 62)
-    sky = dots(np.clip(Y / sea, 0, 1) ** 2 * 0.22 + 0.30 * np.exp(-np.clip(d - 40, 0, None) / 26)) | (stars(110, 3, 95) & (d > 60))
+    sky = dots(np.clip(Y / sea, 0, 1) ** 2 * 0.22 + 0.30 * np.exp(-np.clip(d - 40, 0, None) / 26)) | (stars(150, 3, 95) & (d > 60))
     spots = np.zeros((H, W))
     for cx, cy, r, a in ((545, 52, 13, .33), (566, 46, 9, .28), (572, 72, 14, .30), (548, 78, 7, .25), (584, 58, 6, .22), (556, 64, 5, .2)):
         spots += a * np.clip(1.4 - np.hypot(X - cx, Y - cy) / r, 0, 1)
@@ -78,31 +80,31 @@ def moon():
     frames = []
     for f in range(8):
         s, still = sky.copy(), np.random.default_rng(21)
-        s[sea:] = False
-        for y in range(sea, H):
-            p = (y - sea) / (H - sea)
+        s[UP + sea:] = False
+        for y in range(sea, H - UP):
+            p = (y - sea) / (H - UP - sea)
             if (y - sea) % 2 and y > sea + 8 and (y - sea) % 3:
                 continue
             for _ in range(6 + int(p * 3)):          # glints all over the water, that stay
                 x, l = int(still.integers(0, W)), int(2 + p * 14 * still.random())
                 if still.random() < 0.55:
-                    s[y, x:x + l] = True
+                    s[UP + y, x:x + l] = True
             r, wide = np.random.default_rng(1000 * f + y // 2), 16 + p * 62
             for _ in range(4 + int(4 * (1 - p))):
                 x, l = int(560 + np.clip(r.normal(0, wide * 0.45), -118, 118)), int(4 + (6 + p * 26) * r.random())
-                s[y, x - l // 2:x + l // 2] = True
-        s[sea] = True
+                s[UP + y, x - l // 2:x + l // 2] = True
+        s[UP + sea] = True
         frames.append(s)
     return frames
 
 
 def sunset():
     d = np.hypot(X - 396, Y - 102)
-    s = dots(0.30 * np.exp(-np.clip(d - 86, 0, None) / 28)) | (stars(150, 9, 100) & (d > 105))
+    s = dots(0.30 * np.exp(-np.clip(d - 86, 0, None) / 28)) | (stars(200, 9, 100) & (d > 105))
     stripe = (Y > 48) & ((Y - HORIZON) % 14 < 1.5 + 6.5 * np.clip((Y - 44) / 68, 0, 1))
     s = np.where(d < 84, dots(1 - 0.55 * np.clip((Y - 18) / 94, 0, 1) ** 1.5) & ~stripe, s)
-    s[HORIZON:] = False
-    s[HORIZON] = True
+    s[UP + HORIZON:] = False
+    s[UP + HORIZON] = True
     return [s]
 
 
@@ -117,7 +119,7 @@ def ball(s, x0, y0, r, bright, bands=0.):
 def planets():
     """A planet with rings, two more, stars; a small moon goes round the planet, behind it and in front of it."""
     cx, cy, r0 = 470, 104, 62
-    s = stars(260, 41, 190)
+    s = stars(350, 41, 232)
     s |= dots(0.20 * np.exp(-(((Y - 150) + (X - 200) * 0.22) / 38) ** 2) * (1 + 0.6 * np.sin(X / 41) * np.cos(Y / 19 + X / 63)))
     a = np.deg2rad(-16)
     u, v = (X - cx) * np.cos(a) + (Y - cy) * np.sin(a), -(X - cx) * np.sin(a) + (Y - cy) * np.cos(a)
@@ -145,6 +147,7 @@ def planets():
             g = ball(np.where(front, planet, g), x, y, 8, 1.1)
         if f % 2:                                    # a star lights up, a small part of the screen
             sx, sy = twinkle[f // 2 % len(twinkle)]
+            sy += UP
             g = g.copy()
             g[sy - 4:sy + 5, sx] = g[sy, sx - 4:sx + 5] = g[sy - 1:sy + 2, sx - 1:sx + 2] = True
         frames.append(g)
@@ -160,7 +163,7 @@ def beach(sway=None):
     k = 4
     im = Image.new("L", (W * k, H * k), 0)
     d = ImageDraw.Draw(im)
-    line = lambda pts, w: d.line([(x * k, y * k) for x, y in pts], fill=255, width=int(w * k), joint="curve")
+    line = lambda pts, w: d.line([(x * k, (y + UP) * k) for x, y in pts], fill=255, width=int(w * k), joint="curve")
     r = np.random.default_rng(3)
 
     def palm(x0, y0, x1, y1, bend, size):
@@ -170,7 +173,7 @@ def beach(sway=None):
             x, y = x0 + (x1 - x0) * t + bend * np.sin(np.pi * t) + 7 * size * sway * t * t, y0 + (y1 - y0) * t
             w = (5.2 - 2.8 * t) * size + (0.7 if i % 2 else 0)
             pts.append((x - w / 2, x + w / 2, y))
-        d.polygon([(a * k, y * k) for a, _, y in pts] + [(b * k, y * k) for _, b, y in reversed(pts)], fill=255)
+        d.polygon([(a * k, (y + UP) * k) for a, _, y in pts] + [(b * k, (y + UP) * k) for _, b, y in reversed(pts)], fill=255)
         x1 += 7 * size * sway
         for a in (-172, -148, -118, -88, -58, -28, -4, 22, 158):
             a += r.uniform(-7, 7)
@@ -184,7 +187,7 @@ def beach(sway=None):
                 line([(x, y), (x + n * (0.45 * np.cos(a) + 0.3 * sway), y + n)], 1.3 * size)
                 line([(x, y), (x + n * (0.75 * np.cos(a) + 0.2 * sway), y + n * 0.35)], 1.2 * size)
         for dx, dy in ((-3, 3), (3, 4), (0, 6)):
-            d.ellipse([(x1 + dx - 2.6) * k, (y1 + dy - 2.6) * k, (x1 + dx + 2.6) * k, (y1 + dy + 2.6) * k], fill=255)
+            d.ellipse([(x1 + dx - 2.6) * k, (UP + y1 + dy - 2.6) * k, (x1 + dx + 2.6) * k, (UP + y1 + dy + 2.6) * k], fill=255)
 
     def cut():
         solid = np.asarray(im.resize((W, H), Image.LANCZOS)) > 127
@@ -199,7 +202,7 @@ def beach(sway=None):
         return cut()
     # A parasol and a deck chair.
     ux, uy = 598, 128
-    d.pieslice([(ux - 30) * k, (uy - 13) * k, (ux + 30) * k, (uy + 23) * k], 180, 360, fill=255)
+    d.pieslice([(ux - 30) * k, (UP + uy - 13) * k, (ux + 30) * k, (UP + uy + 23) * k], 180, 360, fill=255)
     line([(ux, uy - 14), (ux + 3, 184)], 2)
     line([(612, 184), (630, 172), (650, 178)], 2.6)
     line([(612, 171), (630, 178)], 2.2)
@@ -257,9 +260,9 @@ out.write_text(f"""// Made by tools/wallpapers.py: do not edit. Pictures of {W} 
 // frame whole; each frame then has boxes that go over it: PATCHES from STARTS[scene.start + frame] to the next one.
 #pragma once
 #include <stdint.h>
-const int WALL_W = {W}, WALL_H = {H}, WALL_HORIZON = {HORIZON};
+const int WALL_W = {W}, WALL_H = {H}, WALL_HORIZON = {UP + HORIZON};
 struct WallScene {{ uint32_t at; uint16_t start, frames; }};
-struct WallPatch {{ uint32_t at; uint8_t x, y, w, h; }};   // x and w in bytes
+struct WallPatch {{ uint32_t at; uint8_t x; uint8_t w; uint16_t y, h; }};   // x and w in bytes
 static const WallScene WALL_SCENES[] = {{{", ".join("{%d, %d, %d}" % s for s in scenes)}}};   // moon, sunset, planets
 static const uint32_t WALL_BEACH[] = {{{', '.join(map(str, layers))}}};   // things, their edges, clouds: each whole
 // The palms as they sway, a box for each: all of it, then its edges. X and W in bytes.
@@ -267,7 +270,7 @@ static const int WALL_SWAYS = {SWAYS}, WALL_PALM_X = {px}, WALL_PALM_Y = {py}, W
 static const uint32_t WALL_PALMS = {palmAt};
 static const uint8_t WALL_NOISE[64 * 64] = {{{row([str(n) for n in noise], 64)}}};   // blue noise: a grey is lit where it is over this
 static const uint16_t WALL_STARTS[] = {{{row([str(s) for s in starts], 30)}}};
-static const WallPatch WALL_PATCHES[] = {{{row(["{%d,%d,%d,%d,%d}" % p for p in patches], 8)}}};
+static const WallPatch WALL_PATCHES[] = {{{row(["{%d,%d,%d,%d,%d}" % (at, x, w, y, h) for at, x, y, w, h in patches], 8)}}};
 static const uint8_t WALL_DATA[] = {{
 {row([str(b) for b in data], 40)}}};
 """)

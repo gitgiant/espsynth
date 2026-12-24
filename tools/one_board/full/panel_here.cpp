@@ -61,10 +61,12 @@ void panelTouched() { wallpaper.touch(); }
 static volatile int visual;
 static volatile bool beats;            // from the synth's meter, 10 times a second: does it play, how far it has come and when
 static volatile uint32_t beatTicks, beatAt;
+static const int TIMING_STEP = 25, OUTPUT_MS = 12;   // the sound is heard this much after the engine makes it (audio.cpp's buffers)
+static volatile int timing = TIMING_MOST / 2;
 static void beatLoop() {            // a step of a wallpaper starts early by the time a refresh takes, so that it is seen on the beat
   const ParamInfo &p = PARAM_INFO[P_tempo];
   const float tick = 60000 / ((p.lo + (p.hi - p.lo) * engine.getParam(0, P_tempo)) * Song::TPQ);   // ms
-  const uint32_t ahead = millis() - beatAt + ui.refreshMs();
+  const uint32_t ahead = max(0, (int)(millis() - beatAt + ui.refreshMs()) - OUTPUT_MS + (timing - TIMING_MOST / 2) * TIMING_STEP);
   wallpaper.beat(Song::BAR * tick, beats ? (int32_t)((beatTicks + ahead / tick) / (Song::BAR / 2)) : -1);
 }
 static void visualLoop() {           // also while the panel refreshes, so that no sound is missed
@@ -102,7 +104,7 @@ static void panelTask(void *) {
 static bool flipSaved = true;   // turned unless the user says otherwise: the case has the USB-C at the top
 static bool darkSaved = true;   // white on black unless the user says otherwise
 static bool trailsSaved;
-static int visualSaved;
+static int visualSaved, timingSaved = TIMING_MOST / 2;
 static uint32_t lookAt, soundAt;
 static void setFlip(bool on) { panel.flip(on); keys.flip(on); }
 bool panelFlipped() { return panel.flipped(); }
@@ -120,24 +122,32 @@ static void setVisual(int v) {
   visual = v;
 }
 void panelSetVisual(int v) { setVisual(v); lookAt = millis(); }
+int panelTiming() { return timing; }
+void panelSetTiming(int v) { timing = v; lookAt = millis(); }
+String panelTimingText(int v) {
+  const int ms = (v - TIMING_MOST / 2) * TIMING_STEP;
+  return !ms ? String("On the beat") : String(abs(ms)) + (ms > 0 ? " ms earlier" : " ms later");
+}
 static void lookLoop() {   // written as store.cpp writes: 3 s after the change, and only after 3 s of silence
   const uint32_t now = millis();
   if (!engine.quiet() || engine.playing()) soundAt = now;
   const bool flip = panel.flipped(), dark = panel.isDark(), trails = ui.trails();
-  const int vis = visual;
-  if ((flip == flipSaved && dark == darkSaved && trails == trailsSaved && vis == visualSaved) || now - lookAt < 3000 || now - soundAt < 3000) return;
+  const int vis = visual, early = timing;
+  if ((flip == flipSaved && dark == darkSaved && trails == trailsSaved && vis == visualSaved && early == timingSaved) || now - lookAt < 3000 || now - soundAt < 3000) return;
   Preferences p;
   if (p.begin("panel", false)) {
     if (flip != flipSaved) p.putBool("flip", flip);
     if (dark != darkSaved) p.putBool("dark", dark);
     if (trails != trailsSaved) p.putBool("trails", trails);
     if (vis != visualSaved) p.putUChar("visual", vis);
+    if (early != timingSaved) p.putUChar("timing", early);
   }
   p.end();
   flipSaved = flip;
   darkSaved = dark;
   trailsSaved = trails;
   visualSaved = vis;
+  timingSaved = early;
 }
 
 Stream &panelHereStart() {
@@ -147,6 +157,7 @@ Stream &panelHereStart() {
     darkSaved = p.getBool("dark", true);
     trailsSaved = p.getBool("trails", false);
     visualSaved = p.getUChar("visual", VISUAL_OFF) % VISUALS;
+    timing = timingSaved = min((int)p.getUChar("timing", TIMING_MOST / 2), TIMING_MOST);
   }
   p.end();
   setFlip(flipSaved);

@@ -4,7 +4,7 @@
 #pragma once
 #include <Arduino.h>
 
-enum : uint8_t { EXTRA_PARTNER, EXTRA_KEY_CHANGE, EXTRA_DOWN, EXTRA_SMOOTH, EXTRA_SLIDE, EXTRA_VISUAL, EXTRA_DARK, EXTRA_TRAILS, EXTRA_FLIP,
+enum : uint8_t { EXTRA_PARTNER, EXTRA_KEY_CHANGE, EXTRA_DOWN, EXTRA_SMOOTH, EXTRA_SLIDE, EXTRA_VISUAL, EXTRA_TIMING, EXTRA_DARK, EXTRA_TRAILS, EXTRA_FLIP,
                  EXTRA_LIGHTS /* and one for each row of lights */ };
 int extraCount();
 const char *extraGroup(int i);   // where the page puts it: Scale, Chords, Screen or Key lights

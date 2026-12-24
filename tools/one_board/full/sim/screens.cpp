@@ -33,6 +33,10 @@ bool panelFlipped() { return flipped_; }
 void panelFlip(bool on) { flipped_ = on; }
 static int visual_;
 int panelVisual() { return visual_; }
+static int timing_ = TIMING_MOST / 2;
+int panelTiming() { return timing_; }
+void panelSetTiming(int v) { timing_ = v; }
+String panelTimingText(int v) { return String(v); }
 static int cpu_ = 23;
 static uint32_t dropouts_ = 0;
 void panelLoad(int &cpu, uint32_t &dropouts) { cpu = cpu_; dropouts = dropouts_; }
@@ -365,8 +369,8 @@ int main() {
   tap(SQUARE); tap(SQUARE); shot("30-song"); tap(M1); shot("31-pattern"); tap(M2); knob(1); is(terminalSongModeOn(), "plays the song"); tap(SQUARE); shot("32-song-mode");
   tap(M2); shot("34-scale"); tap(M1); knob(2); is(k0State().v[K0_ROOT] == 2, "the root in the menu"); 
   is(partnerGet() == 2, "major's partner is minor"); tap(M3); knob(3); is(partnerGet() == 5, "now Dorian"); shot("34c-partner"); knobPress(); tap(M2); knob(1); run(400); is(partnerGet() == 1, "minor's own is still major"); shot("34d-partner-minor"); knob(-1); knobPress(); is(partnerGet() == 5, "major's is kept"); tap(M3); knob(-3); knobPress(); tap(M4); knob(3); is(keyChangeGet() == 3, "the key change"); shot("34e-key-change"); knob(-3); knobPress(); knob(1); knobPress(); knob(2); is(downGet() == 2, "a scale for going down"); shot("34b-going-down"); knobPress(); tap(SQUARE); tap(M3); tap(M2); knob(1); is(smoothGet(), "smooth chords on"); shot("35-chord-shape"); knobPress(); tap(M3); is(slideText(slideGet()) == "0.12 s", "the bass slides in an eighth of a second"); knob(2); is(slideText(slideGet()) == "0.30 s", "or slower"); shot("35b-bass-slide"); knobPress(); tap(SQUARE); shot("36-song-root"); tap(M4); shot("37-load-song");
-  tap(CROSS); shot("40-setup"); tap(M1); shot("41-display"); knob(4); knobPress(); knob(-1); is(!flipped_, "flip screen"); shot("41-screen"); knobPress(); knob(-4);
-  tap(M3); knob(1); is(panelDark(), "dark mode"); shot("41b-dark"); knobPress(); tap(CROSS); tap(CROSS); shot("41c-dark-home"); tap(CROSS); tap(M1); tap(M3); knob(-1); is(!panelDark(), "and light again"); knobPress();
+  tap(CROSS); shot("40-setup"); tap(M1); shot("41-display"); tap(M3); knob(2); is(timing_ == TIMING_MOST / 2 + 2, "picture timing"); knob(-2); knobPress(); knob(3); knobPress(); knob(-1); is(!flipped_, "flip screen"); shot("41-screen"); knobPress(); knob(-5);
+  tap(M4); knob(1); is(panelDark(), "dark mode"); shot("41b-dark"); knobPress(); tap(CROSS); tap(CROSS); shot("41c-dark-home"); tap(CROSS); tap(M1); tap(M4); knob(-1); is(!panelDark(), "and light again"); knobPress();
   tap(M1); shot("41d-key-lights"); is(lightGet(0) == 2, "notes ripple"); tap(M3); is(lightGet(2) == 14 && lightGet(8) == 15, "0 and - have their own"); knob(-3); is(lightGet(2) == 11, "0 has another effect"); is(lightGet(0) == 2 && lightGet(1) == 9, "and nothing else"); knob(9); is(lightGet(2) == 15, "up, to the last"); knob(-1); knobPress(); knob(7); shot("41e-key-lights-end"); tap(CROSS);
   { // A save from before 0 and - had effects of their own: the old defaults go, other choices stay.
     run(7000); std::string &save = Preferences::all()["set"]; const std::string now = save; const int row = now.size() - 12;
@@ -385,7 +389,7 @@ int main() {
     }
     is(ok && n == 24, "twelve things, twice each"); is(heardOf[0] == 2 && heardOf[9] == 14 && heardOf[6] == 15 && heardOf[2] == 4 && heardOf[16] == 1 && heardOf[17] == padTone(), "and the right ones");
     lightSet(0, 5); is(lightNext(what, value) && what == 0 && value == 5 && lightNext(what, value) && !lightNext(what, value), "a change alone"); lightSet(0, 2); }
-  tap(M4); knob(1); is(trails_, "trails"); knob(-1); is(!trails_, "and off"); knobPress();
+  knob(-6); knob(4); knobPress(); knob(1); is(trails_, "trails"); knob(-1); is(!trails_, "and off"); knobPress(); knob(-6);
   tap(M2); knob(1); is(visual_ == VISUAL_STRIP, "the visualizer"); shot("42b-visualizer"); knobPress(); tap(CROSS); tap(M3); shot("42-system"); tap(CROSS);
   tap(M2); shot("43-numpad"); tap(M2); shot("44-keys"); knob(30); shot("45-keys-end"); tap(CROSS); tap(CROSS);
   tap(CROSS); is(terminalHome(), "home from Setup"); tap(M5_TAP); report({K1}, 200); shot("50-playing"); report({}, 100);
@@ -411,7 +415,7 @@ int main() {
     panel.dark(true); shot("73-visual-dark"); panel.dark(false);
     tap(CROSS); shot("74-setup-over"); is(!terminalHome(), "a tab opens over it"); while (!terminalHome()) { run(500); tap(CROSS); }
     linked = false; run(700); shot("75-visual-no-numpad"); is(ink(0, 236) > 500, "without the numpad: how to get it going");
-    play({48, 60}, 4, 8); is(blepadHelp() == HELP_NO_NUMPAD && ink(140, 236) > 6000, "until there is a sound: the visualizer"); shot("75b-visual-no-numpad"); linked = true;
+    play({48, 60}, 4, 8); is(blepadHelp() == HELP_NO_NUMPAD && ink(140, 236) > 6000, "until there is a sound: the visualizer"); shot("75b-visual-no-numpad"); linked = true; run(700); panelSetVisual(VISUAL_WALL); linked = false; run(700); shot("75c-moon-no-numpad"); is(ink(100, 236) > 6000, "without the numpad: the wallpaper all the same"); linked = true; panelSetVisual(VISUAL_WHOLE); run(700);
     // The wallpapers, with the texts over them.
     panel.dark(true);
     static const char *const NAMES[] = {"moon", "sunset", "ridges", "planets", "beach", "flight"};

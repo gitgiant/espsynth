@@ -4,7 +4,7 @@
 // and Backspace, M5 is Fn. [x] is drawn as a key cap (eink/src/ui/ui.h, "keys" and "tabs").
 
 // Lines that follow the numpad, looked at a few times a second (tabsLoop) and sent when they have changed.
-int hHint[4], hSound, hWhere, hChord, hNotes, hKey[9], nEntry, eName, eDigits, eRange, eMeans, nScale, nBattery, nVoice, nPatternMenu;
+int hHint[4], hSound, hFoot, hChord, hNotes, hKey[9], nEntry, eName, eDigits, eRange, eMeans, nScale, nBattery, nVoice, nPatternMenu;
 struct Watched { int *id; String (*text)(); String was; };
 String hint0(), hint1(), hint2(), hint3();
 bool chordHome() { return blepadHelp() == HELP_CHORDS; }   // the home screen shows the chords in place of the song and the hints
@@ -17,10 +17,11 @@ String chordNotes() {
 }
 String scaleText() { return String(k0Text(K0_ROOT, k0State().v[K0_ROOT])) + ", " + k0Text(K0_SCALE, k0State().v[K0_SCALE]); }
 String automateText();
+String homeFoot();
 int nAutomate;   // songs.inc
 String batteryText() { const int b = blepadBattery(); return b < 0 ? String("not known") : String(b) + " %"; }
 String voiceText() { return text(P_mode, engine.getParam(cur, P_mode)); }
-Watched watched[] = {{&hHint[0], hint0}, {&hHint[1], hint1}, {&hHint[2], hint2}, {&hHint[3], hint3}, {&nScale, scaleText}, {&nBattery, batteryText}, {&nVoice, voiceText}, {&hChord, chordText}, {&nAutomate, automateText}, {&hNotes, chordNotes},
+Watched watched[] = {{&hHint[0], hint0}, {&hHint[1], hint1}, {&hHint[2], hint2}, {&hHint[3], hint3}, {&nScale, scaleText}, {&nBattery, batteryText}, {&nVoice, voiceText}, {&hChord, chordText}, {&nAutomate, automateText}, {&hFoot, homeFoot}, {&hNotes, chordNotes},
   {&hKey[0], keyText<0>}, {&hKey[1], keyText<1>}, {&hKey[2], keyText<2>}, {&hKey[3], keyText<3>}, {&hKey[4], keyText<4>}, {&hKey[5], keyText<5>}, {&hKey[6], keyText<6>}, {&hKey[7], keyText<7>}, {&hKey[8], keyText<8>}};
 String barWas;
 
@@ -28,18 +29,19 @@ String barWas;
 // strip. What helps to get the numpad going stays until there is a sound (from the page or a song, say).
 int visualWas;
 bool visualHeard;
-bool visualOn() { return panelVisual() && visualHeard; }
+bool wallpaperOn() { return panelVisual() >= VISUAL_WALL; }   // always there; help is a line at the foot then
+bool visualOn() { return panelVisual() && (visualHeard || wallpaperOn()); }
 void sendVisual() {
   static int helpWas = -1;
   const int help = blepadHelp();
   if (help == HELP_NO_NUMPAD && help != helpWas) visualHeard = false;
   helpWas = help;
   if ((help != HELP_NO_NUMPAD && help != HELP_SILENT) || !engine.quiet()) visualHeard = true;
-  const int now = !visualOn() ? 0 : panelVisual() >= VISUAL_WALL ? 2 : chordHome() ? 1 : panelVisual() == VISUAL_WHOLE ? 2 : 3;
-  static const int TOP[] = {0, 178, 36, 132};
+  const int now = !visualOn() ? 0 : wallpaperOn() ? 4 : chordHome() ? 1 : panelVisual() == VISUAL_WHOLE ? 2 : 3;
+  static const int TOP[] = {0, 146, 0, 96, 0};   // the foot's text stays free, but the wallpapers go under all of it
   if (now == visualWas) return;
   visualWas = now;
-  say("{\"t\":\"pic\",\"id\":" + String(home) + ",\"y\":" + String(TOP[now]) + ",\"h\":" + String(now ? 236 - TOP[now] : 0) + "}");
+  say("{\"t\":\"pic\",\"id\":" + String(home) + ",\"y\":" + String(TOP[now]) + ",\"h\":" + String(!now ? 0 : (panelVisual() >= VISUAL_WALL ? 272 : 240) - TOP[now]) + "}");
 }
 
 const char *hintLine(int line) {
@@ -50,7 +52,7 @@ const char *hintLine(int line) {
   static const char *const TABS = "[○] [△] [□] [✕] tabs. Held, turn [Knob]: preset, channel, pattern, volume     [M5] play / stop";
   static const char *const CHORDS[] = {"", "", "while held:  [Enter] major / minor   [+] partner scale   [Num] dom 7th   [/] sus   [*] 7th to 13th",
                                        "chord held:  [Knob] rotates, pressed: color     [0] bass  [-] lead: [Knob] moves it     [M1]: type"};
-  static const char *const NOTES[] = {CONTROLS, "[1-9] notes of the scale     [0] the note below, [Knob] moves it", "hold [.] chords     hold [M1], [Knob] pressed and turned: scale", TABS};
+  static const char *const NOTES[] = {CONTROLS, "[1-9] notes of the scale     [0] the note below, [Knob] moves it", "hold [.] chords     hold [M1], [Knob] pressed and turned: scale     [○] [✕] together: help", TABS};
   if (visualOn() && !(chordHome() && line < 2)) return "";
   switch (blepadHelp()) {
     case HELP_NO_NUMPAD: return NONE[line];
@@ -75,11 +77,23 @@ String barText() {
   return blepadText() + (notes.length() ? " | " + notes : notes);
 }
 
-// The foot of every screen: what the numpad plays, then the channel, or for a while a note (the SD card, the octave).
+// At home the same in one line of text, without a bar: then what plays, or for a while a note.
+String homeFoot() {
+  const String now = cardNote.length() ? cardNote : playing || rec & 1 ? playText() : String();
+  if (wallpaperOn() && !now.length() && blepadHelp() == HELP_NO_NUMPAD) return "No numpad: switch it on, its side switch on BT";
+  if (wallpaperOn() && !now.length() && blepadHelp() == HELP_SILENT) return barText() + "      No sound? Press M5 and - together";
+  return barText() + (now.length() ? "      " + now : now);
+}
+
+// The foot of every other screen: what the numpad plays, then the channel, or for a while a note (the SD card, the octave).
 void sendBar() {
   const String help = footHelp();
   barWas = help + barText();
   say("{\"t\":\"bar\",\"l\":" + quoted(help.length() ? help : barText()) + ",\"x\":" + quoted(cardNote.length() ? cardNote : help.length() ? footRight() : "Ch " + String(cur + 1) + "   " + playText()) + "}");
+  static String was;
+  static int node;
+  const String foot = homeFoot();
+  if (hFoot && (foot != was || hFoot != node)) { Batch b; b.line(node = hFoot, was = foot); }
 }
 
 // The sound's name for each channel: what the panel loaded, or the preset that has the same settings. A turned setting
@@ -112,13 +126,9 @@ void sendStatus() {
     Batch b;
     const bool song = !chordHome();   // the chords take their place
     const String name = storeSongName().length() ? storeSongName() : String("Unsaved song");
-    const String channel = "Channel " + String(cur + 1), plays = songMode ? String("Whole song") : "Pattern " + number;
     b.line(hSong, song ? soundName(cur) : String());
     b.line(hChannel, song ? name : String());
-    b.line(hWhere, song ? channel : String());
-    b.line(hPlay, song ? plays : String());
-    b.line(hSound, song ? String() : soundName(cur) + "     " + name + "     " + channel + "     " + plays);
-    b.line(hTempo, !song ? String() : tempo);
+    b.line(hSound, song ? String() : soundName(cur) + "     " + name);
     b.add(homeChannel, cur, "");
     b.add(nPlays, songMode, songMode ? "The song" : "The pattern");
     b.add(nPattern, pattern, number);
@@ -267,20 +277,18 @@ void sendTree() {
   nextId = 1;
   say("{\"t\":\"reset\"}");
   home = node(0, ",\"k\":\"p\",\"n\":\"Home\"");
-  hSong = textNode(14, 78, 2);
-  hChannel = textNode(14, 116, 1);
-  hWhere = textNode(648, 66, 1);
-  hPlay = textNode(648, 91, 1);
-  hTempo = textNode(648, 116, 1);
-  hSound = node(home, ",\"k\":\"t\",\"keys\":1,\"px\":14,\"py\":166");
-  for (int i = 0; i < 4; i++) hHint[i] = node(home, ",\"k\":\"t\",\"keys\":1,\"px\":14,\"py\":" + String(150 + 26 * i));
-  hChord = textNode(14, 92, 3);
-  hNotes = textNode(16, 134, 1);
-  for (int i = 0; i < 9; i++) hKey[i] = node(home, ",\"k\":\"t\",\"keys\":1,\"px\":" + String(400 + 130 * (i % 3)) + ",\"py\":" + String(134 - 38 * (i / 3)));
+  hSong = textNode(14, 42, 2);
+  hChannel = textNode(14, 78, 1);
+  hFoot = textNode(14, 260, 1);
+  hSound = node(home, ",\"k\":\"t\",\"keys\":1,\"px\":14,\"py\":132");
+  for (int i = 0; i < 4; i++) hHint[i] = node(home, ",\"k\":\"t\",\"keys\":1,\"px\":14,\"py\":" + String(122 + 28 * i));
+  hChord = textNode(14, 56, 3);
+  hNotes = textNode(16, 98, 1);
+  for (int i = 0; i < 9; i++) hKey[i] = node(home, ",\"k\":\"t\",\"keys\":1,\"px\":" + String(400 + 130 * (i % 3)) + ",\"py\":" + String(102 - 38 * (i / 3)));
   // The panel's own dial, which the case hides, still turns the channel at home; its press plays and stops.
   homeChannel = node(home, ",\"k\":\"v\",\"max\":" + String(CHANNELS - 1));
   nPlay = node(home, ",\"k\":\"a\"");
-  say("{\"t\":\"page\",\"id\":" + String(home) + ",\"dial\":" + String(homeChannel) + ",\"ok\":" + String(nPlay) + "}");
+  say("{\"t\":\"page\",\"id\":" + String(home) + ",\"full\":1,\"dial\":" + String(homeChannel) + ",\"ok\":" + String(nPlay) + "}");
   nEntry = node(0, ",\"k\":\"p\",\"n\":\"Number\"");   // entry.inc
   auto line = [](int x, int y, int font) { return node(nEntry, ",\"k\":\"t\",\"px\":" + String(x) + ",\"py\":" + String(y) + ",\"f\":" + String(font)); };
   eName = line(14, 84, 2);
@@ -322,7 +330,7 @@ nFavs = -1;   // no Favourites here
   const int display = menuAbout(setup, "Display", "key lights, wallpaper, dark mode");
   const int keyLights = menuAbout(display, "Key lights", "notes, chords, M1, modifiers");
   for (int i = EXTRA_LIGHTS; i < extraCount(); i++) extraNode(keyLights, i);
-  for (int i : {EXTRA_VISUAL, EXTRA_DARK, EXTRA_TRAILS, EXTRA_FLIP}) extraNode(display, i);
+  for (int i : {EXTRA_VISUAL, EXTRA_TIMING, EXTRA_DARK, EXTRA_TRAILS, EXTRA_FLIP}) extraNode(display, i);
   const int numpad = menuAbout(setup, "Numpad", "battery, what the buttons do");
   nBattery = node(numpad, ",\"k\":\"t\",\"n\":\"Battery\"");
   explain(numpad, "Keys", "[1-9]|Notes of the scale.  Chords: 8 and 9 are 1 and 2, higher\n[0]|The note below, or a sub bass with chords\n[0] and [Knob]|Hold and turn: the bass walks along the scale.  Pressed: it slides\n[-]|With a chord held: a lead note above it.  [Knob] walks it\n[-] and [Knob]|Pressed and turned: the lead jumps along the chord\n[0] and [-]|Both: [Knob] walks the last one, pressed the other\n[+]|While held: the partner scale.  Song, Scale sets it\n[+] and [Knob]|Hold and turn: right to brighter scales, left to darker\n[+] and [Knob]|Pressed and turned: another key, by Song, Scale, Key change\n[.]|Hold: notes or chords\n"

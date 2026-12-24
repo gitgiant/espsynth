@@ -21,7 +21,7 @@ class Wallpaper : public eink::Picture {
   void draw(GFXcanvas1 &c, int y, int h) override;
  private:
   static const int POINTS = Spectro::ROWS, LINES = 17, ROWS_DEEP = 11, AWAKE_MS = 60000, DAY = 60, SLOT = 9, TRIP = 9 * SLOT /* frames */, AFTER_KEY_MS = 600;
-  struct Buffers { uint8_t ridge[LINES][POINTS], land[ROWS_DEEP][POINTS], heard[POINTS], drawn[eink::W / 8 * 200]; float shore[eink::W], wet[eink::W], hill[eink::W], crest[3][eink::W], force[3][eink::W]; uint8_t things[eink::W / 8 * 200], edges[eink::W / 8 * 200]; };   // drawn: the scene as it is, so that only a step costs time
+  struct Buffers { uint8_t ridge[LINES][POINTS], land[ROWS_DEEP][POINTS], heard[POINTS], drawn[eink::W / 8 * eink::H]; float shore[eink::W], wet[eink::W], hill[eink::W], crest[3][eink::W], force[3][eink::W]; uint8_t things[eink::W / 8 * eink::H], edges[eink::W / 8 * eink::H]; };   // drawn: the scene as it is, so that only a step costs time
   Buffers *b_ = nullptr;
   volatile Scene scene_ = MOON;
   volatile bool fresh_ = false;
