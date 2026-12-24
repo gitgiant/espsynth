@@ -183,6 +183,11 @@ class Engine {
   // samples were ever written (its low bits are the place).
   void setChannelTap(int16_t *buf, uint32_t len) { tapBuf = buf; tapMask = len - 1; }
   void tapChannel(int ch) { tapCh.store(ch, std::memory_order_relaxed); }
+  // The same for the whole mix, before the master volume (at the level the default volume gives), so the
+  // lights and screens still move with the volume at 0. Off costs nothing.
+  void setMixTap(int16_t *buf, uint32_t len) { mixTapBuf = buf; mixTapMask = len - 1; }
+  void tapMix(bool on) { mixTapOn.store(on, std::memory_order_release); }
+  uint32_t mixTapCount() const { return mixTapWritten.load(std::memory_order_acquire); }
   uint32_t tapCount() const { return tapWritten.load(std::memory_order_acquire); }
   // For the displays: the notes that started (keys, the page, MIDI, the sequencer), newest last in a
   // ring of NOTE_RING. noteCount() is how many ever started; note(i) is the i-th (i < noteCount(),
@@ -578,6 +583,10 @@ class Engine {
   float chanPeak[NUM_CHANNELS];
   std::atomic<float> dispPeak[NUM_CHANNELS] = {};   // channelPeaks(): written here, taken by the display
   // The displays' channel tap (setChannelTap): one channel after its fader, mono, into a ring.
+  int16_t *mixTapBuf = nullptr;
+  uint32_t mixTapMask = 0;
+  std::atomic<bool> mixTapOn{false};
+  std::atomic<uint32_t> mixTapWritten{0};
   int16_t *tapBuf = nullptr;
   uint32_t tapMask = 0;
   std::atomic<uint32_t> tapWritten{0};

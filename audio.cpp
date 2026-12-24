@@ -38,9 +38,7 @@ static volatile uint32_t ringCount;
 static volatile bool streamOn;
 
 static const uint32_t TAP = 8192;   // the displays' mono copy (audioTap): twice what is read at once
-static int16_t *tap;
-static volatile uint32_t tapCount;
-static volatile bool tapOn;
+static int16_t *tap;        // written by the engine (Engine::setMixTap)
 
 // The sample clock: which engine sample is heard at a given moment, for stamping played notes.
 // Before each render the audio task notes how far the engine's sample count is ahead of the
@@ -117,11 +115,6 @@ static void audioTask(void *) {
     outPeak = (uint16_t)min(peak, 32767);
     // Silent mode: what was rendered is thrown away here, after the engine's snapshot and
     // meters have seen it.
-    if (tapOn) {
-      int16_t *to = tap + (tapCount & (TAP - 1));   // FRAMES divides TAP, so a block never wraps
-      for (int i = 0; i < FRAMES; i++) to[i] = (int16_t)(((int)out[2 * i] + out[2 * i + 1]) >> 1);
-      tapCount = tapCount + FRAMES;
-    }
     if (streamOn) {
       int16_t *to = ring + 2 * (ringCount & (RING - 1));
       if (silent) memset(to, 0, sizeof(out)); else memcpy(to, out, sizeof(out));
@@ -209,9 +202,9 @@ void audioTap(bool on, int user) {
   static std::atomic<uint8_t> users{0};
   if (on) users |= 1 << user; else users &= ~(1 << user);
   on = users;
-  if (on && !tap) tap = (int16_t *)heap_caps_calloc(TAP, 2, MALLOC_CAP_SPIRAM);
+  if (on && !tap && (tap = (int16_t *)heap_caps_calloc(TAP, 2, MALLOC_CAP_SPIRAM))) engine.setMixTap(tap, TAP);
   if (on && !chanTap && (chanTap = (int16_t *)heap_caps_calloc(TAP, 2, MALLOC_CAP_SPIRAM))) engine.setChannelTap(chanTap, TAP);
-  tapOn = on && tap;
+  engine.tapMix(on && tap);
   if (!on) engine.tapChannel(-1);
 }
 void audioTapChannel(int ch) { engine.tapChannel(ch); }
@@ -220,7 +213,7 @@ void audioTapRead(int ch, int16_t *dst, int n) {
   if (!from) { memset(dst, 0, n * 2); return; }
   if (n > (int)TAP) n = TAP;
   // The audio task writes ahead of the count, at most a block or two at a time.
-  const uint32_t end = ch < 0 ? (uint32_t)tapCount : engine.tapCount();
+  const uint32_t end = ch < 0 ? engine.mixTapCount() : engine.tapCount();
   for (int i = 0; i < n; i++) dst[i] = from[(end - n + i) & (TAP - 1)];
 }
 bool audioStreamRead(uint32_t &at, int16_t *dst, uint32_t frames) {

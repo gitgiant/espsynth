@@ -1,6 +1,6 @@
 # The older synth as a small LED matrix visualizer
 
-_2026-12-24: the link runs on both boards: the matrix synth (fa84165) reports "showing the e-ink synth", 40 frames a second, 1 lost in 2036, 73 KB internal memory free (lowest 70). The user has not judged the lights yet. The case is modelled, not printed. Items marked (estimate) are not measured._
+_2026-12-24: the link runs on both boards: the matrix synth (fa84165) reports "showing the e-ink synth", 40 frames a second, 1 lost in 2036, 73 KB internal memory free (lowest 70). The mix is taken before the master volume, so the lights move at volume 0 (needs the next load on the e-ink synth). The user has not judged the lights yet. The case is modelled, not printed. Items marked (estimate) are not measured._
 
 The user calls the older board the **matrix synth**. Its firmware is `main`, so both synths get the same features.
 
