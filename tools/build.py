@@ -107,10 +107,43 @@ def build_presets():
     print(f"presets: {len(rows)} in {len(groups)} groups, {len(values)} settings")
 
 
+def check_mirrors(script):
+    """The page writes some of the firmware's numbers and names itself. Stops the build where the two differ."""
+    read = lambda name: (ROOT / name).read_text(encoding="utf-8")
+    wrong = []
+
+    def same(what, page, board):
+        if page != board:
+            wrong.append(f"{what}: the page has {page}, the firmware {board}")
+
+    def constant(text, name):
+        m = re.search(rf"\b{name} = (\d+)[,;]", text)
+        return int(m[1]) if m else None
+
+    same("PROTOCOL", constant(script, "PROTOCOL"), protocol_version())
+    board = {name: int(value, 0) for name, value in re.findall(r"\bMSG_(\w+)\s*= (0x[0-9A-Fa-f]+)", read("protocol.h"))}
+    page = re.findall(r"(\w+):(0x[0-9A-Fa-f]+|\d+)", re.search(r"const MSG = \{(.*?)\};", script, re.S)[1])
+    for name, value in page:
+        same("MSG." + name, int(value, 0), board.get(name))
+    engine, song = read("src/engine/engine.h"), read("src/engine/song.h")
+    same("CHANNELS", constant(script, "CHANNELS"), constant(engine, "NUM_CHANNELS"))
+    same("KIT_PADS", constant(script, "KIT_PADS"), constant(engine, "KIT_PADS"))
+    for name in ("STRIPS", "TRACKS", "MAX_CLIPS", "MAX_NOTES", "AUTOS", "MAX_POINTS"):
+        same(name, constant(script, name), constant(song, name))
+    names = read("k0_names.h")
+    for name in ("SCALES", "CHORDS"):
+        find = lambda text, start: re.findall(r'"([^"]*)"', re.search(start + r"(.*?)[\]}];", text, re.S)[1])
+        same("K0_" + name, find(script, rf"const K0_{name} = \["), find(names, rf"{name}\[\] = \{{"))
+    if wrong:
+        sys.exit("web/ and the firmware disagree:\n  " + "\n  ".join(wrong))
+
+
 def build_page():
     web = ROOT / "web"
     script = "const PARAMS = " + json.dumps(read_params(), separators=(",", ":")) + ";\n" + \
         "\n".join((web / name).read_text(encoding="utf-8") for name in ("app.js", "roll.js", "roll_tools.js", "roll_view.js", "roll_pointer.js", "playlist.js", "playlist_view.js", "auto.js", "midifile.js", "files.js", "sampler.js", "kit.js", "favs.js", "midimap.js", "listen.js", "pins.js", "k0.js", "start.js"))
+    check_mirrors(script)
+    script = re.sub(r"^[ \t]*//.*\n", "", script, flags=re.M)   # whole lines of comment stay off the board: 11 KB packed
     html = (web / "index.html").read_text(encoding="utf-8")
     html = html.replace("/*STYLE*/", (web / "style.css").read_text(encoding="utf-8"))
     html = html.replace("/*SCRIPT*/", script)

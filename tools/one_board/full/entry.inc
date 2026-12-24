@@ -24,7 +24,7 @@ static void entryShow() {
   static const char *const NAMES[] = {"Preset number", "Channel number", "Pattern number", "Tempo, bpm"};
   const int number = entry.digits.toInt();
   const bool fits = entry.digits.length() && number >= entryLow() && number <= entryHigh();
-  String now = entry.what == 0 ? soundName()
+  String now = entry.what == 0 ? soundName(cur)
              : entry.what == 1 ? String(cur + 1) : entry.what == 2 ? String(pattern + 1) : terminalText(P_tempo);
   Batch b;
   b.line(eName, NAMES[entry.what]);
@@ -42,7 +42,7 @@ void terminalSetPattern(int to) {
   terminalNote("Pattern " + String(pattern + 1));
 }
 int terminalOpen() { return openId; }
-String terminalSoundName() { return soundName(); }
+String terminalSoundName() { return soundName(cur); }
 int terminalPresetAt() { return browse.at; }
 bool entryOn() { return entry.what >= 0; }
 

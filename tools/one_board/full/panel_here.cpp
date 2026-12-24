@@ -10,6 +10,7 @@
 #include "display.h"
 #include "led.h"
 #include "terminal.h"
+#include "src/engine/platform.h"
 #include <Preferences.h>
 
 // One end of the link. One task reads and one writes each buffer, as a stream buffer needs.
@@ -40,7 +41,7 @@ class Pipe : public Stream {
 static Pipe host, term;
 static eink::Panel panel;
 static eink::Keys keys;
-static eink::Link link_;
+static eink::Link &link_ = *new (engineBigAlloc(sizeof(eink::Link))) eink::Link();   // its buffers: internal RAM is for Wi-Fi
 static eink::Ui ui;
 static eink::Files files;
 

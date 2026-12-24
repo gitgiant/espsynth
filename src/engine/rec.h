@@ -33,6 +33,8 @@ class Recorder {
     virtual void notice(const char *text) = 0;                    // something it could not do
   };
   static const int COUNT_IN_BARS = 1;
+  static const int TAKE_AUTOS = 8;            // knobs recorded in one take
+  static const int OUT_CLIPS = 1 + TAKE_AUTOS; // the most that Out::clips gets at once
   static const int EARLY = Song::TPQ / 4;     // a note this close before the count-in ends goes at the start
 
   void init(Engine *e, Out *o) { eng = e; out = o; }
@@ -85,7 +87,6 @@ class Recorder {
   struct Held { uint8_t ch, key, vel; uint16_t group; uint64_t pos; int32_t pass; } held[HELD];
   int heldN = 0;
 
-  static const int TAKE_AUTOS = 8;
   struct RecAuto { uint8_t ch, id, index, track; int32_t pass, last; bool dirty; } autos[TAKE_AUTOS];
   int autoN = 0;
 };

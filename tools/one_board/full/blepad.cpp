@@ -125,28 +125,28 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
     memcpy(held, now, 6);
   } else if (n == 2) {
     const uint16_t use = d[0] | d[1] << 8;
+    const int by = use == 0xE9 ? 1 : use == 0xEA ? -1 : 0;   // the knob: volume up and down
     if (knobHeld && use) knobUsed = true;
     if (typing) return;
     for (int t = 0; t < 4; t++) if (in(held, TABS[t])) {
       if (use) tabUsed = true;
-      if (use == 0xE9 || use == 0xEA) __atomic_fetch_add(&tabClicks[t == 3 && knobHeld ? 4 : t], use == 0xE9 ? 1 : -1, __ATOMIC_RELAXED);
+      if (by) __atomic_fetch_add(&tabClicks[t == 3 && knobHeld ? 4 : t], by, __ATOMIC_RELAXED);
       return;
     }
     if (in(held, 0x58)) {   // Enter held: the knob goes through the chord types, on any screen
-      if (use == 0xE9 || use == 0xEA) __atomic_fetch_add(&types, use == 0xE9 ? 1 : -1, __ATOMIC_RELAXED);
+      if (by) __atomic_fetch_add(&types, by, __ATOMIC_RELAXED);
       return;
     }
     if (!atHome) {
-      if (use == 0xE9 || use == 0xEA) __atomic_fetch_add(&clicks, use == 0xE9 ? 1 : -1, __ATOMIC_RELAXED);
+      if (by) __atomic_fetch_add(&clicks, by, __ATOMIC_RELAXED);
       else if (use == 0xE2 && !(knobUsed && millis() - knobUpAt < 200)) want(DO_OK);
       return;
     }
-    if (use == 0xE9 || use == 0xEA) {   // a chord held: the knob bends it. 0x6E (F19) is the knob held down
-      xSemaphoreTake(lock, portMAX_DELAY); const bool bent = padBend(use == 0xE9 ? 1 : -1, in(held, 0x6E), millis()); xSemaphoreGive(lock);
+    if (by) {   // a chord held: the knob bends it. 0x6E (F19) is the knob held down
+      xSemaphoreTake(lock, portMAX_DELAY); const bool bent = padBend(by, in(held, 0x6E), millis()); xSemaphoreGive(lock);
       if (bent) return;
     }
-    if (use == 0xE9) wheel = min(127, wheel + 4);
-    else if (use == 0xEA) wheel = max(0, wheel - 4);
+    if (by) wheel = constrain(wheel + 4 * by, 0, 127);
     else if (use == 0xE2) wheel = 0;
     else return;
     midiInject(0xB0 | channel, 1, wheel);

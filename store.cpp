@@ -5,6 +5,7 @@
 #include "audio.h"
 #include "favs.h"
 #include "midimap.h"
+#include "src/engine/platform.h"
 
 static const char *STATE_FILE = "/state.txt", *STATE_TMP = "/state.tmp", *PATCH_DIR = "/patches";
 static const char *SONG_FILE = "/song.bin", *SONG_TMP = "/song.tmp", *SONG_DIR = "/songs";
@@ -263,7 +264,7 @@ static void songClear() {
   for (int i = 0; i < l.count; i++) { ops[i].add = 0; ops[i].c = l.clips[i]; }
   engine.song.editList(ops.data(), ops.size());
   engine.song.setTrackMute(0);
-  static Song::Auto empty;
+  static auto &empty = engineBig<Song::Auto>();
   empty.ch = 0; empty.param = 0; empty.len = Song::BAR; empty.count = 0;
   for (int i = 0; i < Song::AUTOS; i++) if (engine.song.getAuto(i).count) engine.song.setAuto(i, empty);
 }
@@ -312,7 +313,7 @@ static bool songParse(const uint8_t *data, size_t len, bool apply, SongInfo &inf
   if (ver >= '3') {
     uint8_t count = 0;
     if (!r.get(&count, 1)) return false;
-    static Song::Auto a;
+    static auto &a = engineBig<Song::Auto>();
     for (int i = 0; i < count; i++) {
       uint8_t ch = 0, n = 0;
       char name[64] = {0};

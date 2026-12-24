@@ -34,6 +34,7 @@ class Engine {
   // The mixer's strips: the channels, then the FX channels, which play no notes but what the channels
   // send them. setParam and getParam take a strip where they say channel.
   static const int BUSES = 2, STRIPS = NUM_CHANNELS + BUSES;
+  static_assert(STRIPS == Song::STRIPS, "song.h counts the strips too");
 
   // Call once, before anything else. `wait` sleeps about a millisecond on the control thread
   // (see Song::init); leave it out when one thread both edits and renders.
@@ -386,7 +387,7 @@ class Engine {
   void followParams();
   void updateChannel(int ch, bool steps);
   void renderVoice(Voice &v, float *out);
-  void workVoices(float (*bufs)[BLOCK], uint32_t &usedMask, uint32_t &ticks, uint32_t &count);
+  void workVoices(float (*bufs)[BLOCK], uint32_t &usedMask, uint32_t &ticks);
   void insertBlock(int ch, float *x, const float *keys);
   bool chainBlock(int ch, bool fed, const float *keys);        // the chain with its tail; false when there is nothing to hear
   void mixStrip(int ch, float *left, float *right);
@@ -426,6 +427,7 @@ class Engine {
   // Swing (seqStep): the first sixteenth of a pair lasts swingA ticks (32.32) of even time, 0 when
   // straight; the k's are the two halves' speeds and their inverses, in 2.30 fixed point.
   uint64_t swingA = 0;
+  float swingOf = -1;                          // the Swing they were worked out for
   uint32_t swingK[4] = {};
 
   // Parameters: `target` is written by the control thread, `cur` follows it on the audio thread.
@@ -485,7 +487,7 @@ class Engine {
   Voice *jobs[NUM_VOICES];
   std::atomic<int32_t> jobsLeft{0}, jobsDone{0};
   float helpBuf[NUM_CHANNELS][BLOCK];
-  uint32_t helpUsed = 0, helpTicks = 0, helpCount = 0;   // written by the helper; read once it has finished
+  uint32_t helpUsed = 0, helpTicks = 0;   // written by the helper; read once it has finished
   void (*wakeHelper)(void *) = nullptr;
   void *wakeArg = nullptr;
 

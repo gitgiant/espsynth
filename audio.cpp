@@ -24,6 +24,7 @@ Engine engine;
 static volatile uint16_t outPeak;   // loudest sample since audioPeak() last read it
 
 static i2s_chan_handle_t txLine, txSpeaker;
+static const bool HAS_SPEAKER = PIN_AMP_BCLK >= 0;   // a board without that amp has no second output
 static QueueHandle_t meterQueue;
 static volatile uint32_t dropouts = 0;
 static volatile bool silent = false;
@@ -130,10 +131,10 @@ static void audioTask(void *) {
     if (lineOn && !unmuted) { gpio_set_level(PIN_LINE_UNMUTE, 1); unmuted = true; }   // unmute, then fade in
     toOutput(out, line, lineNow, lineOn);
     if (!lineOn && unmuted && lineNow == 0) { gpio_set_level(PIN_LINE_UNMUTE, 0); unmuted = false; }   // faded out: mute
-    toOutput(out, speaker, speakerNow, !silent && engine.getParam(0, P_outSpeaker) >= 0.5f);
+    if (HAS_SPEAKER) toOutput(out, speaker, speakerNow, !silent && engine.getParam(0, P_outSpeaker) >= 0.5f);
     size_t written;
     i2s_channel_write(txLine, line, sizeof(line), &written, portMAX_DELAY);
-    i2s_channel_write(txSpeaker, speaker, sizeof(speaker), &written, portMAX_DELAY);
+    if (HAS_SPEAKER) i2s_channel_write(txSpeaker, speaker, sizeof(speaker), &written, portMAX_DELAY);
     if ((sinceMeter += FRAMES) >= SR / 10) {
       sinceMeter = 0;
       Meter m{engine.takeStats(), dropouts};
@@ -180,9 +181,9 @@ void audioStart() {
   meterQueue = xQueueCreate(1, sizeof(Meter));
 
   txLine = startOutput(I2S_NUM_0, PINS_LINE, true);
-  txSpeaker = startOutput(I2S_NUM_1, PINS_SPEAKER, false);
+  if (HAS_SPEAKER) txSpeaker = startOutput(I2S_NUM_1, PINS_SPEAKER, false);
   i2s_channel_enable(txLine);
-  i2s_channel_enable(txSpeaker);
+  if (HAS_SPEAKER) i2s_channel_enable(txSpeaker);
   xTaskCreatePinnedToCore(helperLoop, "audio2", 4096, nullptr, configMAX_PRIORITIES - 1, &helperTask, 0);
   engine.setHelper(wakeHelper, nullptr);
   engine.setGovernor(true);

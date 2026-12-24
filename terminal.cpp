@@ -12,6 +12,7 @@
 #include "samples.h"
 #include "store.h"
 #include "web.h"
+#include "src/engine/platform.h"
 
 namespace {
 
@@ -67,7 +68,7 @@ struct Line {
   }
 
   void send(uint8_t channel, const uint8_t *data, int len) {
-    static uint8_t out[SEND_MAX + 7];   // whole, so that a frame is one write
+    static auto &out = engineBig<uint8_t[SEND_MAX + 7]>();   // whole, so that a frame is one write
     if (!s || len > SEND_MAX) return;
     out[0] = 0xA5; out[1] = 0x5A; out[2] = channel; out[3] = len; out[4] = len >> 8;
     memcpy(out + 5, data, len);
@@ -77,12 +78,18 @@ struct Line {
   }
 };
 
-Line cable, dev;         // the cable; the development link over Wi-Fi
+Line &cable = *new (engineBigAlloc(sizeof(Line))) Line(), &dev = *new (engineBigAlloc(sizeof(Line))) Line();         // the cable; the development link over Wi-Fi
 WiFiServer devServer(DEV_PORT);
 WiFiClient devClient;
 Line *out = nullptr;     // where the terminal is: the link its hello came over
 
 void say(const String &json) { if (out) out->send(CH_UI, (const uint8_t *)json.c_str(), json.length()); }
+
+// What a preset sets a parameter to: its default, if the preset does not name it.
+float presetValue(const PresetInfo &preset, int id) {
+  for (int i = 0; i < preset.count; i++) if (PRESET_VALUES[preset.from + i].id == id) return PRESET_VALUES[preset.from + i].v;
+  return PARAM_INFO[id].def;
+}
 
 String quoted(const char *s) {
   String q = "\"";
@@ -549,22 +556,24 @@ void toSynth(std::initializer_list<uint8_t> bytes, const String &name = "") {
 // A preset onto the terminal's channel, as the page's picker does it: every setting a patch holds
 // goes to the preset's value, or to its default. One message of many parameters, so the pages
 // follow and a recording does not take it for a knob.
-void loadPreset(const PresetInfo &preset) {
+template <typename F> void sendSound(int ch, F value) {   // value(id): what each setting of the patch goes to
   uint8_t *msg = (uint8_t *)ps_malloc(2 + 5 * PARAM_COUNT);
   if (!msg) return;
   size_t n = 0;
   msg[n++] = MSG_PARAMS;
-  msg[n++] = cur;
+  msg[n++] = ch;
   for (int id = 0; id < PARAM_COUNT; id++) {
     if (!storeInPatch(id)) continue;
-    float v = PARAM_INFO[id].def;
-    for (int i = 0; i < preset.count; i++) if (PRESET_VALUES[preset.from + i].id == id) v = PRESET_VALUES[preset.from + i].v;
+    const float v = value(id);
     msg[n++] = id;
     memcpy(msg + n, &v, 4);
     n += 4;
   }
   webTerminalMessage(msg, n);
   free(msg);
+}
+void loadPreset(const PresetInfo &preset) {
+  sendSound(cur, [&](int id) { return presetValue(preset, id); });
   favClear(cur);   // a preset brings no favourites: the engine's
   sendStatus();
 }
@@ -747,7 +756,8 @@ void terminalLoop() {
   if (!devClient.connected()) {
     if (dev.s) {   // the development link went away
       devClient.stop();
-      dev = Line();
+      dev.s = nullptr;
+      dev.state = 0;
       if (out == &dev) { out = nullptr; cardStop(); webTerminalOpen(false); }
     }
     WiFiClient c = devServer.accept();
@@ -806,7 +816,6 @@ void terminalSelectFav(int place) {
 
 void terminalMenu() { openId = menu; say("{\"t\":\"go\",\"id\":" + String(menu) + "}"); }
 bool terminalInMenu() { return out && openId != home && openId != nFavs; }
-bool terminalLinked() { return out != nullptr; }
 void terminalKey(const char *key) { say(String("{\"t\":\"key\",\"k\":\"") + key + "\"}"); }
 
 int terminalCursorParam() {
@@ -891,20 +900,7 @@ bool terminalPresetUndo() {
   browse.on = false;
   browse.at = -1;
   browseName = "";
-  uint8_t *msg = (uint8_t *)ps_malloc(2 + 5 * PARAM_COUNT);
-  if (msg) {
-    size_t n = 0;
-    msg[n++] = MSG_PARAMS;
-    msg[n++] = browse.ch;
-    for (int id = 0; id < PARAM_COUNT; id++) {
-      if (!storeInPatch(id)) continue;
-      msg[n++] = id;
-      memcpy(msg + n, &browse.values[id], 4);
-      n += 4;
-    }
-    webTerminalMessage(msg, n);
-    free(msg);
-  }
+  sendSound(browse.ch, [](int id) { return browse.values[id]; });
   webTerminalMessage(browse.kit, sizeof browse.kit);
   favClear(browse.ch);
   favFromLine(browse.ch, browse.favs);

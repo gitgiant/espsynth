@@ -19,7 +19,6 @@ void terminalShowFavs(bool on);           // the Favourites grid, or (false) the
 void terminalSelectFav(int place);        // the grid's selected cell (favs.h places)
 void terminalMenu();                      // the menu tree
 bool terminalInMenu();                    // a menu or list is open (not home, not the grid)
-bool terminalLinked();
 void terminalKey(const char *key);        // as one of the panel's keys: up, down, ok, back, menu
 int terminalCursorParam();                // the parameter under the menu's cursor, or -1
 void terminalNote(const String &text);    // a few seconds in the title bar

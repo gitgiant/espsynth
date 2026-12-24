@@ -8,7 +8,9 @@
 
 static const int CHANNELS = Engine::NUM_CHANNELS;
 static bool sustainPedal[CHANNELS];
-static bool sustainedNotes[CHANNELS][128];
+static uint32_t sustained[CHANNELS][4];         // the keys let go while the pedal is down, a bit each
+static bool isSustained(int ch, int n) { return sustained[ch][n >> 5] >> (n & 31) & 1; }
+static void setSustained(int ch, int n, bool on) { if (on) sustained[ch][n >> 5] |= 1u << (n & 31); else sustained[ch][n >> 5] &= ~(1u << (n & 31)); }
 
 // ---------- MIDI clock ----------
 // In (the global parameter "Follow"): the tempo comes from the clock's ticks, and its Start,
@@ -96,20 +98,20 @@ static void handleMidi(uint8_t status, uint8_t d1, uint8_t d2, int64_t at) {
   d2 &= 127;
   const int64_t heard = audioHeardSample(at);
   if (midimapHandle(type, ch, d1, d2, heard) || ch >= CHANNELS) return;
-  if (type == 0x90 && d2 > 0) { sustainedNotes[ch][d1] = false; engine.noteOn(ch, d1, d2); recorder.noteOn(ch, d1, d2, heard); }
+  if (type == 0x90 && d2 > 0) { setSustained(ch, d1, false); engine.noteOn(ch, d1, d2); recorder.noteOn(ch, d1, d2, heard); }
   else if (type == 0x80 || type == 0x90) {
-    if (sustainPedal[ch]) sustainedNotes[ch][d1] = true; else { engine.noteOff(ch, d1); recorder.noteOff(ch, d1, heard); }
+    if (sustainPedal[ch]) setSustained(ch, d1, true); else { engine.noteOff(ch, d1); recorder.noteOff(ch, d1, heard); }
   }
   else if (type == 0xB0) {
     if (d1 == 64) {
       sustainPedal[ch] = d2 >= 64;
       if (!sustainPedal[ch])
         for (int n = 0; n < 128; n++)
-          if (sustainedNotes[ch][n]) { sustainedNotes[ch][n] = false; engine.noteOff(ch, n); recorder.noteOff(ch, n, heard); }
+          if (isSustained(ch, n)) { setSustained(ch, n, false); engine.noteOff(ch, n); recorder.noteOff(ch, n, heard); }
       return;
     }
     if (d1 == 120 || d1 == 123) {
-      memset(sustainedNotes[ch], 0, sizeof(sustainedNotes[ch]));
+      memset(sustained[ch], 0, sizeof(sustained[ch]));
       engine.allNotesOff(ch);
       for (int n = 0; n < 128; n++) recorder.noteOff(ch, n, heard);
       return;

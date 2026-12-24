@@ -3,12 +3,12 @@
 // and says which keys were pressed, all the rest is here. The knob picks the channel; pressed, it goes into the
 // effects; M1-M4 do what stands beside them. tabs.inc includes this.
 
-const int FX_TYPES = 13, FX_SLOTS = 6, STRIPS = Engine::STRIPS, MASTER = STRIPS;
-struct FxType { const char *about; uint8_t on, shows; };   // a line for the list, its switch, the setting that a slot shows
-// In the order of the slots' choices (param_list.h), whose names are the parameters' groups too.
-const FxType FX[FX_TYPES] = {{"", 0, 0}, {"warm to dirty", P_drvOn, P_drvAmt}, {"low, mid, high", P_eqOn, P_eqLow}, {"evens out, or ducks under a kick", P_cpOn, P_cpThresh},
-  {"wider, softer", P_choOn, P_choMix}, {"repeats", P_echoOn, P_echoSend}, {"a room around it", P_reverbOn, P_reverbSend}, {"takes off highs or lows", P_fltOn, P_fltCut},
-  {"slow swirl", P_phsOn, P_phsRate}, {"jet sweep", P_flgOn, P_flgRate}, {"old computer", P_crsOn, P_crsBits}, {"loud, but never over", P_limOn, P_limCeil}, {"volume or left-right wobble", P_trmOn, P_trmRate}};
+const int FX_SLOTS = P_fx6 - P_fx1 + 1, STRIPS = Engine::STRIPS, MASTER = STRIPS;
+struct FxType { const char *about; uint8_t shows; };   // a line for the list, the setting that a slot shows
+// In the order of FX_... (src/engine/params.h) and of the slots' choices, whose names are the parameters' groups too.
+const FxType FX[FX_TYPES] = {{"", 0}, {"warm to dirty", P_drvAmt}, {"low, mid, high", P_eqLow}, {"evens out, or ducks under a kick", P_cpThresh},
+  {"wider, softer", P_choMix}, {"repeats", P_echoSend}, {"a room around it", P_reverbSend}, {"takes off highs or lows", P_fltCut},
+  {"slow swirl", P_phsRate}, {"jet sweep", P_flgRate}, {"old computer", P_crsBits}, {"loud, but never over", P_limCeil}, {"volume or left-right wobble", P_trmRate}};
 void setChannel(int ch);
 int nMix, nAddFx, nFx[FX_TYPES];
 enum { IN_ROWS, IN_EFFECTS, MOVING };
@@ -61,16 +61,15 @@ int onSend(const Chain &c) { const int k = mixer.slot - c.n - (c.n < FX_SLOTS); 
 
 String fxShows(int strip, int type) {
   auto value = [&](int p) { return text(p, engine.getParam(strip, p)); };
-  if (type == 2) {
+  if (type == FX_EQ) {
     auto db = [&](int p) { const int v = lroundf(paramReal(p, engine.getParam(strip, p))); return (v > 0 ? "+" : "") + String(v); };
     return db(P_eqLow) + " / " + db(P_eqMid) + " / " + db(P_eqHigh);
   }
-  if (type == 3 && engine.getParam(strip, P_cpKey) >= 0.5f) return "under " + value(P_cpKey);
-  if (type == 12 && engine.getParam(strip, P_trmSync) >= 0.5f) return value(P_trmSync);
+  if (type == FX_COMP && engine.getParam(strip, P_cpKey) >= 0.5f) return "under " + value(P_cpKey);
+  if (type == FX_TREMOLO && engine.getParam(strip, P_trmSync) >= 0.5f) return value(P_trmSync);
   return value(FX[type].shows);
 }
-String stripSound(int ch) { return soundNames[ch].length() ? soundNames[ch] : text(P_mode, engine.getParam(ch, P_mode)) + " sound"; }
-String stripName(int strip) { return strip < CHANNELS ? String(strip + 1) + "  " + stripSound(strip) : "FX " + String(strip - CHANNELS + 1); }
+String stripName(int strip) { return strip < CHANNELS ? String(strip + 1) + "  " + soundName(strip) : "FX " + String(strip - CHANNELS + 1); }
 
 String mixText() {
   const int strip = mixStrip();
@@ -80,7 +79,9 @@ String mixText() {
   auto key = [](const String &name, const String &x, bool inverted) { return "[" + quoted(name) + "," + quoted(x) + (inverted ? ",1]" : ",0]"); };
   const String none = "[\"\",\"\",0]";
   auto turned = [&](const char *name, int p) { return key(name, text(p, engine.getParam(PARAM_INFO[p].scope == PS_GLOBAL ? 0 : strip, p)), mixer.turning == p); };
-  String s = "{\"t\":\"d\",\"id\":" + String(nMix) + ",\"k\":[";
+  String s;
+  s.reserve(2048);   // built anew three times a second while the tab is open
+  s = "{\"t\":\"d\",\"id\":" + String(nMix) + ",\"k\":[";
   if (!in) {
     if (master) s += turned("Level", P_volume) + "," + none + "," + none + "," + none;
     else s += turned("Level", P_level) + "," + turned("Pan", P_pan) + "," + key("Mute", on(P_mute) ? "on" : "off", on(P_mute)) + "," +
@@ -88,7 +89,7 @@ String mixText() {
   } else if (onAdd(c)) s += key("Add", "", false) + "," + none + "," + none + "," + none;
   else if (onSend(c) >= 0) s += turned("Amount", P_send1 + onSend(c)) + "," + none + "," + none + "," + none;
   else {
-    const bool runs = on(FX[c.fx[mixer.slot]].on);
+    const bool runs = on(FX_ON[c.fx[mixer.slot]]);
     s += key("Settings", "", false) + "," + key("On / off", runs ? "on" : "off", false) + "," + key("Move", mixer.where == MOVING ? "turn the knob" : "", mixer.where == MOVING) + "," + key("Remove", "", false);
   }
   s += "],\"r\":[";
@@ -96,7 +97,7 @@ String mixText() {
     const int p = i == MASTER ? P_volume : P_level;
     const float v = engine.getParam(i == MASTER ? 0 : i, p);
     const bool muted = i < MASTER && engine.getParam(i, P_mute) >= 0.5f, solo = i < CHANNELS && engine.getParam(i, P_solo) >= 0.5f;
-    String name = i == MASTER ? String("Master") : i < CHANNELS ? stripSound(i) : "FX " + String(i - CHANNELS + 1);
+    String name = i == MASTER ? String("Master") : i < CHANNELS ? soundName(i) : "FX " + String(i - CHANNELS + 1);
     if (i >= CHANNELS && i < MASTER) { const Chain b = chainOf(i); for (int k = 0; k < b.n; k++) name += (k ? ", " : ": ") + fxName(b.fx[k]); }
     s += (i ? ",[" : "[") + quoted(i < CHANNELS ? String(i + 1) : String()) + "," + quoted(name) + "," + String(muted || solo ? -1 : (int)lroundf(v * 1000)) + "," +
          quoted(muted ? String("muted") : (solo ? "solo   " : "") + text(p, v)) + "]";
@@ -104,7 +105,7 @@ String mixText() {
   s += "],\"at\":" + String(mixer.at) + ",\"deep\":" + String(in || mixer.turning >= 0);
   if (master) return s + ",\"h\":\"The whole mix\"}";
   s += ",\"h\":" + quoted(stripName(strip)) + ",\"n\":" + String(FX_SLOTS) + ",\"s\":[";
-  for (int i = 0; i < c.n; i++) s += (i ? ",[" : "[") + String((int)on(FX[c.fx[i]].on)) + "," + quoted(fxName(c.fx[i])) + "," + quoted(fxShows(strip, c.fx[i])) + "]";
+  for (int i = 0; i < c.n; i++) s += (i ? ",[" : "[") + String((int)on(FX_ON[c.fx[i]])) + "," + quoted(fxName(c.fx[i])) + "," + quoted(fxShows(strip, c.fx[i])) + "]";
   if (c.n < FX_SLOTS) s += String(c.n ? "," : "") + "[-1,\"+ add effect\"]";
   s += "],\"x\":[";
   for (int b = 0; b < mixSends(); b++) {
@@ -145,7 +146,7 @@ void mixOffer() {   // the effects that are not in the chain yet; the reverb is 
   for (int t = 1; t < FX_TYPES; t++) {
     bool has = false;
     for (int i = 0; i < c.n; i++) has |= c.fx[i] == t;
-    if (t == 6 && mixBus())
+    if (t == FX_REVERB && mixBus())
       for (int bus = CHANNELS; bus < MASTER; bus++) { const Chain b = chainOf(bus); for (int i = 0; i < b.n; i++) has |= b.fx[i] == t; }
     if (has) continue;
     mixer.offered[n++] = t;
@@ -164,8 +165,8 @@ void mixAdd(int i) {
   c.fx[c.n++] = t;
   Settings s(mixStrip());
   chainWrite(s, c);
-  s.set(FX[t].on, 1);
-  if (mixBus() && (t == 5 || t == 6)) s.set(FX[t].shows, 1);   // how much of it there is, the sends say
+  s.set(FX_ON[t], 1);
+  if (mixBus() && (t == FX_ECHO || t == FX_REVERB)) s.set(FX[t].shows, 1);   // how much of it there is, the sends say
   s.send();
 }
 void mixToggle(int param) { Settings s(mixStrip()); s.set(param, engine.getParam(mixStrip(), param) < 0.5f); s.send(); }
@@ -186,13 +187,13 @@ void mixPick(int i) {   // M1-M4
   if (i == 2) { mixer.where = mixer.where == MOVING ? IN_EFFECTS : MOVING; return; }
   mixer.where = IN_EFFECTS;
   if (i == 0) mixGo(nFx[t]);
-  else if (i == 1) mixToggle(FX[t].on);
+  else if (i == 1) mixToggle(FX_ON[t]);
   else {
     Chain left;
     for (int k = 0; k < c.n; k++) if (k != mixer.slot) left.fx[left.n++] = c.fx[k];
     Settings s(mixStrip());
     chainWrite(s, left);
-    s.set(FX[t].on, 0);
+    s.set(FX_ON[t], 0);
     s.send();
   }
 }
@@ -268,7 +269,7 @@ void sendMix() {   // for sendTree()
     const String name = fxName(t);
     nFx[t] = menuNode(nMix, name.c_str());
     for (int i = 0; i < PARAM_COUNT; i++) {
-      if (PARAM_INFO[i].scope == PS_PATCH || (name != PARAM_INFO[i].group && name + " effect" != PARAM_INFO[i].group) || i == FX[t].on) continue;
+      if (PARAM_INFO[i].scope == PS_PATCH || (name != PARAM_INFO[i].group && name + " effect" != PARAM_INFO[i].group) || i == FX_ON[t]) continue;
       const bool room = PARAM_INFO[i].scope == PS_GLOBAL;
       paramNode(nFx[t], i, room ? 0 : AT_STRIP);
       if (room) say("{\"t\":\"v\",\"id\":" + String(nextId - 1) + ",\"n\":" + quoted("Room " + String(PARAM_INFO[i].label) + ", for all") + "}");

@@ -13,6 +13,7 @@
 #include "web.h"
 #include "protocol.h"
 #include "src/engine/wav.h"
+#include "src/engine/platform.h"
 
 static const int SLOTS = Engine::SAMPLE_SLOTS;
 static const size_t HDR = 48, NAME_LEN = 32;
@@ -310,7 +311,7 @@ void samplesStart(WebServer &server) {
     const int slot = slotArg();
     const Engine::Sample *s = slot >= 0 ? engine.sample(slot) : nullptr;
     if (!s) return http->send(404, "text/plain", "No sound in that slot");
-    static int8_t peaks[1024];
+    static auto &peaks = engineBig<int8_t[1024]>();
     for (int i = 0; i < 512; i++) {
       const uint32_t a = (uint64_t)s->len * i / 512, b = max(a + 1, (uint32_t)((uint64_t)s->len * (i + 1) / 512));
       int lo = 32767, hi = -32768;

@@ -52,10 +52,10 @@ function pickFile(accept, then) {
   input.onchange = () => { if (input.files[0]) then(input.files[0]); };
   input.click();
 }
-async function upload(path, name, file) {
+async function upload(url, file) {
   const form = new FormData();
   form.append("file", file, file.name);
-  const r = await fetch(`${path}?name=${encodeURIComponent(name)}`, {method: "POST", body: form});
+  const r = await fetch(url, {method: "POST", body: form});
   if (!r.ok) throw Error(await r.text());
 }
 
@@ -73,13 +73,13 @@ $("songDownNow").onclick = () => download("/song.sng", (songName || "song") + ".
 $("songUp").onclick = () => pickFile(".sng", async f => {
   const n = nameFrom(f.name);
   if (!replaceOk(`Uploading "${f.name}"`)) return;
-  try { await upload("/song.sng", n, f); songMsg(MSG.SONG_LOAD, n); }
+  try { await upload("/song.sng?name=" + encodeURIComponent(n), f); songMsg(MSG.SONG_LOAD, n); }
   catch (e) { notice(e.message, true); }
 });
 $("patchDown").onclick = () => { const n = $("patchFileList").value; if (n) download(`/patch.txt?name=${encodeURIComponent(n)}`, n + ".txt"); };
 $("patchUp").onclick = () => pickFile(".txt", async f => {
   const n = nameFrom(f.name);
-  try { await upload("/patch.txt", n, f); notice(`Patch "${n}" is on the synth: load it into a channel on the Synth tab`); }
+  try { await upload("/patch.txt?name=" + encodeURIComponent(n), f); notice(`Patch "${n}" is on the synth: load it into a channel on the Synth tab`); }
   catch (e) { notice(e.message, true); }
 });
 $("midiIn").onclick = () => pickFile(".mid,.midi", async f => {

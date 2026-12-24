@@ -17,6 +17,11 @@ enum ParamId : uint8_t {
   PARAM_COUNT
 };
 
+// The effects of a channel's chain, as the slots' choices count them (param_list.h).
+enum : uint8_t { FX_NONE, FX_DRIVE, FX_EQ, FX_COMP, FX_CHORUS, FX_ECHO, FX_REVERB, FX_FILTER, FX_PHASER, FX_FLANGER, FX_CRUSH, FX_LIMITER, FX_TREMOLO, FX_TYPES };
+// The switch of each.
+static const uint8_t FX_ON[FX_TYPES] = {0, P_drvOn, P_eqOn, P_cpOn, P_choOn, P_echoOn, P_reverbOn, P_fltOn, P_phsOn, P_flgOn, P_crsOn, P_limOn, P_trmOn};
+
 struct ParamInfo {
   const char *name, *label, *group;
   float def;

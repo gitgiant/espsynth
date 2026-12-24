@@ -3,6 +3,7 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #ifdef ESP_PLATFORM
 #include "esp_attr.h"
@@ -41,3 +42,11 @@ static inline uint32_t engineTicks() {
 }
 static inline float engineTicksPerSecond() { return 1e9f; }
 #endif
+
+// A T (a plain struct or an array), zeroed, in PSRAM: made on first use and kept, for buffers that would
+// otherwise be `static` and take internal RAM. `static auto &msg = engineBig<uint8_t[N]>();` keeps sizeof(msg) right.
+template <typename T> static T &engineBig() {
+  void *p = engineBigAlloc(sizeof(T));
+  memset(p, 0, sizeof(T));
+  return *(T *)p;
+}

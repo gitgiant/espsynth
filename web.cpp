@@ -16,15 +16,7 @@
 #include "samples.h"
 #include "midimap.h"
 #include "terminal.h"
-
-// A buffer of type T (an array) in PSRAM, made on first use and kept: internal RAM is for Wi-Fi
-// (with too little free the board takes in WebSocket messages slowly). Use it as
-// `static auto &msg = psram<uint8_t[N]>();` so that sizeof(msg) still gives the array's size.
-template <typename T> static T &psram() {
-  void *p = heap_caps_calloc(1, sizeof(T), MALLOC_CAP_SPIRAM);
-  if (!p) p = calloc(1, sizeof(T));
-  return *(T *)p;
-}
+#include "src/engine/platform.h"
 
 static WebServer http(80);
 static WebSocketsServer ws(81);
@@ -40,6 +32,7 @@ static const int CHANNELS = Engine::NUM_CHANNELS;
 static const int WS_CLIENTS = WEBSOCKETS_SERVER_CLIENT_MAX;
 static const int TERMINAL = WS_CLIENTS;
 static const int CLIENTS = WS_CLIENTS + 1;
+static_assert(CLIENTS <= 8, "silentBy and listenBy hold a bit per page");
 static bool terminalOpen = false;
 static bool pageOpen(int client) {
   return client == TERMINAL ? terminalOpen : client >= 0 && client < WS_CLIENTS && ws.clientIsConnected(client);
@@ -99,8 +92,6 @@ void webSendParam(int channel, int id, float value, int exceptClient) {
 
 // ---------- recording ----------
 
-int64_t webNow() { return esp_timer_get_time(); }
-
 // What the recorder changes goes to every page.
 static struct : Recorder::Out {
   void notes(int pattern, uint16_t group, int32_t exact8, const SeqNote *n, int count) override {
@@ -112,9 +103,9 @@ static struct : Recorder::Out {
     toAll(msg, 8 + count * sizeof(SeqNote));
   }
   void clips(const Song::ClipOp *ops, int count) override {
-    uint8_t msg[2 + 9 * 13] = {MSG_PL_EDIT, 0};
+    uint8_t msg[2 + Recorder::OUT_CLIPS * 13] = {MSG_PL_EDIT, 0};
     size_t len = 2;
-    for (int i = 0; i < count && i < 9; i++, len += 13) {
+    for (int i = 0; i < count && i < Recorder::OUT_CLIPS; i++, len += 13) {
       msg[len] = ops[i].add;
       memcpy(msg + len + 1, &ops[i].c, sizeof(Clip));
     }
@@ -143,51 +134,52 @@ static int64_t stampOf(const uint8_t *p, size_t len, size_t at) {
 }
 
 // One channel's settings, to one page (or to all of them with client = -1).
+// To one page, or to every page (client -1).
+static void sendTo(int client, const uint8_t *msg, size_t len) { if (client < 0) toAll(msg, len); else toPage(client, msg, len); }
+
 static void sendChannel(int client, int ch) {
   uint8_t state[2 + 4 * PARAM_COUNT] = {MSG_STATE, (uint8_t)ch};
   for (int i = 0; i < PARAM_COUNT; i++) {
     const float v = engine.getParam(ch, i);
     memcpy(state + 2 + 4 * i, &v, 4);
   }
-  if (client < 0) toAll(state, sizeof(state)); else toPage(client, state, sizeof(state));
+  sendTo(client, state, sizeof(state));
 }
 
 static void sendPatchList(int client) {
   String msg;
   msg += (char)MSG_PATCH_LIST;
   msg += storeListPatches();
-  if (client < 0) toAll((const uint8_t *)msg.c_str(), msg.length());
-  else toPage(client, (const uint8_t *)msg.c_str(), msg.length());
+  sendTo(client, (const uint8_t *)msg.c_str(), msg.length());
 }
 static void sendNotice(int client, const String &text, bool problem) {
   uint8_t msg[2 + 120] = {MSG_NOTICE, (uint8_t)(problem ? 1 : 0)};
   const size_t n = min((size_t)text.length(), (size_t)120);
   memcpy(msg + 2, text.c_str(), n);
-  if (client < 0) toAll(msg, 2 + n); else toPage(client, msg, 2 + n);
+  sendTo(client, msg, 2 + n);
 }
 
 static void sendSongList(int client) {
   String msg;
   msg += (char)MSG_SONG_LIST;
   msg += storeSongName() + "\n" + storeListSongs();
-  if (client < 0) toAll((const uint8_t *)msg.c_str(), msg.length());
-  else toPage(client, (const uint8_t *)msg.c_str(), msg.length());
+  sendTo(client, (const uint8_t *)msg.c_str(), msg.length());
 }
 
 void webSendLists() { sendPatchList(-1); sendSongList(-1); }
 
 static void sendSampleList(int client) {
-  static auto &msg = psram<uint8_t[5 + Engine::SAMPLE_SLOTS * 34]>();
+  static auto &msg = engineBig<uint8_t[5 + Engine::SAMPLE_SLOTS * 34]>();
   size_t n = samplesList(msg, sizeof(msg));
-  if (client < 0) toAll(msg, n); else toPage(client, msg, n);
+  sendTo(client, msg, n);
   n = tablesList(msg, sizeof(msg));
-  if (client < 0) toAll(msg, n); else toPage(client, msg, n);
+  sendTo(client, msg, n);
 }
 void webSendSampleList() { sendSampleList(-1); }
 
 // One pattern's notes, in parts of at most 200 (2 KB each), to one page or to all (client = -1).
 static void sendPattern(int client, int pattern) {
-  static auto &msg = psram<uint8_t[5 + 200 * sizeof(SeqNote)]>();
+  static auto &msg = engineBig<uint8_t[5 + 200 * sizeof(SeqNote)]>();
   const Song::Buf &b = engine.song.get(pattern);
   int at = 0;
   do {
@@ -197,14 +189,14 @@ static void sendPattern(int client, int pattern) {
     memcpy(msg + 2, &b.len, 2);
     msg[4] = (at == 0 ? 1 : 0) | (at + n >= b.count ? 2 : 0);
     memcpy(msg + 5, b.notes + at, n * sizeof(SeqNote));
-    if (client < 0) toAll(msg, 5 + n * sizeof(SeqNote)); else toPage(client, msg, 5 + n * sizeof(SeqNote));
+    sendTo(client, msg, 5 + n * sizeof(SeqNote));
     at += n;
   } while (at < b.count);
 }
 
 // The playlist, in parts of at most 200 clips (2.4 KB each), to one page or to all (client = -1).
 static void sendPlaylist(int client) {
-  static auto &msg = psram<uint8_t[4 + 200 * sizeof(Clip)]>();
+  static auto &msg = engineBig<uint8_t[4 + 200 * sizeof(Clip)]>();
   const Song::List &l = engine.song.list();
   int at = 0;
   do {
@@ -213,14 +205,14 @@ static void sendPlaylist(int client) {
     msg[1] = (at == 0 ? 1 : 0) | (at + n >= l.count ? 2 : 0);
     memcpy(msg + 2, &l.mute, 2);
     memcpy(msg + 4, l.clips + at, n * sizeof(Clip));
-    if (client < 0) toAll(msg, 4 + n * sizeof(Clip)); else toPage(client, msg, 4 + n * sizeof(Clip));
+    sendTo(client, msg, 4 + n * sizeof(Clip));
     at += n;
   } while (at < l.count);
 }
 
 // One automation, to one page or to all but one (client = -1 - except).
 static void sendAuto(int client, int index) {
-  static auto &msg = psram<uint8_t[6 + Song::MAX_POINTS * sizeof(AutoPoint)]>();
+  static auto &msg = engineBig<uint8_t[6 + Song::MAX_POINTS * sizeof(AutoPoint)]>();
   const Song::Auto &a = engine.song.getAuto(index);
   msg[0] = MSG_AUTO; msg[1] = index; msg[2] = a.ch; msg[3] = a.param;
   memcpy(msg + 4, &a.len, 2);
@@ -232,7 +224,7 @@ static void sendAuto(int client, int index) {
 // An automation from a page: the whole of it. Passed on as it came; if refused, the sender gets the board's.
 static void onAuto(uint8_t client, uint8_t *p, size_t len) {
   if (len < 6) return;
-  static Song::Auto a;
+  static auto &a = engineBig<Song::Auto>();
   a.ch = p[2]; a.param = p[3];
   memcpy(&a.len, p + 4, 2);
   a.count = min((len - 6) / sizeof(AutoPoint), (size_t)Song::MAX_POINTS);
@@ -245,7 +237,7 @@ static void onAuto(uint8_t client, uint8_t *p, size_t len) {
 // about 10 times a second while a song plays): one MSG_PARAMS per channel.
 static void sendAutoMoves() {
   for (int ch = 0; ch < Engine::STRIPS; ch++) {
-    static uint8_t msg[2 + 5 * PARAM_COUNT];
+    static auto &msg = engineBig<uint8_t[2 + 5 * PARAM_COUNT]>();
     msg[0] = MSG_PARAMS; msg[1] = ch;
     size_t len = 2;
     for (int w = 0; w < Engine::MARK_WORDS; w++) {
@@ -269,8 +261,7 @@ static void sendMidiMap(int client) {
   if (!msg) return;
   msg[0] = MSG_MIDI_MAP; msg[1] = 0;
   const size_t n = 2 + midimapToWire(msg + 2, room - 2);
-  if (client >= 0) toPage(client, msg, n);
-  else toAll(msg, n);
+  sendTo(client, msg, n);
   free(msg);
 }
 
@@ -323,7 +314,7 @@ static void sendK0(int client) {
     memcpy(msg + n, k.names[i], strlen(k.names[i]));
     n += strlen(k.names[i]);
   }
-  if (client < 0) toAll(msg, n); else toPage(client, msg, n);
+  sendTo(client, msg, n);
 }
 
 // A channel's drum kit, to one page, or (client < 0) to every page but `except`.
@@ -341,7 +332,7 @@ static void sendKit(int client, int ch, int except = -1) {
 static void sendFavs(int client, int ch) {
   uint8_t msg[FAV_MESSAGE];
   favMessage(ch, msg);
-  if (client < 0) toAll(msg, sizeof msg); else toPage(client, msg, sizeof msg);
+  sendTo(client, msg, sizeof msg);
 }
 
 // Every page hears of a change of favourites, wherever it came from: a page, the number pad, a
@@ -388,7 +379,7 @@ static void sendState(uint8_t client) {
 // A playlist edit: applied whole, then passed on. If the board refuses it (too many clips), every
 // page gets the playlist as it really is.
 static void onPlaylistEdit(uint8_t client, uint8_t *p, size_t len) {
-  static auto &ops = psram<Song::ClipOp[(1500 - 2) / 13 + 1]>();
+  static auto &ops = engineBig<Song::ClipOp[(1500 - 2) / 13 + 1]>();
   const int max = sizeof(ops) / sizeof(ops[0]);
   int n = 0;
   bool ok = true;
@@ -405,7 +396,7 @@ static void onPlaylistEdit(uint8_t client, uint8_t *p, size_t len) {
 // A pattern edit: applied in parts of up to 128 changes, then passed on to the other pages as it came.
 // If the board refuses one (the pattern is full), every page gets the pattern as it really is.
 static void onSeqEdit(uint8_t client, uint8_t *p, size_t len) {
-  static auto &ops = psram<Song::Op[128]>();
+  static auto &ops = engineBig<Song::Op[128]>();
   const int pattern = p[1];
   if (pattern >= Song::PATTERNS) return;
   bool ok = true;
@@ -701,7 +692,7 @@ static void sendScope() {
   if (scopeClient < 0) return;
   const int16_t *samples = engine.scopeTake();
   if (!samples) return;
-  static auto &msg = psram<uint8_t[3 + 2 * Engine::SCOPE_LEN]>();
+  static auto &msg = engineBig<uint8_t[3 + 2 * Engine::SCOPE_LEN]>();
   msg[0] = MSG_SCOPE_DATA;
   const uint16_t rate = AUDIO_SAMPLE_RATE / 10;
   memcpy(msg + 1, &rate, 2);
@@ -717,7 +708,7 @@ static void sendScope() {
 // rest; if it falls further behind than audio.cpp keeps, the pages hear a gap.
 static void sendAudio() {
   static const int FRAMES = 512, HEAD = WEBSOCKETS_MAX_HEADER_SIZE;   // the library writes its header in front
-  static auto &msg = psram<uint8_t[HEAD + 8 + FRAMES * 4]>();
+  static auto &msg = engineBig<uint8_t[HEAD + 8 + FRAMES * 4]>();
   static bool on = false;
   static uint32_t at;
   const bool want = listenBy && engine.getParam(0, P_outBrowser) >= 0.5f;

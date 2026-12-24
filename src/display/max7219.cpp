@@ -36,7 +36,6 @@ void Max7219::setup() {
   sendAll(REG_SHUTDOWN, on ? 1 : 0);
 }
 
-void Max7219::brightness(uint8_t l) { memset(level, l > 15 ? 15 : l, sizeof level); sendRow(REG_INTENSITY, level); }
 void Max7219::brightness(const uint8_t *perBlock, Layout l) {
   for (int d = 0; d < chips; d++) {
     const uint8_t v = perBlock[l.reverse ? chips - 1 - d : d];

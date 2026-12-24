@@ -1,5 +1,6 @@
 // Recording live playing into the song (see rec.h). Control thread.
 #include "rec.h"
+#include "platform.h"
 #include <math.h>
 #include <string.h>
 #include <algorithm>
@@ -136,7 +137,7 @@ void Recorder::growClip(uint32_t len) {
   ops[n++] = {1, {clipStart, (uint16_t)len, 0, clipTrack, CLIP_PATTERN, (uint8_t)pattern, 0}};
   for (int i = 0; i < autoN; i++) {
     ops[n++] = {1, {clipStart, (uint16_t)len, 0, autos[i].track, CLIP_AUTO, autos[i].index, 0}};
-    static Song::Auto a;
+    static auto &a = engineBig<Song::Auto>();
     a = eng->song.getAuto(autos[i].index);
     a.len = len;
     if (eng->song.setAuto(autos[i].index, a)) autos[i].dirty = true;
@@ -272,7 +273,7 @@ int Recorder::newAuto(int ch, int id) {
   }
   const int t = freeTrack(start, start + len, false);
   if (t < 0) { say("Recording: no free track for the knob"); return -1; }
-  static Song::Auto a;
+  static auto &a = engineBig<Song::Auto>();
   a.ch = ch;
   a.param = id;
   a.len = len;
@@ -293,7 +294,7 @@ int Recorder::newAuto(int ch, int id) {
 // between its own points.
 void Recorder::autoPoint(int k, uint64_t pos, int32_t pass, float v) {
   RecAuto &r = autos[k];
-  static Song::Auto a;
+  static auto &a = engineBig<Song::Auto>();
   a = eng->song.getAuto(r.index);
   if (!a.len) return;
   int64_t t = nearestTick(pos);

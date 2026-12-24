@@ -6,6 +6,7 @@
 #include "audio.h"
 #include "samples.h"
 #include "src/engine/wav.h"
+#include "src/engine/platform.h"
 
 namespace {
 
@@ -18,7 +19,7 @@ enum Step { IDLE, LISTING, LOADING, SAVE_FOLDER, SAVING, SAVE_NAME };
 
 Step step = IDLE;
 // The request waiting for its reply, kept whole to send again if no reply comes.
-uint8_t req[4096];
+auto &req = engineBig<uint8_t[4096]>();
 size_t reqLen = 0;
 uint8_t tag = 0;
 uint32_t sentAt = 0, tries = 0;

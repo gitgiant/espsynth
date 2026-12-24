@@ -368,7 +368,7 @@ ENGINE_HOT void Engine::mixStrip(int ch, float *left, float *right) {
 
 // Renders voices from the block's list until none are left. Both audio threads run this at
 // the same time, each with channel buffers of its own.
-ENGINE_HOT void Engine::workVoices(float (*bufs)[BLOCK], uint32_t &usedMask, uint32_t &ticks, uint32_t &count) {
+ENGINE_HOT void Engine::workVoices(float (*bufs)[BLOCK], uint32_t &usedMask, uint32_t &ticks) {
   for (;;) {
     const int32_t i = jobsLeft.fetch_sub(1, std::memory_order_acq_rel) - 1;
     if (i < 0) return;
@@ -378,7 +378,6 @@ ENGINE_HOT void Engine::workVoices(float (*bufs)[BLOCK], uint32_t &usedMask, uin
     const uint32_t t0 = engineTicks();
     renderVoice(v, cb);
     ticks += engineTicks() - t0;
-    count++;
     jobsDone.fetch_add(1, std::memory_order_release);
   }
 }
@@ -398,7 +397,7 @@ ENGINE_HOT bool Engine::reverbJob(bool helper) {
 // it until last), then voices. If it comes late it finds nothing to do.
 ENGINE_HOT void Engine::helperWork() {
   reverbJob(true);
-  workVoices(helpBuf, helpUsed, helpTicks, helpCount);
+  workVoices(helpBuf, helpUsed, helpTicks);
 }
 
 void Engine::releaseNote(int ch, int note) {
@@ -495,7 +494,7 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   int sounding = 0;
   for (auto &v : voices) if (v.active) jobs[sounding++] = &v;
   uint32_t used = 0;       // channels with something in their buffer
-  uint32_t mainTicks = 0, mainCount = 0;
+  uint32_t mainTicks = 0;
   const uint32_t tv = engineTicks();
   // The reverb of the last block's sends goes out as a job too, unless it is asleep.
   { float *const t = revIn; revIn = revWork; revWork = t; }
@@ -512,7 +511,7 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
   // meanwhile: with none it would get to the reverb first anyway, or stand waiting for it.
   if (wakeHelper && sounding && (revOn || (sounding >= 2 && load >= HELPER_FROM))) wakeHelper(wakeArg);
   if (sounding) {
-    workVoices(chanBuf, used, mainTicks, mainCount);
+    workVoices(chanBuf, used, mainTicks);
     while (jobsDone.load(std::memory_order_acquire) != sounding) {}
     for (int ch = 0; helpUsed >> ch; ch++) {
       if (!(helpUsed & (1u << ch))) continue;
@@ -522,7 +521,7 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
     used |= helpUsed;
     ticksHelper += helpTicks;
     ticksWork += mainTicks + helpTicks;
-    helpTicks = helpCount = 0;
+    helpTicks = 0;
   }
   const uint32_t voiceTicks = engineTicks() - tv;
 

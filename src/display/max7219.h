@@ -13,7 +13,6 @@ public:
   struct Layout { bool reverse, mirror, flip; };
 
   void begin(int din, int clk, int cs, int chips);
-  void brightness(uint8_t level);    // 0..15, every chip
   // Each 8-column block of the canvas its own level (0..15), in canvas order (left first).
   void brightness(const uint8_t *perBlock, Layout l);
   void power(bool on);

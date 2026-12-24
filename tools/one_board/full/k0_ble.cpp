@@ -1,6 +1,7 @@
 // k0.cpp's place on this board: the numpad is on Bluetooth and only sends keys, so its settings are padplay.cpp's.
 // The panel's Number pad menu and the page's number pad rows work these. Kept over a restart (NVS).
 #include "k0.h"
+#include "k0_names.h"
 #include "audio.h"
 #include "blepad.h"
 #include "padplay.h"
@@ -17,14 +18,8 @@ enum : uint8_t { LAYOUT_NOTES = 0, LAYOUT_CHORDS = 3 };   // as the numpad count
 
 static const char *const LABELS[K0_SETTINGS] = {"Profile", "Layout", "Scale", "Root", "Octave", "MIDI channel", "Keys", "Chord type",
                                                "Quality", "7th", "9th", "11th", "13th", "Sub bass", "Bass note", "Latch"};
-static const uint8_t MOST[K0_SETTINGS] = {0, 3, 20, 11, 9, 8, 1, 13, 5, 1, 1, 1, 1, 1, 1, 0};
-static const char *const QUALITIES[] = {"Scale's own", "Major", "Minor", "Sus4", "Sus2", "Diminished"};
-static const char *const SCALES[] = {"Major", "Minor", "Harmonic minor", "Melodic minor", "Dorian", "Phrygian", "Lydian", "Mixolydian",
-                                     "Locrian", "Major pentatonic", "Minor pentatonic", "Blues", "Whole tone", "Hirajoshi", "In", "Kumoi",
-                                     "Phrygian dominant", "Double harmonic", "Bhairav", "Hungarian minor", "Chromatic"};
-static const char *const ROOTS[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-static const char *const CHORDS[] = {"Triad", "Seventh", "Sus2", "Sus4", "Power", "Add9", "Ninth", "Major", "Minor", "Diminished",
-                                     "Augmented", "Major 7th", "Minor 7th", "Dominant 7th"};
+#define LAST(names) (sizeof names / sizeof *names - 1)
+static const uint8_t MOST[K0_SETTINGS] = {0, 3, LAST(SCALES), LAST(ROOTS), 9, 8, 1, LAST(CHORDS), LAST(QUALITIES), 1, 1, 1, 1, 1, 1, 0};
 
 static int padWhat(uint8_t what) {   // the setting in padplay.h, or -1
   switch (what) {

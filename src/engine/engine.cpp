@@ -667,13 +667,15 @@ void Engine::updateGlobal() {
   g.cpuLimit = paramReal(P_cpuLimit, p[P_cpuLimit]) * 0.01f;
   // Swing: the share of a pair of sixteenths that the first one takes, 50 % (straight) to 75 %.
   const float sw = paramReal(P_swing, p[P_swing]) * 0.01f;
-  if (sw < 0.505f) swingA = 0;
+  if (p[P_swing] == swingOf) {}
+  else if (sw < 0.505f) swingA = 0;
   else {
     const double H = 24.0 * 4294967296.0, A = 2.0 * H * sw, B = 2.0 * H - A, K = 1073741824.0;
     swingK[0] = (uint32_t)(H / A * K); swingK[1] = (uint32_t)(H / B * K);
     swingK[2] = (uint32_t)(A / H * K); swingK[3] = (uint32_t)(B / H * K);
     swingA = (uint64_t)A;
   }
+  swingOf = p[P_swing];
   updateTempo();
 }
 

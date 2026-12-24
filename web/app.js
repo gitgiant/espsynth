@@ -439,10 +439,12 @@ function setParam(ch, id, v) {                 // a change made here: show it, t
   pending.set(ch * 256 + id, [ch, id]);
 }
 
+// The step of a slider for a parameter: whole semitones, keys and counts.
+const stepOf = p => p.unit === "st" || p.unit === "key" || p.unit === "n" ? 1 / (p.hi - p.lo) : 0.001;
 // Wires a slider to a parameter. Double-click puts it back to its default.
 function bindSlider(input, out, id, ch) {
   const p = PARAMS[id], at = () => chOf({ch});
-  input.min = 0; input.max = 1; input.step = p.unit === "st" || p.unit === "key" || p.unit === "n" ? 1 / (p.hi - p.lo) : 0.001;   // whole semitones
+  input.min = 0; input.max = 1; input.step = stepOf(p);
   input.oninput = () => setParam(at(), id, +input.value);
   input.ondblclick = () => setParam(at(), id, p.def);
   widgets[id].push({ch, show: v => { if (+input.value !== v) input.value = v; if (out) out.textContent = valueText(p, v); input.title = p.label + " " + valueText(p, v); }});

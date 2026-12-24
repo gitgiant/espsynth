@@ -30,7 +30,7 @@ function favShow() {
     c.name.title = `Pad ${place + 1}: ${p.group}, ${p.label}` + (favs[CH].set[place] ? " (right click: back to the engine's choice)" : " (the engine's choice)");
     c.name.classList.toggle("set", favs[CH].set[place]);
     if (p.curve === "ENUM") { c.input.min = 0; c.input.max = p.hi; c.input.step = 1; }
-    else { c.input.min = 0; c.input.max = 1; c.input.step = p.unit === "st" || p.unit === "key" || p.unit === "n" ? 1 / (p.hi - p.lo) : 0.001; }
+    else { c.input.min = 0; c.input.max = 1; c.input.step = stepOf(p); }
     if (+c.input.value !== v) c.input.value = v;
     c.out.textContent = valueText(p, v);
   });

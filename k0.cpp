@@ -1,4 +1,5 @@
 #include "k0.h"
+#include "k0_names.h"
 #include "control.h"
 #include "usb_midi_host.h"
 
@@ -199,14 +200,7 @@ void forget() {
 const char *const LABELS[K0_SETTINGS] = {"Profile", "Layout", "Scale", "Root", "Octave", "MIDI channel", "Keys", "Chord",
                                         "Quality", "7th", "9th", "11th", "13th", "Sub bass", "Bass note", "Latch"};
 const uint8_t MOST[K0_SETTINGS] = {7, 4, 28, 11, 10, 16, 2, 21, 5, 1, 1, 1, 1, 1, 1, 1};
-const char *const QUALITIES[] = {"Scale's own", "Major", "Minor", "Sus4", "Sus2", "Diminished"};
 const char *const LAYOUTS[] = {"Scale", "Iso", "Chromatic", "Chord", "Drum"};
-const char *const SCALES[] = {"Major", "Minor", "Harmonic minor", "Melodic minor", "Dorian", "Phrygian", "Lydian", "Mixolydian",
-                              "Locrian", "Major pentatonic", "Minor pentatonic", "Blues", "Whole tone", "Hirajoshi", "In", "Kumoi",
-                              "Phrygian dominant", "Double harmonic", "Bhairav", "Hungarian minor", "Chromatic"};
-const char *const ROOTS[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-const char *const CHORDS[] = {"Triad", "Seventh", "Sus2", "Sus4", "Power", "Add9", "Ninth", "Major", "Minor", "Diminished",
-                              "Augmented", "Major 7th", "Minor 7th", "Dominant 7th"};
 
 }  // namespace
 

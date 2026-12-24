@@ -29,7 +29,7 @@ const char *hintLine(int line) {
   static const char *const SILENT = "Keys do nothing? Press [M5] and [-] together: the numpad starts in its other mode.";
   static const char *const CONTROLS = "[M1] [M2] octave down / up     [M3] [M4] channel down / up     [Knob] mod wheel";
   static const char *const TABS = "[○] [△] [□] [✕] tabs. Held, turn [Knob]: preset, channel, pattern, volume     [M5] or [.] play / stop";
-static const char *const CHORDS[] = {"", "", "while held:  [Num] major / minor   [/] sus   [*] 7th   [-] 9th   [0] sub bass     hold [+] single notes",
+  static const char *const CHORDS[] = {"", "", "while held:  [Num] major / minor   [/] sus   [*] 7th   [-] 9th   [0] sub bass     hold [+] single notes",
                                        "with a chord held:  [Knob] rotates, pressed: darker / brighter     [Enter] and [Knob]: chord type"};
   static const char *const NOTES[] = {CONTROLS, "[1-9] notes of the scale     [0] the note below", "hold [+] chords", TABS};
   switch (blepadHelp()) {
@@ -63,14 +63,12 @@ void soundSeen(int ch) {
     bool same = true;
     for (int id = 0; id < PARAM_COUNT && same; id++) {
       if (!storeInPatch(id)) continue;
-      float v = PARAM_INFO[id].def;
-      for (int i = 0; i < PRESETS[k].count; i++) if (PRESET_VALUES[PRESETS[k].from + i].id == id) v = PRESET_VALUES[PRESETS[k].from + i].v;
-      same = fabsf(engine.getParam(ch, id) - v) < 1e-4f;
+      same = fabsf(engine.getParam(ch, id) - presetValue(PRESETS[k], id)) < 1e-4f;
     }
     if (same) soundNames[ch] = PRESETS[k].name;
   }
 }
-String soundName() { return soundNames[cur].length() ? soundNames[cur] : text(P_mode, engine.getParam(cur, P_mode)) + " sound"; }
+String soundName(int ch) { return soundNames[ch].length() ? soundNames[ch] : text(P_mode, engine.getParam(ch, P_mode)) + " sound"; }
 
 #include "mixer.inc"
 
@@ -81,11 +79,11 @@ void sendStatus() {
     const bool song = !chordHome();   // the chords take their place
     const String name = storeSongName().length() ? storeSongName() : String("Unsaved song");
     const String channel = "Channel " + String(cur + 1), plays = songMode ? String("Whole song") : "Pattern " + number;
-    b.line(hSong, song ? soundName() : String());
+    b.line(hSong, song ? soundName(cur) : String());
     b.line(hChannel, song ? name : String());
     b.line(hWhere, song ? channel : String());
     b.line(hPlay, song ? plays : String());
-    b.line(hSound, song ? String() : soundName() + "     " + name + "     " + channel + "     " + plays);
+    b.line(hSound, song ? String() : soundName(cur) + "     " + name + "     " + channel + "     " + plays);
     b.line(hTempo, !song ? String() : tempo);
     b.add(homeChannel, cur, "");
     b.add(nPlays, songMode, songMode ? "The song" : "The pattern");
@@ -154,6 +152,9 @@ void soundMenus(int sound) {
   for (const char *g : {"LFO 1", "LFO 2", "Mod envelope 1", "Mod envelope 2", "Mod matrix"}) groupMenu(movement, g);
 }
 
+int switchNode(int parent, const char *name, bool on) {
+  return node(parent, ",\"k\":\"v\",\"n\":" + quoted(name) + ",\"max\":1," + (on ? "\"v\":1,\"x\":\"On\"" : "\"v\":0,\"x\":\"Off\""));
+}
 void sendTree() {
   nextId = 1;
   say("{\"t\":\"reset\"}");
@@ -203,12 +204,12 @@ nFavs = -1;   // no Favourites here
   nDown = node(nK0Menu, ",\"k\":\"v\",\"n\":\"Going down\",\"max\":" + String(downMax()) + ",\"v\":" + String(downGet()) + ",\"x\":" + quoted(downText(downGet())));
   nK0Chords = menuAbout(nK0Menu, "Chord shape", "type, smooth, 7th, bass");
   k0Node(nK0Chords, K0_CHORD);
-  nSmooth = node(nK0Chords, String(",\"k\":\"v\",\"n\":\"Smooth chords\",\"max\":1,") + (smoothGet() ? "\"v\":1,\"x\":\"On\"" : "\"v\":0,\"x\":\"Off\""));
+  nSmooth = switchNode(nK0Chords, "Smooth chords", smoothGet());
   for (uint8_t what : {K0_QUALITY, K0_SEVENTH, K0_NINTH, K0_ELEVENTH, K0_THIRTEENTH, K0_SUB, K0_BASS}) k0Node(nK0Chords, what);
   nSongs = otherNode(song, 'l', "Load song");
 
   const int setup = menuNode(0, "✕ Setup");
-  nFlip = node(menuAbout(setup, "Screen", "flip"), String(",\"k\":\"v\",\"n\":\"Flip screen\",\"max\":1,") + (panelFlipped() ? "\"v\":1,\"x\":\"On\"" : "\"v\":0,\"x\":\"Off\""));
+  nFlip = switchNode(menuAbout(setup, "Screen", "flip"), "Flip screen", panelFlipped());
   const int outputs = menuNode(setup, "Speaker and headphones");
   for (int p : {P_outSpeaker, P_outPhones, P_outBrowser}) paramNode(outputs, p, 0);
   const int numpad = menuAbout(setup, "Numpad", "battery, what the buttons do");

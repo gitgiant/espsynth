@@ -75,10 +75,7 @@ const uploadSample = (slot, smpUp) => pickFile(".wav,audio/wav,audio/x-wav", asy
   smpUp.disabled = true;
   notice(`Sending "${n}" to the synth… (the sound pauses while it is saved)`);
   try {
-    const form = new FormData();
-    form.append("file", f, f.name);
-    const r = await fetch(`/sample?slot=${slot + 1}&name=${encodeURIComponent(n)}`, {method: "POST", body: form});
-    if (!r.ok) throw Error(await r.text());
+    await upload(`/sample?slot=${slot + 1}&name=${encodeURIComponent(n)}`, f);
     notice(`"${n}" is in slot ${slot + 1}`);
   } catch (e) { notice(e.message || "The upload failed", true); }
   smpUp.disabled = false;
@@ -125,10 +122,7 @@ wtImport.onclick = () => pickFile(".wav,audio/wav,audio/x-wav", async f => {
   if (tableNames[u] && !confirm(`User ${u + 1} holds "${tableNames[u]}". Put "${n}" there instead?`)) return;
   wtImport.disabled = true;
   try {
-    const form = new FormData();
-    form.append("file", f, f.name);
-    const r = await fetch(`/table?n=${u + 1}&name=${encodeURIComponent(n)}`, {method: "POST", body: form});
-    if (!r.ok) throw Error(await r.text());
+    await upload(`/table?n=${u + 1}&name=${encodeURIComponent(n)}`, f);
     setParam(CH, ID.wtTable, USER0 + u);
     notice(`"${n}" is now the table User ${u + 1}`);
   } catch (e) { notice(e.message || "The upload failed", true); }
