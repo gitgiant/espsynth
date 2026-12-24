@@ -329,9 +329,6 @@ ENGINE_HOT void Engine::analogSource(Voice &v, const ChanCoefs &c, float base, c
   v.ringGain = ringEnd; v.subGain = subEnd; v.noiseGain = noiseEnd;
 }
 
-// A phase offset in cycles (any size, either sign) as the oscillators count phase.
-static ENGINE_INLINE uint32_t cyclesToPhase(float x) { return (uint32_t)(int32_t)(x * 16777216.0f) << 8; }
-
 // FM source: four sine operators. An operator's output, at its own level and envelope, either
 // pushes the phase of the operators it modulates back and forth or is heard (a carrier).
 // Operator 4 can also modulate itself (feedback), which turns its sine towards a saw.

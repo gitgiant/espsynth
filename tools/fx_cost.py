@@ -7,7 +7,7 @@ Needs: pip install websockets numpy
 """
 import asyncio
 import websockets
-from dt_common import CHANNELS, DRY, HOST, avg_meter, recv_until, setp, state_of
+from dt_common import CHANNELS, DRY, HOST, avg_meter, recv_until, setp, exact_state
 
 STRIPS = 11
 EFFECTS = ["drvOn", "eqOn", "cpOn", "choOn", "echoOn", "reverbOn", "fltOn", "phsOn", "flgOn", "crsOn", "limOn", "trmOn"]
@@ -26,7 +26,7 @@ async def main():
         before = {}
         while len(before) < STRIPS:
             m = await recv_until(ws, 0x81, 8)
-            before[m[1]] = state_of(m)
+            before[m[1]] = exact_state(m)
         await ws.send(bytes([7, 1]))           # silence
         try:
             async def play(label, voices=8, fx=(), master=(), **values):

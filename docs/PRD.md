@@ -16,7 +16,7 @@ A standalone desktop synth in the Teenage Engineering / cassette-futurism style,
 
 ## Architecture
 - **One board (built):** the Elecrow CrowPanel 5.79" e-ink's own ESP32-S3 (8 MB flash, 8 MB PSRAM) runs the engine, web page, menus and screen. 24 notes with the numpad and the page connected: no dropouts.
-- **Engine (built):** 8 channels sharing 24 voices; subtractive, FM, wavetable, pluck, sampler and drum kit; effects, sequencer, song mode and presets. Much of it still waits for the user's ears (`HANDOFF.md`).
+- **Engine (built):** 8 channels sharing 24 voices; subtractive, FM, wavetable, pluck, formant, modal, granular, sampler and drum kit; effects, sequencer, song mode and presets. Much of it still waits for the user's ears (`HANDOFF.md`).
 - **Web page (built):** full editor over Wi-Fi, at `eink-synth.local` or on the synth's own network.
 - **Older two-board setup (built, kept):** a separate ESP32-S3 DevKitC-1 with the LED matrix, OLED and a cabled numpad. `main` builds for it.
 - **Separate project:** [teensysynth](https://github.com/gitgiant/teensysynth) runs this engine on a Teensy 4.1. It is not part of this synth.

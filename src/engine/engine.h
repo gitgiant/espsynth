@@ -301,8 +301,8 @@ class Engine {
     uint8_t smpSlot, smpLoop, smpToEnd;
     float fold, foldSide, voVowel, voShift;    // voShift in octaves
     uint8_t moMat;
-    float moDecay, moDamp, moHard;
-    float grPos, grSpeed, grSize, grDensity, grSpray;   // seconds; grains at once
+    float moLoss, moDamp, moHard;              // moLoss: what the lowest partial loses a sample
+    float grPos, grSpeed, grSize, grDensity, grSpray, grGain;   // seconds; grains at once
     uint8_t kitKey;                            // Drum kit: the first pad's key
     uint8_t lfoSync[2];                        // each LFO's Sync choice (0: its own rate)
     float smpStart, smpEnd, smpLoopAt;         // knob positions 0..1
@@ -431,7 +431,7 @@ class Engine {
   void reverbBlock(float *x);
   static int slot(int ch, int id) { return PARAM_INFO[id].scope == PS_GLOBAL ? 0 : ch; }
 
-  float sr = 44100;
+  float sr = 44100, invSr = 1.0f / 44100;
   Voice voices[NUM_VOICES];
   uint32_t noteCounter = 0;
   // Mono and Legato: the keys held down on each channel, the last one on top. Letting go of the

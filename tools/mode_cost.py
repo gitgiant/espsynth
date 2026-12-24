@@ -7,7 +7,7 @@ slot and is left out without one. Needs: pip install websockets numpy
 """
 import asyncio
 import websockets
-from dt_common import CHANNELS, DRY, HOST, avg_meter, setp, state_of
+from dt_common import CHANNELS, DRY, HOST, avg_meter, setp, exact_state
 
 STRIPS = 11
 ONE = dict(o2Level=0, o3Level=0)
@@ -22,7 +22,7 @@ async def main():
         while len(before) < STRIPS or slot is None:
             m = await asyncio.wait_for(ws.recv(), 8)
             if m[0] == 0x81:
-                before[m[1]] = state_of(m)
+                before[m[1]] = exact_state(m)
             elif m[0] == 0x87:
                 slot = m[5] if len(m) >= 15 else -1
         cases = dict(CASES)
@@ -37,17 +37,18 @@ async def main():
                 for ch in range(CHANNELS):
                     await ws.send(setp(ch, **{**DRY, "o1Wave": 2, "release": 0.2, **{f"fx{i}": 0 for i in range(1, 7)}, **values}))
                     await asyncio.sleep(0.03)
-                sums = []
+                sums, sounding = [], []
                 for count in (8, 16):
                     for i in range(count):
                         await ws.send(bytes([1, i % CHANNELS, 40 + 3 * i, 100]))
                     await asyncio.sleep(0.5)
                     m = await avg_meter(ws, 13)
                     sums.append(m["cpu"] + m["second"])
+                    sounding.append(m["voices"])
                     print(f"{label:28} {m['voices']:2} voices  cpu {m['cpu']:5.1f}%  second {m['second']:5.1f}%  peak {m['peak']:5.1f}%  late {m['drop']}", flush=True)
                     await ws.send(bytes([5]))
                     await asyncio.sleep(0.5)
-                print(f"{'':28} {(sums[1] - sums[0]) / 8:.2f}% of a core a voice", flush=True)
+                print(f"{'':28} {(sums[1] - sums[0]) / max(1, sounding[1] - sounding[0]):.2f}% of a core a voice", flush=True)
         finally:
             await ws.send(bytes([5]))
             for strip, values in before.items():

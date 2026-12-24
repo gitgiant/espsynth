@@ -128,6 +128,9 @@ static ENGINE_INLINE float tabRead(const int16_t *tab, uint32_t phase) {
   return (float)a + (float)(b - a) * frac;
 }
 
+// A phase offset in cycles (any size, either sign) as the oscillators count phase.
+static ENGINE_INLINE uint32_t cyclesToPhase(float x) { return (uint32_t)(int32_t)(x * 16777216.0f) << 8; }
+
 static ENGINE_INLINE float clamp(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
 
 // Rounds off peaks: straight through for quiet sound, bending to a flat top of +/-1 at 1.5.

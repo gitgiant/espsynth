@@ -76,6 +76,11 @@ def state_of(m):
     return dict(zip(NAMES, (round(x, 3) for x in struct.unpack(f"<{len(NAMES)}f", m[2:]))))
 
 
+def exact_state(m):
+    """Not rounded: for putting a player's settings back."""
+    return dict(zip(NAMES, struct.unpack(f"<{len(NAMES)}f", m[2:])))
+
+
 # ---- sound checks: a snapshot of the board's output, and what is in it ----
 DRY = dict(o1Wave=0, o1Oct=2, o1Semi=0.5, o1Fine=0.5, o1Width=0.5, o1Level=1, o2Level=0, o3Level=0, o2Sync=0,
            o2Wave=2, o2Oct=2, o2Semi=0.5, o2Fine=0.5, o2Width=0.5, o3Wave=2, o3Oct=2, o3Semi=0.5, o3Fine=0.5,
