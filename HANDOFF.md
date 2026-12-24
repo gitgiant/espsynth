@@ -18,7 +18,7 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): present st
 - **New sounds** (Formant, Modal, Granular, Fold, Showcase): not heard yet.
 - **Web page is windows now**, FL Studio style, with Arrange (`web/windows.js`, `rack.js`; `docs/STATUS.md`, top). Settings only the e-ink board has: one list, `extras.cpp`, feeds its menus and the page.
 - **Case:** layout H, mock-up A (now 194 mm, for the speaker's cable). Speaker corner fits; DAC holder fits; next prints `onebox_case` and `onebox_back`; `docs/STATUS.md`, "One-board case".
-- **Ensemble** (two synths, one song): joins on both; no song tried. One commit on both. `docs/MATRIX.md`.
+- **Ensemble** (two synths, one song): on both boards, off, not heard: waits for the speaker. `docs/MATRIX.md`.
 - **Matrix synth** (the older board): e-ink's visuals; link works. Case: print next. `docs/MATRIX.md`.
 
 ## Build and check
