@@ -199,7 +199,7 @@ int blepadBattery() { return linked ? battery : -1; }
 // All a host can send a keyboard is its lock lights: Caps Lock is the clock, and the three after it carry a message in six
 // steps. Nothing is answered, so each is sent twice. NOT YET TRIED on the numpad: that its Bluetooth module passes these on.
 enum { LIGHT_CHORDS = 16, LIGHT_TONE, SAID = LIGHT_ROWS + 2 };
-static uint8_t lights[LIGHT_ROWS] = {2, 3, 4, 5, 6, 7, 15, 9, 10, 14};   // by the numpad's order: notes, chords, M1, Num, / * - +, Enter, 0
+static uint8_t lights[LIGHT_ROWS] = {2, 9, 4, 5, 6, 7, 15, 9, 10, 14};   // by the numpad's order: notes, chords, M1, Num, / * - +, Enter, 0
 static const uint8_t LIGHT_OF[LIGHT_ROWS] = {0, 1, 9, 8, 7, 3, 4, 5, 6, 2};   // by the menu's: what is used most first
 int lightGet(int row) { return lights[LIGHT_OF[row]]; }
 void lightSet(int row, int effect) { lights[LIGHT_OF[row]] = constrain(effect, 0, LIGHT_EFFECTS - 1); }
