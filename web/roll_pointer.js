@@ -2,7 +2,7 @@
 // ---- pointer ----
 let drag = null;                               // what a press is doing (see onDown)
 const pointers = new Map();                    // touch points, for two-finger scroll and zoom
-let pinch = null, holdTimer = 0, previewKey = -1, lastAdded = null;
+let pinch = null, holdTimer = 0, previewKey = -1, previewCh = 0, lastAdded = null;
 
 function noteUnder(x, y) {                        // the selected channel's note under a point, and whether it is its right end
   const t = xTick(x), k = yKey(y);
@@ -18,10 +18,10 @@ function noteUnder(x, y) {                        // the selected channel's note
 const snapTo = (t, free) => free || snap <= 1 ? Math.round(t) : Math.floor(t / snap) * snap;
 function preview(key) {
   stopPreview();
-  previewKey = key;
+  previewKey = key; previewCh = CH;
   sendNoteOn(CH, key, 100);
 }
-function stopPreview() { if (previewKey >= 0) sendNoteOff(CH, previewKey); previewKey = -1; }
+function stopPreview() { if (previewKey >= 0) sendNoteOff(previewCh, previewKey); previewKey = -1; }
 
 // Scrubbing (Alt + right-drag): the notes whose start the pointer passes play for their length (at
 // most 0.4 s); the shown ones (the selected channel's, and the ghosts when they are shown).

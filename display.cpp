@@ -18,6 +18,7 @@
 static const int TICK_HZ = 500;
 
 static float param(int id) { return engine.getParam(0, id); }
+static int tempoShown() { return (int)(paramReal(P_tempo, param(P_tempo)) + 0.5f); }
 
 // Each channel's peak since the same reader last asked. Reading the engine's peaks clears them, so
 // what one display takes is kept for the other (they run in two tasks).
@@ -112,7 +113,7 @@ public:
     d->beat = clock.on ? (float)((double)clock.total / 4294967296.0 / Song::TPQ) : 0;
     if (mode == STEPS_MODE || shownMode == STEPS_MODE) fillGrid(source, clock);
     // A new tempo is shown for a moment.
-    const int bpm = (int)(param(P_tempo) + 0.5f);
+    const int bpm = tempoShown();
     if (shownBpm && bpm != shownBpm) { char t[8]; snprintf(t, sizeof t, "%d", bpm); popup.show(t, 1.5f); }
     shownBpm = bpm;
     watchParams(source, param(P_dspMatrixPeek) >= 0.5f);
@@ -596,7 +597,7 @@ private:
     else {
       char what[8] = "Mix";
       if (source >= 0) snprintf(what, sizeof what, "Ch %d", source + 1);
-      snprintf(t, sizeof t, "%d BPM  %s  %s", (int)(param(P_tempo) + 0.5f), what, d->playing ? "Play" : "");
+      snprintf(t, sizeof t, "%d BPM  %s  %s", tempoShown(), what, d->playing ? "Play" : "");
     }
     oled.text(0, 0, t);
     // The waveform, rows 10 to 36, held still on a rising zero crossing; quiet sounds drawn larger.

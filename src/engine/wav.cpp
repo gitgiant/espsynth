@@ -30,11 +30,12 @@ bool wavParse(const uint8_t *h, size_t len, size_t fileLen, WavInfo &w, const ch
       if (!okBits) { *why = "The WAV file's sample size is not 8, 16, 24 or 32 bits"; return false; }
       w.dataAt = at + 8;
       uint32_t bytes = size;
-      if (w.dataAt + bytes > fileLen) bytes = (uint32_t)(fileLen - w.dataAt);   // cut short (or size 0 from a stream): take what is there
+      if (bytes > fileLen - w.dataAt) bytes = (uint32_t)(fileLen - w.dataAt);   // cut short, or a stream's 0xFFFFFFFF: take what is there
       w.frames = bytes / (w.channels * (w.bits / 8));
       if (w.frames < 2) { *why = "The WAV file has no sound in it"; return false; }
       return true;
     }
+    if (size > len - at - 8) break;                    // (added up it could wrap round)
     at += 8 + size + (size & 1);
   }
   *why = "The WAV file has no sound in it, or it is cut short";

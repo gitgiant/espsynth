@@ -283,12 +283,13 @@ static void blepadTask(void *) {
   for (uint32_t last = 0;; vTaskDelay(pdMS_TO_TICKS(100))) {
     if (found) {
       s->stop();
-      linked = join(c);
+      linked = join(c) && c->isConnected();
       Serial.printf("BLE numpad %s, interval %.2f ms, internal RAM %u\n", linked ? "ready" : "not joined", c->getConnInfo().getConnInterval() * 1.25, ram());
       if (linked) readBattery(c);
       else { c->disconnect(); vTaskDelay(pdMS_TO_TICKS(2000)); }
       found = false;
     }
+    if (linked && !c->isConnected()) linked = false;   // it went while join() was still busy
     if (!linked && !found && !s->isScanning()) s->start(0);
     static uint32_t batteryAt;
     if (linked && millis() - batteryAt > 60000) { if (batteryAt) readBattery(c); batteryAt = millis(); }

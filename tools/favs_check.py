@@ -10,12 +10,13 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build import read_params   # noqa: E402
+from build import protocol_version, read_params   # noqa: E402
 from websockets.sync.client import connect   # noqa: E402
 
 MSG_PARAMS, MSG_SILENT, MSG_PATCH_SAVE, MSG_PATCH_LOAD, MSG_PATCH_DELETE = 0x03, 0x07, 0x10, 0x11, 0x12
 MSG_FAVS, MSG_HELLO, MSG_STATE = 0x2C, 0x80, 0x81
 FAVS, CH, PATCH = 9, 7, "favcheck"
+PROTOCOL = protocol_version()
 ID = {p["name"]: i for i, p in enumerate(read_params())}
 
 failed = 0
@@ -64,7 +65,7 @@ def main(host):
                 mode = struct.unpack_from("<f", m, 2 + 4 * ID["mode"])[0]
             elif favs_of(m):
                 favs[m[1]] = favs_of(m)
-        check(hello is not None and hello[1] == 16, "protocol 16")
+        check(hello is not None and hello[1] == PROTOCOL, f"protocol {PROTOCOL}")
         check(len(favs) == 8, "every channel's favourites on connect")
         if CH not in favs or mode is None:
             return

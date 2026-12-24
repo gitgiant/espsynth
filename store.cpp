@@ -10,6 +10,7 @@ static const char *STATE_FILE = "/state.txt", *STATE_TMP = "/state.tmp", *PATCH_
 static const char *SONG_FILE = "/song.bin", *SONG_TMP = "/song.tmp", *SONG_DIR = "/songs";
 static const size_t SONG_MAX = 512 * 1024;   // 16 full patterns are 328 KB
 static const char SONG_MAGIC[8] = {'S', 'Y', 'N', 'S', 'O', 'N', 'G', '4'};   // the version is set when writing
+static const size_t READ_MAX = 64 * 1024;    // a text file: with every setting of every channel changed, about 30 KB
 static bool mounted = false;
 static uint32_t savedChanges = 0, savedSong = 0, savedMap = 0;
 static String currentSong;          // the name of the song last saved or loaded ("" after New)
@@ -171,7 +172,7 @@ bool storeWriteText(const char *path, const char *tmpPath, const String &text) {
 static bool readFile(const String &path, String &text) {
   if (!mounted || !LittleFS.exists(path)) return false;
   File f = LittleFS.open(path, "r");
-  if (!f || f.size() > 16384) return false;
+  if (!f || f.size() > READ_MAX) return false;
   text = f.readString();
   f.close();
   return true;
@@ -326,7 +327,7 @@ static bool songParse(const uint8_t *data, size_t len, bool apply, SongInfo &inf
   }
   if (ver >= '4') {
     uint32_t n = 0;
-    if (!r.get(&n, 4) || r.at + n > len) return false;
+    if (!r.get(&n, 4) || n > len - r.at) return false;
     info.settings = true;
     if (apply) {
       // A song does not choose where it is heard, nor what the displays show: the board's own stay.
@@ -445,7 +446,7 @@ void storeLoop() {
   if (!mounted || now - lastChange <= 3000 || now - lastSound <= 3000) return;
   if (count != savedChanges) saveState();
   if (song != savedSong) saveSong();
-  if (map != savedMap && midimapSave()) savedMap = map;
+  if (map != savedMap) { midimapSave(); savedMap = map; }   // not tried again and again when the flash is full
 }
 
 bool storeSavePatch(int ch, const String &name) {

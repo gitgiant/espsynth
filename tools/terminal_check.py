@@ -21,7 +21,7 @@ from build import read_params, read_presets   # noqa: E402
 from websockets.sync.client import connect   # noqa: E402
 
 MSG_PARAMS, MSG_STATE = 0x03, 0x81
-NOT_IN_PATCH = ("level", "pan", "mute", "solo", "modWheel")
+NOT_IN_PATCH = ("level", "pan", "mute", "solo", "send1", "send2", "modWheel")
 
 failed = 0
 
@@ -217,9 +217,9 @@ def main():
     ready = tree[-1] if tree else {}
     check(nodes.get(ready.get("home"), {}).get("k") == "p" and nodes.get(ready.get("menu"), {}).get("k") == "m", "home is a page and the menu a menu")
     top = [m["n"] for m in nodes.values() if m.get("p") == ready.get("menu")]
-    check(top == ["Channel", "Transport", "Presets", "Samples", "Load patch", "Load song", "Sound", "Channel effects", "Mixer", "Display", "Number pad", "Global"], f"the menu: {', '.join(top)}")
+    check(top == ["Channel", "Favourites", "Transport", "Presets", "Samples", "Load patch", "Load song", "Sound", "Channel effects", "Mixer", "Display", "Number pad", "Global"], f"the menu: {', '.join(top)}")
     under = lambda name: [m["n"] for m in nodes.values() if nodes.get(m.get("p"), {}).get("n") == name and nodes[m["p"]].get("p") == ready.get("menu")]
-    check(under("Display") == ["LED matrix 32x8", "Number displays"] and not set(under("Display")) & set(under("Global")),
+    check(under("Display") == list(dict.fromkeys(p["group"] for p in read_params() if p["name"].startswith("dsp"))) and not set(under("Display")) & set(under("Global")),
           f"Display holds the displays' groups, Global does not ({', '.join(under('Display'))} / {', '.join(under('Global'))})")
     values = [m for m in nodes.values() if m["k"] == "v" and "x" in m]
     check(all(0 <= m["v"] <= m["max"] and m["x"] for m in values), f"{len(values)} values in range, each with its text")

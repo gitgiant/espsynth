@@ -192,6 +192,13 @@ int main() {
   tap(M2); is(par(2, P_fltOn) == 0, "off"); shot("27-off"); tap(M2); is(par(2, P_fltOn) == 1, "and on");
   tap(M1); shot("28-filter"); tap(M2); const float hz = par(2, P_fltCut); knob(-4); shot("28a"); is(par(2, P_fltCut) < hz, "its cutoff turned"); knobPress();
   tap(TRIANGLE); is(!terminalHome(), "back to the chain"); shot("28b-back"); tap(M4); is(chain(2) == "150000" && par(2, P_fltOn) == 0, "removed");
+  for (int ms = 0; ms < 300; ms += 50) {  // a page empties the chain while the cursor is at its end: a key pressed at once changes nothing
+    knob(9); run(ms); engine.setParam(2, P_fx1, 0); engine.setParam(2, P_fx1 + 1, 0);
+    float was[PARAM_COUNT]; for (int i = 0; i < PARAM_COUNT; i++) was[i] = par(2, i);
+    tap(M2); bool same = true; for (int i = 0; i < PARAM_COUNT; i++) same &= par(2, i) == was[i];
+    is(same, "a chain emptied elsewhere");
+    engine.setParam(2, P_fx1, 1); engine.setParam(2, P_fx1 + 1, 5); run(); knob(-9);
+  }
   knob(3); shot("29-send"); tap(M1); knob(10); is(par(2, P_send1) > 0.04f && par(2, P_send2) == 0, "how much goes to FX 1"); knobPress(); knob(1); tap(M1); knob(4); is(par(2, P_send2) > 0, "and to FX 2"); knobPress();
   tap(TRIANGLE); is(!terminalHome(), "triangle: out of the effects first"); knob(6); is(terminalChannel() == 7, "on the FX channels the numpad's channel stays");
   knobPress(); tap(M1); shot("29b-add-to-fx"); for (int i = 0; i < 5; i++) knob(1); knobPress(); is(chain(8) == "600000" && par(8, P_reverbSend) == 1, "a reverb on FX 1, all of it"); shot("29c-fx1");

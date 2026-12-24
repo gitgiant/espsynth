@@ -14,7 +14,7 @@ struct NimBLERemoteService { std::vector<NimBLERemoteCharacteristic *> getCharac
 struct NimBLEClient;
 struct NimBLEClientCallbacks { virtual void onDisconnect(NimBLEClient *, int) {} };
 struct NimBLEConnInfo { int getConnInterval() { return 0; } };
-struct NimBLEClient { bool connect(NimBLEAddress) { return false; } bool secureConnection() { return false; } void disconnect() {} NimBLERemoteService *getService(const char *) { return nullptr; } NimBLEConnInfo getConnInfo() { return {}; } void setClientCallbacks(NimBLEClientCallbacks *, bool) {} };
+struct NimBLEClient { bool connect(NimBLEAddress) { return false; } bool secureConnection() { return false; } bool isConnected() { return false; } void disconnect() {} NimBLERemoteService *getService(const char *) { return nullptr; } NimBLEConnInfo getConnInfo() { return {}; } void setClientCallbacks(NimBLEClientCallbacks *, bool) {} };
 struct NimBLEScanCallbacks { virtual void onResult(const NimBLEAdvertisedDevice *) {} };
 struct NimBLEScan { void setScanCallbacks(NimBLEScanCallbacks *, bool) {} void setActiveScan(bool) {} void setInterval(int) {} void setWindow(int) {} void setMaxResults(int) {} void start(int) {} void stop() {} bool isScanning() { return true; } };
 struct NimBLEDevice { static void setScanDuplicateCacheSize(int) {} static void init(const char *) {} static void setSecurityAuth(bool, bool, bool) {} static void setSecurityIOCap(int) {} static NimBLEClient *createClient() { return nullptr; } static NimBLEScan *getScan() { return nullptr; } static bool isBonded(NimBLEAddress) { return false; } };

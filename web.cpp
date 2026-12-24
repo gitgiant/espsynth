@@ -74,8 +74,9 @@ static void setSilent(int client, bool on) {
 }
 
 static void releaseClient(int client) {
+  const int64_t now = audioHeardSample(esp_timer_get_time());
   for (int ch = 0; ch < CHANNELS; ch++) {
-    for (int n = 0; n < 128; n++) if (heldBy[client][ch][n >> 3] & (1 << (n & 7))) engine.noteOff(ch, n);
+    for (int n = 0; n < 128; n++) if (heldBy[client][ch][n >> 3] & (1 << (n & 7))) { engine.noteOff(ch, n); recorder.noteOff(ch, n, now); }
     if (bentBy[client] & (1 << ch)) engine.setBend(ch, 0);
   }
   memset(heldBy[client], 0, sizeof(heldBy[client]));

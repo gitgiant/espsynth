@@ -149,6 +149,8 @@ void finish(const String &note) {
   } else if (note.length()) terminalCardNote(note);
 }
 
+String slotChanged() { return "Slot " + String(slot + 1) + " changed while it was being saved"; }
+
 void list(uint16_t from) { Req('L').u16(from).str(dir).send(); }
 void read() { Req('R').u32(at).u16(CHUNK).str(path).send(); }
 
@@ -277,12 +279,13 @@ void cardFromTerminal(const uint8_t *m, size_t len) {
     }
     case SAVE_FOLDER:
       if (status) return finish(statusText(status));
+      if (engine.sample(slot) != saving) return finish(slotChanged());
       step = SAVING;
       return write();
     case SAVING:
       if (status) { finish(statusText(status)); return; }
       if (engine.sample(slot) != saving) {   // replaced while it was being saved
-        finish("Slot " + String(slot + 1) + " changed while it was being saved");
+        finish(slotChanged());
         Req('D').str(TEMP).send();   // nobody waits for the reply
         reqLen = 0;
         return;

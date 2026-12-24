@@ -111,6 +111,7 @@ static void handleMidi(uint8_t status, uint8_t d1, uint8_t d2, int64_t at) {
     if (d1 == 120 || d1 == 123) {
       memset(sustainedNotes[ch], 0, sizeof(sustainedNotes[ch]));
       engine.allNotesOff(ch);
+      for (int n = 0; n < 128; n++) recorder.noteOff(ch, n, heard);
       return;
     }
   }

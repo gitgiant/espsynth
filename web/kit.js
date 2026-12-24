@@ -24,9 +24,9 @@ for (let pad = 0; pad < KIT_PADS; pad++) {
   for (let i = 0; i < 16; i++) slot.add(new Option(i + 1, i));
   ["–", 1, 2, 3, 4].forEach((name, i) => choke.add(new Option(name, i)));
   const key = () => Math.round(realValue(PARAMS[ID.kitKey], state[CH][ID.kitKey])) + pad;
-  let held = -1;
-  const down = e => { e.preventDefault(); if (held < 0 && key() < 128) sendNoteOn(CH, held = key(), 100); };
-  const upNote = () => { if (held >= 0) sendNoteOff(CH, held); held = -1; };
+  let held = -1, heldCh = 0;
+  const down = e => { e.preventDefault(); if (held < 0 && key() < 128) sendNoteOn(heldCh = CH, held = key(), 100); };
+  const upNote = () => { if (held >= 0) sendNoteOff(heldCh, held); held = -1; };
   play.addEventListener("pointerdown", down);
   for (const ev of ["pointerup", "pointerleave", "pointercancel"]) play.addEventListener(ev, upNote);
   const edit = () => {

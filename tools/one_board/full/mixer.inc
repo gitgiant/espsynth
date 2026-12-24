@@ -32,7 +32,7 @@ bool mixOpen() {
 }
 int mixRow() { return mixOpen() ? mixStrip() : cur; }
 
-struct Chain { uint8_t fx[FX_SLOTS]; int n = 0; };
+struct Chain { uint8_t fx[FX_SLOTS] = {}; int n = 0; };
 Chain chainOf(int strip) {
   Chain c;
   for (int i = 0; i < FX_SLOTS; i++) {
@@ -217,7 +217,15 @@ void mixStep(int by) {   // the knob, clockwise 1
   s.send();
 }
 
+// Keeps the cursor on the chain, which a page or a loaded song may have made shorter.
+void mixClamp() {
+  const Chain c = chainOf(mixStrip());
+  mixer.slot = min(mixer.slot, mixStops(c) - 1);
+  if (mixer.where == MOVING && mixer.slot >= c.n) mixer.where = IN_EFFECTS;
+}
+
 void mixKey(const char *json) {
+  mixClamp();
   if (jsonIs(json, "k", "pick")) mixPick(jsonInt(json, "i", -1));
   else if (jsonIs(json, "k", "up")) mixStep(mixer.turning >= 0 ? 1 : -1);   // blepad.cpp: clockwise is up for a value, down in a list
   else if (jsonIs(json, "k", "down")) mixStep(mixer.turning >= 0 ? -1 : 1);
@@ -248,9 +256,7 @@ void mixLoop() {
       if (openId != nMix) { mixer.where = IN_ROWS; say("{\"t\":\"go\",\"id\":" + String(nMix) + "}"); }   // that effect may not be on this one
     }
   }
-  const Chain c = chainOf(mixStrip());
-  if (mixer.slot >= mixStops(c)) mixer.slot = mixStops(c) - 1;
-  if (mixer.where == MOVING && mixer.slot >= c.n) mixer.where = IN_EFFECTS;
+  mixClamp();
   mixShow();
 }
 

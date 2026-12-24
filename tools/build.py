@@ -56,6 +56,10 @@ def read_params():
     return params
 
 
+def protocol_version():
+    return int(re.search(r"PROTOCOL_VERSION = (\d+)", (ROOT / "protocol.h").read_text(encoding="utf-8"))[1])
+
+
 def read_presets():
     """The page's presets (PRESETS in web/app.js): the groups in the picker's order, and for each
     preset its group and its settings by parameter name."""

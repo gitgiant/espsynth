@@ -226,6 +226,7 @@ function send(bytes) { if (ws && ws.readyState === 1 && !outdated) ws.send(bytes
 // the quickest round trip gives the offset (the board answered half way through it).
 const clock = {pings: new Map(), seen: [], offset: null, n: 0};
 function ping() {
+  if (!ws || ws.readyState !== 1) return clock.pings.clear();
   const id = ++clock.n >>> 0, d = new DataView(new ArrayBuffer(6));
   d.setUint8(0, MSG.PING); d.setUint32(2, id, true);
   clock.pings.set(id, performance.now());

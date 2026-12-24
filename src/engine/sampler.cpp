@@ -64,7 +64,8 @@ ENGINE_HOT void Engine::samplerSource(Voice &v, const ChanCoefs &c, float base, 
         v.stage = CHOKE;
         break;
       }
-      do pos -= loopLen; while (pos >= end);
+      pos -= loopLen;
+      if (pos >= end) pos -= ((pos - end) / loopLen + 1) * loopLen;   // far past it: End or the loop was moved
     }
     const uint32_t k = (uint32_t)(pos >> 32);    // k < b <= last, so k + 1 is always in the sound
     const float x0 = d[k], x1 = d[k + 1];
