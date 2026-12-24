@@ -5,6 +5,7 @@
 //   node tools/ask.js HOST check FILE     says what an answer (JSON) would change; changes nothing
 //   node tools/ask.js HOST apply FILE     the same, and does it
 //                                        (songs/ holds songs made this way)
+//   node tools/ask.js HOST play | stop   plays the song from its start (the open pattern, if the playlist is empty)
 //   node tools/ask.js HOST save NAME     saves the open song on the synth, under a name that is still free
 //   node tools/ask.js HOST undo [force]   takes back the last apply (10 are kept, in ~/.config/espsynth/ask.json)
 // It runs the script of the synth's own page (web/, the Claude tab: claude.js) with a stand-in for the browser, so
@@ -14,7 +15,7 @@ const [host, command, arg] = process.argv.slice(2);
 const store = path.join(os.homedir(), ".config", "espsynth", "ask.json");
 const fail = text => { console.error(text); process.exit(1); };
 const wait = ms => new Promise(done => setTimeout(done, ms));
-if (!host || !["guide", "now", "check", "apply", "save", "undo"].includes(command) || (["check", "apply", "save"].includes(command) && !arg)) fail("node tools/ask.js HOST guide | now | check FILE | apply FILE | save NAME | undo [force]");
+if (!host || !["guide", "now", "check", "apply", "save", "play", "stop", "undo"].includes(command) || (["check", "apply", "save"].includes(command) && !arg)) fail("node tools/ask.js HOST guide | now | check FILE | apply FILE | save NAME | play | stop | undo [force]");
 
 // A page element that takes anything: it keeps what is set, lists a few more, and anything else of it is another one.
 function stub() {
@@ -72,6 +73,13 @@ const show = lines => console.log(lines.join("\n"));
     for (let i = 0; i < 100 && !globalThis.songs.slice(1).includes(arg); i++) await wait(100);
     if (!globalThis.songs.slice(1).includes(arg)) fail("The synth did not save it.");
     console.log(`Saved "${arg}" on the synth.`);
+    process.exit(0);
+  }
+  if (command === "play" || command === "stop") {
+    page(command === "stop" ? "transport(0)" : "clips.size ? playSong(0) : transport(1)");
+    await wait(1500);
+    if (page("play.on") !== (command === "play")) fail(`The synth did not ${command}.`);
+    console.log(command === "stop" ? "Stopped." : page("play.song") ? "Playing the song." : "Playing the pattern.");
     process.exit(0);
   }
   if (command === "undo") {
