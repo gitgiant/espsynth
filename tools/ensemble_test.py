@@ -53,7 +53,7 @@ async def main():
         sys.exit("Not run: the e-ink synth's volume is not 0, or something is playing.")
     if list(hello[1:4]) != list(ghello[1:4]):
         sys.exit("Not run: the two synths have different firmware.")
-    ch = next((c for c in range(D.CHANNELS) if round(hs[c]["mode"] * 8) not in NO_GO + (3,) and hs[c]["ensCh"] < 0.5), None)
+    ch = next((c for c in range(D.CHANNELS) if round(hs[c]["mode"]) not in NO_GO + (3,) and hs[c]["ensCh"] < 0.5), None)
     if ch is None or any(s["ensCh"] >= 0.5 for s in hs) or hs[0]["ensOn"] >= 0.5 or gs[0]["ensOn"] >= 0.5:
         sys.exit("Not run: no channel that can go, or ensemble is in use already.")
     print(f"channel {ch + 1}; the matrix synth's own volume {gs[0]['volume']:.3f}, cutoff {gs[ch]['cutoff']:.3f}")
