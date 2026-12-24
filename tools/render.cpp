@@ -10,6 +10,7 @@
 // this to measure the page's presets. The knobs get a quarter of a second to settle before the
 // recording starts.
 // helper=1 renders the voices on two threads, as the board does on its two cores.
+// with=64 holds a second note along with note=, and slide=62 turns the first into that one at 0.5 s.
 //
 // The sequencer: pattern=FILE loads pattern 1 from a text file (a line "bars N", then a line
 // "start length channel key velocity [flags [pan [fine]]]" per note, in ticks, 96 to a beat, channels
@@ -163,7 +164,7 @@ int main(int argc, char **argv) {
   const int SR = 44100, CHUNK = 64;
   const char *path = "out.wav";
   engine.init(SR);
-  int oneNote = -1, vel = 100;
+  int oneNote = -1, vel = 100, with = -1, slide = -1;
   float hold = 0.5f, seconds = 5.0f, again = 0;
   bool useHelper = false;
   const char *patternFile = nullptr, *editFile = nullptr;
@@ -194,6 +195,8 @@ int main(int argc, char **argv) {
       if (!strcmp(name, "hold")) { hold = value; continue; }
       if (!strcmp(name, "seconds")) { seconds = value; continue; }
       if (!strcmp(name, "vel")) { vel = (int)value; continue; }
+      if (!strcmp(name, "with")) { with = (int)value; continue; }
+      if (!strcmp(name, "slide")) { slide = (int)value; continue; }
       if (!strcmp(name, "again")) { again = value; continue; }
       if (!strcmp(name, "helper")) { useHelper = value != 0; continue; }
       if (!strcmp(name, "edit_at")) { editAt = value; continue; }
@@ -223,6 +226,7 @@ int main(int argc, char **argv) {
   const Step single[] = {{0.0f, oneNote, vel}, {hold, oneNote, 0}, {again, oneNote, vel}, {again + hold, oneNote, 0}};
   const Step *steps = oneNote >= 0 ? single : phrase;
   size_t stepCount = oneNote >= 0 ? (again > 0 ? 4 : 2) : sizeof(phrase) / sizeof(phrase[0]);
+  if (with >= 0) engine.noteOn(0, with, vel);
   if (patternFile) { songMode = loadPattern(patternFile, false); stepCount = 0; }
 
   // The second audio thread. It spins while it waits, which is fine for a test.
@@ -249,8 +253,9 @@ int main(int argc, char **argv) {
       const Step &s = steps[next++];
       if (s.note < 0) engine.allNotesOff();
       else if (s.vel) engine.noteOn(s.at < 1.0f || oneNote >= 0 ? 0 : 1, s.note, s.vel);
-      else engine.noteOff(0, s.note);
+      else { engine.noteOff(0, oneNote >= 0 ? oneNote : s.note); if (with >= 0) engine.noteOff(0, with); }
     }
+    if (slide >= 0 && frame >= SR / 2) { engine.noteSlide(0, oneNote, slide); oneNote = slide; slide = -1; }
     engine.render(out, CHUNK);
     pcm.insert(pcm.end(), out, out + CHUNK * 2);
     if (watchId >= 0) printf("watch %u %.6f %.6f\n", (unsigned)engine.takeStats().pos8, engine.getParam(watchCh, watchId), engine.paramNow(watchCh, watchId));

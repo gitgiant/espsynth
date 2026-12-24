@@ -558,6 +558,18 @@ def notes():
     check("a chord slides together: A4 + E5 to G4 + D5", at(seg, hz_of(67)) > 10 * at(seg, 440) and at(seg, hz_of(74)) > 10 * at(seg, hz_of(76)),
           f"G4 {at(seg, hz_of(67)):.3f}, D5 {at(seg, hz_of(74)):.3f}, A4 {at(seg, 440):.4f}, E5 {at(seg, hz_of(76)):.4f}")
 
+    # A held key that turns into another (the numpad's bass): one note glides, the chord's stay.
+    for play, name in ((0, "Poly"), (2, "Legato")):
+        x = render(note=57, slide=64, seconds=2.0, hold=1.5, play=play, o1Wave=0, o2Level=0)
+        a, mid, b, end = pitch_at(x, 0.1, 0.35), pitch_at(x, 0.535, 0.05), pitch_at(x, 0.7, 0.7), rms(part(x, 1.8, 0.1))
+        check(f"a key slides to another ({name}): from A3, through between, to E4",
+              abs(cents(a, 220)) < 3 and 230 < mid < 320 and abs(cents(b, hz_of(64))) < 3, f"{a:.1f}, {mid:.1f}, {b:.1f} Hz")
+        check(f"and ends with the new key ({name})", end < 1e-3, f"level {end:.5f}")
+    x = render(note=57, slide=59, seconds=2.0, hold=1.5, o1Wave=0, o2Level=0, **{"with": 76})
+    seg = part(x, 0.8, 0.6)
+    check("the other note of the chord stays put", at(seg, hz_of(76)) > 10 * at(seg, hz_of(78)) and at(seg, hz_of(59)) > 10 * at(seg, 220),
+          f"E5 {at(seg, hz_of(76)):.3f}, F#5 {at(seg, hz_of(78)):.4f}, B3 {at(seg, hz_of(59)):.3f}, A3 {at(seg, 220):.4f}")
+
     # Glide (0.2 s): Poly glides from the last note even after a gap; the first note starts on its own pitch.
     g = glide_knob(0.2)
     two = ["bars 1", "0 96 1 69 127", "192 96 1 81 127"]

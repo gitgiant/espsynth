@@ -126,10 +126,10 @@ static void handleMidi(uint8_t status, uint8_t d1, uint8_t d2, int64_t at) {
 // MIDI comes in on tasks of its own (the USB host's, and one reading the COM port every
 // millisecond), which note when each message came (recording places notes by it); loop() then
 // plays them (midiLoop), as the one thread that talks to the engine.
-struct MidiIn { int64_t at; uint8_t b[3]; };
+struct MidiIn { int64_t at; uint8_t b[3], slide; };   // slide: b is {channel, from, to}, see midiSlide(); 2: {channel, note}, midiDrop()
 static QueueHandle_t midiQueue;
 static void queueMidi(uint8_t a, uint8_t b, uint8_t c) {
-  const MidiIn m{esp_timer_get_time(), {a, b, c}};
+  const MidiIn m{esp_timer_get_time(), {a, b, c}, 0};
   xQueueSend(midiQueue, &m, 0);
 }
 
@@ -172,10 +172,26 @@ void midiStart() {
 
 void midiLoop() {
   MidiIn m;
-  while (xQueueReceive(midiQueue, &m, 0) == pdTRUE) handleMidi(m.b[0], m.b[1], m.b[2], m.at);
+  while (xQueueReceive(midiQueue, &m, 0) == pdTRUE) {
+    if (!m.slide) { handleMidi(m.b[0], m.b[1], m.b[2], m.at); continue; }
+    if (m.slide == 2) { engine.noteDrop(m.b[0], m.b[1]); continue; }
+    const int64_t heard = audioHeardSample(m.at);
+    engine.noteSlide(m.b[0], m.b[1], m.b[2]);
+    recorder.noteOff(m.b[0], m.b[1], heard);   // recorded as steps: a slide note would take the channel's other notes along
+    recorder.noteOn(m.b[0], m.b[2], 100, heard);
+  }
   clockLoop();
 }
 
 #if BOARD_NUMPAD
 void midiInject(uint8_t a, uint8_t b, uint8_t c) { queueMidi(a, b, c); }   // blepad.cpp, padplay.cpp
+// One held note glides to another; the channel's other notes stay. In the same queue, so it keeps its place.
+void midiSlide(uint8_t ch, uint8_t from, uint8_t to) {
+  const MidiIn m{esp_timer_get_time(), {ch, from, to}, 1};
+  xQueueSend(midiQueue, &m, 0);
+}
+void midiDrop(uint8_t ch, uint8_t note) {   // two have come together on a note: one of them ends
+  const MidiIn m{esp_timer_get_time(), {ch, note, 0}, 2};
+  xQueueSend(midiQueue, &m, 0);
+}
 #endif

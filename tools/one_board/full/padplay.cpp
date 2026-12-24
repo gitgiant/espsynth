@@ -112,13 +112,14 @@ static Voice *voiceOf(uint8_t c, uint8_t note) {
   return nullptr;
 }
 static uint8_t lit[16][16];                                     // the notes that are on, a bit each: two voices can leave one note together
+struct Walker { bool wanted, struck, on, apart; uint8_t channel, note; int from, steps; };   // see walkTo(). from: its start, over the chord's root. apart: it slid here, so where a chord has this note too it sounds twice
+static Walker walkers[2], &bass = walkers[0], &lead = walkers[1];
 static void sound(uint8_t c, int note, uint8_t velocity) {
   if (note < 0 || note > 127) return;
+  for (Walker &w : walkers) if (w.channel == c && w.note == note) w.apart = false;   // struck again: one note for both
   lit[c][note / 8] |= 1 << note % 8;
   padSend(0x90 | c, note, velocity);
 }
-struct Walker { bool wanted, struck, on; uint8_t channel, note; int from, steps; };   // see walkTo(). from: its start, over the chord's root
-static Walker walkers[2], &bass = walkers[0], &lead = walkers[1];
 static bool latest;                                             // of the two, the one asked for last
 static uint8_t chordRoot;                                       // of the chord struck last
 static uint16_t chordMask;                                      // and its notes, a bit each from C
@@ -131,6 +132,13 @@ static bool sounds(uint8_t c, int note) {
   return false;
 }
 static void hush(uint8_t c, int note) {   // once nothing else sounds as it
+  if (bass.on && bass.apart && bass.channel == c && bass.note == note) {   // the bass slid onto it: two notes, of which the chord's ends
+    bass.on = false;
+    const bool shared = sounds(c, note);
+    bass.on = true;
+    if (!shared) { padDrop(c, note); bass.apart = false; }
+    return;
+  }
   if (note < 0 || note > 127 || !(lit[c][note / 8] >> note % 8 & 1) || sounds(c, note)) return;
   lit[c][note / 8] &= ~(1 << note % 8);
   padSend(0x80 | c, note, 0);
@@ -200,12 +208,25 @@ static int walk(int note, int steps, uint16_t mask) {
 }
 // 0 held: a bass note of its own, an octave under the root of the chord struck last; - held: a lead, on the root above
 // that chord. The knob walks them along the scale. They go on when the chord is let go, until their key is, and the next
-// chord takes them to its own root.
+// chord takes them to its own root. With the knob pressed, the bass slides from note to note.
+static bool sliding;
 static void walkTo(Walker &w, int to, bool again = false) {   // -1: off
   if (w.on && to == w.note && !again) return;
   const bool was = w.on;
   w.on = false;
-  if (was) hush(w.channel, w.note);
+  const bool shared = was && sounds(w.channel, w.note);
+  if (sliding && was && to >= 0 && (!shared || w.apart)) {
+    if (!shared) lit[w.channel][w.note / 8] &= ~(1 << w.note % 8);
+    padSlide(w.channel, w.note, to);
+    lit[w.channel][to / 8] |= 1 << to % 8;
+    w.apart = sounds(w.channel, to);
+    w.on = true;
+    w.note = to;
+    return;
+  }
+  if (shared && w.apart) padDrop(w.channel, w.note);
+  else if (was) hush(w.channel, w.note);
+  w.apart = false;
   if (to < 0) return;
   w.on = true;
   w.note = to;
@@ -544,23 +565,26 @@ static void singleOff(int i) {
 
 bool padWalk(int by, bool pressed, uint32_t ms) {
   const bool zero = in(down, KEY_0), both = bass.wanted && lead.wanted;
-  if (pressed ? !both && !lead.on : !zero && !lead.on) return false;
+  if (pressed ? !zero && !lead.on : !zero && !lead.on) return false;
   now_ms = ms;
   const int one = by > 0 ? 1 : -1;
   if (!chords) {
     for (; by && single[9].on; by -= one) {
       const int to = walk(single[9].note, one, scaleNotes());
       if (to < 0) break;
-      singleOff(9);
+      bool shared = false;
+      for (int i = 0; i < 9; i++) shared |= single[i].on && single[i].channel == single[9].channel && (single[i].note == single[9].note || single[i].note == to);
+      if (pressed && !shared) padSlide(single[9].channel, single[9].note, to);
+      else { singleOff(9); padSend(0x90 | single[9].channel, to, VELOCITY); }
       single[9].note = to; single[9].on = true;
-      padSend(0x90 | single[9].channel, to, VELOCITY);
       last[0] = to; lastCount = 1;
     }
     return true;
   }
   Walker &w = both ? walkers[latest ^ pressed] : lead.wanted ? lead : bass;
-  const uint16_t stops = pressed && !both ? chordMask : 0xFFF;   // the lead alone, pressed: only the chord's notes
+  const uint16_t stops = pressed && &w == &lead && !both ? chordMask : 0xFFF;   // the lead alone, pressed: only the chord's notes
   if (!w.on) return true;
+  sliding = pressed && !both && &w == &bass;
   if (lastPad != 0xFF) {
     uint8_t notes[K0_KEY_NOTES];
     const uint16_t mask = scaleNotes(notes, k0_pad_notes(lastPad, notes));
@@ -571,9 +595,10 @@ bool padWalk(int by, bool pressed, uint32_t ms) {
       w.steps = steps;
       look();
     }
-    return true;
+    return sliding = false, true;
   }
   for (; by; by -= one) if (const int to = walk(w.note, one, stops == 0xFFF ? scaleNotes() : stops); to >= 0) walkTo(w, to); else break;   // the chord is gone
+  sliding = false;
   snprintf(name, sizeof name, "%s", NAMES[w.note % 12]);
   lastCount = 0;
   for (const Walker &o : walkers) if (o.on) last[lastCount++] = o.note;

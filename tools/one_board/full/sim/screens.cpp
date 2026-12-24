@@ -25,6 +25,8 @@ Engine engine;
 static bool playing_, recording_, flipped_ = true, trails_;
 static std::string sent;   // notes sent, and what else was asked for
 void midiInject(uint8_t a, uint8_t b, uint8_t c) { char t[24]; snprintf(t, sizeof t, "%02x:%d:%d ", a, b, c); sent += t; }
+void midiDrop(uint8_t ch, uint8_t note) { char t[24]; snprintf(t, sizeof t, "~%x:%d ", ch, note); sent += t; }
+void midiSlide(uint8_t ch, uint8_t from, uint8_t to) { char t[24]; snprintf(t, sizeof t, "~%x:%d:%d ", ch, from, to); sent += t; }
 bool panelFlipped() { return flipped_; }
 void panelFlip(bool on) { flipped_ = on; }
 static int visual_;

@@ -28,6 +28,8 @@ bool terminalHome();                                // from terminal.cpp (lines 
 void terminalTab(int i);
 void terminalPick(int i);
 void midiInject(uint8_t a, uint8_t b, uint8_t c);   // from midi.cpp (a line build.sh adds to its copy)
+void midiSlide(uint8_t ch, uint8_t from, uint8_t to);
+void midiDrop(uint8_t ch, uint8_t note);
 
 static NimBLEAddress target;
 static volatile bool found, linked;
@@ -64,6 +66,8 @@ static SemaphoreHandle_t lock;              // padplay.cpp is used by the Blueto
 void blepadLock(bool on) { if (on) xSemaphoreTake(lock, portMAX_DELAY); else xSemaphoreGive(lock); }
 void k0Restore();                           // from k0_ble.cpp
 void padSend(uint8_t a, uint8_t b, uint8_t c) { midiInject(a, b, c); }
+void padSlide(uint8_t channel, uint8_t from, uint8_t to) { midiSlide(channel, from, to); }
+void padDrop(uint8_t channel, uint8_t note) { midiDrop(channel, note); }
 // For the foot of the screen: what was played.
 String blepadNotes() {
   char t[64];

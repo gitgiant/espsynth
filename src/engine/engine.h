@@ -43,6 +43,8 @@ class Engine {
   // ---- control thread ----  (channel is 0..7; out-of-range channels and ids are ignored)
   void noteOn(int channel, uint8_t note, uint8_t velocity);
   void noteOff(int channel, uint8_t note);
+  void noteSlide(int channel, uint8_t from, uint8_t to);   // a held key becomes another one: its note glides there, the rest stay
+  void noteDrop(int channel, uint8_t note);    // two notes have slid onto one key: one of them ends
   void allNotesOff(int channel = -1);          // -1 = every channel
   void setBend(int channel, float semitones);
   void setParam(int channel, int id, float value);   // clamped; global parameters ignore the channel
@@ -272,8 +274,8 @@ class Engine {
     uint32_t started = 0;
   };
   struct Event { uint8_t type, ch, a, b; };
-  enum { EV_ON, EV_OFF, EV_ALL_OFF, EV_PLAY, EV_STOP, EV_PATTERN, EV_PLAY_SONG, EV_COUNT };
-  // EV_PLAY: ch = pattern, a + 256 b = tick. EV_PLAY_SONG: a + 256 b + 65536 ch = tick. EV_COUNT: ch = beats.
+  enum { EV_ON, EV_OFF, EV_SLIDE, EV_DROP, EV_ALL_OFF, EV_PLAY, EV_STOP, EV_PATTERN, EV_PLAY_SONG, EV_COUNT };
+  // EV_SLIDE: from a to b. EV_PLAY: ch = pattern, a + 256 b = tick. EV_PLAY_SONG: a + 256 b + 65536 ch = tick. EV_COUNT: ch = beats.
 
   // Rates are per block. `seen` is the four knob positions they were worked out from: an
   // envelope is only worked out again when one of its own knobs has moved (expf is slow).
@@ -370,6 +372,8 @@ class Engine {
   // channel's Play mode and Glide; startNote and releaseNote below do the voice work.
   void noteStart(int ch, uint8_t key, uint8_t velocity, float pitch);
   void noteEnd(int ch, int key);
+  void noteMove(int ch, uint8_t from, uint8_t to);   // noteSlide's work
+  void dropOne(int ch, uint8_t key);
   void slideTo(int ch, float pitch, int blocks);   // a slide note: bends the channel's held voices
   Voice *startNote(uint8_t ch, uint8_t note, uint8_t velocity, float pitch, Voice *v = nullptr);
   void glideTo(Voice &v, float pitch, int blocks);

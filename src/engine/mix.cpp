@@ -515,6 +515,8 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
     switch (e.type) {
       case EV_ON: noteStart(e.ch, e.a, e.b, e.a); break;
       case EV_OFF: noteEnd(e.ch, e.a); break;
+      case EV_SLIDE: noteMove(e.ch, e.a, e.b); break;
+      case EV_DROP: dropOne(e.ch, e.a); break;
       case EV_ALL_OFF:
         releaseNote(e.ch, 255);
         for (int ch = 0; ch < NUM_CHANNELS; ch++) if (e.ch == 255 || e.ch == ch) monoN[ch] = 0;

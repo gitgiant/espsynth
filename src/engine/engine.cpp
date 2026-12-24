@@ -138,6 +138,12 @@ void Engine::noteOn(int ch, uint8_t note, uint8_t velocity) {
 void Engine::noteOff(int ch, uint8_t note) {
   if (channelOk(ch)) push({EV_OFF, (uint8_t)ch, (uint8_t)(note & 127), 0});
 }
+void Engine::noteSlide(int ch, uint8_t from, uint8_t to) {
+  if (channelOk(ch)) push({EV_SLIDE, (uint8_t)ch, (uint8_t)(from & 127), (uint8_t)(to & 127)});
+}
+void Engine::noteDrop(int ch, uint8_t note) {
+  if (channelOk(ch)) push({EV_DROP, (uint8_t)ch, (uint8_t)(note & 127), 0});
+}
 void Engine::allNotesOff(int ch) { push({EV_ALL_OFF, (uint8_t)(channelOk(ch) ? ch : 255), 0, 0}); }
 
 void Engine::seqPlay(int pattern, int fromTick) {
@@ -371,6 +377,37 @@ void Engine::noteEnd(int ch, int key) {
     }
   }
   releaseNote(ch, key);
+}
+
+// One held key turns into another: its voice carries on and only its pitch moves, over the channel's
+// Glide time, or SLIDE_TIME where Glide is off. The channel's other notes stay as they are. A drum
+// kit has nothing to bend, and a voice that was stolen meanwhile is gone: the new key is then struck.
+void Engine::noteMove(int ch, uint8_t from, uint8_t to) {
+  static const float SLIDE_TIME = 0.12f;
+  static const uint8_t VELOCITY = 100;
+  Voice *v = nullptr;
+  for (auto &x : voices)
+    if (x.active && x.ch == ch && x.note == from && x.stage < RELEASE && (!v || x.started > v->started)) v = &x;
+  if (!v || cc[ch].mode == MODE_KIT) { noteEnd(ch, from); noteStart(ch, to, VELOCITY, to); return; }
+  MonoKey *keys = monoKeys[ch];
+  int n = 0;   // each key once
+  for (int i = 0; i < monoN[ch]; i++) if (keys[i].key != to) keys[n++] = keys[i];
+  monoN[ch] = n;
+  for (int i = 0; i < n; i++) if (keys[i].key == from) keys[i] = {to, (float)to};
+  v->note = to;
+  lastPitch[ch] = to;
+  glideTo(*v, to, cc[ch].glideBlocks > 0 ? cc[ch].glideBlocks : (int)(SLIDE_TIME * sr / BLOCK));
+}
+
+void Engine::dropOne(int ch, uint8_t key) {
+  Voice *v = nullptr;
+  int count = 0;
+  for (auto &x : voices)
+    if (x.active && x.ch == ch && x.note == key && x.stage < RELEASE) { count++; if (!v || v->glideLeft > x.glideLeft) v = &x; }
+  if (count < 2) return;
+  const uint8_t others = 128;   // no key has this number
+  v->note = others;
+  releaseNote(ch, others);
 }
 
 // A slide note: every voice of the channel whose key is still down glides by the step from the

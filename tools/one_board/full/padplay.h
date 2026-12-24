@@ -41,3 +41,5 @@ void padSet(int what, int value);
 void padText(char *to, int size); // for the panel: the root, the scale, the chord type and what shapes it now
 void padNotes(char *to, int size);   // the last notes
 void padSend(uint8_t a, uint8_t b, uint8_t c);   // provided by blepad.cpp (or the test): a MIDI message
+void padSlide(uint8_t channel, uint8_t from, uint8_t to);   // the same: one held note glides to another, the rest stay
+void padDrop(uint8_t channel, uint8_t note);               // the same: a note slid onto one that a chord has, and one of the two ends

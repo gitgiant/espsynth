@@ -15,8 +15,19 @@ void padSend(uint8_t a, uint8_t b, uint8_t c) {
   got += (on ? "+" : "-") + std::to_string(b) + " ";
   // Struck again while another chord holds it is right (one release ends it); a release of nothing is not.
   int &n = sounding[a & 15][b];
+  if (n > 1 && !on) { failed++; printf("FAIL both notes on %d end\n", b); }
   if (!on && !n) { failed++; printf("FAIL note %d let go but not sounding\n", b); }
   n = on;
+}
+void padSlide(uint8_t c, uint8_t from, uint8_t to) {
+  got += "~" + std::to_string(from) + ">" + std::to_string(to) + " ";
+  if (!sounding[c][from]) { failed++; printf("FAIL note %d slides but is not sounding\n", from); }
+  sounding[c][from]--; sounding[c][to]++;   // the engine moves one voice, so there can be two on a note
+}
+void padDrop(uint8_t c, uint8_t note) {
+  got += "/" + std::to_string(note) + " ";
+  if (sounding[c][note] < 2) { failed++; printf("FAIL note %d dropped, but not two\n", note); }
+  sounding[c][note]--;
 }
 static uint32_t t = 1000;
 static uint8_t channel = 0;
@@ -88,6 +99,11 @@ int main() {
   keys({K1, K0}); keys({K1, K0, MINUS}); got = ""; bass(1); is("both: the last one", "-60 +62 "); padWalk(1, true, t); is("knob pressed: the other", "-36 +38 "); text("C Major | Triad bass lead | D2 C3 E3 G3 D4"); keys({K0, MINUS}); got = ""; padWalk(1, true, t); bass(1); is("without the chord too", "-38 +40 -62 +64 "); text("C Major | Triad bass lead | E2 E4");
   keys({MINUS}); got = ""; bass(-1); is("one is left", "-64 +62 "); keys({MINUS, K0}); is("the bass again", "+36 "); bass(1); is("which has the knob", "-36 +38 "); keys({}); silent("bass and lead"); got = "";
   padSet(PAD_9, 1); keys({K1, MINUS}); is("over a 9th", "+48 +52 +55 +62 +72 "); bass(99); bass(-99); keys({}); padSet(PAD_9, 0); silent("a lead to both ends"); got = "";
+  auto slide = [&](int by) { checks++; if (!padWalk(by, true, t)) { failed++; printf("FAIL the bass has the pressed knob\n"); } };
+  keys({K1, K0}); got = ""; slide(1); is("0 and the knob pressed: the bass slides", "~36>38 "); over("C/D"); slide(2); is("on along the scale", "~38>40 ~40>41 "); bass(1); is("turned: a step", "-41 +43 ");
+  slide(2); got = ""; slide(1); is("onto a note of the chord", "~47>48 "); slide(1); is("and off it: the chord keeps its own", "~48>50 "); slide(1); got = ""; keys({K0}); is("the chord let go: the bass keeps its note", "-48 /52 -55 "); slide(-1); is("it still slides", "~52>50 "); keys({}); is("0 let go", "-50 "); keys({K1, K0}); slide(7); got = ""; keys({K1}); is("0 let go on a note of the chord", "/48 "); keys({}); is("which goes with it", "-48 -52 -55 "); silent("a slid bass");
+  keys({K1, K0}); bass(7); got = ""; slide(1); is("off a note struck for both: struck", "+50 "); keys({K2, K0}); got = ""; keys({}); silent("a slide and a new chord"); got = "";
+  keys({K1, K0, MINUS}); got = ""; slide(1); is("with the lead: pressed moves the other, in steps", "-36 +38 "); keys({}); silent("both"); got = "";
   auto rich = [&](int by) { checks++; if (!padBend(by, false, t)) { failed++; printf("FAIL * has the knob\n"); } };
   keys({K5, STAR}); over("G7"); got = ""; rich(1); is("* and the knob: the 9th", "+69 "); over("G9"); rich(1); over("G11"); got = ""; rich(1); over("G13"); got = ""; text("C Major | Triad +7 +9 +13 | G3 B3 D4 F4 A4 E5"); rich(-1); over("G11"); rich(-2); over("G7"); got = "";
   rich(4); over("G7"); text("C Major | Triad +7 | G3 B3 D4 F5"); rich(1); got = ""; over("G9"); text("C Major | Triad +7 +9 | G3 B3 D4 F5 A5"); rich(-1); got = ""; rich(-1); is("down again from there", "+76 +69 -77 +65 "); rich(-3); got = "";
