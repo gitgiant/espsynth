@@ -4,7 +4,7 @@
 // and Backspace, M5 is Fn. [x] is drawn as a key cap (eink/src/ui/ui.h, "keys" and "tabs").
 
 // Lines that follow the numpad, looked at a few times a second (tabsLoop) and sent when they have changed.
-int hHint[4], hChord, hNotes, hKey[9], nEntry, eName, eDigits, eRange, eMeans, nScale, nBattery, nVoice, nPatternMenu, nTiming;
+int hHint[4], hSound, hWhere, hChord, hNotes, hKey[9], nEntry, eName, eDigits, eRange, eMeans, nScale, nBattery, nVoice, nPatternMenu, nTiming;
 struct Watched { int *id; String (*text)(); String was; };
 String hint0(), hint1(), hint2(), hint3();
 bool chordHome() { return blepadHelp() == HELP_CHORDS; }   // the home screen shows the chords in place of the song and the hints
@@ -29,7 +29,7 @@ const char *hintLine(int line) {
                                      "Paired, but no sound? Press [M5] and [-] together.", ""};
   static const char *const SILENT = "Keys do nothing? Press [M5] and [-] together: the numpad starts in its other mode.";
   static const char *const CONTROLS = "[M1] [M2] octave down / up     [M3] [M4] channel down / up     [Knob] mod wheel";
-  static const char *const TABS = "[○] [△] [□] [✕] tabs. Held, turn [Knob]: preset, channel, tempo, volume     [M5] or [.] play / stop";
+  static const char *const TABS = "[○] [△] [□] [✕] tabs. Held, turn [Knob]: preset, channel, pattern, volume     [M5] or [.] play / stop";
 static const char *const CHORDS[] = {"", "", "while held:  [Num] major / minor   [/] sus   [*] 7th   [-] 9th   [0] sub bass     hold [+] single notes",
                                        "with a chord held:  [Knob] rotates, pressed: darker / brighter     [Enter] and [Knob]: chord type"};
   static const char *const NOTES[] = {CONTROLS, "[1-9] notes of the scale     [0] the note below", "hold [+] chords", TABS};
@@ -53,14 +53,37 @@ void sendBar() {
   say("{\"t\":\"bar\",\"l\":" + quoted(barWas) + ",\"x\":" + quoted(cardNote.length() ? cardNote : "Ch " + String(cur + 1) + "   " + playText()) + "}");
 }
 
+// The sound's name for each channel: what the panel loaded, or the preset that has the same settings. A turned setting
+// leaves the name, as on the page. soundAwaited: a saved sound asked for, whose settings are on their way.
+void soundSeen(int ch) {
+  if (ch < 0 || ch >= CHANNELS) return;
+  soundNames[ch] = soundAwaited[ch];
+  soundAwaited[ch] = "";
+  for (int k = 0; k < PRESET_COUNT && !soundNames[ch].length(); k++) {
+    bool same = true;
+    for (int id = 0; id < PARAM_COUNT && same; id++) {
+      if (!storeInPatch(id)) continue;
+      float v = PARAM_INFO[id].def;
+      for (int i = 0; i < PRESETS[k].count; i++) if (PRESET_VALUES[PRESETS[k].from + i].id == id) v = PRESET_VALUES[PRESETS[k].from + i].v;
+      same = fabsf(engine.getParam(ch, id) - v) < 1e-4f;
+    }
+    if (same) soundNames[ch] = PRESETS[k].name;
+  }
+}
+String soundName() { return soundNames[cur].length() ? soundNames[cur] : text(P_mode, engine.getParam(cur, P_mode)) + " sound"; }
+
 void sendStatus() {
   const String tempo = text(P_tempo, engine.getParam(0, P_tempo)), number = String(pattern + 1);
   {
     Batch b;
     const bool song = !chordHome();   // the chords take their place
-    b.line(hSong, !song ? String() : storeSongName().length() ? storeSongName() : String("Unsaved song"));
-    b.line(hChannel, !song ? String() : "Channel " + String(cur + 1) + ": " + text(P_mode, engine.getParam(cur, P_mode)));
-    b.line(hPlay, !song ? String() : songMode ? String("Plays the song") : "Pattern " + number);
+    const String name = storeSongName().length() ? storeSongName() : String("Unsaved song");
+    const String channel = "Channel " + String(cur + 1), plays = songMode ? String("Whole song") : "Pattern " + number;
+    b.line(hSong, song ? soundName() : String());
+    b.line(hChannel, song ? name : String());
+    b.line(hWhere, song ? channel : String());
+    b.line(hPlay, song ? plays : String());
+    b.line(hSound, song ? String() : soundName() + "     " + name + "     " + channel + "     " + plays);
     b.line(hTempo, !song ? String() : tempo);
     b.add(homeChannel, cur, "");
     b.add(nPlays, songMode, songMode ? "The song" : "The pattern");
@@ -133,9 +156,11 @@ void sendTree() {
   say("{\"t\":\"reset\"}");
   home = node(0, ",\"k\":\"p\",\"n\":\"Home\"");
   hSong = textNode(14, 78, 2);
-  hTempo = textNode(600, 78, 2);
-  hChannel = textNode(14, 122, 2);
-  hPlay = textNode(600, 122, 1);
+  hChannel = textNode(14, 116, 1);
+  hWhere = textNode(660, 66, 1);
+  hPlay = textNode(660, 91, 1);
+  hTempo = textNode(660, 116, 1);
+  hSound = node(home, ",\"k\":\"t\",\"keys\":1,\"px\":14,\"py\":166");
   for (int i = 0; i < 4; i++) hHint[i] = node(home, ",\"k\":\"t\",\"keys\":1,\"px\":14,\"py\":" + String(150 + 26 * i));
   hChord = textNode(14, 92, 3);
   hNotes = textNode(16, 134, 1);
@@ -197,7 +222,7 @@ nFavs = -1;   // no Favourites here
   explain(numpad, "Buttons: playing", "[1-9]|Notes of the scale.  Chords: on 1 to 7\n[8]|Chords, while held: spice, a 7th and more on top\n[9]|Chords, while held: spread, doubled an octave up\n[0]|The note below, or a sub bass with chords\n[+]|Hold: notes or chords\n"
           "[Num]|While held: major becomes minor, minor major\n[/]|While held: sus4\n[*]|While held: add the 7th\n[-]|While held: add the 9th\n"
           "[M5] or [.]|Play / stop.  Hold: arm record\n[Knob]|With a chord held: rotates it, its notes lower or higher\n[Knob]|Pressed and turned: right 7th, 9th, 13th; left sus, minor, dim\n[Enter]|Hold and turn the knob: chord type\n");
-  explain(numpad, "Buttons: the screen", "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[○] and [Knob]|Hold and turn: presets, then my patches\n[△] and [Knob]|Hold and turn: channels\n[□] and [Knob]|Hold and turn: tempo\n[✕] and [Knob]|Hold and turn: volume\n[○] [△] [□] [✕]|Tap twice quickly: type the number, then [Enter]\n[M1] to [M4]|In a tab: choose that row\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n[Knob]|In a tab, held down: back\n"
+  explain(numpad, "Buttons: the screen", "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[○] and [Knob]|Hold and turn: presets, then my patches\n[△] and [Knob]|Hold and turn: channels\n[□] and [Knob]|Hold and turn: patterns\n[✕] and [Knob]|Hold and turn: volume.  Pressed and turned: tempo\n[○] [△] [□] [✕]|Tap twice quickly: type the number, then [Enter]\n[M1] to [M4]|In a tab: choose that row\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n[Knob]|In a tab, held down: back\n"
           "[M1] [M2]|At home: octave down / up\n[M3] [M4]|At home: channel down / up\n[Knob]|At home: mod wheel.  Press: back to 0\n");
   explain(numpad, "Buttons: the numpad itself", "[M5] and [-]|Number pad mode: needed after switching it on\n[M5] and [○]|Hold for 4 seconds to pair it\n[M5] and [0]|Its lights on / off\n");
   nK0Panic = otherNode(numpad, 'a', "All notes off");
@@ -218,6 +243,7 @@ nFavs = -1;   // no Favourites here
   cardShown = "";
   sendCardList("Reading the card...");
   for (Watched &w : watched) w.was = "\n";   // all of them again
+  for (int ch = 0; ch < CHANNELS; ch++) if (!soundNames[ch].length()) soundSeen(ch);
   sendStatus();
   sendFavCells();
   say("{\"t\":\"ready\",\"home\":" + String(home) + ",\"menu\":" + String(menu) + "}");

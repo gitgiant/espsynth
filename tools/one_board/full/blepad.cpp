@@ -1,7 +1,7 @@
 // The Keychron K0 Max as a Bluetooth Low Energy keyboard (its switch on BT, in number pad mode:
 // Fn + minus; pairing: Fn + Esc for 4 s, once). The keys in the middle play notes or chords on the panel's channel
 // (padplay.cpp; + held switches). The top row (Esc, Del, Tab, Backspace) opens the screen's four tabs, again goes back;
-// held, the knob is the preset, the channel, the tempo or the volume.
+// held, the knob is the preset, the channel, the pattern or the volume; with ✕, pressed and turned, the tempo.
 // M1-M4 (F13-F16) choose a row of the open tab; at home they are octave and channel, down and up. The knob scrolls or
 // turns a value, its press picks, held down it goes back; at home it is the mod wheel, its press puts it to 0; with Enter held, the chord type. M5 (Fn) tapped sends F17, held
 // alone F18: play / stop and arm recording, as . does. Found by name, or by its address once paired (NVS).
@@ -14,6 +14,8 @@
 #include <NimBLEDevice.h>
 
 String terminalText(int param);                     // a global parameter's value, as text
+int terminalPattern();                              // from 0
+void terminalSetPattern(int to);
 int terminalOpen();                                 // the node that is open
 void entryOpen(int what, int back);                 // from entry.inc
 void entryClose();
@@ -35,7 +37,7 @@ static volatile uint8_t channel;              // the panel's channel
 static volatile uint16_t pressed;             // what was pressed, a bit each, until loop() has done it: M1-M4, and
 static volatile bool atHome = true;            // the home screen is open: the knob is the mod wheel
 static volatile int clicks;                    // knob clicks for the menus, clockwise +, until loop() has done them
-static volatile int tabClicks[4];              // with ○ △ □ or ✕ held: preset, channel, tempo, volume
+static volatile int tabClicks[5];              // with ○ △ □ or ✕ held: preset, channel, pattern, volume; ✕ and pressed: tempo
 static volatile bool tabUsed;                  // the tab key that is held has been used with the knob: it opens nothing
 // A tab's key tapped twice within DOUBLE_MS: a number is typed (entry.inc). Then the keys go to loop() in their order
 // and play nothing, until loop() is done with it and they have all been let go.
@@ -102,7 +104,10 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
       memcpy(held, now, 6);
       return;
     }
-    if (in(now, 0x6E) && !in(held, 0x6E)) { knobAt = millis(); knobUsed = false; knobHeld = true; }
+    if (in(now, 0x6E) && !in(held, 0x6E)) { 
+      knobAt = millis(); knobUsed = false; knobHeld = true;
+      for (uint8_t t : TABS) if (in(now, t)) knobUsed = tabUsed = true;   // for the tab's key: neither back nor the tab
+    }
     if (!in(now, 0x6E) && knobHeld) { knobHeld = false; knobUpAt = millis(); }
     for (int t = 0; t < 4; t++) {   // a tab opens as its key is let go: held, it may be for the knob
       if (in(now, TABS[t]) && !in(held, TABS[t])) {
@@ -124,7 +129,7 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
     if (typing) return;
     for (int t = 0; t < 4; t++) if (in(held, TABS[t])) {
       if (use) tabUsed = true;
-      if (use == 0xE9 || use == 0xEA) __atomic_fetch_add(&tabClicks[t], use == 0xE9 ? 1 : -1, __ATOMIC_RELAXED);
+      if (use == 0xE9 || use == 0xEA) __atomic_fetch_add(&tabClicks[t == 3 && knobHeld ? 4 : t], use == 0xE9 ? 1 : -1, __ATOMIC_RELAXED);
       return;
     }
     if (in(held, 0x58)) {   // Enter held: the knob goes through the chord types, on any screen
@@ -209,7 +214,8 @@ static void tabKnob() {
     terminalSetChannel(constrain(terminalChannel() + by, 0, 7));
     terminalNote("Channel " + String(terminalChannel() + 1));
   }
-  if (const int by = taken(2)) { terminalNudge(P_tempo, by); terminalNote("Tempo " + terminalText(P_tempo)); }
+  if (const int by = taken(2)) terminalSetPattern(terminalPattern() + by);
+  if (const int by = taken(4)) { terminalNudge(P_tempo, by); terminalNote("Tempo " + terminalText(P_tempo)); }
   if (const int by = taken(3)) { terminalNudge(P_volume, 4 * by); terminalNote("Volume " + terminalText(P_volume)); }
 }
 

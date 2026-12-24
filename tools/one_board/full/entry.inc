@@ -1,5 +1,5 @@
 // A number typed on the numpad, after a double tap of a tab's key (blepad.cpp): ○ the preset, △ the channel, □ the
-// tempo, ✕ the volume. A page of its own shows what is being set, the digits, what they mean and the keys. build.sh
+// pattern, ✕ the tempo. A page of its own shows what is being set, the digits, what they mean and the keys. build.sh
 // puts this at the end of its copy of terminal.cpp; sendTree() (tabs.inc) makes the page.
 static struct { int what = -1, back; String digits, wrong; uint32_t at; } entry;
 static const uint32_t ENTRY_MS = 20000;   // left alone for so long, it closes: the keys play again
@@ -17,15 +17,15 @@ String numbered(const String &lines) {
   return out;
 }
 }
-static int entryLow() { return entry.what == 3 ? 0 : entry.what == 2 ? (int)PARAM_INFO[P_tempo].lo : 1; }
-static int entryHigh() { return entry.what == 0 ? presetCount() : entry.what == 1 ? CHANNELS : entry.what == 2 ? (int)PARAM_INFO[P_tempo].hi : 100; }
+static int entryLow() { return entry.what == 3 ? (int)PARAM_INFO[P_tempo].lo : 1; }
+static int entryHigh() { return entry.what == 0 ? presetCount() : entry.what == 1 ? CHANNELS : entry.what == 2 ? Song::PATTERNS : (int)PARAM_INFO[P_tempo].hi; }
 
 static void entryShow() {
-  static const char *const NAMES[] = {"Preset number", "Channel number", "Tempo, bpm", "Volume, %"};
+  static const char *const NAMES[] = {"Preset number", "Channel number", "Pattern number", "Tempo, bpm"};
   const int number = entry.digits.toInt();
   const bool fits = entry.digits.length() && number >= entryLow() && number <= entryHigh();
-  String now = entry.what == 0 ? (browse.at < 0 ? String("none picked yet") : String(browse.at + 1) + " " + presetName(browse.at + 1))
-             : entry.what == 1 ? String(cur + 1) : terminalText(entry.what == 2 ? P_tempo : P_volume);
+  String now = entry.what == 0 ? soundName()
+             : entry.what == 1 ? String(cur + 1) : entry.what == 2 ? String(pattern + 1) : terminalText(P_tempo);
   Batch b;
   b.line(eName, NAMES[entry.what]);
   b.line(eDigits, entry.digits + "_");
@@ -34,7 +34,15 @@ static void entryShow() {
   b.flush();
 }
 
+int terminalPattern() { return pattern; }
+void terminalSetPattern(int to) {
+  pattern = constrain(to, 0, Song::PATTERNS - 1);
+  toSynth({MSG_TRANSPORT, 2, pattern, 0, 0});
+  sendStatus();
+  terminalNote("Pattern " + String(pattern + 1));
+}
 int terminalOpen() { return openId; }
+String terminalSoundName() { return soundName(); }
 int terminalPresetAt() { return browse.at; }
 bool entryOn() { return entry.what >= 0; }
 
@@ -85,11 +93,11 @@ void entrySet() {
   entryClose();
   if (what == 0) { browse.at = number - 2; terminalPreset(1); }   // from the one before it; -1 is none
   else if (what == 1) { terminalSetChannel(number - 1); terminalNote("Channel " + String(number)); }
+  else if (what == 2) terminalSetPattern(number - 1);
   else {
-    const int param = what == 2 ? P_tempo : P_volume;
-    const ParamInfo &p = PARAM_INFO[param];
-    terminalNudge(param, toPos(p, (number - p.lo) / (p.hi - p.lo)) - toPos(p, engine.getParam(0, param)));
-    terminalNote(String(what == 2 ? "Tempo " : "Volume ") + terminalText(param));
+    const ParamInfo &p = PARAM_INFO[P_tempo];
+    terminalNudge(P_tempo, toPos(p, (number - p.lo) / (p.hi - p.lo)) - toPos(p, engine.getParam(0, P_tempo)));
+    terminalNote("Tempo " + terminalText(P_tempo));
   }
 }
 void entryLoop() { if (entryOn() && millis() - entry.at > ENTRY_MS) entryClose(); }

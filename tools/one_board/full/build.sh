@@ -57,6 +57,10 @@ if [ -n "$BLEPAD" ]; then
   edit terminal.cpp '/^void sendTree() {/,/^}/c\#include "tabs.inc"' '#include "tabs.inc"'
   # Saved sounds with the number that a double tap of ○ takes (entry.inc): they come after the presets.
   edit terminal.cpp 's/^void sendLists() {/String numbered(const String \&lines);\n&/; s/sendList(nPatches, patches, "")/sendList(nPatches, numbered(patches), "")/' 'numbered(patches)'
+  # The sound's name on the home screen (soundSeen, tabs.inc).
+  edit terminal.cpp 's/^String browseName;.*/&\nString soundNames[CHANNELS], soundAwaited[CHANNELS];\nvoid soundSeen(int ch);/; s/^  favClear(cur);   \/\/ a preset brings.*/  soundNames[cur] = preset.name;\n&/' 'soundNames[cur] = preset.name;'
+  edit terminal.cpp 's/^    if (id == nPatches) toSynth(/    if (id == nPatches) soundAwaited[cur] = name;\n&/; s/^    toSynth({MSG_PATCH_LOAD, (uint8_t)cur}, browseName);/    soundAwaited[cur] = browseName;\n&/' 'soundAwaited[cur] = browseName;'
+  edit terminal.cpp '/case MSG_STATE: {/,/Batch b;/s/^      Batch b;/      soundSeen(m[1]);\n&/; s/^      bool status = false;/      bool status = len > 200;   \/\/ a preset picked on a page\n      if (status) soundSeen(m[1]);/' 'if (status) soundSeen(m[1]);'
   edit terminal.cpp 's/^#include "terminal.h"/&\n#include "blepad.h"/; s/^  cardLoop();/  blepadLoop();\n  tabsLoop();\n&/' '  blepadLoop();'
   edit terminal.cpp 's/^int nFlip, /int nDown, nSmooth, nFlip, /; s/^    } else if (id == nPlays) {/    } else if (id == nSmooth) {\n      smoothSet(v);\n      Batch b;\n      b.line(id, v ? "On" : "Off");\n    } else if (id == nDown) {\n      downSet(v);\n      Batch b;\n      b.line(id, downText(downGet()));\n&/' 'downSet(v);'
   echo 'void terminalTab(int i) { say("{\"t\":\"tab\",\"i\":" + String(i) + "}"); }' >> $S/terminal.cpp
