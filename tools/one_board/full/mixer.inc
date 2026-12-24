@@ -156,7 +156,7 @@ void mixOffer() {   // the effects that are not in the chain yet; the reverb is 
   }
   sendList(nAddFx, lines, "");
   say("{\"t\":\"l\",\"id\":" + String(nAddFx) + ",\"i\":[],\"add\":1,\"cur\":0}");   // from the top
-  say("{\"t\":\"v\",\"id\":" + String(nAddFx) + ",\"n\":" + quoted(stripShort(mixStrip()) + ": Add effect") + "}");
+  say("{\"t\":\"v\",\"id\":" + String(nAddFx) + ",\"n\":" + quoted(stripShort(mixStrip()) + ": Add") + "}");
   mixGo(nAddFx);
 }
 void mixAdd(int i) {
