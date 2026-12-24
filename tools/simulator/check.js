@@ -55,12 +55,18 @@ const param = name => { const i = names.indexOf(name); assert(i >= 0, "no parame
   s.tap("M5"); loud(); s.run(6000);
   is("M5 plays it", s.M._simPlaying() && loud() > 1000);
   s.shot(shots + "/3-playing.pbm");
+  s.tap("M4"); s.run(500); s.press("0"); s.run(500); loud(); s.run(1000);
+  is("live FX: 0 held drops it all", loud() < 40);
+  s.shot(shots + "/3-live-fx.pbm");
+  s.press(); s.run(500); loud(); s.run(1000);
+  is("let go, it plays on", loud() > 1000);
+  s.tap("M4"); s.run(500);
   s.tap("M5"); s.run(1000);
   is("and stops it", !s.M._simPlaying());
 
   const kept = sound(), channel = 2;
-  s.tap("M4"); s.tap("M4");
-  is("M4 is the next channel", s.M._simChannel() === channel, s.M._simChannel());
+  s.tap("M3"); s.tap("M3");
+  is("M3 is the next channel", s.M._simChannel() === channel, s.M._simChannel());
   s.run(9000);
   s.keep();
   s = await start({data});
