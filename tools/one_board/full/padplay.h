@@ -17,6 +17,12 @@ enum : uint8_t { PAD_SCALE, PAD_ROOT, PAD_OCTAVE, PAD_CHORD, PAD_CHORDS /* 0 not
                  PAD_QUALITY /* 0 the scale's own, major, minor, sus4, sus2, dim */, PAD_7, PAD_9, PAD_11, PAD_13, PAD_SUB, PAD_BASS,
                  PAD_DOWN /* 0 the same scale, or 1 + the scale played when a key is lower than the one before */,
                  PAD_SMOOTH /* 1: a chord is turned to lie close to the one before it */ };
+const int PAD_COUNT = 7;          // chords: 1-7
+// The knob, `by` clicks clockwise, with `pressed` if it is held down: bends the chord that is held (turned: its
+// colour or how rich it is; pressed and turned: its voicing) until it is let go. False if none is held.
+bool padBend(int by, bool pressed, uint32_t ms);
+const char *padChord();           // the name of the chord struck last, as it is now; "" before one and for notes
+const char *padName(int i);       // and of the ones on 1-7, with nothing held
 int padGet(int what);
 void padSet(int what, int value);
 void padText(char *to, int size); // for the panel: the mode, the root, what shapes the chord, the last notes

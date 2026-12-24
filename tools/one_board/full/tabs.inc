@@ -4,12 +4,23 @@
 // and Backspace, M5 is Fn. [x] is drawn as a key cap (eink/src/ui/ui.h, "keys" and "tabs").
 
 // Lines that follow the numpad, looked at a few times a second (tabsLoop) and sent when they have changed.
-int hHint[4], nScale, nBattery, nPatternMenu, nTiming;
+int hHint[4], hChord, hNotes, hKey[9], nScale, nBattery, nPatternMenu, nTiming;
 struct Watched { int *id; String (*text)(); String was; };
 String hint0(), hint1(), hint2(), hint3();
+bool chordHome() { return blepadHelp() == HELP_CHORDS; }   // the home screen shows the chords in place of the song and the hints
+template <int I> String keyText() {   // 1-7 and what 8 and 9 do
+  static const char *const MORE[] = {"spice", "spread"};
+  return chordHome() ? "[" + String(I + 1) + "] " + (I < 7 ? blepadChord(I) : String(MORE[I - 7])) : String();
+}
+String chordText() { const String c = blepadChord(-1); return !chordHome() ? String() : c.length() ? c : String("Chords"); }
+String chordNotes() {   // the notes, from the foot's text
+  const String t = blepadText(); const int at = t.indexOf("| ");
+  return chordHome() && at >= 0 ? t.substring(at + 2) : String();
+}
 String scaleText() { return String(k0Text(K0_ROOT, k0State().v[K0_ROOT])) + ", " + k0Text(K0_SCALE, k0State().v[K0_SCALE]); }
 String batteryText() { const int b = blepadBattery(); return b < 0 ? String("not known") : String(b) + " %"; }
-Watched watched[] = {{&hHint[0], hint0}, {&hHint[1], hint1}, {&hHint[2], hint2}, {&hHint[3], hint3}, {&nScale, scaleText}, {&nBattery, batteryText}};
+Watched watched[] = {{&hHint[0], hint0}, {&hHint[1], hint1}, {&hHint[2], hint2}, {&hHint[3], hint3}, {&nScale, scaleText}, {&nBattery, batteryText}, {&hChord, chordText}, {&hNotes, chordNotes},
+  {&hKey[0], keyText<0>}, {&hKey[1], keyText<1>}, {&hKey[2], keyText<2>}, {&hKey[3], keyText<3>}, {&hKey[4], keyText<4>}, {&hKey[5], keyText<5>}, {&hKey[6], keyText<6>}, {&hKey[7], keyText<7>}, {&hKey[8], keyText<8>}};
 String barWas;
 
 const char *hintLine(int line) {
@@ -18,7 +29,8 @@ const char *hintLine(int line) {
   static const char *const SILENT = "Keys do nothing? Press [M5] and [-] together: the numpad starts in its other mode.";
   static const char *const CONTROLS = "[M1] [M2] octave down / up     [M3] [M4] channel down / up     [Knob] mod wheel, press for 0";
   static const char *const TABS = "[○] [△] [□] [✕] open a tab, again: back     [M5] or [.] play / stop, hold: arm record";
-  static const char *const CHORDS[] = {CONTROLS, "[1-9] chords     while held:  [Num] major / minor   [/] sus   [*] 7th   [-] 9th   [0] sub bass", "hold [+] single notes     hold [Enter] and turn [Knob]: chord type", TABS};
+static const char *const CHORDS[] = {"", "", "while held:  [Num] major / minor   [/] sus   [*] 7th   [-] 9th   [0] sub bass     hold [+] single notes",
+                                       "[Knob] with a chord held: left, right, and pressed: bend it     [Enter] and [Knob]: chord type"};
   static const char *const NOTES[] = {CONTROLS, "[1-9] notes of the scale     [0] the note below", "hold [+] chords", TABS};
   switch (blepadHelp()) {
     case HELP_NO_NUMPAD: return NONE[line];
@@ -44,10 +56,11 @@ void sendStatus() {
   const String tempo = text(P_tempo, engine.getParam(0, P_tempo)), number = String(pattern + 1);
   {
     Batch b;
-    b.line(hSong, storeSongName().length() ? storeSongName() : String("Unsaved song"));
-    b.line(hChannel, "Channel " + String(cur + 1) + ": " + text(P_mode, engine.getParam(cur, P_mode)));
-    b.line(hPlay, songMode ? String("Plays the song") : "Pattern " + number);
-    b.line(hTempo, tempo);
+    const bool song = !chordHome();   // the chords take their place
+    b.line(hSong, !song ? String() : storeSongName().length() ? storeSongName() : String("Unsaved song"));
+    b.line(hChannel, !song ? String() : "Channel " + String(cur + 1) + ": " + text(P_mode, engine.getParam(cur, P_mode)));
+    b.line(hPlay, !song ? String() : songMode ? String("Plays the song") : "Pattern " + number);
+    b.line(hTempo, !song ? String() : tempo);
     b.add(homeChannel, cur, "");
     b.add(nPlays, songMode, songMode ? "The song" : "The pattern");
     b.add(nPattern, pattern, number);
@@ -61,6 +74,8 @@ void tabsLoop() {
   static uint32_t at;
   if (!out || millis() - at < 300) return;
   at = millis();
+  static bool chordsWere;
+  if (chordHome() != chordsWere) { chordsWere = !chordsWere; sendStatus(); }
   Batch b;
   for (Watched &w : watched) {
     const String t = w.text();
@@ -90,6 +105,9 @@ void sendTree() {
   hChannel = textNode(14, 122, 2);
   hPlay = textNode(600, 122, 1);
   for (int i = 0; i < 4; i++) hHint[i] = node(home, ",\"k\":\"t\",\"keys\":1,\"px\":14,\"py\":" + String(150 + 26 * i));
+  hChord = textNode(14, 92, 3);
+  hNotes = textNode(16, 134, 1);
+  for (int i = 0; i < 9; i++) hKey[i] = node(home, ",\"k\":\"t\",\"keys\":1,\"px\":" + String(400 + 130 * (i % 3)) + ",\"py\":" + String(134 - 38 * (i / 3)));
   // The panel's own dial, which the case hides, still turns the channel at home; its press plays and stops.
   homeChannel = node(home, ",\"k\":\"v\",\"max\":" + String(CHANNELS - 1));
   nPlay = node(home, ",\"k\":\"a\"");
@@ -142,9 +160,9 @@ void sendTree() {
   for (int p : {P_outSpeaker, P_outPhones, P_outBrowser}) paramNode(outputs, p, 0);
   const int numpad = menuAbout(setup, "Numpad", "battery, what the buttons do");
   nBattery = node(numpad, ",\"k\":\"t\",\"n\":\"Battery\"");
-  explain(numpad, "Buttons: playing", "[1-9]|Notes of the scale, or chords\n[0]|The note below, or a sub bass with chords\n[+]|Hold: notes or chords\n"
+  explain(numpad, "Buttons: playing", "[1-9]|Notes of the scale.  Chords: on 1 to 7\n[8]|Chords, while held: spice, a 7th and more on top\n[9]|Chords, while held: spread, doubled an octave up\n[0]|The note below, or a sub bass with chords\n[+]|Hold: notes or chords\n"
           "[Num]|While held: major becomes minor, minor major\n[/]|While held: sus4\n[*]|While held: add the 7th\n[-]|While held: add the 9th\n"
-          "[M5] or [.]|Play / stop.  Hold: arm record\n[Enter]|Hold and turn the knob: chord type\n");
+          "[M5] or [.]|Play / stop.  Hold: arm record\n[Knob]|With a chord held: right 7th, 9th, 13th; left sus, minor, dim\n[Knob]|Pressed and turned: its notes lower or higher\n[Enter]|Hold and turn the knob: chord type\n");
   explain(numpad, "Buttons: the screen", "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[M1] to [M4]|In a tab: choose that row\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n"
           "[M1] [M2]|At home: octave down / up\n[M3] [M4]|At home: channel down / up\n[Knob]|At home: mod wheel.  Press: back to 0\n");
   explain(numpad, "Buttons: the numpad itself", "[M5] and [-]|Number pad mode: needed after switching it on\n[M5] and [○]|Hold for 4 seconds to pair it\n[M5] and [0]|Its lights on / off\n");

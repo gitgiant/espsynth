@@ -44,6 +44,12 @@ String blepadText() {
   return t;
 }
 
+// For the home screen: the chord (i < 0), or the one on key i.
+String blepadChord(int i) {
+  xSemaphoreTake(lock, portMAX_DELAY); const String name = i < 0 ? padChord() : padName(i); xSemaphoreGive(lock);
+  return name;
+}
+
 static volatile bool heard;                    // a key has come since the numpad was switched on
 int blepadHelp() {
   if (!linked) return HELP_NO_NUMPAD;
@@ -76,6 +82,10 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
       if (use == 0xE9 || use == 0xEA) __atomic_fetch_add(&clicks, use == 0xE9 ? 1 : -1, __ATOMIC_RELAXED);
       else if (use == 0xE2) want(DO_OK);
       return;
+    }
+    if (use == 0xE9 || use == 0xEA) {   // a chord held: the knob bends it. 0x6E (F19) is the knob held down
+      xSemaphoreTake(lock, portMAX_DELAY); const bool bent = padBend(use == 0xE9 ? 1 : -1, in(held, 0x6E), millis()); xSemaphoreGive(lock);
+      if (bent) return;
     }
     if (use == 0xE9) wheel = min(127, wheel + 4);
     else if (use == 0xEA) wheel = max(0, wheel - 4);

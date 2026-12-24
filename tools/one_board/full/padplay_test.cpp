@@ -87,18 +87,39 @@ int main() {
   keys({K1}); is("smooth: I", "+48 +52 +55 "); keys({}); got = "";
   keys({K4}); is("IV keeps the C", "+53 +57 +48 "); text("Chords C | C3 F3 A3 "); keys({}); is("IV off", "-53 -57 -48 ");
   keys({K5}); is("V moves by steps", "+55 +47 +50 "); keys({}); got = "";
-  keys({K1}); is("I again", "+48 +52 +55 "); keys({}); keys({K8}); keys({}); got = "";
+  keys({K1}); is("I again", "+48 +52 +55 "); keys({}); got = "";
   keys({K4}); got = ""; keys({K4, NUM}, 300); is("flip inside a turned chord", "-57 +56 "); keys({K4}); is("and back", "-56 +57 ");
   keys({K4, STAR}, 300); is("7th added next to its neighbour", "+52 "); keys({K4}); got = ""; keys({K4, K0}, 300); is("sub bass stays low", "+41 "); keys({}); silent("smooth"); got = "";
   keys({K4}); padSet(PAD_SMOOTH, 0); keys({}); silent("switched off under a chord"); got = "";
   keys({K4}); is("off: as before", "+53 +57 +60 "); keys({}); got = "";
   padSet(PAD_SMOOTH, 1);
   for (int i = 0; i < 3000; i++) {   // it never wanders off
-    const uint8_t k = K1 + rand() % 9; keys({k});
+    const uint8_t k = K1 + rand() % 7; keys({k});
     checks++; for (int n = 0; n < 128; n++) if (sounding[0][n] && (n < 43 || n > 66)) { failed++; printf("FAIL smooth chord reaches %d\n", n); }
     keys({});
   }
-  got = ""; padSet(PAD_SMOOTH, 0); padSet(PAD_CHORDS, 0); padSet(PAD_SCALE, 9);
+  got = ""; padSet(PAD_SMOOTH, 0);
+  // the knob as a joystick, spice and spread
+  auto named = [](const char *want) { got = padChord(); is("name", want); };
+  got = padName(0); for (int i = 1; i < 7; i++) got += std::string(" ") + padName(i); is("the seven", "C Dm Em F G Am Bdim");
+  checks++; if (padBend(1, false, t)) { failed++; printf("FAIL the knob bends nothing\n"); }
+  keys({K1}); got = "";
+  padBend(1, false, t); is("richer: 7th", "+59 "); named("Cmaj7"); padBend(1, false, t); is("9th", "+62 "); named("Cmaj9");
+  padBend(1, false, t); is("13th", "+69 "); named("Cmaj13"); padBend(1, false, t); is("no further", "");
+  for (int i = 0; i < 3; i++) padBend(-1, false, t);
+  is("back to plain", "-69 -62 -59 "); named("C");
+  padBend(-1, false, t); is("sus", "-52 +53 "); named("Csus4"); padBend(-1, false, t); is("minor", "-53 +51 "); named("Cm");
+  padBend(-1, false, t); is("dim", "-55 +54 "); named("Cdim"); padBend(1, false, t); is("minor again", "-54 +55 "); named("Cm");
+  keys({}); is("let go", "-48 -51 -55 "); keys({K1}); is("sprung back", "+48 +52 +55 ");
+  padBend(1, true, t); is("voicing up", "-48 +60 "); padBend(1, true, t); is("and up", "-52 +64 "); named("C"); text("Chords C | G3 C4 E4 ");
+  padBend(1, false, t); is("7th in the turned chord", "+59 "); got = ""; keys({}); silent("turned"); got = "";
+  keys({K2}); padBend(-1, true, t); is("voicing down", "+50 +53 +57 -57 +45 "); keys({K2, K3}); keys({K3}); keys({}); silent("turned, two chords"); got = "";
+  keys({K8, K1}); is("spice", "+48 +52 +55 +59 +62 +69 "); named("Cmaj13"); keys({K8, K2}); named("Dm11"); keys({}); silent("spice"); got = "";
+  keys({K1}); got = ""; keys({K1, K9}); is("spread", "+60 +64 +67 "); keys({K1}); is("and off", "-60 -64 -67 "); keys({}); got = "";
+  keys({K9, K1}); keys({K1, K9, STAR}); keys({K9}); keys({}); silent("spread with a 7th"); got = "";
+  keys({STAR, K5}); named("G7"); keys({STAR, K7}); named("Bm7b5"); keys({MINUS, K4}); named("Fadd9"); keys({SLASH, STAR, K5}); named("G7sus4"); keys({}); got = "";
+  padSet(PAD_CHORD, 4); keys({K1}); named("C5"); keys({}); padSet(PAD_CHORD, 0); got = "";
+  padSet(PAD_CHORDS, 0); padSet(PAD_SCALE, 9);
   for (int w = PAD_SCALE; w <= PAD_SMOOTH; w++) for (int pass = 0; pass < 2; pass++) for (int v = 0; v < 22; v++) {
     const int was = padGet(w), most[] = {20, 11, 9, 13, 1, 5, 1, 1, 1, 1, 1, 1, 21, 1};
     padSet(w, pass ? v : 21 - v); checks++;
@@ -112,7 +133,9 @@ int main() {
     for (int j = 0; j < n; j++) { uint8_t k = all[rand() % sizeof all]; bool dup = false; for (int q = 0; q < j; q++) dup |= r[q] == k; r[j] = dup ? 0 : k; }
     channel = rand() % 8;
     if (i % 7 == 0) padSet(rand() % 14, rand() % 3 ? rand() % 2 : rand() % 22);
-    padKeys(r, channel, t); padTick(t += rand() % 300); got = "";
+    padKeys(r, channel, t); padTick(t += rand() % 300);
+    if (rand() % 2) padBend(rand() % 2 ? 1 : -1, rand() % 2, t);
+    padChord(); got = "";
     char b[96]; padText(b, sizeof b);
     if (i % 50 == 0) { uint8_t none[6] = {}; padKeys(none, channel, t); silent("random keys"); }
   }

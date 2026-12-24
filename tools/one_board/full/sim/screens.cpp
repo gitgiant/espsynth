@@ -123,6 +123,8 @@ int main() {
   tap(K1); is(sent.find("90:60:100") == 0, "1 plays a note"); shot("02-home-notes");
   report({PLUS}, 600); report({}, 100); sent = "";
   report({K1, STAR}, 300); is(sent.find("90:59") != std::string::npos, "7th with a chord"); shot("03-home-chords"); report({}, 100);
+  report({K4}, 100); knob(1); shot("03b-chord-bent"); sent = ""; report({K4, 0x6E}, 100); knob(1); is(sent.find("80:53") == 0 && sent.find("90:65") != std::string::npos, "the knob pressed and turned: voicing"); report({K4}, 100); report({}, 100);
+  sent = ""; knob(1); is(sent == "b0:1:4 ", "no chord held: the mod wheel"); knob(-1); report({K8, K9, K2}, 100); shot("03c-spice-spread"); report({}, 100); sent = "";
   tap(M4); is(terminalChannel() == 1, "M4 at home: channel up"); tap(M3); is(terminalChannel() == 0, "M3: down");
   const int octave = k0State().v[K0_OCTAVE];
   tap(M2); is(k0State().v[K0_OCTAVE] == octave + 1, "M2 at home: octave up"); shot("04-octave"); tap(M1); is(k0State().v[K0_OCTAVE] == octave, "M1: down");
