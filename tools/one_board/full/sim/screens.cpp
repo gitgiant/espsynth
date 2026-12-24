@@ -181,7 +181,8 @@ int main() {
   report({K1, PLUS}, 100); report({K1, PLUS, 0x6E}, 600); knob(1); run(400); shot("03h-key-step"); is(blepadText().startsWith("G Major"), "+ held, the knob pressed and turned: a fifth up"); knob(-1); report({K1, PLUS}, 60); knobPress(); report({}, 100);
   is(terminalHome() && k0State().v[K0_ROOT] == 0, "and down again");
   sent = ""; report({K1, NUM}, 300); is(sent.find("90:58") != std::string::npos, "Num with a chord: a dominant 7th"); shot("03f-dominant"); report({}, 100);
-  report({K1, ENTER}, 100); knob(1); is(k0State().v[K0_CHORD] == 1, "Enter and the knob with a chord held: the type"); knob(-1); report({}, 100); is(k0State().v[K0_CHORD] == 0, "and back to triads"); sent = "";
+  report({K1, ENTER}, 100); sent = ""; knob(1); is(k0State().v[K0_CHORD] == 0 && sent.find("90:60") != std::string::npos, "Enter and the knob with a chord held: rotated, the type stays"); report({}, 100);
+  report({K1, K0}, 100); knob(1); is(k0State().v[K0_CHORD] == 1, "0 and the knob with a chord held: the type"); run(400); is(blepadChord(-1) == "Cmaj7", "and its name"); shot("03i-zero-type"); knob(-1); report({}, 100); is(k0State().v[K0_CHORD] == 0, "and back to triads"); sent = "";
   report({K4, 0x6E}, 100); knob(1); shot("03b-chord-bent"); sent = ""; report({K4}, 100); knob(1); is(sent.find("80:53") == 0 && sent.find("90:65") != std::string::npos, "the knob turned: voicing"); report({K4}, 100); report({}, 100);
   sent = ""; knob(1); is(sent == "b0:1:4 ", "no chord held: the mod wheel"); knob(-1); report({K9, STAR, MINUS}, 100); shot("03c-chord-9"); report({}, 100); sent = "";
   tap(M4); is(terminalChannel() == 1, "M4 at home: channel up"); tap(M3); is(terminalChannel() == 0, "M3: down");
@@ -190,11 +191,11 @@ int main() {
   tap(M5_TAP); is(sent == "play ", "M5 tapped: play"); tap(DOT); is(sent == "", ". tapped: nothing"); tap(M5_TAP); is(sent == "stop ", "M5 again: stop");
   tap(M5_HELD); is(sent == "arm ", "M5 held: arm"); tap(M5_HELD); is(sent == "disarm ", "M5 held: disarm");
   knob(3); is(sent == "b0:1:4 b0:1:8 b0:1:12 ", "the knob at home: mod wheel"); knobPress(); sent = "";
-  report({ENTER}, 100); knob(2); is(k0State().v[K0_CHORD] == 2 && sent == "", "Enter held: the knob is the chord type"); shot("05-chord-type"); knob(-2);
-  report({ENTER, 0x6E}, 700); knob(1); is(k0State().v[K0_SCALE] == 1 && k0State().v[K0_CHORD] == 0 && sent == "", "Enter held, the knob pressed and turned: the scale"); shot("05b-scale"); knob(-2); is(k0State().v[K0_SCALE] > 10, "round to the last"); knob(1); is(k0State().v[K0_SCALE] == 0, "and the first");
-  report({ENTER}, 60); knobPress(); report({}, 100); is(terminalHome() && sent == "", "let go: nothing more");
-  tap(SQUARE); tap(M2); { const int open = terminalOpen(); report({ENTER}, 60); report({ENTER, 0x6E}, 700); knob(1); is(terminalOpen() == open && k0State().v[K0_SCALE] == 1, "from a menu too, which stays"); knob(-1); report({}, 60); knobPress(); is(terminalOpen() == open && !terminalEditing(), "whichever is let go first"); }
-  run(500); tap(SQUARE); run(500); tap(SQUARE); is(terminalHome(), "home"); report({ENTER}, 100); knob(-1);
+  report({K0}, 100); knob(2); is(k0State().v[K0_CHORD] == 2 && sent == "", "0 held: the knob is the chord type"); shot("05-chord-type"); knob(-2);
+  sent = ""; report({K0, 0x6E}, 700); knob(1); is(k0State().v[K0_SCALE] == 1 && k0State().v[K0_CHORD] == 0 && sent == "", "0 held, the knob pressed and turned: the scale"); shot("05b-scale"); knob(-2); is(k0State().v[K0_SCALE] > 10, "round to the last"); knob(1); is(k0State().v[K0_SCALE] == 0, "and the first");
+  report({K0}, 60); knobPress(); report({}, 100); is(terminalHome() && sent == "", "let go: nothing more");
+  tap(SQUARE); tap(M2); { const int open = terminalOpen(); report({K0}, 60); report({K0, 0x6E}, 700); knob(1); is(terminalOpen() == open && k0State().v[K0_SCALE] == 1, "from a menu too, which stays"); knob(-1); report({}, 60); knobPress(); is(terminalOpen() == open && !terminalEditing(), "whichever is let go first"); }
+  run(500); tap(SQUARE); run(500); tap(SQUARE); is(terminalHome(), "home"); report({K0}, 100); knob(-1);
   is(k0State().v[K0_CHORD] == 6, "round to the last that follows the scale"); knob(1); report({}, 100); is(k0State().v[K0_CHORD] == 0, "and back");
   report({CIRCLE}, 100); is(terminalHome(), "a tab waits for its key to be let go"); const float mode = value(P_mode); knob(1); shot("06-preset"); knob(2); report({}, 100);
   is(terminalHome() && terminalBrowsing(), "circle held: the knob is the preset, and no tab opens"); (void)mode;

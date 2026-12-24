@@ -47,8 +47,8 @@ const char *hintLine(int line) {
   static const char *const CONTROLS = "[M1] [M2] octave down / up     [M3] [M4] channel down / up     [Knob] mod wheel";
   static const char *const TABS = "[○] [△] [□] [✕] tabs. Held, turn [Knob]: preset, channel, pattern, volume     [M5] play / stop";
   static const char *const CHORDS[] = {"", "", "while held:  [Enter] major / minor   [+] partner scale   [Num] dom 7th   [/] sus   [*] 7th   [-] 9th",
-                                       "chord held:  [Knob] rotates, pressed: darker / brighter     [0] sub bass     hold [.] for single notes"};
-  static const char *const NOTES[] = {CONTROLS, "[1-9] notes of the scale     [0] the note below", "hold [.] chords     [Enter] held, [Knob] pressed and turned: scale", TABS};
+                                       "chord held:  [Knob] rotates, pressed: color     [0] sub bass, with [Knob]: type     hold [.] notes"};
+  static const char *const NOTES[] = {CONTROLS, "[1-9] notes of the scale     [0] the note below", "hold [.] chords     [0] held, [Knob] pressed and turned: scale", TABS};
   if (visualOn() && !(chordHome() && line < 2)) return "";
   switch (blepadHelp()) {
     case HELP_NO_NUMPAD: return NONE[line];
@@ -308,7 +308,7 @@ nFavs = -1;   // no Favourites here
   nBattery = node(numpad, ",\"k\":\"t\",\"n\":\"Battery\"");
   explain(numpad, "Keys", "[1-9]|Notes of the scale.  Chords: 8 and 9 are 1 and 2, higher\n[0]|The note below, or a sub bass with chords\n[+]|While held: the partner scale.  Song, Scale sets it\n[+] and [Knob]|Hold and turn: right to brighter scales, left to darker\n[+] and [Knob]|Pressed and turned: another key, by Song, Scale, Key change\n[.]|Hold: notes or chords\n"
           "[Enter]|While held: major becomes minor, minor major\n[Num]|While held: a dominant 7th\n[/]|While held: sus4\n[*]|While held: add the 7th\n[-]|While held: add the 9th\n"
-          "[M5]|Play / stop.  Hold: arm record\n[Knob]|With a chord held: rotates it, its notes lower or higher\n[Knob]|Pressed and turned: right 7th, 9th, 13th; left sus, minor, dim\n[Enter] and [Knob]|Hold and turn: chord type.  Pressed and turned: scale\n"
+          "[M5]|Play / stop.  Hold: arm record\n[Knob]|With a chord held: rotates it, its notes lower or higher\n[Knob]|Pressed and turned: right 7th, 9th, 13th; left sus, minor, dim\n[0] and [Knob]|Hold and turn: chord type.  Pressed and turned: scale\n"
           "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[○] and [Knob]|Hold and turn: presets, then my patches\n[△] and [Knob]|Hold and turn: channels\n[□] and [Knob]|Hold and turn: patterns\n[✕] and [Knob]|Hold and turn: volume.  Pressed and turned: tempo\n[○] [△] [□] [✕]|Tap twice quickly: type the number, then [Enter]\n[M1] to [M4]|In a tab: choose that row\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n[Knob]|In a tab, held down: back\n"
           "[M1] [M2]|At home: octave down / up\n[M3] [M4]|At home: channel down / up\n[Knob]|At home: mod wheel.  Press: back to 0\n"
           "[M5] and [-]|Number pad mode: needed after switching it on\n[M5] and [○]|Hold for 4 seconds to pair it\n[M5] and [0]|Its lights on / off\n");

@@ -244,7 +244,7 @@ static uint8_t slotOf(uint8_t k) {
   return isPad(k) ? pads[k - KEY_1] : k == KEY_0 ? S_P0 : K0_NO_SLOT;   // 0: a sub bass
 }
 
-// / * and -: sus, the 7th and the 9th. They add it to the chord, or take it out where the chord type (Enter
+// / * and -: sus, the 7th and the 9th. They add it to the chord, or take it out where the chord type (0
 // and the knob) or the bend has it already: a key that does nothing seems broken. So the engine gets the type without its
 // 7th and 9th, and those as its own keys held.
 static uint8_t type;                                      // the chord type set, as PAD_CHORD
@@ -357,7 +357,7 @@ static void setBend(int to, uint32_t ms) {
   if (to != -2 && flipBent) { flipBent = false; flipHeld(ms); }
 }
 
-// Num makes any chord a dominant 7th: the engine's own, with no quality set in the menu or by Enter and the knob over it.
+// Num makes any chord a dominant 7th: the engine's own, with no quality set in the menu or by Enter over it.
 // (The engine's major quality with a 7th is a major 7th.)
 static uint8_t baseQuality;   // the menu's, meanwhile
 static void set(int what, int value);
@@ -411,7 +411,7 @@ static bool padHeld() { for (uint8_t k : down) if (isPad(k)) return true; return
 // The names on the keys, as they are with nothing held.
 static char padNames[PAD_COUNT][12];
 static void namePads() {
-  if (bend || enterDown || numDown || susDown || seventhDown || ninthDown || holds[S_P0] || padHeld()) return;
+  if (bend || enterDown || numDown || susDown || seventhDown || ninthDown || padHeld()) return;
   flipBase = padGet(PAD_QUALITY);
   for (int i = 0; i < PAD_COUNT; i++) {
     uint8_t notes[K0_KEY_NOTES];
@@ -539,7 +539,8 @@ void padKeys(const uint8_t *now, uint8_t channel, uint32_t ms) {
   uint8_t was[KEYS];
   memcpy(was, down, KEYS);
   memcpy(down, now, KEYS);
-  for (int i = 0; i < KEYS; i++) if (was[i] && !in(now, was[i])) release(was[i], ms);
+  for (int pads = 1; pads >= 0; pads--)   // a chord goes before what shapes it: let go together, it must not change first
+    for (int i = 0; i < KEYS; i++) if (was[i] && !in(now, was[i]) && isPad(was[i]) == (pads == 1)) release(was[i], ms);
   for (int pads = 0; pads < 2; pads++)   // what shapes a chord goes before the chord
     for (int i = 0; i < KEYS; i++)
       if (now[i] && !in(was, now[i]) && isPad(now[i]) == (pads == 1)) press(now[i], channel, ms);
@@ -555,13 +556,7 @@ void padTick(uint32_t ms) {
   padSet(PAD_CHORDS, !chords);
 }
 
-void padEnterUsed(uint32_t ms) {
-  if (!enterDown) return;
-  enterDown = false;
-  flipHeld(ms);
-  look();
-  namePads();
-}
+void padZeroUsed() { if (!chords) singleOff(9); }
 
 void padRelease() {
   padSilence();
@@ -618,7 +613,7 @@ static void set(int what, int value) {
   subKey = false;
 }
 
-void padSet(int what, int value) { set(what, value); namePads(); }
+void padSet(int what, int value) { set(what, value); if (padHeld()) look(); namePads(); }
 
 void padText(char *to, int size) {
   const uint8_t t = typeNow();

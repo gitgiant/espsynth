@@ -60,7 +60,7 @@ int main() {
   keys({K1}); got = ""; keys({K1, ENTER}, 300); is("flip: minor while it sounds", "-52 +51 "); keys({K1}); is("and back", "-51 +52 "); keys({}); got = "";
   keys({ENTER, K2}); is("flip on ii: major", "+50 +54 +57 "); keys({ENTER}); keys({ENTER, K1}); got = ""; keys({}); got = "";
   keys({ENTER}); keys({ENTER, K1}); is("flip, next pad: minor", "+48 +51 +55 "); keys({}); got = "";
-  keys({ENTER}); keys({ENTER, K2}); is("Enter first, then ii: major", "+50 +54 +57 "); got = ""; padEnterUsed(t); is("used for the knob: as it was", "-54 +53 "); keys({ENTER}); keys({ENTER, K1}); got = ""; keys({}); keys({K1}); is("not flipped after", "-48 -52 -55 +48 +52 +55 "); keys({}); got = "";
+  keys({ENTER}); keys({ENTER, K2}); is("Enter first, then ii: major", "+50 +54 +57 "); keys({ENTER}); keys({ENTER, K1}); got = ""; keys({}); keys({K1}); is("let go together: ends as it is, and not flipped after", "-48 -51 -55 +48 +52 +55 "); keys({}); got = "";
   keys({K1}); got = ""; keys({K1, PLUS}, 900); is("+ with a chord: C minor", "-52 +51 "); text("C Minor | Triad | C3 D#3 G3");
   keys({K2, PLUS}); is("the next chord too", "-48 -51 -55 +50 +53 +56 "); keys({K2}); is("let go: major again", "-56 +57 "); keys({}); got = "";
   keys({PLUS}, 100); keys({PLUS, K6}, 900); is("+ just before the chord", "+56 +60 +63 "); keys({PLUS}, 900); keys({}); got = ""; text("C Major | Triad | G#3 C4 D#4");
@@ -98,6 +98,8 @@ int main() {
     const std::string own = got; keys({}); got = ""; keys({K3}); is("the scale is back", own.c_str()); keys({}); got = "";
   }
   padSet(PAD_SCALE, 5); keys({K1, PLUS}); padScaleStep(1, t); text("C Minor | Triad | C3 D#3 G3"); keys({}); padSet(PAD_SCALE, 0); got = "";   // Phrygian's partner is of another family: from itself
+  padSet(PAD_CHORDS, 0); keys({K0}); padZeroUsed(); is("0 for the knob: its note ends", "+59 -59 "); keys({}); is("once", ""); padSet(PAD_CHORDS, 1);
+  keys({K0}); padZeroUsed(); padSet(PAD_CHORD, 1); got = padName(0); is("the names follow with 0 held", "Cmaj7"); padSet(PAD_CHORD, 0); keys({}); got = "";
   keys({K2, NUM}); is("on ii", "+50 +54 +57 +60 "); keys({K2, NUM, ENTER}); is("Enter does nothing to it", ""); keys({K2, NUM, SLASH}); is("with sus", "-54 +55 "); keys({}); silent("dominant"); got = "";
   auto dominant = [&](const char *what) {   // whatever is set: 4, 7 and 10 over the root, and nothing left behind
     for (int k = 0; k < 9; k++) {
