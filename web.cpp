@@ -828,7 +828,8 @@ void webStart() {
     http.sendHeader("Cache-Control", "no-cache");
     http.send(200, "application/json", String("{\"name\":\"" BOARD_NAME "\",\"build\":\"" BUILD_ID "\",\"slot\":\"") + esp_ota_get_running_partition()->label +
               "\",\"up\":" + String(millis() / 1000) + ",\"free\":" + String(ESP.getFreeHeap()) + ",\"lowest\":" + String(ESP.getMinFreeHeap()) +
-              ",\"channel\":" + String(terminalChannel() + 1) + "}");
+              ",\"channel\":" + String(terminalChannel() + 1) +
+              ",\"playing\":" + (engine.playing() || !engine.quiet() ? "true" : "false") + "}");
   });
 #if BOARD_PANEL
   // The visualizer on the panel: /visual tells what it costs, /visual?show=0 to 8 sets it (panel_here.h).
