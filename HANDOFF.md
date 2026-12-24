@@ -16,7 +16,7 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): the presen
 - **Mixer with effect chains** (protocol 17) is on the board; the user is trying it.
 - **Visualizer** (Setup > Display, off by default; loaded, not yet judged by the user): `spectro.cpp`; `docs/STATUS.md`, "Visualizer on the e-ink".
 - **Cleanup (2026-12-24):** a dozen bug fixes, buffers moved to PSRAM, `build.py` checks the page's numbers. Both boards compile. On the e-ink board (3e00420): starts clean, song and settings kept, 33 KB RAM at the lowest without notes. **Not tested on it:** the numpad link, notes. Not on the older board. Open: is the panel's 27 KB canvas in internal RAM (`esp_ptr_external_ram`)?
-- **Case:** layout H, mock-up A (now 194 mm, for the speaker's cable). Speaker corner fits; next print `onebox_case`, then `onebox_back`; `docs/STATUS.md`, "One-board case".
+- **Case:** layout H, mock-up A (now 194 mm, for the speaker's cable). Speaker corner fits; next print `onebox_test_dac` (board flipped, screwed clamp), then `onebox_case`, then `onebox_back`; `docs/STATUS.md`, "One-board case".
 
 ## Build and check
 - E-ink board: `SPEAKER=1 BLEPAD=1 sh tools/one_board/full/build.sh 192.168.0.61` builds and sends over Wi-Fi (`ota.py`: waits for 60 s of silence, refuses the older board, checks the new build started; tested 2026-12-24). No USB cable needed; `/dev/ttyUSB0` in place of the address is the way back if a build does not start. `http://192.168.0.61/board`: the build it runs. The script builds a copy with this board's own `board.h`, `pins.h`, `k0_ble.cpp` and `panel_here.cpp`. Where the shared sources differ by board they say `#if BOARD_...` (`board.h`); no text patching any more. Run `screens.sh` after touching `terminal.cpp` or the `.inc` files.

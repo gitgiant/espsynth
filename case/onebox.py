@@ -75,10 +75,72 @@ def layout(displays=False, low=59.0):
     return dict(key="J" if displays else "H4", size=(w, H), parts=parts, ex=w / 2 + P.EINK_CLIP["win_x"],
                 k0_side=side, displays=displays)
 
-def dac_off(lay):
-    """The DAC holder's far end wall is the case's right wall."""
-    w = lay["size"][0]
-    return (w - WALL - P.DAC["ix"], WALL + P.DAC["iy"], FACE)
+# The DAC board, the other way up from panel.py's holder (the user, 2026-12-24: the jack fitted but faced the wrong
+# way): its parts and jack face the open back, so its jack is at the right end. Its four bare spots are
+# panel.py's, mirrored. A clamp on two screws holds it: panel.py's key, held by friction, did not (the user, same day). In the holder's own coordinates y runs down to the jack's wall, z up from the face's inside.
+DAC_CLAMP = dict(x=(-28.0, -12.0), y=-12.0, post=8.0, plate=3.0, pinch=0.3)      # its M3 x 8 screws (holder's x, y) go
+                      # into M3 x 6 inserts; pinch: the posts end this much below the board's top, so it is pressed
+DAC_UNDER = 3.0       # under the board, for its solder joints (no pins sticking out there)
+
+def dac_frame(lay):
+    """panel.py's frame with the heights for this way up; off: x and y of the holder's origin in the case."""
+    d, f = P.DAC, P.dac_frame()
+    pz = d["fl"] + DAC_UNDER
+    pt = pz + d["board"][2]
+    f.update(pz=pz, pt=pt, jz=pt + d["jack_d"] / 2, off=(lay["size"][0] - WALL - 2.0 - f["bx1"], WALL + d["iy"], FACE))
+    return f
+
+def dac_in_case(b, f):
+    return b.mirror([0, 1, 0]).translate(list(f["off"]))
+
+def dac_holder(lay):
+    d, f = P.DAC, dac_frame(lay)
+    ix, iy, fl = d["ix"], d["iy"], d["fl"]
+    bx, by0, y0, top = f["bx"], f["by0"], f["ky0"] - 2.15, f["pt"] + 1.5
+    b = box3(-ix - 2.0, f["bx1"] + 2.0, y0, iy + 0.5, -0.1, fl)                # the shelf, into the wall
+    b += box3(-ix - 2.0, -ix, y0, iy + 0.5, 0, top)                             # the far end's wall
+    for f0, f1, g0, g1 in ((0, 1.9, 0, 3.8), (0, 1.9, 8.5, 13), (25.3, 28.1, 0, 2.2), (26.3, 28.5, 15.7, 17)):
+        b += box3(bx - f1, bx - f0, by0 + g0, by0 + g1, fl - 0.1, f["pz"])       # bare spots on the board
+    b += box3(f["bx1"], f["bx1"] + 2.1, y0, iy + 0.5, 0, top)                   # end stop, on the case's wall
+    c, low = DAC_CLAMP, f["pt"] - DAC_CLAMP["pinch"]
+    b += box3(-ix - 0.1, f["bx1"] + 2.0, y0, f["ky0"] - 0.15, 0, low)           # backs the clamp when a plug is pushed in
+    for x in c["x"]:
+        b += Manifold.cylinder(low + 0.1, c["post"] / 2, c["post"] / 2, 48).translate([x, c["y"], -0.1])
+        b += box3(x - 3.0, x + 3.0, c["y"], y0 + 0.1, 0, low)
+    b -= box3(-ix - 3.0, f["bx1"] + 0.0, y0 - 0.1, f["ky1"], low, top + 1)      # the plate passes over the walls here
+    for x in c["x"]:
+        b -= Manifold.cylinder(P.INSERT_DEEP + 0.1, P.INSERT[0] / 2, P.INSERT[0] / 2, 32).translate([x, c["y"], low - P.INSERT_DEEP])
+    return dac_in_case(b, f)
+
+def dac_cuts(lay):
+    """The jack's hole through the bottom wall and the recess round it for the plug's grip."""
+    d, f = P.DAC, dac_frame(lay)
+    x, z = f["off"][0] + f["jx"], f["off"][2] + f["jz"]
+    hole = Manifold.cylinder(WALL + 2, d["hole"] / 2, d["hole"] / 2, 48).rotate([90, 0, 0])
+    grip = Manifold.cylinder(d["plug_deep"] + 1, d["plug_d"] / 2, d["plug_d"] / 2, 64).rotate([90, 0, 0])
+    return [hole.translate([x, WALL + 1, z]), grip.translate([x, d["plug_deep"], z])]
+
+def dac_clamp(lay):
+    """Where it sits: a bar behind the board's inner edge, under a plate with two lips over the board."""
+    c, f = DAC_CLAMP, dac_frame(lay)
+    bx, pt, ky0, ky1 = f["bx"], f["pt"], f["ky0"], f["ky1"]
+    x0, x1, z1 = -P.DAC["ix"] + 0.25, f["bx1"] - 0.25, pt + c["plate"]
+    b = box3(x0, x1, ky0, ky1, P.DAC["fl"] + 0.2, pt + 0.1) + box3(x0, x1, ky0 - 1.5, ky1, pt, z1)
+    b += box3(x0, c["x"][1] + 4.0, c["y"] - 4.0, ky0, pt, z1)
+    for a, e in ((bx - 28.1, bx - 25.3), (bx - 1.8, x1)):
+        b += box3(a, e, ky1 - 0.1, f["by0"] + 2.0, pt, z1)
+    for x in c["x"]:
+        b -= Manifold.cylinder(c["plate"] + 2, 1.7, 1.7, 32).translate([x, c["y"], pt - 1])
+    return dac_in_case(b, f)
+
+def dac_board(lay):
+    """The board and its jack, without clearance."""
+    d, f = P.DAC, dac_frame(lay)
+    b = box3(f["bx"] - d["board"][0], f["bx"], f["by0"], f["by1"], f["pz"] + 0.01, f["pt"] - 0.01)
+    j = d["jack_d"] / 2
+    b += box3(f["jx"] - 3.0, f["jx"] + 3.0, f["by0"] + 4.0, f["by1"], f["pt"] - 0.02, f["pt"] + d["jack_h"])
+    b += Manifold.cylinder(2.5, j, j, 32).rotate([-90, 0, 0]).translate([f["jx"], f["by1"] - 0.1, f["jz"]])   # its nose
+    return dac_in_case(b, f)
 
 def spk_turned(b, lay):
     """From the speaker's own place at 0, 0 (ears left and right) to the case: bottom left, ears up and down,
@@ -168,12 +230,8 @@ def shell(lay, dac=True, screws=True, spk=True):
         for c in cuts:
             body -= spk_turned(c, lay)
     if dac:
-        off = dac_off(lay)
-        body += P.dac_holder(off) ^ outline.extrude(BACK_IN)
-        left = off[0] - P.dac_frame(off)["bx1"] - 2.0                 # tie its left end to the numpad's wall
-        if left - (w / 2 + lay["k0_side"]) < 10.0:
-            body += box3(w / 2 + lay["k0_side"] - 0.1, left + 0.1, WALL - 0.1, WALL + 23.0, FACE - 0.1, FACE + 9.0)
-        for c in P.dac_cuts(off):
+        body += dac_holder(lay) ^ outline.extrude(BACK_IN)
+        for c in dac_cuts(lay):
             body -= c
     if screws:
         s, holes = posts(lay)
@@ -228,8 +286,9 @@ def back(lay):
         body -= Manifold.cylinder(HEAD[1] + 0.1, HEAD[0] / 2, HEAD[0] / 2, 48).translate([x, y, z1 - HEAD[1]])
     return body
 
-def key(lay):
-    return P.dac_key(dac_off(lay), BACK_IN)
+def clamp_down(lay):
+    """The DAC board's clamp as printed: its plate on the bed."""
+    return dac_clamp(lay).rotate([180, 0, 0])
 
 # ---------------------------------------------------------------- the parts, for checking
 def stand_ins(lay):
@@ -260,10 +319,8 @@ def stand_ins(lay):
         for i, dx in enumerate((-1, 1)):            # M3 x 8 through the ears, heads on them
             px, z = dx * P.SPK["ear_pitch"] / 2, P.spk_z()[0] + P.SPK["ear_z"] + P.SPK["ear_t"]
             out[f"speaker screw {i + 1}"] = spk_turned(Manifold.cylinder(3.0, 2.75, 2.75, 32).translate([px, 0, z]), lay)
-    f, off = P.dac_frame(dac_off(lay)), dac_off(lay)
-    bl, bw, bt = P.DAC["board"]
-    b = box3(f["bx"] - bl, f["bx"], f["by0"], f["by1"], f["pz"] + 0.01, f["pt"] - 0.01)
-    out["DAC board"] = b.rotate([0, 0, 180]).translate(list(off))
+    out["DAC board"] = dac_board(lay)
+    out["DAC clamp"] = dac_clamp(lay)
     return out
 
 def way_in(lay):
@@ -272,9 +329,9 @@ def way_in(lay):
     o = {"e-ink from the back": box3(x0, x1, y0, y1, SKIN + 0.01, BACK_IN + 1),
          "dial from the back": box3(x0 - 2.25, x0 + 1, EY - 7.0, EY + 7.0, SKIN + 2.5, BACK_IN + 1),
          "buttons from the back": box3(x0 - 0.8, x0 + 1, EY - 16.6, EY + 16.6, SKIN + 2.9, BACK_IN + 1)}
-    f, off = P.dac_frame(dac_off(lay)), dac_off(lay)
-    bl = P.DAC["board"][0]
-    o["DAC board from the back"] = box3(f["bx"] - bl, f["bx"], f["by0"], f["by1"], f["pz"] + 0.01, 60).rotate([0, 0, 180]).translate(list(off))
+    x0, y0, _, x1, y1, _ = dac_board(lay).bounding_box()
+    f = dac_frame(lay)
+    o["DAC board from the back"] = box3(x0, x1, y1 - P.DAC["board"][1], y1, FACE + f["pz"] + 0.01, 60)
     return o
 
 def check(lay, sh, bk):
@@ -344,7 +401,7 @@ def wires(lay):
     pots = [p for p in lay["parts"] if p[0].startswith("pot")]
     lx, rx, hi, lo = pots[0][1], pots[2][1], pots[0][2], pots[1][2]
     return [
-        ("sound to headphones", "#2e8b3d", 1.8, [(hx + 9, hy - 8, hz), (hx + 9, ch, hz + 3), (cr, ch, 13), (cr, 40, 13), (cr + 9, 30, 13)]),
+        ("sound to headphones", "#2e8b3d", 1.8, [(hx + 9, hy - 8, hz), (hx + 9, ch, hz + 3), (cr, ch, 13), (cr, 28, 13), (cr + 6, 20, 15)]),
         ("sound to speaker amp", "#d9822b", 1.6, [(hx - 9, hy - 8, hz), (hx - 9, ch, hz + 3), (cl, ch, 13), (cl, 82, 16)]),
         ("knobs right", "#2f6fc4", 1.2, [(hx + 4, hy - 8, hz), (hx + 4, ch - 1.5, hz + 8), (rx + 5, ch - 1.5, 18), (rx + 5, lo + 12, 18), (rx, lo + 9, 11)]),
         ("knobs left", "#2f6fc4", 1.2, [(hx - 4, hy - 8, hz), (hx - 4, ch - 1.5, hz + 8), (lx - 5, ch - 1.5, 18), (lx - 5, lo + 12, 18), (lx, lo + 9, 11)]),
@@ -363,7 +420,8 @@ def test_pieces(lay, sh):
     eink = sh ^ box3(-1, w + 1, 144.0, H + 1, -1, 14.0)
     pad = shell(lay, dac=False, screws=False, spk=False) ^ box3(w / 2 - side - 2, w / 2 + side + 2, -1, 124.0, -1, 21.0)
     dac = sh ^ box3(w / 2 + side - 1.5, w + 1, -1, 68.0, -1, 40)
-    return dict(eink=eink, numpad=pad, dac_knob=dac)
+    jack = sh ^ box3(w / 2 + side + 0.5, w + 1, -1, 39.5, -1, BACK_IN + 1)
+    return dict(eink=eink, numpad=pad, dac_knob=dac, dac=jack)
 
 # ---------------------------------------------------------------- the mock-up
 MONO = "font-family=\"'DejaVu Sans Mono', monospace\""
@@ -446,7 +504,7 @@ def draw(lay, inside):
         bb = stand_ins(lay)["DAC board"].bounding_box()
         r(bb[0] - 0.5, WALL, w - WALL, WALL + 23.6, "#d3ead0", "#3a7d34")
         t((bb[0] + bb[3]) / 2, 14.5, "DAC", 3.6)
-        jx = dac_off(lay)[0] - P.dac_frame(dac_off(lay))["jx"]
+        jx = dac_frame(lay)["off"][0] + dac_frame(lay)["jx"]
         r(jx - 2.6, -4, jx + 2.6, WALL, "#3a7d34", "#3a7d34")
         t(jx, -8, "headphones", 3.4, "#3a7d34")
         rx = w / 2 + lay["k0_side"] + 1.6
@@ -507,17 +565,18 @@ def main():
         print("  pieces:", len(sh.decompose()), len(bk.decompose()))
         if lay["displays"]:
             continue                                # a mock-up only, until it is chosen
-        k = key(lay)
+        k = clamp_down(lay)
         P.save(front_down(sh), "onebox_case")
         P.save(back_down(bk), "onebox_back")
-        P.save(k, "onebox_dac_key")
+        P.save(k, "onebox_dac_clamp")
         P.save_3mf([("onebox_case", at(front_down(sh), 128, 128), 0, 0),
-                    ("dac_key", at(k, 128, 128 - H / 2 + EY), 0, 0)], "onebox_case")        # the key in the screen's window
+                    ("dac_clamp", at(k, 128, 128 - H / 2 + EY), 0, 0)], "onebox_case")        # the DAC's clamp in the screen's window
         P.save_3mf([("onebox_back", at(back_down(bk), 128, 128), 0, 0)], "onebox_back")
         t = {n: front_down(b) for n, b in test_pieces(lay, sh).items()}
         for n, b in t.items():
             P.save(b, f"onebox_test_{n}")
-        P.save_3mf([("dac_knob", at(t["dac_knob"], 118, 128), 0, 0), ("dac_key", at(k, 160, 128), 0, 0)], "onebox_test_1_dac_knob")
+        P.save_3mf([("dac_knob", at(t["dac_knob"], 118, 128), 0, 0), ("dac_clamp", at(k, 160, 128), 0, 0)], "onebox_test_1_dac_knob")
+        P.save_3mf([("dac", at(t["dac"], 118, 128), 0, 0), ("dac_clamp", at(k, 165, 128), 0, 0)], "onebox_test_dac")
         P.save_3mf([("eink", at(t["eink"], 128, 128), 0, 0)], "onebox_test_2_eink")
         P.save_3mf([("numpad", at(t["numpad"], 128, 128), 0, 0)], "onebox_test_3_numpad")
         fl, top = test_top()
@@ -528,14 +587,14 @@ def main():
             print(f"  wires, {n}: {sum(math.dist(a, b) for a, b in zip(pts, pts[1:])):.0f} mm,", {m: q for m, q in hits.items() if q > 0} or "clear")
         bottom = front_down(test_bottom()[1])
         P.save(bottom, "onebox_test_bottom")
-        P.save_3mf([("bottom", at(bottom, 128, 128), 0, 0), ("dac_key", at(k, 128, 185), 0, 0)], "onebox_test_bottom")
+        P.save_3mf([("bottom", at(bottom, 128, 128), 0, 0), ("dac_clamp", at(k, 128, 185), 0, 0)], "onebox_test_bottom")
         corner = front_down(test_speaker()[1])
         P.save(corner, "onebox_test_speaker")
         P.save_3mf([("speaker", at(corner, 128, 128), 0, 0)], "onebox_test_speaker")
         P.save(front_down(top), "onebox_test_top")
         P.save_3mf([("top", at(front_down(top), 128, 128), 0, 0)], "onebox_test_top")
         P.save_3mf([("eink", at(t["eink"], 128, 212), 0, 0), ("numpad", at(t["numpad"], 76, 106), 0, 0),
-                    ("dac_knob", at(t["dac_knob"], 170, 106), 0, 0), ("dac_key", at(k, 170, 50), 0, 0)], "onebox_test_all")
+                    ("dac_knob", at(t["dac_knob"], 170, 106), 0, 0), ("dac_clamp", at(k, 170, 50), 0, 0)], "onebox_test_all")
 
 if __name__ == "__main__":
     main()
