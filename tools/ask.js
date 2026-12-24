@@ -6,16 +6,16 @@
 //   node tools/ask.js HOST apply FILE     the same, and does it
 //                                        (songs/ holds songs made this way)
 //   node tools/ask.js HOST play | stop   plays the song from its start (the open pattern, if the playlist is empty)
-//   node tools/ask.js HOST save NAME     saves the open song on the synth, under a name that is still free
+//   node tools/ask.js HOST save NAME [over]   saves the open song on the synth, under a name that is still free; over: replaces that saved song
 //   node tools/ask.js HOST undo [force]   takes back the last apply (10 are kept, in ~/.config/espsynth/ask.json)
 // It runs the script of the synth's own page (web/, the Claude tab: claude.js) with a stand-in for the browser, so
 // the rules, Apply and Undo are the page's, and always those of the firmware that is on the synth. Node 22 or later.
 const fs = require("fs"), os = require("os"), path = require("path"), vm = require("vm");
-const [host, command, arg] = process.argv.slice(2);
+const [host, command, arg, more] = process.argv.slice(2);
 const store = path.join(os.homedir(), ".config", "espsynth", "ask.json");
 const fail = text => { console.error(text); process.exit(1); };
 const wait = ms => new Promise(done => setTimeout(done, ms));
-if (!host || !["guide", "now", "check", "apply", "save", "play", "stop", "undo"].includes(command) || (["check", "apply", "save"].includes(command) && !arg)) fail("node tools/ask.js HOST guide | now | check FILE | apply FILE | save NAME | play | stop | undo [force]");
+if (!host || !["guide", "now", "check", "apply", "save", "play", "stop", "undo"].includes(command) || (["check", "apply", "save"].includes(command) && !arg)) fail("node tools/ask.js HOST guide | now | check FILE | apply FILE | save NAME [over] | play | stop | undo [force]");
 
 // A page element that takes anything: it keeps what is set, lists a few more, and anything else of it is another one.
 function stub() {
@@ -68,7 +68,8 @@ const show = lines => console.log(lines.join("\n"));
   }
   if (command === "save") {
     if (!page("NAME_OK").test(arg)) fail("Song names are 1 to 24 letters, digits, spaces, - or _");
-    if (globalThis.songs.slice(1).includes(arg)) fail(`There is a saved song "${arg}" already.`);
+    if (globalThis.songs.slice(1).includes(arg) && more !== "over") fail(`There is a saved song "${arg}" already. To replace it: save "${arg}" over`);
+    globalThis.songs = [];                     // the synth sends the list again once it has saved
     page(`songMsg(MSG.SONG_SAVE, ${JSON.stringify(arg)})`);
     for (let i = 0; i < 100 && !globalThis.songs.slice(1).includes(arg); i++) await wait(100);
     if (!globalThis.songs.slice(1).includes(arg)) fail("The synth did not save it.");
