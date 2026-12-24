@@ -5,6 +5,7 @@
 //   node tools/ask.js HOST check FILE     says what an answer (JSON) would change; changes nothing
 //   node tools/ask.js HOST apply FILE     the same, and does it
 //                                        (songs/ holds songs made this way)
+//   node tools/ask.js HOST save NAME     saves the open song on the synth, under a name that is still free
 //   node tools/ask.js HOST undo [force]   takes back the last apply (10 are kept, in ~/.config/espsynth/ask.json)
 // It runs the script of the synth's own page (web/, the Claude tab: claude.js) with a stand-in for the browser, so
 // the rules, Apply and Undo are the page's, and always those of the firmware that is on the synth. Node 22 or later.
@@ -13,7 +14,7 @@ const [host, command, arg] = process.argv.slice(2);
 const store = path.join(os.homedir(), ".config", "espsynth", "ask.json");
 const fail = text => { console.error(text); process.exit(1); };
 const wait = ms => new Promise(done => setTimeout(done, ms));
-if (!host || !["guide", "now", "check", "apply", "undo"].includes(command) || (["check", "apply"].includes(command) && !arg)) fail("node tools/ask.js HOST guide | now | check FILE | apply FILE | undo [force]");
+if (!host || !["guide", "now", "check", "apply", "save", "undo"].includes(command) || (["check", "apply", "save"].includes(command) && !arg)) fail("node tools/ask.js HOST guide | now | check FILE | apply FILE | save NAME | undo [force]");
 
 // A page element that takes anything: it keeps what is set, lists a few more, and anything else of it is another one.
 function stub() {
@@ -38,7 +39,8 @@ const page = code => vm.runInThisContext(code);
 // Everything the synth holds comes on connecting, the favourites of the last channel at the end; the playhead (the picked pattern) within a second.
 async function read() {
   globalThis.synced = false;
-  page(`connect(); { const got = ws.onmessage; ws.onmessage = e => { got(e); const d = new Uint8Array(e.data); if (d[0] === MSG.FAVS && d[1] === CHANNELS - 1) synced = true; }; ws.onclose = () => {}; ws.onerror = () => {}; }`);
+  globalThis.songs = [];                       // the open song's name, then the saved ones
+  page(`connect(); { const got = ws.onmessage; ws.onmessage = e => { got(e); const d = new Uint8Array(e.data); if (d[0] === MSG.FAVS && d[1] === CHANNELS - 1) synced = true; if (d[0] === MSG.SONG_LIST) songs = textFrom(new DataView(e.data), 1).split("\\n"); }; ws.onclose = () => {}; ws.onerror = () => {}; }`);
   for (let i = 0; i < 100 && !globalThis.synced; i++) await wait(100);
   if (!globalThis.synced) fail(page("outdated") ? "The synth's page and firmware do not match." : "The synth does not answer. Is it on?");
   await wait(1200);
@@ -61,6 +63,15 @@ const show = lines => console.log(lines.join("\n"));
     if (!board.channel) console.log("This firmware does not say which channel is selected: ask the player, and take no notice of the channel below.");
     globalThis.askChannel = (board.channel || 1) - 1;
     show([page(`clLast = null; clRequest("", askChannel, PAT).replace(/\\n\\nThe player asks: $/, "")`), "Undo takes back: " + (page(`clDone.at(-1)?.answer.name`) ?? "nothing")]);
+    process.exit(0);
+  }
+  if (command === "save") {
+    if (!page("NAME_OK").test(arg)) fail("Song names are 1 to 24 letters, digits, spaces, - or _");
+    if (globalThis.songs.slice(1).includes(arg)) fail(`There is a saved song "${arg}" already.`);
+    page(`songMsg(MSG.SONG_SAVE, ${JSON.stringify(arg)})`);
+    for (let i = 0; i < 100 && !globalThis.songs.slice(1).includes(arg); i++) await wait(100);
+    if (!globalThis.songs.slice(1).includes(arg)) fail("The synth did not save it.");
+    console.log(`Saved "${arg}" on the synth.`);
     process.exit(0);
   }
   if (command === "undo") {
