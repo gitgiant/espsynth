@@ -12,7 +12,7 @@ const k0Numbers = (count, name) => Array.from({length: count}, (_, i) => name(i)
 // a USB cable has it, not the e-ink board's Bluetooth one.
 const K0_CHOICES = {
   root: ["scaleCard", "Key", NAMES, 0, "The scale's root"],
-  scale: ["scaleCard", "Scale", k0Customs(K0_SCALES, 8), 0, "The numpad's and the piano roll's"],
+  scale: ["scaleCard", "Scale", k0Customs(K0_SCALES, 8), 0, "The numpad's and the Pattern window's"],
   octave: ["scaleCard", "Octave", k0Numbers(11, i => i - 1), 0, "The first pad's"],
   layout: ["chordCard", "Keys play", K0_LAYOUTS, 0, "What the numpad's keys 1 to 9 play"],
   chord: ["chordCard", "Chord", k0Customs(K0_CHORDS, 8), 0, "What a key plays when the keys play chords"],

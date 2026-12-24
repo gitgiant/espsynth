@@ -57,7 +57,7 @@ function rackPaint() {
       lane.innerHTML = Array.from({length: steps}, (_, i) => `<b class="${Math.floor(i * STEP / BEAT) % 2 ? "odd" : ""}${on.has(from + i * STEP) ? " on" : ""}"></b>`).join("");
     } else {
       const keys = notes.map(n => n.key), lo = Math.min(...keys), span = Math.max(1, Math.max(...keys) - lo);
-      lane.title = "Open in the piano roll";
+      lane.title = "Open these notes";
       lane.innerHTML = notes.filter(n => n.start < from + BAR && n.start + n.len > from).map(n => {
         const a = Math.max(0, n.start - from), b = Math.min(BAR, n.start + n.len - from);
         return `<b style="left:${a / BAR * 100}%;width:${(b - a) / BAR * 100}%;bottom:${8 + (n.key - lo) / span * 74}%;background:${chColor(n.ch)}"></b>`;

@@ -242,6 +242,7 @@ function showPattern(p) {
   if (p !== PAT) selected.clear();
   PAT = p;
   $("patSel").value = p;
+  winNames();
   showBars();
   showUndo();
   rollDraw();

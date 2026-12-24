@@ -4,9 +4,13 @@
 // desk. Places are kept in this browser as parts of the desk, so they follow the browser's size. On a narrow screen
 // one window shows at a time, picked at the bottom, with the keys under those that are played.
 // `tab` is the window in front, which has the keyboard's shortcuts.
-const WINDOWS = {Rack: "Channels", Synth: "Sound", Roll: "Piano roll", Playlist: "Playlist", Mixer: "Mixer", Scale: "Scale, chords",
-                 Song: "Songs, files", Setup: "Setup", Claude: "Claude", Keys: "Keys", Pins: "Pins"};
-const PHONE_TABS = {Rack: "Channels", Synth: "Sound", Roll: "Notes", Mixer: "Mixer", More: "More"};
+const WINDOWS = {Rack: "Channels", Synth: "Sound", Roll: "Pattern", Playlist: "Song", Mixer: "Mix", Scale: "Scale, chords",
+                 Song: "Load, save", Setup: "Setup", Claude: "Claude", Keys: "Keys", Pins: "Pins"};
+// The list has the e-ink's four tabs, with their symbols on the numpad, and under each what belongs to it.
+const SYMBOLS = {Synth: "&#9675;", Mixer: "&#9651;", Playlist: "&#9633;", Setup: "&#10005;"};
+const SIDE = ["Synth", "Keys", "Mixer", "Playlist", "Rack", "Roll", "Scale", "Song", "Setup", "Claude"];
+const SIDE_SUB = ["Keys", "Rack", "Roll", "Scale", "Song"];
+const PHONE_TABS = {Synth: "Sound", Mixer: "Mix", Playlist: "Song", Setup: "Setup", More: "More"};
 const PLAYED = ["Synth", "Scale"];             // on a phone the keys show under these
 const FIRST_SIZE = {Rack: [.44, .45], Synth: [.72, .82], Roll: [.6, .6], Playlist: [.6, .5], Mixer: [.62, .55], Scale: [.62, .5],
                     Song: [.5, .5], Setup: [.72, .8], Claude: [.45, .6], Keys: [.7, .24], Pins: [.6, .85]};
@@ -35,10 +39,9 @@ for (const [name, title] of Object.entries(WINDOWS)) {
   bar.append(el("div", "spacer"), fill, shut);
   w.append(bar, view, ...["e", "s", "w", "se", "sw"].map(side => { const h = el("i", "grip " + side); h.dataset.side = side; return h; }));
   desk.append(w);
-  const b = el("button", "", title);
+  const b = el("button", SIDE_SUB.includes(name) ? "sub" : "", `<i>${SYMBOLS[name] || ""}</i>${title}`);
   b.id = "tab" + name;
   b.onclick = () => { if (!phone.matches && isOpen(name) && tab === name) closeWin(name); else openWin(name); };
-  if (name !== "Pins") $("tabs").append(b);
   wins[name] = {name, w, view, button: b, open: false, full: false, at: null};
   shut.onclick = () => closeWin(name);
   fill.onclick = () => fillWin(name);
@@ -46,10 +49,11 @@ for (const [name, title] of Object.entries(WINDOWS)) {
   w.addEventListener("pointerdown", e => { if (!e.target.closest(".winBar button")) focusWin(name); }, true);
   winDrag(wins[name], bar);
 }
+$("tabs").append(...SIDE.map(name => wins[name].button));
 const phoneBar = el("nav");
 phoneBar.id = "phoneTabs";
 for (const [name, title] of Object.entries(PHONE_TABS)) {
-  const b = el("button", "", title);
+  const b = el("button", "", `<i>${SYMBOLS[name] || ""}</i>${title}`);
   b.dataset.win = name;
   b.onclick = () => { if (name === "More") document.body.classList.toggle("more"); else openWin(name); showFront(); };
   phoneBar.append(b);
@@ -188,6 +192,7 @@ function winNames() {                          // the channel's sound in the tit
     [...pick.options].forEach((o, ch) => { o.textContent = `${ch + 1} ${soundName(ch)}`; });
     pick.value = CH;
   }
+  wins.Roll.w.querySelector("b").textContent = "Pattern " + (PAT + 1);
 }
 function winsStart() {
   let kept = null;

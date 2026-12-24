@@ -839,6 +839,7 @@ function showNames() {                         // wherever a channel's sound is 
   winNames();
   browserMark();
   rackDraw();
+  if (winsReady) plDraw();                     // its rows have the sounds' names
 }
 function buildPicker() {
   picker.innerHTML = "";

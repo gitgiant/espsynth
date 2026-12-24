@@ -1,7 +1,7 @@
 // playlist_view.js: part of the playlist, after playlist.js (the page's scripts are joined in order: tools/build.py).
 // ---- view ----
 const plCanvas = $("plCanvas"), pctx = plCanvas.getContext("2d");
-const HEAD_W = 74;
+const HEAD_W = 96;
 const pv = {x: 0, ppt: 0.08, top: 0, rowH: 40};   // first tick shown, pixels per tick, first track, row height
 let PW = 0, PH = 0;
 function plFit() {
@@ -96,13 +96,14 @@ function plPaint() {
   const sx = pTickX(songStart);
   if (sx >= HEAD_W) { g.fillStyle = accent; g.beginPath(); g.moveTo(sx - 5, 0); g.lineTo(sx + 5, 0); g.lineTo(sx, 8); g.fill(); }
   // Track names (a click mutes).
+  const names = trackNames();
   for (let t = t0; t <= t1; t++) {
     const y = trackY(t), muted = trackMute >> t & 1;
     g.fillStyle = "#1d2026"; g.fillRect(0, y, HEAD_W - 1, pv.rowH - 1);
     g.fillStyle = muted ? "#555" : "#4cb36a";
     g.beginPath(); g.arc(11, y + pv.rowH / 2, 4, 0, 7); g.fill();
     g.fillStyle = muted ? "#666" : "#c9ccd2";
-    g.fillText("Track " + (t + 1), 21, y + pv.rowH / 2);
+    g.fillText(names[t] || "Track " + (t + 1), 21, y + pv.rowH / 2, HEAD_W - 25);
   }
   g.fillStyle = "#1d2026"; g.fillRect(0, 0, HEAD_W, RULER_H);
   // Playhead (Song mode).
@@ -110,8 +111,43 @@ function plPaint() {
     const x = Math.round(pTickX(playTick())) + 0.5;
     if (x >= HEAD_W) { g.fillStyle = "#fff"; g.fillRect(x, 0, 1, PH); }
   }
+  mapPaint(end);
   $("plInfo").textContent = `${clips.size} clips · ${end / BAR} bars` + (plSel.size ? ` · ${plSel.size} selected` : "");
 }
+// A track is called after the sound that has the most notes in its patterns, one of only automation after what it moves.
+function trackNames() {
+  const count = {}, moves = {};
+  for (const c of clips.values()) {
+    if (c.kind === 1) { moves[c.track] ??= PARAMS[autos[c.index].param].label; continue; }
+    const per = count[c.track] ??= Array(CHANNELS).fill(0);
+    for (const n of patterns[c.index].notes.values()) per[n.ch]++;
+  }
+  const names = moves;
+  for (const t in count) { const most = Math.max(...count[t]); if (most) names[t] = soundName(count[t].indexOf(most)); }
+  return names;
+}
+// The whole song, small, under the tracks, with a frame round what shows above. A click or drag goes there.
+const plMap = $("plMap"), mctx = plMap.getContext("2d"), MAP_H = 30;
+let mapPpt = 1;
+function mapPaint(end) {
+  const g = mctx, dpr = window.devicePixelRatio || 1, wide = Math.max(end, 16 * BAR), rows = Math.max(8, ...[...clips.values()].map(c => c.track + 1)), h = (MAP_H - 4) / rows;
+  if (plMap.width !== Math.round(PW * dpr)) { plMap.width = Math.round(PW * dpr); plMap.height = MAP_H * dpr; plMap.style.width = PW + "px"; plMap.style.height = MAP_H + "px"; }
+  mapPpt = PW / wide;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = "#101216"; g.fillRect(0, 0, PW, MAP_H);
+  for (const c of clips.values()) {
+    g.fillStyle = `hsl(${c.kind === 1 ? 150 : patHue(c.index)} 45% 48%)`;
+    g.fillRect(c.start * mapPpt, 2 + c.track * h, Math.max(1, c.len * mapPpt - 0.5), Math.max(1, h - 0.5));
+  }
+  if (play.on && play.song) { g.fillStyle = "#fff"; g.fillRect(playTick() * mapPpt, 0, 1, MAP_H); }
+  const x = pv.x * mapPpt, w = Math.min(PW - x, (PW - HEAD_W) / pv.ppt * mapPpt);
+  g.strokeStyle = css("--accent"); g.lineWidth = 1.5;
+  g.strokeRect(x + 1, 1, Math.max(6, w - 2), MAP_H - 2);
+}
+const mapGo = e => { pv.x = (e.clientX - plMap.getBoundingClientRect().left) / mapPpt - (PW - HEAD_W) / pv.ppt / 2; plDraw(); };
+plMap.addEventListener("pointerdown", e => { plMap.setPointerCapture(e.pointerId); mapGo(e); });
+plMap.addEventListener("pointermove", e => { if (plMap.hasPointerCapture(e.pointerId)) mapGo(e); });
+
 // A clip: its pattern's colour, its name, and the pattern's notes drawn small (repeating).
 function drawClip(c, sel) {
   const g = pctx, x = pTickX(c.start), y = trackY(c.track), w = Math.max(3, c.len * pv.ppt - 1), h = pv.rowH - 2;
@@ -174,6 +210,10 @@ function openClip(c) {
   if (c.kind === 1) { autoOpen(c.index); return; }
   showPattern(c.index);
   transport(2, c.index);
+  const per = Array(CHANNELS).fill(0);         // the pattern's own sound, if the picked one plays nothing in it
+  for (const n of patterns[c.index].notes.values()) per[n.ch]++;
+  if (!per[CH] && Math.max(...per)) selectChannel(per.indexOf(Math.max(...per)));
+  rollShown.done = false;                      // shown from its start, its notes in the middle
   selectTab("Roll");
 }
 
