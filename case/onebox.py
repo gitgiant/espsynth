@@ -28,6 +28,8 @@ HEAD = (6.2, 3.2)     # counterbore: diameter, depth
 PAD = 2.0
 PAD_R, PAD_FIT = 4.2, 0.3
 POST_TOP = BACK_IN - PAD
+WIDE = 194.0          # was 182: 3 more on both sides of the speaker for its cable, and the same right of the numpad
+                      # to keep it even (the user, 2026-12-24)
 CLEAR = 0.2           # round the e-ink, each side: the best of 0.1-0.4 in the fit test, "very snug" (the user, 2026-12-24)
 SKIN = 1.2            # face in front of the e-ink
 CASE_W, CASE_H = P.EINK["case"]
@@ -48,11 +50,11 @@ DIAL_ROOM = 18.0           # half height kept free at the e-ink's left end for i
 # The back is open behind the numpad (the user, 2026-12-23): it is pushed out from there, and lies in its pocket by its
 # own weight, no magnets. A hook-and-loop strap can go behind the middle bar (y 59 to 64), its ends on two patches under
 # the numpad. Beside the opening a strip stays, for the amp and the wires: x0, y0, x1, y1, corner.
-WINDOW = (75.0, 14.0, 133.0, 112.0, 5.0)
+WINDOW = (81.0, 14.0, 139.0, 112.0, 5.0)
 # The speaker's amp, on the back behind the numpad (the user, 2026-12-23), upright between two of its bars, its
 # terminal and speaker plug down, where the numpad is thinnest. Place: board's middle x, lower edge y. Heights: the
 # blue terminal 8.8 (LCSC C474892, by its look and 3.5 pitch), the white plugs about 6, board 1.6.
-AMP_AT, AMP_STAND = (60.0, 15.2), 1.5
+AMP_AT, AMP_STAND = (66.0, 15.2), 1.5
 AMP_TERM, AMP_PLUG = 8.8, 6.0
 AMP_INSERT = 4.0      # hole for an M3 x 3 insert; M3 x 6 screws with a washer
 SPK_Y = WALL + P.SPK["ear_pitch"] / 2 + P.SPK["post"] / 2 + 0.6      # the speaker's middle
@@ -60,7 +62,7 @@ POST = P.EP["back_posts"]
 
 def layout(displays=False, low=59.0):
     """low: the lower knobs, clear of the speaker's upper ear with their pins turned up."""
-    w = 200.0 if displays else 182.0
+    w = 200.0 if displays else WIDE
     k0 = (w / 2, WALL + PARTS["k0"]["win"][1] / 2)
     side = PARTS["k0"]["win"][0] / 2 + PARTS["k0"]["wall"]
     col = (w / 2 + side + w - WALL) / 2             # middle of the free column right of the numpad
@@ -155,6 +157,8 @@ def shell(lay, dac=True, screws=True, spk=True):
     t, rz = RAIL
     rails = rect(x1 - x0 + 2 * t, t, (x0 + x1) / 2, y0 - t / 2)
     rails += rect(t, y1 - y0 + 2 * t, x0 - t / 2, EY)
+    if w - WALL - x1 > t:
+        rails += rect(t, y1 - y0 + 2 * t, x1 + t / 2, EY)             # at its right end; the case's wall was close enough at 182
     rails -= rect(t + 2, 2 * DIAL_ROOM, x0 - t / 2, EY)               # the dial and buttons turn free inside
     rails -= rect(P.EP["header_gap"], t + 1, ex, y0 - t / 2)          # header plugs, below
     body += (rails ^ outline).extrude(rz)
@@ -177,7 +181,7 @@ def shell(lay, dac=True, screws=True, spk=True):
         off = dac_off(lay)
         body += P.dac_holder(off) ^ outline.extrude(BACK_IN)
         left = off[0] - P.dac_frame(off)["bx1"] - 2.0                 # tie its left end to the numpad's wall
-        if left - (w / 2 + lay["k0_side"]) < 3.0:
+        if left - (w / 2 + lay["k0_side"]) < 10.0:
             body += box3(w / 2 + lay["k0_side"] - 0.1, left + 0.1, WALL - 0.1, WALL + 23.0, FACE - 0.1, FACE + 9.0)
         for c in P.dac_cuts(off):
             body -= c
@@ -331,6 +335,11 @@ def test_bottom():
     (the user, 2026-12-23)."""
     lay = layout()
     return lay, shell(lay) ^ box3(-1, lay["size"][0] + 1, -1, 70.0, -1, BACK_IN + 1)
+
+def test_speaker():
+    """The bottom left corner on its own: the speaker with its cable (the user, 2026-12-24)."""
+    lay = layout()
+    return lay, shell(lay) ^ box3(-1, lay["size"][0] / 2 - lay["k0_side"] + P.PARTS["k0"]["wall"] + 0.5, -1, 53.0, -1, BACK_IN + 1)
 
 def test_top():
     """The e-ink's bay with its three ports and the wiring gap down to the numpad's top wall. The first one
@@ -493,7 +502,7 @@ def mockup(path):
             if inside:
                 head, sub = "Inside", ("Seen from the front, through the face" if not lay["displays"] else "Displays leave about 1.5 mm each side; pins bent back")
             else:
-                head, sub = (("A. Four knobs", f"182 x 206 mm, {BACK_IN + BACK_T:g} deep") if not lay["displays"] else ("B. A number display above each knob", "200 x 206 mm"))
+                head, sub = (("A. Four knobs", f"{WIDE:g} x {H:g} mm, {BACK_IN + BACK_T:g} deep") if not lay["displays"] else ("B. A number display above each knob", "200 x 206 mm"))
             o.append(f'<text x="{x}" y="14" font-size="8" font-weight="700" fill="#161616" {SANS}>{head}</text>')
             o.append(f'<text x="{x}" y="21.5" font-size="4.4" fill="#555" {SANS}>{sub}</text>')
             o.append(f'<g transform="translate({x},{top})">' + "".join(draw(lay, inside)) + "</g>")
@@ -533,6 +542,9 @@ def main():
         bottom = front_down(test_bottom()[1])
         P.save(bottom, "onebox_test_bottom")
         P.save_3mf([("bottom", at(bottom, 128, 128), 0, 0), ("dac_key", at(k, 128, 185), 0, 0)], "onebox_test_bottom")
+        corner = front_down(test_speaker()[1])
+        P.save(corner, "onebox_test_speaker")
+        P.save_3mf([("speaker", at(corner, 128, 128), 0, 0)], "onebox_test_speaker")
         P.save(front_down(top), "onebox_test_top")
         P.save_3mf([("top", at(front_down(top), 128, 128), 0, 0)], "onebox_test_top")
         P.save_3mf([("eink", at(t["eink"], 128, 212), 0, 0), ("numpad", at(t["numpad"], 76, 106), 0, 0),

@@ -15,7 +15,7 @@ _Updated 2026-12-24. **Keep this file under 4 KB** (the user's rule): the presen
 - **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. http://eink-synth.local. `synth.local` is the older DevKit board: same sources, its own displays.
 - **Mixer with effect chains** (protocol 17) is on the board; the user is trying it.
 - **Cleanup (2026-12-24):** a dozen bug fixes, buffers moved to PSRAM, `build.py` checks the page's numbers. Presets render the same, screens draw the same, both boards compile (e-ink: 6 KB less static RAM, the older one 22 KB). On the e-ink board (3e00420): starts clean, song and settings kept, 33 KB RAM at the lowest without notes. **Not tested on it:** the numpad link, notes. Not on the older board. Open: is the panel's 27 KB canvas in internal RAM (`esp_ptr_external_ram`)?
-- **Case:** layout H, mock-up A (182 mm). Next print `onebox_test_bottom`; `docs/STATUS.md`, "One-board case".
+- **Case:** layout H, mock-up A (now 194 mm, for the speaker's cable). Next print `onebox_test_speaker`; `docs/STATUS.md`, "One-board case".
 
 ## Build and check
 - E-ink board: `SPEAKER=1 BLEPAD=1 sh tools/one_board/full/build.sh [PORT]`. It builds a copy with this board's own `board.h`, `pins.h`, `k0_ble.cpp` and `panel_here.cpp`. Where the shared sources differ by board they say `#if BOARD_...` (`board.h`); no text patching any more. Run `screens.sh` after touching `terminal.cpp` or the `.inc` files.
