@@ -4,7 +4,7 @@ tools/one_board/full/wallpapers_gen.h. A set bit is lit: white on the panel in d
 import sys
 from pathlib import Path
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 W, H = 792, 200
 HORIZON = 112          # of the sunset: under it the terrain is drawn by wallpaper.cpp
@@ -151,6 +151,59 @@ def planets():
     return frames
 
 
+def beach():
+    """Of the beach only what keeps its shape; wallpaper.cpp does the light. Its layers: the palms and the things on the
+    sand, their edges (lit at night), the clouds."""
+    k = 4
+    im = Image.new("L", (W * k, H * k), 0)
+    d = ImageDraw.Draw(im)
+    line = lambda pts, w: d.line([(x * k, y * k) for x, y in pts], fill=255, width=int(w * k), joint="curve")
+    r = np.random.default_rng(3)
+
+    def palm(x0, y0, x1, y1, bend, size):
+        pts = []
+        for i in range(25):                          # the trunk, thinner towards the top
+            t = i / 24
+            x, y = x0 + (x1 - x0) * t + bend * np.sin(np.pi * t), y0 + (y1 - y0) * t
+            w = (5.2 - 2.8 * t) * size + (0.7 if i % 2 else 0)
+            pts.append((x - w / 2, x + w / 2, y))
+        d.polygon([(a * k, y * k) for a, _, y in pts] + [(b * k, y * k) for _, b, y in reversed(pts)], fill=255)
+        for a in (-172, -148, -118, -88, -58, -28, -4, 22, 158):
+            a = np.deg2rad(a + r.uniform(-7, 7))
+            l, drop = 50 * size * r.uniform(0.85, 1.1), 30 * size
+            spine = [(x1 + l * t * np.cos(a), y1 + l * t * np.sin(a) * 0.75 + drop * t * t) for t in np.linspace(0, 1, 15)]
+            line(spine, 1.5 * size)
+            for i in range(1, 15):                   # its leaves hang from it
+                (x, y), t = spine[i], i / 14
+                n = 15 * size * (1 - 0.75 * t) * min(1, 3 * t)
+                line([(x, y), (x + n * 0.45 * np.cos(a), y + n)], 1.3 * size)
+                line([(x, y), (x + n * 0.75 * np.cos(a), y + n * 0.35)], 1.2 * size)
+        for dx, dy in ((-3, 3), (3, 4), (0, 6)):
+            d.ellipse([(x1 + dx - 2.6) * k, (y1 + dy - 2.6) * k, (x1 + dx + 2.6) * k, (y1 + dy + 2.6) * k], fill=255)
+
+    palm(226, 190, 268, 62, -14, 1.0)
+    palm(238, 192, 218, 98, 10, 0.72)
+    # A parasol and a deck chair.
+    ux, uy = 598, 128
+    d.pieslice([(ux - 30) * k, (uy - 13) * k, (ux + 30) * k, (uy + 23) * k], 180, 360, fill=255)
+    line([(ux, uy - 14), (ux + 3, 184)], 2)
+    line([(612, 184), (630, 172), (650, 178)], 2.6)
+    line([(612, 171), (630, 178)], 2.2)
+    line([(616, 178), (613, 187)], 1.6)
+    line([(645, 177), (648, 187)], 1.6)
+    solid = np.asarray(im.resize((W, H), Image.LANCZOS)) > 127
+    stripes = (np.abs(X - ux) < 31) & (Y > uy - 13) & (Y < uy + 5)
+    solid &= ~(stripes & (np.abs(np.abs(X - ux) - 12) < 1))
+    inner = solid.copy()
+    for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+        inner &= np.roll(solid, (dy, dx), (0, 1))
+    clouds = np.zeros((H, W), bool)
+    for x, y, s in ((392, 34, 1.0), (560, 22, 0.8), (742, 96, 0.8), (96, 100, 0.9), (640, 74, 0.55)):
+        for dx, dy, q in ((-30, 0, 9), (-15, -6, 13), (3, -9, 16), (20, -3, 12), (34, 1, 8)):
+            clouds |= (np.hypot(X - x - dx * s, (Y - y - dy * s) * 1.15) < q * s) & (Y < y + 5 * s)
+    return solid, solid & ~inner, clouds
+
+
 def boxes(changed):
     """What differs, as boxes with whole bytes from left to right, wherever there is room between."""
     cols = np.flatnonzero(changed.reshape(H, W // 8, 8).any(axis=(0, 2)))
@@ -176,6 +229,11 @@ for name, frames in (("moon", moon()), ("sunset", sunset()), ("planets", planets
         pics = [Image.fromarray(f) for f in frames]
         pics[0].save(Path(sys.argv[1]) / f"{name}.gif", save_all=True, append_images=pics[1:], duration=1000, loop=0)
 starts.append(len(patches))
+layers = []
+for layer in beach():
+    layers.append(len(data))
+    data += np.packbits(layer, axis=1).tobytes()
+noise = (NOISE[:64, :64] * 256).astype(int).ravel()
 
 out = Path(__file__).resolve().parent / "one_board" / "full" / "wallpapers_gen.h"
 row = lambda items, n: ",\n".join(",".join(items[i:i + n]) for i in range(0, len(items), n))
@@ -187,6 +245,8 @@ const int WALL_W = {W}, WALL_H = {H}, WALL_HORIZON = {HORIZON};
 struct WallScene {{ uint32_t at; uint16_t start, frames; }};
 struct WallPatch {{ uint32_t at; uint8_t x, y, w, h; }};   // x and w in bytes
 static const WallScene WALL_SCENES[] = {{{", ".join("{%d, %d, %d}" % s for s in scenes)}}};   // moon, sunset, planets
+static const uint32_t WALL_BEACH[] = {{{', '.join(map(str, layers))}}};   // things, their edges, clouds: each whole
+static const uint8_t WALL_NOISE[64 * 64] = {{{row([str(n) for n in noise], 64)}}};   // blue noise: a grey is lit where it is over this
 static const uint16_t WALL_STARTS[] = {{{row([str(s) for s in starts], 30)}}};
 static const WallPatch WALL_PATCHES[] = {{{row(["{%d,%d,%d,%d,%d}" % p for p in patches], 8)}}};
 static const uint8_t WALL_DATA[] = {{

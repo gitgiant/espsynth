@@ -5,7 +5,7 @@
 #include "panel_here.h"
 
 static String onOff(int v) { return v ? "On" : "Off"; }
-static String visualText(int v) { static const char *const T[] = {"Off", "Spectrogram strip", "Spectrogram", "Moon", "Sunset", "Sound ridges", "Planets"}; return T[constrain(v, 0, VISUALS - 1)]; }
+static String visualText(int v) { static const char *const T[] = {"Off", "Spectrogram strip", "Spectrogram", "Moon", "Sunset", "Sound ridges", "Planets", "Beach"}; return T[constrain(v, 0, VISUALS - 1)]; }
 // In the order of the enum.
 static const struct Row { const char *group, *name; int most; int (*get)(); void (*set)(int); String (*text)(int); } ROWS[EXTRA_LIGHTS] = {
   {"Scale", "Partner for +", -1, partnerGet, partnerSet, partnerText},   // -1: a scale

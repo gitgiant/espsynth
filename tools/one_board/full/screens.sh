@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../../.."
 SPEAKER=1 BLEPAD=1 PATCH_ONLY=1 sh tools/one_board/full/build.sh
 S=tools/out/one_board_full O=tools/out/screens SIM=tools/one_board/full/sim L=${LIBS:-$HOME/Arduino/libraries}
 GFX=$(dirname "$(ls "$L"/Adafruit[_-]GFX*/Adafruit_GFX.cpp "$L"/Adafruit[_-]GFX*/src/Adafruit_GFX.cpp 2>/dev/null | head -1)")
-rm -rf $O && mkdir -p $O
+rm -rf $O && mkdir -p $O/beach
 gcc -c -w -I$S $S/engine.c -o $O/engine_c.o
 CXX="g++ -std=c++17 -g -O2 -w -fsanitize=address,undefined -fno-sanitize=alignment -DARDUINO=200 -I$SIM -I$S -Ieink/src -I$GFX -I$L/ArduinoJson/src
   -DARDUINOJSON_ENABLE_ARDUINO_STRING=1 -DARDUINOJSON_ENABLE_ARDUINO_STREAM=0 -DARDUINOJSON_ENABLE_ARDUINO_PRINT=0 -DARDUINOJSON_ENABLE_PROGMEM=0"

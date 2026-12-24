@@ -368,8 +368,8 @@ int main() {
     play({48, 60}, 4, 8); is(blepadHelp() == HELP_NO_NUMPAD && ink(140, 236) > 6000, "until there is a sound: the visualizer"); shot("75b-visual-no-numpad"); linked = true;
     // The wallpapers, with the texts over them.
     panel.dark(true);
-    static const char *const NAMES[] = {"moon", "sunset", "ridges", "planets"};
-    for (int s = 0; s < 4; s++) {
+    static const char *const NAMES[] = {"moon", "sunset", "ridges", "planets", "beach"};
+    for (int s = 0; s < 5; s++) {
       panelSetVisual(VISUAL_WALL + s); single(true); run(300);
       const std::string name = std::string("77-") + NAMES[s];
       if (wallpaper.hears()) { for (int k : TUNE) play({k - 12, k, k + 7}, 5, 7); play({36, 48, 60, 64, 67, 72}, 20, 24); }
@@ -377,10 +377,11 @@ int main() {
       static uint8_t was[eink::Panel::BYTES]; memcpy(was, panel.canvas.getBuffer(), sizeof was);
       auto same = [&] { return !memcmp(was, panel.canvas.getBuffer(), sizeof was); };
       if (wallpaper.hears()) { for (int i = 0; i < 90; i++) play({}, 0, 1); memcpy(was, panel.canvas.getBuffer(), sizeof was); play({}, 0, 30); is(same(), "silence: it stands still"); play({60, 67}, 10, 14); is(!same(), "and goes on with a sound"); }
-      else { report({}, 100); run(2600); is(!same(), "it moves"); run(62000); memcpy(was, panel.canvas.getBuffer(), sizeof was); run(9000); is(same(), "and stops a minute after the last key"); }
+      else { report({}, 100); run(2600); is(!same(), "it moves"); run(s == 4 ? 122000 : 62000); memcpy(was, panel.canvas.getBuffer(), sizeof was); run(9000); is(same(), "and stops a while after the last key");
+        if (s == 4) { report({DOT}, 100); report({}, 100); for (int i = 0; i < 60; i++) { run(2000); char n[24]; snprintf(n, sizeof n, "beach/%02d", i); shot(n); } } }
       single(false); report({K1, STAR}, 300); shot((name + "-chords").c_str()); report({}, 100);
     }
-    panel.dark(false); shot("77-planets-light");
+    panel.dark(false); shot("77-beach-light");
     panelSetVisual(VISUAL_OFF); run(700); shot("76-visual-off"); single(!chords); sent = ""; }
   // Every setting of the synth is somewhere in the tabs, but for the displays this board does not have.
   sent = "";

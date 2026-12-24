@@ -49,20 +49,25 @@ void Wallpaper::sound(const uint8_t *levels) {
 bool Wallpaper::fresh() {
   if (!hears()) {
     const uint32_t now = millis(), still = now - touched_;
-    if (now - steppedAt_ >= FRAME_MS && still > AFTER_KEY_MS && still < AWAKE_MS) { steppedAt_ = now; frame_++; fresh_ = true; }   // not while keys are played: they come first
+    if (now - steppedAt_ >= FRAME_MS && still > AFTER_KEY_MS && still < (scene_ == BEACH ? DAY * FRAME_MS : AWAKE_MS)) { steppedAt_ = now; frame_++; fresh_ = true; }   // not while keys are played: they come first
   }
   return fresh_;
 }
 
 void Wallpaper::draw(GFXcanvas1 &c, int y, int h) {
+  uint8_t *rows = c.getBuffer() + y * (eink::W / 8);
+  const size_t bytes = min((size_t)h * (eink::W / 8), sizeof b_->drawn);
+  if (b_ && !fresh_ && y == drawnY_ && h == drawnH_) { memcpy(rows, b_->drawn, bytes); return; }
   fresh_ = false;
   c.fillRect(0, y, eink::W, h, DARK);
   switch (scene_) {
     case MOON: picture(c, y, h, 0, frame_); break;
+    case BEACH: if (b_) beach(c, y, h); break;
     case PLANETS: picture(c, y, h, 2, frame_); break;
     case SUNSET: picture(c, y, h, 1, 0); if (b_) land(c, y); break;
     case RIDGES: if (b_) ridges(c, y, h); break;
   }
+  if (b_) { memcpy(b_->drawn, rows, bytes); drawnY_ = y; drawnH_ = h; }
 }
 
 void Wallpaper::picture(GFXcanvas1 &c, int y0, int h, int scene, int frame) {
@@ -74,6 +79,96 @@ void Wallpaper::picture(GFXcanvas1 &c, int y0, int h, int scene, int frame) {
   put(WALL_DATA + s.at, 0, 0, WALL_W / 8, WALL_H);
   const int f = s.start + frame % s.frames;
   for (int p = WALL_STARTS[f]; p < WALL_STARTS[f + 1]; p++) { const WallPatch &b = WALL_PATCHES[p]; put(WALL_DATA + b.at, b.x, b.y, b.w, b.h); }
+}
+
+// The light of the beach through its day, 0-1: these keys, and what lies between them.
+struct Light { float at, top, low, sea, sand, night; };         // the sky above and at the horizon; night: stars, lit edges
+static const Light LIGHTS[] = {
+    {0.00f, 0.42f, 0.86f, 0.52f, 0.90f, 0}, {0.30f, 0.40f, 0.84f, 0.50f, 0.88f, 0}, {0.44f, 0.20f, 0.72f, 0.34f, 0.62f, 0},
+    {0.52f, 0.07f, 0.48f, 0.18f, 0.36f, 0.25f}, {0.60f, 0.01f, 0.20f, 0.06f, 0.18f, 0.8f}, {0.66f, 0, 0.09f, 0.02f, 0.13f, 1},
+    {0.84f, 0, 0.09f, 0.02f, 0.13f, 1}, {0.91f, 0.05f, 0.40f, 0.14f, 0.30f, 0.4f}, {0.96f, 0.24f, 0.72f, 0.34f, 0.62f, 0}, {1.00f, 0.42f, 0.86f, 0.52f, 0.90f, 0}};
+static uint32_t scramble(uint32_t v) { v = (v ^ v >> 15) * 2246822519u; v = (v ^ v >> 13) * 3266489917u; return v ^ v >> 16; }
+
+void Wallpaper::beach(GFXcanvas1 &c, int y0, int h) {
+  static const int SEA = 112, W = eink::W;
+  const int frame = frame_ % DAY;
+  const float t = (float)frame / DAY;
+  int k = 0;
+  while (LIGHTS[k + 1].at <= t) k++;
+  const Light &a = LIGHTS[k], &b = LIGHTS[k + 1];
+  const float f = (t - a.at) / (b.at - a.at);
+  auto mix = [&](float Light::*what) { return a.*what + (b.*what - a.*what) * f; };
+  const float top = mix(&Light::top), low = mix(&Light::low), sea = mix(&Light::sea), sand = mix(&Light::sand), night = mix(&Light::night);
+  // The sun is up from 0.93 of one day to 0.51 of the next, the moon from 0.56 to 0.92: arcs from horizon to horizon.
+  const float day = (t > 0.8f ? t - 0.93f : t + 0.07f) / 0.58f, dark = (t - 0.56f) / 0.36f;
+  const bool sunny = day > 0 && day < 1;
+  const float way = sunny ? day : dark;
+  const bool up = way > 0 && way < 1;
+  const float R = sunny ? 19 + 11 * powf(fabsf(2 * way - 1), 3) : 16;   // the sun is larger when it is low
+  const float cx = 345 + 210 * way, cy = SEA + R - (SEA + R - 34) * sinf((float)M_PI * way), haze = sunny ? 0.55f : 0.22f;
+  const uint8_t *things = WALL_DATA + WALL_BEACH[0], *edges = WALL_DATA + WALL_BEACH[1], *clouds = WALL_DATA + WALL_BEACH[2];
+  const float tide = 3.5f * sinf(frame * (float)M_PI / 5);      // the water's edge comes and goes in 20 s
+  float *shores = b_->shore, *hills = b_->hill;    // by column (the task's stack is small)
+  for (int x = 0; x < W; x++) {
+    shores[x] = 160 - 13 * sinf(x * 0.0061f + 0.5f) + 2.5f * sinf(x * 0.031f) + tide * (0.7f + 0.3f * sinf(x * 0.017f));
+    hills[x] = x > 560 ? SEA - 25 * expf(-(x - 716) * (x - 716) / 2600.0f) - 13 * expf(-(x - 640) * (x - 640) / 1500.0f) : SEA;
+  }
+  for (int y = 0; y < h; y++) {
+    uint8_t *line = c.getBuffer() + (y0 + y) * (W / 8);
+    const uint8_t *noise = WALL_NOISE + (y & 63) * 64;
+    const int at = y * (W / 8);
+    const float down = min((float)y / SEA, 1.0f), sky = top + (low - top) * down * down;
+    for (int x = 0; x < W; x++) {
+      const int i = at + x / 8, bit = 0x80 >> (x & 7);
+      float g;
+      if (y < SEA) {
+        g = sky;
+        const float d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+        if (up && d2 < 140 * 140) {
+          const float d = sqrtf(d2);
+          if (d < R) g = 1.2f;
+          else { const float n = 1 - (d - R) / (140 - R); g += haze * n * n * n * (1 - g); }
+        }
+        if (clouds[i] & bit) g += (0.12f + 0.88f * (1 - night) * low - g * 0.75f) * (1 - 0.75f * night);
+        if (clouds[i] & bit && up && d2 < R * R) g = 0.7f;            // in front of the sun or the moon
+        if (y > hills[x] && SEA - hills[x] > 1) g = low * 0.42f;
+      } else {
+        const float edge = shores[x];
+        if (y < edge) {
+          const float deep = (float)(y - SEA) / (h - SEA);
+          g = sea * (1 - 0.35f * deep);
+          const uint32_t wave = scramble(y * 131071u + (x + 5 * y) / (6 + (int)(20 * deep)));
+          if (wave % 100 < 13) g += 0.35f + 0.25f * sea;             // crests, that stay
+          else if (wave % 100 > 84) g *= 0.4f;
+          const float wide = R * 0.8f + (y - SEA) * 0.55f, off = fabsf(x - cx) / wide;
+          if (up && off < 1.4f && scramble((y >> 1) * 7919u + (x + 3 * y) / (5 + (int)(16 * deep)) + frame * 104729u) % 100 < 85 * (1 - off * 0.7f)) g = 1;
+          if (y == SEA) g = max(g, low);
+          if (edge - y < 2.2f) g = 1;                                 // foam
+        } else {
+          g = sand * (y - edge < 5 ? 0.62f : 1);                      // wet, then dry
+          if (scramble(y * 9176u + x) % 60 == 0) g *= 0.3f;
+        }
+      }
+      if (things[i] & bit) g = (edges[i] & bit) ? night * 0.75f : 0;
+      if (g * 256 > noise[x & 63]) line[x / 8] &= ~bit;
+    }
+  }
+  for (int i = 0; i < 130; i++) {                 // stars, one after another
+    const uint32_t s = scramble(i + 77);
+    const int x = s % W, y = (s >> 12) % 96 * ((s >> 20) % 64 + 20) / 84;
+    if (night * 130 <= i + 12 || (up && hypotf(x - cx, y - cy) < R + 8) || things[y * (W / 8) + x / 8] & 0x80 >> (x & 7) || (x > 580 && y > 80)) continue;
+    c.drawPixel(x, y0 + y, LIT);
+    if (s % 5 == 0) c.drawFastHLine(x, y0 + y, 2, LIT), c.drawFastHLine(x, y0 + y + 1, 2, LIT);
+  }
+  // A sailing boat goes by once a day, with a light at night.
+  const int bx = frame * 14 - 16, by = y0 + SEA + 7;
+  const uint16_t hull = night > 0.5f ? LIT : DARK;
+  c.fillTriangle(bx + 1, by - 25, bx + 1, by - 3, bx + 13, by - 3, night > 0.5f ? DARK : LIT);
+  c.drawTriangle(bx + 1, by - 25, bx + 1, by - 3, bx + 13, by - 3, hull);
+  c.fillTriangle(bx - 1, by - 21, bx - 1, by - 3, bx - 9, by - 3, night > 0.5f ? DARK : LIT);
+  c.drawTriangle(bx - 1, by - 21, bx - 1, by - 3, bx - 9, by - 3, hull);
+  c.fillRect(bx - 10, by - 1, 23, 2, hull);
+  c.fillRect(bx - 8, by + 1, 18, 2, hull);
 }
 
 // Each line hides what is behind it.
