@@ -214,11 +214,12 @@ def drop_in(b, low=0.0):
         out.append((a, round(best[0], 2), round(-best[1] * 0.2, 1), round(best[2] * 0.2, 1)))
     return out
 
-def ring_test(f):
-    """The front's opening on its own. Its rear edge follows the numpad's feet, so on a table both stand as in the case."""
-    a, c = -1.0, KY + KT + 1.0
-    b = f ^ box3(X0 - KT, W, 0, KY + KT, -1, BACK_IN)
-    return b - poly_x([(a, under(a)), (c, under(c)), (c, 40.0), (a, 40.0)], -1, W + 1)
+def numpad_test(f, b):
+    """The numpad's part of the real front and back (the user, 2026-12-25: tests are slices of the actual plates), with
+    two of the screws and the hooks. Only the window in the back is not in the case: less to print, and the numpad can be
+    pushed out through it."""
+    c = box3(59.6, W + 1, -1, 127.0, -1, 40)
+    return f ^ c, (b ^ c) - box3(CX - 33.0, CX + 33.0, 14.0, 106.0, -1, 40)
 
 def key_rows():
     """Middles of the numpad's six rows, down from the visible screen's upper edge, and the screen's height."""
@@ -270,10 +271,13 @@ def main():
     def at(q, x):
         a = q.bounding_box()
         return q.translate([x - (a[0] + a[3]) / 2, 128 - (a[1] + a[4]) / 2, -a[2]])
-    q = O.front_down(ring_test(f))
-    print("  test piece:", len(q.decompose()))
-    P.save(q, "tall_drop")
-    P.save_3mf([("numpad_drop_in", at(q, 128), 0, 0)], "tall_drop", support=False)
+    q, r = numpad_test(f, b)
+    print("  numpad test:", len(q.decompose()), len(r.decompose()), f"overlap {(q ^ r).volume():.2f}")
+    q, r = O.front_down(q), O.back_down(r)
+    P.save(q, "tall_numpad_front")
+    P.save(r, "tall_numpad_back")
+    P.save_3mf([("numpad_front", at(q, 68), 0, 0), ("numpad_back", at(r, 188), 0, 0)], "tall_numpad", support=False)
+    P.save_3mf([("front", at(O.front_down(f), 128), 0, 0)], "tall_front", support=False)
     P.save_3mf([("snap_box", at(box, 111), 0, 0), ("snap_lid", at(lid, 145), 0, 0)], "tall_test_snap", support=False)
     return f, b, printed
 
