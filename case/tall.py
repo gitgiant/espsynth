@@ -198,6 +198,28 @@ def snap_test(f, b):
     lid += box3(17.8, 20.8, y0 + 2, y1 - 2, SNAP["low"], BACK_IN + 0.1)
     return box, lid
 
+# The user's idea (2026-12-25): instead of the end cap, short bumps at the opening's lower end that the numpad clicks past.
+# The numpad does not give, so the left bump sits on a springy tongue of the pocket's wall (it bends along the layers);
+# the right one is fixed. Both end up against the numpad's round lower corners (radius 4.5). Not in the case yet.
+CLICK = dict(tongue=1.4, fixed=0.6, t=1.6, high=10.0)
+
+def bump(out, high):
+    """On a wall at x 0, into the opening (+x); y 0 to 5: a long slope on the way in, a steeper one against falling out."""
+    return Manifold.hull_points([(x, y, z) for z in (0.0, high) for x, y in ((-0.5, 0.0), (0.0, 0.0), (out, 2.8), (out, 3.4), (0.0, 3.4 + 1.1 * out), (-0.5, 5.0))])
+
+def click_test(long, marks):
+    """A short channel, open above, to push the numpad through on the table: walls, a strap under it, the two bumps.
+    long: the tongue's length, the shorter the firmer. Marks: notches in the strap's edge."""
+    c, w, y1 = CLICK, PW, long + 16.0
+    b = box3(-3.0, w + 3.2, long + 3.0, y1, 0, 1.6)
+    b += box3(-3.0, 0, long, y1, 0, c["high"]) + box3(w, w + 3.2, long + 3.0, y1, 0, c["high"])
+    b += box3(w, w + 3.2, 0, long + 4.0, 0, c["high"])
+    b += box3(-c["t"], 0, 0, long + 1.0, 0, c["high"]) + bump(c["tongue"], c["high"])
+    b += bump(c["fixed"], c["high"]).mirror([1, 0, 0]).translate([w, 0, 0])
+    for i in range(marks):
+        b -= box3(w / 2 + i * 6.0, w / 2 + i * 6.0 + 2.5, y1 - 2.0, y1 + 1, -1, 3)
+    return b
+
 def key_rows():
     """Middles of the numpad's six rows, down from the visible screen's upper edge, and the screen's height."""
     # its lower edge 0.6 above the opening's, the keys 1.4 in, 19.05 apart
@@ -254,6 +276,10 @@ def main():
         a = q.bounding_box()
         return q.translate([x - (a[0] + a[3]) / 2, 128 - (a[1] + a[4]) / 2, -a[2]])
     P.save_3mf([("snap_box", at(box, 111), 0, 0), ("snap_lid", at(lid, 145), 0, 0)], "tall_test_snap", support=False)
+    two = [click_test(16.0, 1), click_test(13.0, 2)]
+    for n, q in zip(("soft", "firm"), two):
+        P.save(q, "tall_test_click_" + n)
+    P.save_3mf([("one_notch_soft", at(two[0], 128), 0, -22), ("two_notches_firm", at(two[1], 128), 0, 22)], "tall_test_click", support=False)
     return f, b, c, printed
 
 if __name__ == "__main__":
