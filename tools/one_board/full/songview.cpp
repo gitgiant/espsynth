@@ -21,8 +21,9 @@ static void write(GFXcanvas1 &c, const GFXfont *f, int x, int y, const char *s, 
   c.setCursor(x, y);
   c.print(t);
 }
-static void cap(GFXcanvas1 &c, int x, int y, int key) {   // M1-M4 as a key cap, as in the menus
-  const char t[] = {'M', (char)('1' + key), 0};
+static const char *const ROW_KEYS[] = {"Num", "/", "*", "-"};
+static void cap(GFXcanvas1 &c, int x, int y, int key) {   // the row keys, as key caps
+  const char *t = ROW_KEYS[key];
   write(c, &FreeSans9pt7b, x + 6, y, t);
   c.drawRoundRect(x, y - 17, widthOf(c, t) + 11, 23, 4, BLACK);
 }
@@ -119,8 +120,8 @@ void SongView::song(GFXcanvas1 &c, int y, const SongLook &l) {
   for (int r = 0; r < ROWS; r++) {
     const int track = l.top + r, ry = y0 + r * RH, by = ry + 1, bh = RH - 3;
     cap(c, 6, ry + 26, r);
-    write(c, &FreeSansBold9pt7b, 48, ry + 16, l.name[r], BLACK, X - 54);
-    write(c, &FreeSans9pt7b, 48, ry + 33, l.about[r], BLACK, X - 54);
+    write(c, &FreeSansBold9pt7b, 57, ry + 16, l.name[r], BLACK, X - 62);
+    write(c, &FreeSans9pt7b, 57, ry + 33, l.about[r], BLACK, X - 62);
     for (int i = 0; i < count; i++) {
       const Clip k = list.clips[i];
       if (k.track != track || k.start >= last || k.start + k.len <= l.first) continue;
@@ -148,9 +149,9 @@ void SongView::song(GFXcanvas1 &c, int y, const SongLook &l) {
   if (l.play >= 0) c.fillRect(6 + (int)(l.play * mx), my - 1, 2, mh + 2, BLACK);
 }
 
-// What the pattern's and the automation's screens share: bars and beats along the top, M1-M4 at the foot.
+// What the pattern's and the automation's screens share: bars and beats along the top, the row keys at the foot.
 struct Place { int x, y, h, right; };
-static Place gridPlace(GFXcanvas1 &c) { return c.width() > c.height() ? Place{50, 20, 146, W - 4} : Place{32, 26, 596, c.width() - 2}; }
+static Place gridPlace(GFXcanvas1 &c) { return c.width() > c.height() ? Place{50, 20, 146, W - 4} : Place{32, 26, 574, c.width() - 2}; }
 static void keyStrip(GFXcanvas1 &c, int y, const char (*name)[20], const char (*is)[20]);
 static float grid(GFXcanvas1 &c, int y, const SongLook &l, uint32_t len) {
   const auto [GX, GY, GH, right] = gridPlace(c);
@@ -166,7 +167,7 @@ static float grid(GFXcanvas1 &c, int y, const SongLook &l, uint32_t len) {
   for (int i = 0; i < 4; i++) {
     if (!l.name[i][0]) continue;
     cap(c, 8 + i * 196, y + 194, i);
-    write(c, &FreeSansBold12pt7b, 52 + i * 196, y + 195, l.name[i]);
+    write(c, &FreeSansBold12pt7b, 62 + i * 196, y + 195, l.name[i]);
   }
   return px;
 }
@@ -266,23 +267,23 @@ void SongView::slices(GFXcanvas1 &c, int y, const SliceLook &l) {
   }
   char does[4][20], is[4][20];
   for (int i = 0; i < 4; i++) { strcpy(does[i], l.does[i]); strcpy(is[i], l.is[i]); }
-  if (up) keyStrip(c, y + 152, does, is);
+  if (up) keyStrip(c, y + 225, does, is);
   else for (int i = 0; i < 4; i++) {
     const int kx = 8 + (i & 1) * 214, ky = y + 142 + (i >> 1) * 42;
     cap(c, kx, ky, i);
-    write(c, &FreeSansBold12pt7b, kx + 43, ky + 1, l.does[i]);
+    write(c, &FreeSansBold12pt7b, kx + 53, ky + 1, l.does[i]);
     c.setFont(&FreeSansBold12pt7b);
-    write(c, &FreeSans12pt7b, kx + 50 + widthOf(c, l.does[i]), ky + 1, l.is[i]);
+    write(c, &FreeSans12pt7b, kx + 60 + widthOf(c, l.does[i]), ky + 1, l.is[i]);
   }
   for (int i = 0; i < CAPS; i++) {
     const SliceKey &k = SLICE_CAPS[i];
     const int kw = up ? 68 : 81, kh = up ? 94 : 40, x = (up ? 1 : 462) + k.x * kw, ky = y + (up ? 210 : 3) + k.y * kh, w = kw * k.w - (up ? 2 : 5), h = kh * k.h - 4, n = l.page + i;
-    const bool num = i == CAPS - 1, on = !num && n == l.lit && lit;
+    if (i >= CAPS - 4) continue;   // on this screen these keys do what the boxes say
+    const bool on = n == l.lit && lit;
     const uint16_t ink = on ? WHITE : BLACK;
     if (on) c.fillRect(x, ky, w, h, BLACK);
     else c.drawRect(x, ky, w, h, BLACK);
     write(c, &FreeSansBold9pt7b, x + 4, ky + 14, k.cap, ink);
-    if (num) { if (l.count > CAPS - 1) write(c, &FreeSans9pt7b, x + 4, ky + 31, up ? "next" : "next 16"); continue; }
     if (n >= l.count) continue;
     const String t(n + 1);
     c.setFont(&FreeSans9pt7b);
@@ -333,7 +334,7 @@ void SongView::effects(GFXcanvas1 &c, int y, const FxLook &l) {
   write(c, &FreeSansBold12pt7b, 14, y + 68, any ? l.is : "Hold a key", BLACK, 170);
   if (any) bar("Amount", l.amount, 0, 100, y + 98); else bar("Resonance", l.djRes, 0, 100, y + 98);
   bar("DJ filter", l.dj, -100, 100, y + 148);
-  for (int i = 0; i < 3; i++) {                  // the combos: a frame if it is empty, solid while it plays
+  for (int i = 0; i < 3; i++) if (l.keys >> i & 1) {   // the combos: a frame if it is empty, solid while it plays
     const int x = 14 + 55 * i, ky = y + 184;
     const bool on = l.comboDown >> i & 1, has = l.combos >> i & 1;
     const char t[] = {'M', (char)('1' + i), 0};

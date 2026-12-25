@@ -101,7 +101,7 @@ enum : uint8_t {
                             //   (history.h) has every change, whoever made it. What changed comes back as it is now
 
   // board -> page
-  MSG_EXTRA_NAMES  = 0x89,  // what MSG_EXTRAS counts: a line for each, "group\tname\tchoice|choice..."   (on connect,
+  MSG_EXTRA_NAMES  = 0x89,  // what MSG_EXTRAS counts: a line for each, "group\tname\tchoice|choice..." (extras.h)   (on connect,
                             //   before the first MSG_EXTRAS)
   MSG_HELLO        = 0x80,  // protocol version, parameter count, channel count   (sent on connect)
   MSG_STATE        = 0x81,  // channel, then one float32 per parameter            (on connect, one per

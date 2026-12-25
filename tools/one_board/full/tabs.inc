@@ -4,7 +4,8 @@
 // and Backspace, M5 is Fn. [x] is drawn as a key cap (eink/src/ui/ui.h, "keys" and "tabs").
 
 // Lines that follow the numpad, looked at a few times a second (tabsLoop) and sent when they have changed.
-int hHint[4], hSound, hLow, hFoot, hChord, hNotes, hKey[9], nEntry, eName, eDigits, eRange, eMeans, nScale, nBattery, nVoice, nPatternMenu, nLink, nEnsemble, nSlices;
+int hHint[4], hSound, hLow, hFoot, hChord, hNotes, hKey[9], nEntry, eName, eDigits, eRange, eMeans, nScale, nBattery, nVoice, nPatternMenu, nLink, nEnsemble, nSlices, nButton[M_KEYS];
+String buttonWas[M_KEYS];
 struct Watched { int *id; String (*text)(); String was; };
 String hint0(), hint1(), hint2(), hint3();
 bool chordHome() { return blepadHelp() == HELP_CHORDS; }   // the home screen shows the chords in place of the song and the hints
@@ -51,24 +52,25 @@ void sendVisual() {
   say("{\"t\":\"pic\",\"id\":" + String(home) + ",\"y\":" + String(TOP[now]) + ",\"h\":" + String(!now ? 0 : (panelVisual() >= VISUAL_WALL ? 272 : 240) - TOP[now]) + "}");
 }
 
+String asSet(const char *lines);   // help.inc: what the keys are set to
 const char *hintTall() {   // one text, each line a control
   if (visualOn() && !(wallpaperOn() && blepadHelp() == HELP_NO_NUMPAD)) return "";
   switch (blepadHelp()) {
     case HELP_NO_NUMPAD: return "Switch the numpad on, with its side switch on BT.\nNot paired yet? Hold [M5] and [○] for 4 seconds.\nPaired, but no sound? Press [M5] and [-] together.";
-    case HELP_SLICES: return "[1-9] and around them: slices\n[Num] the next 16\n[M1] [M2] octave\n[M3] next channel\n[M4] live effects\n[M5] play / stop\n[○] [✕] together: help";
-    default: return "[1-9] notes of the scale\n[0] the note below\n[.] held: chords\n[Knob] mod wheel\n[M1] [M2] octave\n[M3] next channel\n[M4] live effects\n[M5] play / stop\n[○] [△] [□] [✕] tabs\n[○] [✕] together: help";
+    case HELP_SLICES: return "[1-9] and around them: slices\n[Num] the next 16\n{M}\n[○] [✕] together: help";
+    default: return "[1-9] notes of the scale\n[0] the note below\n[.] held: chords\n[Knob] mod wheel\n{M}\n[○] [△] [□] [✕] tabs\n[○] [✕] together: help";
   }
 }
 const char *hintLine(int line) {
   static const char *const NONE[] = {"Switch the numpad on, with its side switch on BT.", "It has not been paired yet? Hold [M5] and [○] for 4 seconds.",
                                      "Paired, but no sound? Press [M5] and [-] together.", ""};
   static const char *const SILENT = "Keys do nothing? Press [M5] and [-] together: the numpad starts in its other mode.";
-  static const char *const CONTROLS = "[M1] [M2] octave down / up     [M3] next channel     [M4] live effects     [Knob] mod wheel";
-  static const char *const TABS = "[○] [△] [□] [✕] tabs. Held, turn [Knob]: preset, channel, pattern, volume     [M5] play / stop";
+  static const char *const CONTROLS = "[FX] live effects     [PLAY] play / stop, hold: record     [Knob] mod wheel";
+  static const char *const TABS = "[○] [△] [□] [✕] tabs. Held, turn [Knob]: preset, channel, pattern, volume";
   static const char *const CHORDS[] = {"", "", "while held:  [Enter] major / minor   [+] partner scale   [Num] dom 7th   [/] sus   [*] 7th to 13th",
-                                       "chord held:  [Knob] rotates, pressed: color     [0] bass  [-] lead: [Knob] moves it     [M1]: type"};
+                                       "chord held:  [Knob] rotates, pressed: color     [0] bass  [-] lead: [Knob] moves it"};
   static const char *const SLICES[] = {CONTROLS, "[1-9] and the keys around them play the slices     [Num] the next 16", "Sound, Voice, Slices: how the sample is cut     [○] [✕] together: help", TABS};
-  static const char *const NOTES[] = {CONTROLS, "[1-9] notes of the scale     [0] the note below, [Knob] moves it", "hold [.] chords     hold [M1], [Knob] pressed and turned: scale     [○] [✕] together: help", TABS};
+  static const char *const NOTES[] = {CONTROLS, "[1-9] notes of the scale     [0] the note below, [Knob] moves it", "hold [.] chords     Setup, Buttons: what each key does     [○] [✕] together: help", TABS};
   if (tall) return line ? "" : hintTall();
   if (visualOn() && !(chordHome() && line < 2) && !(wallpaperOn() && blepadHelp() == HELP_NO_NUMPAD)) return "";
   switch (blepadHelp()) {
@@ -79,11 +81,12 @@ const char *hintLine(int line) {
     default: return NOTES[line];
   }
 }
-String hint0() { return hintLine(0); }
+String hint0() { return asSet(hintLine(0)); }
 String hint1() { return hintLine(1); }
 String hint2() { return hintLine(2); }
 String hint3() { return hintLine(3); }
 
+String fxTwice() { const int k = mKeyFor(MK_FX); return k < 0 ? String("Live FX") : mKeyName(k) + " twice"; }
 String footHelp();
 String footRight();
 String playText() { return !playing ? (rec & 1 ? "Record armed" : "Stopped") : rec & 4 ? "Recording" : rec & 2 ? "Counting in" : "Playing"; }
@@ -102,8 +105,8 @@ String footNow() { return footHelp() + barText() + (tall ? headText() : String()
 
 // At home the same in one line of text, without a bar: then what plays, or for a while a note.
 String homeFoot() {
-  if (tall) return cardNote.length() ? cardNote : blepadHelp() == HELP_SILENT ? String("No sound? M5 and - together") : fxLeft() ? String("M4 twice: effects off") : playing || rec & 1 ? barText() + "  " + playMark() : barText();
-  const String now = cardNote.length() ? cardNote : fxLeft() ? String("Effects still on: M4 twice ends them") : playing || rec & 1 ? playText() : String();
+  if (tall) return cardNote.length() ? cardNote : blepadHelp() == HELP_SILENT ? String("No sound? M5 and - together") : fxLeft() ? fxTwice() + ": effects off" : playing || rec & 1 ? barText() + "  " + playMark() : barText();
+  const String now = cardNote.length() ? cardNote : fxLeft() ? "Effects still on: " + fxTwice() + " ends them" : playing || rec & 1 ? playText() : String();
   if (wallpaperOn() && !now.length() && blepadHelp() == HELP_SILENT) return barText() + "      No sound? Press M5 and - together";
   return barText() + (now.length() ? "      " + now : now);
 }
@@ -222,6 +225,7 @@ void tabsLoop() {
     if (t == w.was) continue;
     b.line(*w.id, w.was = t);
   }
+  for (int k = 0; k < M_KEYS; k++) if (const String t = mKeyLine(k, tall ? 24 : 46, false); t != buttonWas[k]) b.line(nButton[k], buttonWas[k] = t);
   for (int i = 0; i < extraCount(); i++) if (const int v = extraGet(i); v != extraWas[i]) b.add(nExtra[i], extraWas[i] = v, extraText(i, v));   // set on the page, or the partner of another scale
   b.flush();
   sendVisual();
@@ -347,9 +351,9 @@ void soundMenus(int sound) {
 }
 
 String shortGroup(int g) { const String name = PRESET_GROUPS[g]; const int at = name.indexOf(" & "); return at < 0 ? name : name.substring(0, at); }
-int extraNode(int parent, int i) {   // a setting of extras.h
+int extraNode(int parent, int i, const char *name = nullptr) {   // a setting of extras.h
   extraWas[i] = extraGet(i);
-  return nExtra[i] = node(parent, ",\"k\":\"v\",\"n\":" + quoted(extraName(i)) + ",\"max\":" + String(extraMost(i)) + ",\"v\":" + String(extraWas[i]) + ",\"x\":" + quoted(extraText(i, extraWas[i])));
+  return nExtra[i] = node(parent, ",\"k\":\"v\",\"n\":" + quoted(name ? String(name) : extraName(i)) + ",\"max\":" + String(extraMost(i)) + ",\"v\":" + String(extraWas[i]) + ",\"x\":" + quoted(extraText(i, extraWas[i])));
 }
 int extraOf(int id) {
   for (int i = 0; i < extraCount(); i++) if (nExtra[i] == id) return i;
@@ -402,8 +406,9 @@ nFavs = -1;   // no Favourites here
   for (int p : {P_tempo, P_swing, P_recGrid, P_sigBeats, P_sigUnit}) paramNode(nPatternMenu, p, 0);
   nK0Menu = nScale = menuNode(song, "Scale");
   k0Nodes = 0;
-  for (uint8_t what : {K0_ROOT, K0_SCALE}) k0Node(nK0Menu, what);   // the octave is on M1 and M2 at home
+  for (uint8_t what : {K0_ROOT, K0_SCALE}) k0Node(nK0Menu, what);
   for (int i : {EXTRA_PARTNER, EXTRA_KEY_CHANGE, EXTRA_DOWN}) extraNode(nK0Menu, i);
+  k0Node(nK0Menu, K0_OCTAVE);
   nK0Chords = menuAbout(song, "Chords", "type, smooth, 7th, bass");
   k0Node(nK0Chords, K0_CHORD);
   for (int i : {EXTRA_SMOOTH, EXTRA_SLIDE}) extraNode(nK0Chords, i);
@@ -413,18 +418,23 @@ nFavs = -1;   // no Favourites here
 
   const int setup = menuNode(0, "✕ Setup");
   const int display = menuAbout(setup, "Display", "key lights, wallpaper, dark mode");
-  const int keyLights = menuAbout(display, "Key lights", "notes, chords, M1, modifiers");
+  const int keyLights = menuAbout(display, "Key lights", "notes, chords, modifiers");
   for (int i = EXTRA_LIGHTS; i < extraCount(); i++) extraNode(keyLights, i);
   for (int i : {EXTRA_VISUAL, EXTRA_TIMING, EXTRA_DARK, EXTRA_TRAILS, EXTRA_FLIP, EXTRA_TALL}) extraNode(display, i);
   const int fx = menuAbout(setup, "Live FX", "on the beat, filter, build-up");
-  for (int i = EXTRA_FX; i < EXTRA_LIGHTS; i++) extraNode(fx, i);
+  for (int i = EXTRA_FX; i < EXTRA_MKEYS; i++) extraNode(fx, i);
+  const int buttons = menuAbout(setup, "Buttons", "what each key does");
+  for (int k = 0; k < M_KEYS; k++) {
+    const int key = nButton[k] = menuNode(buttons, mKeyName(k).c_str());
+    for (int g = 0; g < M_GESTURES; g++) extraNode(key, EXTRA_MKEYS + M_GESTURES * k + g, mHow(g));
+  }
   const int numpad = menuAbout(setup, "Numpad", "battery, what the buttons do");
   nBattery = node(numpad, ",\"k\":\"t\",\"n\":\"Battery\"");
-  explain(numpad, "Keys", "[1-9]|Notes of the scale.  Chords: 8 and 9 are 1 and 2, higher\n[0]|The note below, or a sub bass with chords\n[0] and [Knob]|Hold and turn: the bass walks along the scale.  Pressed: it slides\n[-]|With a chord held: a lead note above it.  [Knob] walks it\n[-] and [Knob]|Pressed and turned: the lead jumps along the chord\n[0] and [-]|Both: [Knob] walks the last one, pressed the other\n[+]|While held: the partner scale.  Song, Scale sets it\n[+] and [Knob]|Hold and turn: right to brighter scales, left to darker\n[+] and [Knob]|Pressed and turned: another key, by Song, Scale, Key change\n[.]|Hold: notes or chords\n"
+  explain(numpad, "Keys", "[1-9]|Notes of the scale.  Chords: 8 and 9 are 1 and 2, higher\n[0]|The note below, or a sub bass with chords\n[0] and [Knob]|Hold and turn: the bass walks the scale.  Pressed: slides\n[-]|With a chord held: a lead note above it.  [Knob] walks it\n[-] and [Knob]|Pressed and turned: the lead jumps along the chord\n[0] and [-]|Both: [Knob] walks the last one, pressed the other\n[+]|While held: the partner scale.  Song, Scale sets it\n[+] and [Knob]|Hold and turn: right to brighter scales, left to darker\n[+] and [Knob]|Pressed and turned: another key, by Song, Scale, Key change\n[.]|Hold: notes or chords\n"
           "[Enter]|While held: major becomes minor, minor major\n[Num]|While held: a dominant 7th\n[/]|While held: sus4\n[*]|While held: add the 7th.  [Knob]: 9th, 11th, 13th, octaves\n"
-          "[M5]|Play / stop.  Hold: arm record\n[□] and [M5]|Keeps what you just played, if record was off\n[□] and [✕]|Undo.  Again: do it again.  With [Knob]: further back, forward\n[Knob]|With a chord held: rotates it, its notes lower or higher\n[Knob]|Pressed and turned: right 7th, 9th, 13th; left sus, minor, dim\n[M1] and [Knob]|Hold and turn: chord type.  Pressed and turned: scale\n"
-          "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[○] and [Knob]|Hold and turn: presets, then my patches\n[△] and [Knob]|Hold and turn: channels\n[□] and [Knob]|Hold and turn: patterns\n[✕] and [Knob]|Hold and turn: volume.  Pressed and turned: tempo\n[○] [△] [□] [✕]|Tap twice quickly: type the number, then [Enter]\n[M1] to [M4]|In a tab: choose that row\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n[Knob]|In a tab, held down: back\n"
-          "[M1] [M2]|At home: octave down / up\n[M3]|At home: the next channel\n[M4]|At home: live effects on the keys.  Hold: only while held\n[Knob]|At home: mod wheel.  Press: back to 0\n"
+          "[□] and [✕]|Undo.  Again: do it again.  With [Knob]: further back, forward\n[Knob]|With a chord held: rotates it, its notes lower or higher\n[Knob]|Pressed and turned: right 7th, 9th, 13th; left sus, minor, dim\n"
+          "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[○] and [Knob]|Hold and turn: presets, then my patches\n[△] and [Knob]|Hold and turn: channels\n[□] and [Knob]|Hold and turn: patterns\n[✕] and [Knob]|Hold and turn: volume.  Pressed and turned: tempo\n[○] [△] [□] [✕]|Tap twice quickly: type the number, then [Enter]\n[Num] [/] [*] [-]|In Mix, Song, notes, slices: the four boxes\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n[Knob]|In a tab, held down: back\n"
+          "[M1] to [M4]|What Setup, Buttons says; so do all keys but [1-9]\n[□] and [M4]|Keeps what you just played, if record was off\n[Knob]|At home: mod wheel.  Press: back to 0\n"
           "[○] and [✕]|Together, on any screen: what the keys do there\n[M5] and [-]|Number pad mode: needed after switching it on\n[M5] and [○]|Hold for 4 seconds to pair it\n[M5] and [0]|Its lights on / off\n");
   nK0Panic = otherNode(numpad, 'a', "All notes off");
   const int link = menuAbout(setup, "Synth link", "the matrix synth shows what plays");
@@ -442,7 +452,7 @@ nFavs = -1;   // no Favourites here
   namedParam(system, P_clockOut, "Send MIDI clock");
   paramNode(system, P_cpuLimit, 0);
 
-  say("{\"t\":\"tabs\",\"ids\":[" + String(sound) + "," + String(nMix) + "," + String(nSongTab) + "," + String(setup) + "],\"keys\":[\"M1\",\"M2\",\"M3\",\"M4\"]}");
+  say("{\"t\":\"tabs\",\"ids\":[" + String(sound) + "," + String(nMix) + "," + String(nSongTab) + "," + String(setup) + "],\"keys\":[\"Num\",\"/\",\"*\",\"-\"],\"menus\":0}");
   if (tall) for (int id : {nSound, nShape}) say("{\"t\":\"pic\",\"id\":" + String(id) + ",\"n\":1,\"y\":72,\"h\":72}");
   openId = home;
   for (int g = 0; g < PRESET_GROUP_COUNT; g++) {
@@ -454,6 +464,7 @@ nFavs = -1;   // no Favourites here
   sendSlotLists();
   cardShown = "";
   sendCardList("Reading the card...");
+  for (String &w : buttonWas) w = "\n";
   for (Watched &w : watched) w.was = "\n";   // all of them again
   for (int ch = 0; ch < CHANNELS; ch++) if (!soundNames[ch].length()) soundSeen(ch);
   visualWas = 0;

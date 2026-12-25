@@ -39,7 +39,7 @@ const is = (what, ok, saw = "") => { checks++; if (!ok) { failed++; console.log(
     await f.waitForURL(/simulator/);
     await ready(f);
     is("the address is not a secure one", !(await f.evaluate(() => isSecureContext)));
-    await f.click('[data-key="M3"]');
+    await f.click('[data-key="M1"]');
     await f.waitForTimeout(500);
     await loudest(f);
     await p.keyboard.down("Numpad5"); await f.waitForTimeout(500);

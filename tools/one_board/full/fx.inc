@@ -1,4 +1,4 @@
-// Live FX on the panel (fxpad.h): M4 at home opens it. The screen is the numpad, with the effect on each key; at the
+// Live FX on the panel (fxpad.h): the key set for it opens it. The screen is the numpad, with the effect on each key; at the
 // left the one that the knob works. blepad.cpp has the keys. tabs.inc includes this.
 int nLiveFx;
 String fxFoot();
@@ -11,6 +11,7 @@ void fxShow(bool anyway = false) {
   memset(&l, 0, sizeof l);
   const FxState s = fxState();
   l.active = s.active; l.kept = s.kept; l.combos = s.combos; l.comboDown = s.comboDown; l.focus = s.focus; l.dj = s.dj; l.djRes = s.djRes;
+  for (int k = 0; k < 3; k++) l.keys |= mKeyCombo(k) << k;
   if (s.focus >= 0) {
     strlcpy(l.name, LiveFx::INFO[s.focus].name, sizeof l.name);
     strlcpy(l.is, fxText(s.focus, s.character[s.focus]).c_str(), sizeof l.is);

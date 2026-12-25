@@ -36,7 +36,7 @@ fi
 # BLEPAD=1: the numpad over Bluetooth (blepad.cpp), its stack's own memory in PSRAM.
 X=
 if [ -n "$BLEPAD" ]; then
-  cp $H/blepad.cpp $H/blepad.h $H/padplay.cpp $H/padplay.h $S/
+  cp $H/blepad.cpp $H/blepad.h $H/mkeys.h $H/padplay.cpp $H/padplay.h $S/
   cp $H/k0_ble.cpp $S/k0.cpp   # its settings: this board's, not the USB numpad's
   K=keychron/keyboards/keychron/k0_max/keymaps/midi   # the numpad's own chords, by its firmware's engine
   [ -f $K/engine.c ] || git submodule update --init keychron

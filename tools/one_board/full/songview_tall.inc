@@ -8,10 +8,12 @@ static const int ACROSS = eink::H, FOOT = 753;
 static int rowAt(int row) { return 321 + row * 217 / 2; }   // 0-3: beside M1-M4, 4: the foot
 
 static void right(GFXcanvas1 &c, const GFXfont *f, int x, int y, const char *s, uint16_t ink = BLACK) { c.setFont(f); write(c, f, x - widthOf(c, s), y, s, ink); }
-static void tag(GFXcanvas1 &c, int x, int y, int key) {   // M1-M4 as a small number
-  const char t[] = {(char)('1' + key), 0};
-  c.fillRect(x, y, 13, 19, BLACK);
-  write(c, &FreeSansBold9pt7b, x + 2, y + 15, t, WHITE);
+static int tag(GFXcanvas1 &c, int x, int y, int key) {   // a row key, white on black, up to x; returns its width
+  c.setFont(&FreeSansBold9pt7b);
+  const int w = max(widthOf(c, ROW_KEYS[key]) + 5, 13);
+  c.fillRect(x - w, y, w, 19, BLACK);
+  write(c, &FreeSansBold9pt7b, x - w + (w - widthOf(c, ROW_KEYS[key])) / 2, y + (key == 2 ? 18 : 15), ROW_KEYS[key], WHITE);
+  return w;
 }
 static int keyCap(GFXcanvas1 &c, int x, int y, const char *s, uint16_t ink = BLACK) {   // y: the baseline; returns its width
   c.setFont(&FreeSans9pt7b);
@@ -20,12 +22,12 @@ static int keyCap(GFXcanvas1 &c, int x, int y, const char *s, uint16_t ink = BLA
   write(c, &FreeSans9pt7b, x + (w - widthOf(c, s)) / 2, y, s, ink);
   return w;
 }
-static void keyStrip(GFXcanvas1 &c, int y, const char (*name)[20], const char (*is)[20]) {   // what M1-M4 do, side by side
+static void keyStrip(GFXcanvas1 &c, int y, const char (*name)[20], const char (*is)[20]) {   // what the row keys do, side by side as they are
   c.drawFastHLine(0, y, ACROSS, BLACK);
-  c.drawFastHLine(0, y + 47, ACROSS, BLACK);
+  c.drawFastHLine(0, y + 69, ACROSS, BLACK);
   for (int i = 0; i < 4; i++) {
     const int x = i * 68;
-    if (i) c.drawFastVLine(x, y, 47, BLACK);
+    if (i) c.drawFastVLine(x, y, 69, BLACK);
     if (!name[i][0]) continue;
     c.setFont(&FreeSansBold9pt7b);
     const bool fits = widthOf(c, name[i]) <= 65;
@@ -34,10 +36,11 @@ static void keyStrip(GFXcanvas1 &c, int y, const char (*name)[20], const char (*
       char first[20];
       strlcpy(first, name[i], min((int)sizeof first, (int)(space - name[i]) + 1));
       write(c, &FreeSansBold9pt7b, x + 3, y + 18, first);
-      write(c, &FreeSansBold9pt7b, x + 3, y + 40, space + 1, BLACK, 48);
+      write(c, &FreeSansBold9pt7b, x + 3, y + 40, space + 1, BLACK, 64);
     } else write(c, fits ? &FreeSansBold9pt7b : &FreeSans9pt7b, x + 2, y + 18, name[i], BLACK, 67);
-    if (is) write(c, &FreeSans9pt7b, x + 3, y + 40, is[i], BLACK, 48);
-    tag(c, x + 53, y + 25, i);
+    if (is) write(c, &FreeSans9pt7b, x + 3, y + 40, is[i], BLACK, 63);
+    c.setFont(&FreeSans9pt7b);
+    keyCap(c, x + (68 - max(widthOf(c, ROW_KEYS[i]) + 10, 21)) / 2, y + 62, ROW_KEYS[i]);
   }
 }
 static void footer(GFXcanvas1 &c, const char *left, const char *rightText) {
@@ -128,10 +131,10 @@ void SongView::uprightSong(GFXcanvas1 &c, int y, const SongLook &l) {
     c.setFont(&FreeSans9pt7b);
     const bool channel = !strncmp(l.about[r], "Channel ", 8);
     const String word = channel ? String("ch ") + (l.about[r] + 8) : String(l.about[r]);
-    const int w = widthOf(c, word.c_str());
-    c.fillRect(ACROSS - 22 - w, ry + 2, w + 6, 21, WHITE);
-    write(c, &FreeSans9pt7b, ACROSS - 19 - w, ry + 18, word.c_str());
-    tag(c, ACROSS - 13, ry + 3, r);
+    const int w = widthOf(c, word.c_str()), to = ACROSS - tag(c, ACROSS, ry + 3, r);
+    c.setFont(&FreeSans9pt7b);
+    c.fillRect(to - 9 - w, ry + 2, w + 6, 21, WHITE);
+    write(c, &FreeSans9pt7b, to - 6 - w, ry + 18, word.c_str());
   }
 }
 
@@ -182,7 +185,7 @@ void SongView::uprightFx(GFXcanvas1 &c, const FxLook &l) {
   };
   if (any) bar("Amount", l.amount, 0, 100, 76); else bar("Resonance", l.djRes, 0, 100, 76);
   bar("DJ filter", l.dj, -100, 100, 130);
-  for (int i = 0; i < 3; i++) {                  // the combos: a frame if it is empty, solid while it plays
+  for (int i = 0; i < 3; i++) if (l.keys >> i & 1) {   // the combos: a frame if it is empty, solid while it plays
     const int x = 5 + 50 * i, y = 172;
     const bool on = l.comboDown >> i & 1, has = l.combos >> i & 1;
     const char t[] = {'M', (char)('1' + i), 0};

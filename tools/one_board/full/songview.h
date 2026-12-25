@@ -26,7 +26,7 @@ struct SliceLook {                   // a sound and its slices, beside them the 
 
 struct FxLook {                      // Live FX: the numpad with its effects, and the one that the knob works
   uint16_t active, kept;
-  uint8_t combos, comboDown;
+  uint8_t combos, comboDown, keys;           // keys: which of M1-M3 are for them
   int8_t focus, dj;
   uint8_t djRes, amount;
   char name[12], is[16], foot[2][40];   // foot: left and right

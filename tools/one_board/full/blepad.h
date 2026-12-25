@@ -37,4 +37,14 @@ int blepadBattery();      // the numpad's, in percent; -1: not known
 String blepadChord(int i);   // the name of the chord struck last (-1), or of the one on key 1-9 (0-8)
 int blepadChordKey();     // the number key struck last, less one; -1: none yet
 int blepadHelp();         // which keys the panel should explain now
+// What the keys are set to do (mkeys.h): M_SETTINGS of them, a key's gestures one after the other.
+#include "mkeys.h"
+String mKeyName(int k);
+int mKeyGet(int i);
+void mKeySet(int i, int v);
+int mKeyMost(int i);
+const char *mKeyText(int i, int v);
+int mKeyFor(int what);   // the first key that does it (MK_...), or -1
+String mKeyLine(int k, int most, bool caps);  // all that the key does, in so many characters; empty: nothing
+bool mKeyCombo(int k);   // in Live FX the key is a saved combo
 bool fxLeft();            // Live FX (fxpad.h): an effect or its filter is still on, with its screen closed

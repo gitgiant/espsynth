@@ -59,6 +59,8 @@ class String {
   String &operator+=(const char *o) { s += o; return *this; }
   String &operator+=(char c) { s += c; return *this; }
   char operator[](size_t i) const { return i < s.size() ? s[i] : 0; }
+  void setCharAt(int at, char c) { if (at < (int)s.size()) s[at] = c; }
+  void replace(const String &a, const String &b) { for (size_t at = 0; (at = s.find(a.s, at)) != std::string::npos; at += b.s.size()) s.replace(at, a.s.size(), b.s); }
   bool operator==(const String &o) const { return s == o.s; }
   bool operator!=(const String &o) const { return s != o.s; }
   int indexOf(char c, int from = 0) const { const size_t at = s.find(c, from); return at == std::string::npos ? -1 : at; }

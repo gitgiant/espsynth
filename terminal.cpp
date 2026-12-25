@@ -226,7 +226,7 @@ uint32_t takeNoteAt = 0;
 // The number pad on the USB port (k0.h): its menu, and Chords inside it. A node for each setting
 // shown (the layout is in both menus).
 #if BOARD_NUMPAD
-const int EXTRA_NODES = 32;
+const int EXTRA_NODES = 144;
 int nExtra[EXTRA_NODES], extraWas[EXTRA_NODES];   // a node for each of extras.h's settings, and what it shows
 #endif
 #if BOARD_PANEL
@@ -1108,6 +1108,8 @@ void terminalTab(int i) {
   if (i == 2 && openId == nSongMenu) return songGo(home);
   say("{\"t\":\"tab\",\"i\":" + String(i) + "}");
 }
+bool terminalSongKeys();
+bool terminalWork() { return terminalSongKeys() || openId == nMix; }
 bool terminalSongKeys() { return songOpen() || openId == nSlices; }
 void terminalSongRow(int row, int by) {
   if (openId == nSlices) { if (row < 3) sliceTurn(row, by); sliceShow(); sendBar(); return; }
@@ -1131,7 +1133,8 @@ void terminalSongDeep(int by) {
 void terminalHelp() { helpToggle(); }
 bool terminalHelpOver() { const bool on = openId == nHelp; if (on) helpToggle(); return on; }
 void terminalPick(int i) { say("{\"t\":\"pick\",\"i\":" + String(i) + "}"); }
-String terminalText(int param) { return text(param, engine.getParam(0, param)); }
+String terminalText(int param, int strip) { return text(param, engine.getParam(strip, param)); }
+int terminalStrip() { return mixRow(); }
 bool terminalHas(int param) {   // for sim/screens.cpp: is it anywhere in the menus?
   for (int i = 1; i < nextId && i < MAX_NODES; i++) if (refs[i].param == param) return true;
   return false;

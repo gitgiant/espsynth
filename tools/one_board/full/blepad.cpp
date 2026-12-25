@@ -2,19 +2,22 @@
 // Fn + minus; pairing: Fn + Esc for 4 s, once). The keys in the middle play notes or chords on the panel's channel
 // (padplay.cpp; . held switches). The top row (Esc, Del, Tab, Backspace) opens the screen's four tabs, again goes back;
 // held, the knob is the preset, the channel, the pattern or the volume; with ✕, pressed and turned, the tempo.
-// M1-M4 (F13-F16) choose a row of the open tab; at home they are octave down and up, the next channel and Live FX (fxpad.h). The knob scrolls or
-// turns a value, its press picks, held down it goes back; at home it is the mod wheel, its press puts it to 0; with M1 held, the chord type, pressed the scale (so M1 acts as it is let go). M5 (Fn) tapped sends F17:
-// play / stop. Held alone it is F18 for as long: Record, until then only if something is played (Recorder::press). Found by name, or by its address once paired (NVS).
+// What each key does, but for 1-9, is set in Setup, Buttons (mkeys.h); what is said here is how it comes. M1-M4 are F13-F16. In Mix, Song, notes and slices, Num / * - do what
+// the four boxes on the screen say; they are the "rows" below. The knob scrolls or turns a value, its press picks, held
+// down it goes back; at home it is the mod wheel, its press puts it to 0. M5 is the numpad's own Fn: what it sends
+// (F17 tapped, F18 held) does nothing. Found by name, or by its address once paired (NVS).
 #include <Arduino.h>
 #include "audio.h"
 #include "blepad.h"
 #include "fxpad.h"
 #include "k0.h"
+#include "mkeys.h"
 #include "padplay.h"
 #include "terminal.h"
 #include <NimBLEDevice.h>
 
-String terminalText(int param);                     // a global parameter's value, as text
+String terminalText(int param, int strip = 0);      // a parameter's value, as text
+int terminalStrip();                                // the channel, or the strip picked in Mix
 int terminalPattern();                              // from 0
 void terminalSetPattern(int to);
 int terminalOpen();                                 // the node that is open
@@ -30,8 +33,9 @@ void terminalTab(int i);
 void terminalPick(int i);
 void terminalFx(bool open);                         // the Live FX screen (fx.inc), or home
 bool terminalFxOpen();
+bool terminalWork();                                // a screen with four boxes that Num / * - press
 bool terminalSongKeys();                            // one of the Song tab's screens is open (songs.inc)
-void terminalSongRow(int row, int by);              // M1-M4 held, the knob turned
+void terminalSongRow(int row, int by);              // a row key held, the knob turned
 void terminalSongOpen(int row);                     // and pressed
 void terminalSongDeep(int by);                      // the knob pressed and turned
 bool terminalHelpOver();                            // closes that page: false if it was not open
@@ -46,37 +50,30 @@ static volatile bool found, linked;
 static volatile uint32_t reports, drops;
 static uint8_t held[6], wheel;
 static volatile uint8_t channel;              // the panel's channel
-static volatile uint32_t pressed;             // what was pressed, a bit each, until loop() has done it: M1-M4, and
+static volatile uint32_t pressed;             // what was pressed, a bit each, until loop() has done it: the row keys, and
 static volatile bool atHome = true;            // the home screen is open: the knob is the mod wheel
 static volatile int clicks;                    // knob clicks for the menus, clockwise +, until loop() has done them
-static volatile int tabClicks[5];              // with ○ △ □ or ✕ held: preset, channel, pattern, volume; ✕ and pressed: tempo
-static volatile bool tabUsed;                  // the tab key that is held has been used with the knob: it opens nothing
-// A tab's key tapped twice within DOUBLE_MS: a number is typed (entry.inc). Then the keys go to loop() in their order
+static volatile int tabClicks[5];              // preset, channel, pattern, volume, tempo: what the knob turns with a key held
+// A tab's key tapped twice: a number is typed (entry.inc). Then the keys go to loop() in their order
 // and play nothing, until loop() is done with it and they have all been let go.
-static const uint32_t DOUBLE_MS = 350;
 static volatile bool typing, letGo = true;
-static uint32_t tappedAt;                      // when a tab's key was let go, and which
-static int tapped = -1;
 static uint8_t typed[16];                      // key codes; a tab's number + 1 opens the entry
 static volatile uint8_t typedIn, typedOut;
 static void type(uint8_t k) { if ((uint8_t)(typedIn - typedOut) < sizeof typed) { typed[typedIn % sizeof typed] = k; typedIn = typedIn + 1; } }
-static volatile int types, scales;             // and with M1 held, for the chord type; pressed and turned: the scale
 // The knob held down, 0x6E (F19): for HOLD_BACK without being turned it goes back a level in a tab. The mute that the
 // numpad sends as it is let go is then not a press.
 static const uint32_t HOLD_BACK = 400;
 static volatile uint32_t knobAt, knobUpAt;
 static volatile bool knobHeld, knobUsed;       // used: turned, or it has gone back
-enum : uint32_t { DO_TAB = 0x10 /* and the next three bits */, DO_OK = 0x100, DO_PLAY = 0x200, DO_RECORD = 0x400, DO_HELP = 0x800, DO_OPEN = 0x1000 /* and the next three */,
-                  DO_UNDO = 0x10000, DO_KEEP = 0x20000, DO_SAVED = 0x40000 /* and the next two */, DO_RECORD_END = 0x200000 };
-// On the Song tab's screens M1-M4 act as they are let go, as held they are for the knob: turned rowClicks, pressed DO_OPEN.
+enum : uint32_t { DO_OK = 0x100, DO_HELP = 0x800, DO_OPEN = 0x1000 /* and the next three */,
+                  DO_UNDO = 0x10000, DO_KEEP = 0x20000, DO_SAVED = 0x40000 /* and the next two */ };
+// On the Song tab's screens the row keys act as they are let go, as held they are for the knob: turned rowClicks, pressed DO_OPEN.
 // The knob alone, pressed and turned: deepClicks.
-static volatile bool songKeys;
+static volatile bool songKeys, workKeys;        // workKeys: Num / * - are the row keys
 static volatile int rowClicks[4], deepClicks;
 static volatile int undoClicks;                 // the knob with □ and ✕ held: further back, or forward
-static uint8_t rowUsed;                         // a bit for each of M1-M4: nothing more as it is let go
+static uint8_t rowUsed;                         // a bit for each row key: nothing more as it is let go
 static void want(uint32_t what) { __atomic_fetch_or(&pressed, what, __ATOMIC_RELAXED); }
-static bool recordKey;                          // M5 is held for Record (not with □)
-static void recordUp() { if (recordKey) { recordKey = false; want(DO_RECORD_END); } }
 static unsigned ramBefore, ramAfter;
 
 static unsigned ram() { return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); }
@@ -141,15 +138,45 @@ int blepadHelp() {
 }
 
 static const uint8_t TABS[] = {0x29, 0x4C, 0x2B, 0x2A};   // ○ △ □ ✕: Esc, Del, Tab, Backspace
-static const uint8_t KEY_M1 = 0x68;
-static bool m1Used;                             // for the knob: nothing more as it is let go
-// Live FX (fxpad.h): M4 at home opens it, tapped to stay and held for as long as it is. Then the keys are effects, until
-// M4 again, which ends them all, or a tab's key: what is kept on (Enter) and the DJ filter then stay.
-static const uint8_t KEY_M4 = 0x6B;
-static const uint32_t FX_TAP = 350;
+static const uint8_t KEY_ROW = 0x68, KEY_COMBO = 0x70;   // codes of our own: the row keys (Num / * -), and an M key that is a saved combo
+
+// What is set for each key (mkeys.h). Its gestures are told apart in the Bluetooth task and, by the clock, in loop().
+static MKeys mkeys;
+static SemaphoreHandle_t mLock;
+static volatile uint8_t toDo[16], toDoIn, toDoOut;   // for loop(): MK_..., and HELD, ENDS
+enum : uint8_t { HELD = 0x40, ENDS = 0x80 };
+static volatile int turned[MT_TURNS];
+int mKeyGet(int i) { return mkeys.set[i / M_GESTURES][i % M_GESTURES]; }
+void mKeySet(int i, int v) {
+  if (v < 0 || v > mMost(i / M_GESTURES, i % M_GESTURES) || v == mKeyGet(i)) return;
+  xSemaphoreTake(mLock, portMAX_DELAY); mkeys.set[i / M_GESTURES][i % M_GESTURES] = v; xSemaphoreGive(mLock);
+}
+int mKeyMost(int i) { return mMost(i / M_GESTURES, i % M_GESTURES); }
+const char *mKeyText(int i, int v) { return mText(i / M_GESTURES, i % M_GESTURES, v); }
+String mKeyName(int k) { return mName(k); }
+int mKeyFor(int what) { for (int k = 0; k < M_KEYS; k++) if (mkeys.does(k, what)) return k; return -1; }
+
+// Live FX (fxpad.h): the M key that is set for it opens it, tapped to stay or held for as long as it is. Then the keys are effects, until
+// that key again, which ends them all, or a tab's key: what is kept on (Enter) and the DJ filter then stay. Meanwhile a
+// key set for Play or Record is still that, the others of M1-M3 are the saved combos.
+// What a key is set to do, for the hints, the help and the menu: "[M1] undo, hold: keep notes, [Knob] scale".
+// most: what would make it longer than that is left out. caps: the key in front, and the knob as a cap.
+String mKeyLine(int k, int most, bool caps) {
+  static const char *const HOW[] = {"", "twice: ", "hold: ", "[Knob] ", "pressed: ", "click: ", "2 clicks: "};
+  String line;
+  for (int g = 0; g < M_GESTURES; g++) {
+    const int v = mkeys.set[k][g];
+    if ((!v && !mRole(k, g)) || (g == M_PRESS_TURN && v == mkeys.set[k][M_TURN]) || (g == M_HOLD && !mRole(k, g) && v == mkeys.set[k][M_TAP])) continue;
+    if (mRole(k, g) && caps) continue;
+    String is = mText(k, g, v);
+    if (is != "Live FX") is.setCharAt(0, tolower(is[0]));
+    const String more = (line.length() ? ", " : "") + String(g == M_TURN && !caps ? "knob: " : HOW[g]) + is;
+    if ((int)(line.length() + more.length()) <= most) line += more;
+  }
+  return line.length() && caps ? "[" + mKeyName(k) + "] " + line : line;
+}
+bool mKeyCombo(int k) { return k < 3 && !mkeys.does(k, MK_FX) && !mkeys.does(k, MK_PLAY) && !mkeys.does(k, MK_RECORD); }
 static volatile bool fxOn;
-static uint32_t fxAt;                           // when M4 opened it; 0: let go since, or pressed to close it
-static bool fxPlayed;
 bool fxLeft() { const FxState s = fxState(); return s.mode && !fxOn && (s.active || s.dj); }
 static int fxOf(uint8_t key) {
   static const uint8_t OF[] = {LiveFx::PHASER, LiveFx::FLANGER, LiveFx::UP, LiveFx::DOWN, LiveFx::BUILD, 255, LiveFx::CHOP, LiveFx::REPEAT, LiveFx::REVERSE, LiveFx::FILTER,
@@ -157,35 +184,99 @@ static int fxOf(uint8_t key) {
   return key >= 0x53 && key <= 0x63 && OF[key - 0x53] != 255 ? OF[key - 0x53] : -1;
 }
 static bool anyHeld() { for (uint8_t k : held) if (k) return true; return false; }
-static void fxEnd() { fxOn = false; fxAt = 0; letGo = false; fxMode(false); }   // letGo: a key still down plays no note
+static void fxEnd() { if (!fxOn) return; fxOn = false; letGo = false; fxMode(false); }   // letGo: a key still down plays no note
+static void fxBegin() { if (typing || fxOn) return; fxMode(true); fxOn = true; }
 static void fxKeys(const uint8_t *now) {
-  const bool m4 = in(now, KEY_M4), was = in(held, KEY_M4);
-  if (m4 && !was) {
-    if (fxOn) return fxEnd();
-    if (!atHome) return;
-    if (in(now, KEY_M1)) { m1Used = true; return; }   // M1, M4 and Fn: the numpad's own shortcuts
-    fxMode(true);
-    fxOn = true; fxPlayed = false; fxAt = max(millis(), (uint32_t)1);
-  }
   if (!fxOn) return;
   for (int i = 0; i < 6; i++) if (const uint8_t k = now[i]; k && !in(held, k)) {
     const int fx = fxOf(k);
     if (fx >= 0) fxKey(FX_PAD, fx, true);
     else if (k == 0x58) fxKeep();
-    else if (k >= KEY_M1 && k < KEY_M4 && fxCombo(FX_PAD, k - KEY_M1, true)) want(DO_SAVED << (k - KEY_M1));
-    fxPlayed |= fx >= 0;
+    else if (k >= KEY_COMBO && k < KEY_COMBO + 3 && fxCombo(FX_PAD, k - KEY_COMBO, true)) want(DO_SAVED << (k - KEY_COMBO));
   }
   for (int i = 0; i < 6; i++) if (const uint8_t k = held[i]; k && !in(now, k)) {
     if (fxOf(k) >= 0) fxKey(FX_PAD, fxOf(k), false);
-    else if (k >= KEY_M1 && k < KEY_M4) fxCombo(FX_PAD, k - KEY_M1, false);
+    else if (k >= KEY_COMBO && k < KEY_COMBO + 3) fxCombo(FX_PAD, k - KEY_COMBO, false);
   }
-  if (!m4 && was && fxAt) { if (fxPlayed || millis() - fxAt >= FX_TAP) fxEnd(); fxAt = 0; }
+}
+// What the gestures have come to: Live FX and a number to type at once, as the next key is for them; the rest in loop().
+static void mDo() {
+  xSemaphoreTake(mLock, portMAX_DELAY);
+  MKeys::Do now[16];
+  const int n = mkeys.count;
+  memcpy(now, mkeys.out, sizeof now);
+  mkeys.count = 0;
+  for (int i = 0; i < n; i++) if (now[i].what != MK_FX && now[i].what < MK_NUMBER && (uint8_t)(toDoIn - toDoOut) < sizeof toDo) {
+    toDo[toDoIn % sizeof toDo] = now[i].what | (now[i].held ? HELD : 0) | (now[i].down ? 0 : ENDS);
+    toDoIn = toDoIn + 1;
+  }
+  xSemaphoreGive(mLock);
+  for (int i = 0; i < n; i++) {
+    if (now[i].what == MK_FX) { if (now[i].down) fxBegin(); else fxEnd(); }
+    if (now[i].what >= MK_NUMBER && now[i].down && !typing) { letGo = false; type(now[i].what - MK_NUMBER + 1); typing = true; }   // in this order: loop() ends typing when nothing waits
+  }
+}
+// The numpad's report as the rest here takes it: without M1-M4, with Num / * - as the row keys on the screens that have
+// them, and else each key round the numbers as the one whose role it has been given. The gestures are followed here.
+// What a key is counts from when it goes down.
+static void meant(const uint8_t *raw, uint8_t *now) {
+  static uint8_t was[6], as[M_KEYS];
+  const uint32_t ms = millis();
+  bool leave = false, notes = false;
+  xSemaphoreTake(mLock, portMAX_DELAY);
+  for (int i = 0; i < 6; i++) {
+    if (const int m = mIndex(was[i]); m >= 0 && !in(raw, was[i])) mkeys.release(m, ms);
+    notes |= raw[i] >= 0x59 && raw[i] <= 0x62;
+  }
+  for (int i = 0; i < 6; i++) {
+    const uint8_t k = raw[i];
+    const bool fresh = k && !in(was, k);
+    const int m = mIndex(k);
+    uint8_t is = k == 0x6C || k == 0x6D ? 0 : k;
+    if (m < 0) { if (fresh && k >= 0x59 && k <= 0x62) mkeys.other(); }
+    else if (fresh) {
+      bool mine = !typing;
+      if (m < K_ROLES) {
+        const bool ends = fxOn && mkeys.does(m, MK_FX), combo = fxOn && mKeyCombo(m), keep = m <= K_M4 && mkeys.does(m, MK_PLAY) && in(raw, TABS[2]);
+        leave |= ends;
+        if (keep && !typing) want(DO_KEEP);
+        mine &= !combo && !ends && !keep;
+        if (keep) mkeys.knob();   // □: no tab
+        if (m <= K_M4) is = combo ? KEY_COMBO + m : 0;
+      } else if (m >= K_ROLES) {
+        const bool row = workKeys && !fxOn && !typing && k < 0x57;
+        mine &= !notes && !row && !fxOn && !sliced;
+        if (fxOn) mkeys.other();
+        if (row) is = KEY_ROW + k - 0x53;
+        else if (!typing && !fxOn && !sliced) is = mRoleKey(mkeys.set[m][M_HOLD]);
+      }
+      mkeys.press(m, ms, mine);
+      as[m] = is;
+    } else is = as[m];
+    now[i] = 0;
+    now[i] = is && !in(now, is) ? is : 0;
+  }
+  memcpy(was, raw, 6);
+  xSemaphoreGive(mLock);
+  if (leave) fxEnd();
+  mDo();
+}
+static void mKnob() { xSemaphoreTake(mLock, portMAX_DELAY); mkeys.knob(); xSemaphoreGive(mLock); }
+static int mTurn() { xSemaphoreTake(mLock, portMAX_DELAY); const int what = mkeys.turn(knobHeld); xSemaphoreGive(mLock); return what; }
+static bool knobTurned;                         // since it was pressed: letting it go is no click
+static bool mClick() {
+  if (knobTurned) return mkeys.down() >= 0;
+  xSemaphoreTake(mLock, portMAX_DELAY); const bool was = mkeys.click(millis()); xSemaphoreGive(mLock);
+  mDo();
+  return was;
 }
 static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
   reports = reports + 1;
   heard = true;
   if (n == 8) {
-    const uint8_t *now = d + 2;
+    uint8_t now[6] = {};
+    const bool typed = typing;
+    meant(d + 2, now);
     static const uint8_t none[6] = {};
     if (!memcmp(now, none, 6)) letGo = true;
     if (!typing) fxKeys(now);
@@ -195,61 +286,44 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
     if (plays) for (int i = 0; i < 6; i++) if (now[i] >= 0x59 && now[i] <= 0x61 && !in(held, now[i])) chordKey = now[i] - 0x59;
     if (typing) {
       letGo = !memcmp(now, none, 6);
-      for (int i = 0; i < 6; i++) if (now[i] && !in(held, now[i])) type(now[i]);
-      tabUsed = true;
+      for (int i = 0; i < 6; i++) if (typed && now[i] && !in(held, now[i])) type(now[i]);   // the key that began it is not typed
       memcpy(held, now, 6);
       return;
     }
-    if (!songKeys) for (int k = 0; k < 4; k++) if (in(now, KEY_M1 + k) && !in(held, KEY_M1 + k)) rowUsed |= 1 << k;   // if it opens such a screen, letting go is nothing there
+    if (!songKeys) for (int k = 0; k < 4; k++) if (in(now, KEY_ROW + k) && !in(held, KEY_ROW + k)) rowUsed |= 1 << k;   // if it opens such a screen, letting go is nothing there
     if (songKeys) for (int k = 0; k < 4; k++) {
-      const uint8_t key = KEY_M1 + k;
+      const uint8_t key = KEY_ROW + k;
       if (in(now, key) && !in(held, key)) rowUsed &= ~(1 << k);
       if (!in(now, key) && in(held, key) && !(rowUsed & 1 << k)) want(1 << k);
     }
     if (in(now, 0x6E) && !in(held, 0x6E)) {
-      for (int k = 0; k < 4; k++) if (in(now, KEY_M1 + k)) knobUsed = true;
-      knobAt = millis(); knobUsed = false; knobHeld = true;
-      if (in(now, KEY_M1)) knobUsed = m1Used = true;   // for M1: not back
+      for (int k = 0; k < 4; k++) if (in(now, KEY_ROW + k)) knobUsed = true;
+      knobAt = millis(); knobUsed = knobTurned = false; knobHeld = true;
+      if (mkeys.down() >= 0) { knobUsed = true; mKnob(); }   // for a key that is held: neither back nor what the key does
       if (in(now, 0x57)) knobUsed = true;   // for +
-      for (uint8_t t : TABS) if (in(now, t)) knobUsed = tabUsed = true;   // for the tab's key: neither back nor the tab
     }
     if (!in(now, 0x6E) && knobHeld) { knobHeld = false; knobUpAt = millis(); }
-    for (int t = 0; t < 4; t++) {   // a tab opens as its key is let go: held, it may be for the knob
-      if (in(now, TABS[t]) && !in(held, TABS[t])) {
-        tabUsed = tapped == t && millis() - tappedAt < DOUBLE_MS;
-        if (tabUsed) { letGo = false; type(t + 1); typing = true; }   // in this order: loop() ends typing when nothing waits
-        tapped = -1;
-      }
-      if (!in(now, TABS[t]) && in(held, TABS[t]) && !tabUsed) { want(DO_TAB << t); tapped = t; tappedAt = millis(); }
-    }
     if (in(now, TABS[0]) && in(now, TABS[3])) {   // ○ and ✕ together
       if (!in(held, TABS[0]) || !in(held, TABS[3])) want(DO_HELP);
-      tabUsed = true;
     } else if (in(now, TABS[2]) && in(now, TABS[3])) {   // □ and ✕ together
       if (!in(held, TABS[2]) || !in(held, TABS[3])) want(DO_UNDO);
-      tabUsed = true;
     }
     for (int i = 0; i < 6; i++) if (now[i] && !in(held, now[i])) {
-      if (in(now, TABS[2]) && (now[i] == 0x6C || now[i] == 0x6D)) { tabUsed = true; want(DO_KEEP); continue; }   // □ and M5
-      if (now[i] == KEY_M1) m1Used = in(now, 0x6E);
-      if (!songKeys && !fxOn && now[i] > KEY_M1 && now[i] <= 0x6B && !(atHome && now[i] == KEY_M4)) want(1 << (now[i] - 0x68));
-      if (now[i] == 0x6C) want(DO_PLAY);
-      if (now[i] == 0x6D) { recordKey = true; want(DO_RECORD); }
+      if (!songKeys && !fxOn && now[i] >= KEY_ROW && now[i] < KEY_ROW + 4) want(1 << (now[i] - KEY_ROW));
     }
-    if (!in(now, 0x6D)) recordUp();
-    if (!songKeys && !fxOn && !in(now, KEY_M1) && in(held, KEY_M1) && !m1Used) want(1);
     memcpy(held, now, 6);
   } else if (n == 2) {
     const uint16_t use = d[0] | d[1] << 8;
     const int by = use == 0xE9 ? 1 : use == 0xEA ? -1 : 0;   // the knob: volume up and down
     if (knobHeld && use) knobUsed = true;
+    if (by && knobHeld) knobTurned = true;
     if (typing) return;
     if (in(held, TABS[2]) && in(held, TABS[3])) {
       if (by) __atomic_fetch_add(&undoClicks, by, __ATOMIC_RELAXED);
       return;
     }
     if (fxOn) {
-      if (in(held, TABS[1])) { if (use) tabUsed = true; if (by) fxTarget(by); return; }
+      if (in(held, TABS[1])) { if (use) mKnob(); if (by) fxTarget(by); return; }
       if (!in(held, TABS[0]) && !in(held, TABS[2]) && !in(held, TABS[3])) {
         if (by) fxTurn(by, knobHeld);
         else if (use == 0xE2 && !(knobUsed && millis() - knobUpAt < 200)) fxKnobPress();
@@ -259,28 +333,19 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
     if (by && atHome && !fxOn) {   // 0 or - held: the bass or the lead moves, whatever else is held
       xSemaphoreTake(lock, portMAX_DELAY); const bool walked = padWalk(by, knobHeld, millis()); xSemaphoreGive(lock);
       if (walked) {
-        if (in(held, KEY_M1)) m1Used = true;
-        for (uint8_t t : TABS) if (in(held, t)) tabUsed = true;
+        mKnob();
         return;
       }
     }
-    for (int t = 0; t < 4; t++) if (in(held, TABS[t])) {
-      if (use) tabUsed = true;
-      if (by) __atomic_fetch_add(&tabClicks[t == 3 && knobHeld ? 4 : t], by, __ATOMIC_RELAXED);
-      return;
-    }
-    if (songKeys) for (int k = 0; k < 4; k++) if (in(held, KEY_M1 + k)) {
+    if (songKeys) for (int k = 0; k < 4; k++) if (in(held, KEY_ROW + k)) {
       if (use) rowUsed |= 1 << k;
-      m1Used = true;
       if (by && !knobHeld) __atomic_fetch_add(&rowClicks[k], by, __ATOMIC_RELAXED);
       else if (use == 0xE2) want(DO_OPEN << k);
       return;
     }
-    if (in(held, KEY_M1)) {   // held: the knob goes through the chord types, pressed the scales, on any screen
-      if (use) m1Used = true;
-      if (by) __atomic_fetch_add(knobHeld ? &scales : &types, by, __ATOMIC_RELAXED);
-      return;
-    }
+    // A key held, on any screen: what is set for it.
+    if (by) { if (const int what = mTurn()) { __atomic_fetch_add(&turned[what], by, __ATOMIC_RELAXED); return; } }
+    else if (use == 0xE2 && mClick()) return;
     if (in(held, 0x57)) {   // + held: another scale, pressed another key, on any screen
       if (by) { xSemaphoreTake(lock, portMAX_DELAY); knobHeld ? padKeyStep(by, millis()) : padScaleStep(by, millis()); xSemaphoreGive(lock); }
       return;
@@ -312,7 +377,8 @@ static class : public NimBLEClientCallbacks {
   void onDisconnect(NimBLEClient *, int why) override {
     linked = heard = knobHeld = knobUsed = false;
     letGo = true; drops = drops + 1;
-    recordUp();
+    xSemaphoreTake(mLock, portMAX_DELAY); mkeys.clear(); xSemaphoreGive(mLock);
+    mDo();
     memset(held, 0, sizeof held);
     xSemaphoreTake(lock, portMAX_DELAY); padRelease(); xSemaphoreGive(lock);   // no hung notes
     fxRelease(FX_PAD);
@@ -332,7 +398,7 @@ static const uint8_t LIGHT_OF[LIGHT_ROWS] = {0, 1, 9, 8, 7, 3, 4, 5, 6, 2};   //
 int lightGet(int row) { return lights[LIGHT_OF[row]]; }
 void lightSet(int row, int effect) { lights[LIGHT_OF[row]] = constrain(effect, 0, LIGHT_EFFECTS - 1); }
 const char *lightName(int row) {
-  static const char *const names[LIGHT_ROWS] = {"Notes", "Chords", "0: bass", "Enter: flip", "+: partner", "Num: dominant", "/: sus", "*: 7th", "-: lead", "M1: type"};
+  static const char *const names[LIGHT_ROWS] = {"Notes", "Chords", "0: bass", "Enter: flip", "+: partner", "Num: dominant", "/: sus", "*: 7th", "-: lead", "M1 held"};
   return names[row];
 }
 const char *lightText(int effect) {
@@ -480,6 +546,77 @@ static void tabKnob() {
   if (const int by = taken(3)) { terminalNudge(P_volume, 4 * by); terminalNote("Volume " + terminalText(P_volume)); }
 }
 
+static int around(int v, int by, int n) { return ((v + by) % n + n) % n; }
+static void nextType(int by) {   // only the types that follow the scale: the fixed ones (CH_MAJOR on, in the menu) play one shape on every key
+  if (blepadHelp() != HELP_CHORDS) { terminalNote("Chords are off"); return; }
+  const int n = 7, was = k0State().v[K0_CHORD], type = was >= n ? (by > 0 ? 0 : n - 1) : around(was, by, n);
+  k0Set(K0_CHORD, type);
+  terminalNote("Chord type: " + k0Text(K0_CHORD, type));
+}
+static void octave(int by) {
+  k0Set(K0_OCTAVE, constrain(k0State().v[K0_OCTAVE] + by, k0Min(K0_OCTAVE), k0Max(K0_OCTAVE)));
+  terminalNote("Octave " + k0Text(K0_OCTAVE, k0State().v[K0_OCTAVE]));
+}
+static void tapTempo() {   // the mean of the last taps
+  static uint32_t taps[5];
+  static int n;
+  const uint32_t now = millis();
+  if (n && now - taps[n - 1] > 2000) n = 0;
+  if (n == 5) { memmove(taps, taps + 1, sizeof taps - sizeof *taps); n--; }
+  taps[n++] = now;
+  if (n < 3) { terminalNote("Tap the tempo"); return; }
+  terminalNudge(P_tempo, lroundf(60000.0f * (n - 1) / (now - taps[0]) - engine.getParam(0, P_tempo)));
+  terminalNote("Tempo " + terminalText(P_tempo));
+}
+// What an M key is set to do. HELD: for as long as the key is down, until it comes again with ENDS.
+static int before;                              // what was open before a tab was: a number typed goes back there
+static void mAct(uint8_t what) {
+  const bool holds = what & HELD, ends = what & ENDS;
+  what &= 0x3F;
+  if (what == MK_RECORD) { if (holds) terminalRecordHeld(!ends); else terminalRecord(); return; }
+  if (what == MK_CHORDS) { const bool on = blepadHelp() == HELP_CHORDS; k0Set(K0_LAYOUT, on ? 0 : 3); return; }   // LAYOUT_NOTES, LAYOUT_CHORDS
+  if (ends) return;
+  if (what >= MK_TAB && what < MK_TAB + 4) { before = terminalOpen(); terminalTab(what - MK_TAB); return; }
+  switch (what) {
+    case MK_PLAY: terminalPlayStop(); break;
+    case MK_TYPE: nextType(1); break;
+    case MK_UNDO: terminalHistory(0); break;
+    case MK_KEEP: terminalHistory(3); break;
+    case MK_OCTAVE_DOWN: octave(-1); break;
+    case MK_OCTAVE_UP: octave(1); break;
+    case MK_CHANNEL: terminalSetChannel((terminalChannel() + 1) % 8); terminalNote("Channel " + String(terminalChannel() + 1)); break;
+    case MK_PRESET: terminalPreset(1); break;
+    case MK_PATTERN: terminalSetPattern(terminalPattern() + 1); break;
+    case MK_MUTE: {
+      const int strip = terminalStrip();
+      const bool on = engine.getParam(strip, P_mute) < 0.5f;
+      terminalNudge(P_mute, on ? 1 : -1);
+      terminalNote((strip < 8 ? "Channel " + String(strip + 1) : String("Bus")) + (on ? " muted" : " on"));
+      break;
+    }
+    case MK_TEMPO: tapTempo(); break;
+    case MK_SILENCE: k0Panic(); terminalNote("All notes off"); break;
+    case MK_HELP: terminalHelp(); break;
+  }
+}
+static void mTurned(int what, int by) {
+  static const uint8_t TAB_OF[MT_TURNS] = {0, 0, 0, 0, 0, 1, 0, 2, 3, 4};   // the same as with a tab's key held
+  switch (what) {
+    case MT_TYPE: nextType(by); break;
+    case MT_SCALE: { const int scale = around(k0State().v[K0_SCALE], by, k0Max(K0_SCALE) + 1); k0Set(K0_SCALE, scale); terminalNote("Scale: " + k0Text(K0_SCALE, scale)); break; }
+    case MT_KEY: {   // by what Scale > Key change by says
+      static const uint8_t STEP[] = {7, 1, 4, 1};
+      const int root = around(k0State().v[K0_ROOT], by * STEP[constrain(keyChangeGet(), 0, 3)], 12);
+      k0Set(K0_ROOT, root); terminalNote("Key: " + k0Text(K0_ROOT, root)); break;
+    }
+    case MT_OCTAVE: octave(by); break;
+    case MT_CHANNEL: case MT_PRESET: case MT_PATTERN: case MT_VOLUME: case MT_TEMPO: __atomic_fetch_add(&tabClicks[TAB_OF[what]], by, __ATOMIC_RELAXED); break;
+    case MT_LEVEL: terminalNudge(P_level, 4 * by); terminalNote("Level " + terminalText(P_level, terminalStrip())); break;
+    case MT_CUTOFF: terminalNudge(P_cutoff, 2 * by); terminalNote("Cutoff " + terminalText(P_cutoff, terminalStrip())); break;
+    case MT_HISTORY: __atomic_fetch_add(&undoClicks, by, __ATOMIC_RELAXED); break;
+  }
+}
+
 void blepadLoop() {
   atHome = terminalHome();
   if (atHome) clicks = 0;
@@ -487,6 +624,7 @@ void blepadLoop() {
   if (knobHeld && !knobUsed && !atHome && !fxOn && millis() - knobAt >= HOLD_BACK) { knobUsed = true; if (!terminalHelpOver()) terminalKey("back"); }
   tabKnob();
   songKeys = terminalSongKeys();
+  workKeys = terminalWork();
   for (int k = 0; k < 4; k++) if (const int by = __atomic_exchange_n(&rowClicks[k], 0, __ATOMIC_RELAXED)) terminalSongRow(k, by);
   if (const int by = __atomic_exchange_n(&deepClicks, 0, __ATOMIC_RELAXED)) terminalSongDeep(by);
   entryLoop();
@@ -500,34 +638,20 @@ void blepadLoop() {
   }
   if (fxOn && terminalFxOpen()) fxSeen = true;
   // A tab, help or a number to type has taken its place. Home by that way: the keys play notes again.
-  if (fxOn && fxSeen && !terminalFxOpen()) { fxOn = fxWas = false; fxAt = 0; letGo = !anyHeld(); fxLeftAt = millis(); fxRelease(FX_PAD); }
+  if (fxOn && fxSeen && !terminalFxOpen()) { fxOn = fxWas = false; letGo = !anyHeld(); fxLeftAt = millis(); fxRelease(FX_PAD); }
   if (!fxOn && terminalFxOpen() && millis() - fxLeftAt > 600) { fxMode(true); fxOn = fxWas = fxSeen = true; }   // and back from there
-  if (const int by = __atomic_exchange_n(&scales, 0, __ATOMIC_RELAXED)) {
-    const int n = k0Max(K0_SCALE) + 1, scale = ((k0State().v[K0_SCALE] + by) % n + n) % n;
-    k0Set(K0_SCALE, scale);
-    terminalNote("Scale: " + k0Text(K0_SCALE, scale));
-  }
-  if (const int by = __atomic_exchange_n(&types, 0, __ATOMIC_RELAXED)) {
-    // Only the types that follow the scale: the fixed ones (CH_MAJOR on, in the menu) play one shape on every key.
-    const int n = 7, was = k0State().v[K0_CHORD], type = was >= n ? (by > 0 ? 0 : n - 1) : ((was + by) % n + n) % n;
-    if (blepadHelp() == HELP_CHORDS) {
-      k0Set(K0_CHORD, type);
-      terminalNote("Chord type: " + k0Text(K0_CHORD, type));
-    }
-  }
+  xSemaphoreTake(mLock, portMAX_DELAY); mkeys.tick(millis()); xSemaphoreGive(mLock);
+  mDo();
+  for (; toDoOut != toDoIn; toDoOut = toDoOut + 1) mAct(toDo[toDoOut % sizeof toDo]);
+  for (int what = 1; what < MT_TURNS; what++) if (const int by = __atomic_exchange_n(&turned[what], 0, __ATOMIC_RELAXED)) mTurned(what, by);
   xSemaphoreTake(lock, portMAX_DELAY); padTick(millis()); xSemaphoreGive(lock);
   const uint32_t todo = __atomic_exchange_n(&pressed, 0, __ATOMIC_RELAXED);
   for (int k = 0; k < 3; k++) if (todo & DO_SAVED << k) terminalNote("Saved on M" + String(k + 1));
-  if (todo & DO_PLAY) terminalPlayStop();
-  if (todo & DO_RECORD) terminalRecordHeld(true);
-  if (todo & DO_RECORD_END) terminalRecordHeld(false);
   if (todo & DO_HELP) terminalHelp();
   if (todo & DO_KEEP) terminalHistory(3);
   if (todo & DO_UNDO) terminalHistory(0);
   for (int by = __atomic_exchange_n(&undoClicks, 0, __ATOMIC_RELAXED); by; by += by > 0 ? -1 : 1) terminalHistory(by > 0 ? 2 : 1);
   for (int k = 0; k < 4; k++) if (todo & DO_OPEN << k) terminalSongOpen(k);
-  static int before;   // what was open before the tap: a second one goes back there when the number is in
-  for (int t = 0; t < 4; t++) if (todo & DO_TAB << t) { before = terminalOpen(); terminalTab(t); }
   while (typedOut != typedIn) {
     const uint8_t k = typed[typedOut % sizeof typed];
     typedOut = typedOut + 1;
@@ -539,14 +663,7 @@ void blepadLoop() {
     if (!entryOn()) typing = false;
   }
   if (typing && typedOut == typedIn && !entryOn()) typing = false;   // left alone for too long
-  if (atHome) {
-    if (todo & 3) {
-      const int octave = k0State().v[K0_OCTAVE] + (todo & 1 ? -1 : 1);
-      if (octave >= k0Min(K0_OCTAVE) && octave <= k0Max(K0_OCTAVE)) k0Set(K0_OCTAVE, octave);
-      terminalNote("Octave " + k0Text(K0_OCTAVE, k0State().v[K0_OCTAVE]));
-    }
-    if (todo & 4) terminalSetChannel((terminalChannel() + 1) % 8);
-  } else {
+  if (!atHome) {
     for (int r = 0; r < 4; r++) if (todo & 1 << r) terminalPick(r);
     if (todo & DO_OK) terminalKey("ok");
   }
@@ -584,4 +701,4 @@ static void blepadTask(void *) {
     if (millis() - last > 5000) { last = millis(); Serial.printf("BLE linked %d ram %u to %u reports %lu drops %lu\n", linked, ramBefore, ramAfter, (unsigned long)reports, (unsigned long)drops); }
   }
 }
-void blepadStart() { lock = xSemaphoreCreateMutex(); padBegin(); k0Restore(); xTaskCreatePinnedToCore(blepadTask, "blepad", 5120, nullptr, 1, nullptr, 0); }
+void blepadStart() { lock = xSemaphoreCreateMutex(); mLock = xSemaphoreCreateMutex(); padBegin(); k0Restore(); xTaskCreatePinnedToCore(blepadTask, "blepad", 5120, nullptr, 1, nullptr, 0); }

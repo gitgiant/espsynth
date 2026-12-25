@@ -6,14 +6,15 @@
 
 enum : uint8_t { EXTRA_PARTNER, EXTRA_KEY_CHANGE, EXTRA_DOWN, EXTRA_SMOOTH, EXTRA_SLIDE, EXTRA_VISUAL, EXTRA_TIMING, EXTRA_DARK, EXTRA_TRAILS, EXTRA_FLIP, EXTRA_TALL,
                  EXTRA_FX /* Live FX: one for each FxSetting (fxpad.h) */,
-                 EXTRA_LIGHTS = EXTRA_FX + 5 /* and one for each row of lights */ };
+                 EXTRA_MKEYS = EXTRA_FX + 5 /* what the keys do (mkeys.h): 15 of them, seven gestures each */,
+                 EXTRA_LIGHTS = EXTRA_MKEYS + 105 /* and one for each row of lights */ };
 int extraCount();
-const char *extraGroup(int i);   // where the page puts it: Scale, Chords, Screen or Key lights
+const char *extraGroup(int i);   // where the page puts it: Scale, Chords, Screen, Buttons or Key lights
 String extraName(int i);
 int extraMost(int i);            // its values are 0..this
 int extraGet(int i);
 void extraSet(int i, int v);
 String extraText(int i, int v);
-String extraNames();             // for the page: a line each, "group\tname\tchoice|choice..."
-const int EXTRA_MESSAGE = 256;
+String extraNames();             // for the page: a line each, "group\tname\tchoice|choice..."; "=5": the choices of five rows before
+const int EXTRA_MESSAGE = 320;
 size_t extraState(uint8_t *to);  // MSG_EXTRAS after its first byte, under EXTRA_MESSAGE: the battery, the count, the values, the chords' names

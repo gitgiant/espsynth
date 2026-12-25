@@ -9,10 +9,10 @@ const KEYS = [
   ["M1", 0x68, "F13 F1", 2, 1], ["Num", 0x53, "NumLock KeyN", 2, 2], ["/", 0x54, "NumpadDivide Slash", 2, 3], ["*", 0x55, "NumpadMultiply", 2, 4], ["-", 0x56, "NumpadSubtract Minus", 2, 5],
   ["M2", 0x69, "F14 F2", 3, 1], ["7", 0x5F, "Numpad7 Digit7", 3, 2], ["8", 0x60, "Numpad8 Digit8", 3, 3], ["9", 0x61, "Numpad9 Digit9", 3, 4], ["+", 0x57, "NumpadAdd Equal", 3, 5, 2],
   ["M3", 0x6A, "F15 F3", 4, 1], ["4", 0x5C, "Numpad4 Digit4", 4, 2], ["5", 0x5D, "Numpad5 Digit5", 4, 3], ["6", 0x5E, "Numpad6 Digit6", 4, 4],
-  ["M4", 0x6B, "F16 F4", 5, 1], ["1", 0x59, "Numpad1 Digit1", 5, 2], ["2", 0x5A, "Numpad2 Digit2", 5, 3], ["3", 0x5B, "Numpad3 Digit3", 5, 4], ["Enter", 0x58, "NumpadEnter Enter", 5, 5, 2],
-  ["M5", 0, "Space", 6, 1], ["0", 0x62, "Numpad0 Digit0", 6, 2, 1, 2], [".", 0x63, "NumpadDecimal Period", 6, 4],
+  ["M4", 0x6B, "F16 F4 Space", 5, 1], ["1", 0x59, "Numpad1 Digit1", 5, 2], ["2", 0x5A, "Numpad2 Digit2", 5, 3], ["3", 0x5B, "Numpad3 Digit3", 5, 4], ["Enter", 0x58, "NumpadEnter Enter", 5, 5, 2],
+  ["M5", 0, "", 6, 1], ["0", 0x62, "Numpad0 Digit0", 6, 2, 1, 2], [".", 0x63, "NumpadDecimal Period", 6, 4],
 ];
-const M5_TAP = 0x6C, M5_HELD = 0x6D, M5_HOLD = 300, KNOB = 0x6E, KNOB_UP = 0xE9, KNOB_DOWN = 0xEA, KNOB_PRESS = 0xE2;
+const KNOB = 0x6E, KNOB_UP = 0xE9, KNOB_DOWN = 0xEA, KNOB_PRESS = 0xE2;
 let sayUntil = 0;
 const say = text => { $("say").textContent = text; clearTimeout(sayUntil); if (text && synth) sayUntil = setTimeout(() => say(""), 8000); };
 const keep = (name, value) => { try { if (value === undefined) return localStorage.getItem("sim." + name); localStorage.setItem("sim." + name, value); } catch (e) { return null; } };
@@ -57,10 +57,7 @@ function hold(k, who, on) {
   if (!was === !k.by.size) return;
   wake();
   k.b.classList.toggle("down", on);
-  if (k.name !== "M5") return code(k.c, on);
-  if (on) k.timer = setTimeout(() => { k.timer = 0; code(M5_HELD, true); }, M5_HOLD);   // as the numpad's firmware does
-  else if (k.timer) { clearTimeout(k.timer); k.timer = 0; pulse(M5_TAP); }
-  else code(M5_HELD, false);
+  if (k.c) code(k.c, on);   // M5 is the numpad's own Fn: the synth hears nothing of it
 }
 pad.addEventListener("mousedown", e => { e.preventDefault(); focus(); });   // the page has the keyboard, not the key that was clicked
 pad.addEventListener("contextmenu", e => e.preventDefault());
@@ -128,15 +125,14 @@ addEventListener("keydown", e => {
   if (!$("help").hidden) { if (e.code === "Escape") help(false); return; }
   if (e.target.closest("header") && /^(Tab|Enter|Space)$/.test(e.code)) return;   // the buttons at the top stay reachable
   const k = e.key === "*" ? keys["*"] : e.key === "+" ? keys["+"] : byCode[e.code];
-  if (!k && !(e.code in KNOB_KEYS) && !/^(ArrowDown|F17|F18|F19|AudioVolumeMute)$/.test(e.code)) return;
+  if (!k && !(e.code in KNOB_KEYS) && !/^(ArrowDown|F19|AudioVolumeMute)$/.test(e.code)) return;
   e.preventDefault();
   if (e.code in KNOB_KEYS) return turn(KNOB_KEYS[e.code]);
   if (e.repeat) return;
   if (e.code === "ArrowDown" || e.code === "F19") knobHold(e.code, true);
-  else if (e.code === "F17" || e.code === "F18") { wake(); pulse(e.code === "F17" ? M5_TAP : M5_HELD); }
   else if (k) hold(k, e.code, true);
 });
-document.querySelector("header").addEventListener("click", e => { if (e.detail) document.activeElement?.blur(); });   // clicked, not picked with Tab: Space is M5 again
+document.querySelector("header").addEventListener("click", e => { if (e.detail) document.activeElement?.blur(); });   // clicked, not picked with Tab: Space is M4 again
 addEventListener("keyup", e => {
   if (e.code === "ArrowDown" || e.code === "F19") knobHold(e.code, false);
   for (const k of Object.values(keys)) hold(k, e.code, false);

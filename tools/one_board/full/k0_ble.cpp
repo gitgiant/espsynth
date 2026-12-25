@@ -12,7 +12,7 @@ static K0State st;
 static uint32_t version = 1;
 const int KEEP_PADS = 7, KEEP_KEY = KEEP_PADS + sizeof SCALES / sizeof *SCALES,   // and each scale's partner, the key change,
   KEEP_LIGHTS = KEEP_KEY + 1, KEEP_FROM = KEEP_LIGHTS + LIGHT_ROWS,   // and the key lights, which light defaults they are from,
-  KEEP_SLIDE = KEEP_FROM + 1, KEEP = KEEP_SLIDE + 1;   // and how long the bass slides
+  KEEP_SLIDE = KEEP_FROM + 1, KEEP_MKEYS = KEEP_SLIDE + 1, KEEP = KEEP_MKEYS + M_SETTINGS;   // how long the bass slides, and what the keys do
 static uint8_t saved[KEEP];
 static uint32_t changedAt, soundAt;
 static const uint8_t KEPT[KEEP_PADS] = {PAD_SCALE, PAD_ROOT, PAD_OCTAVE, PAD_CHORD, PAD_CHORDS, PAD_DOWN, PAD_SMOOTH};   // new ones last: an older save is shorter
@@ -111,7 +111,10 @@ void k0Panic() {
 bool k0Hosting() { return false; }
 bool k0Light(uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t) { return true; }
 
-static void kept(uint8_t *v) { blepadLock(true); for (int i = 0; i < KEEP_LIGHTS; i++) v[i] = padGet(keptWhat(i)); blepadLock(false); for (int i = 0; i < LIGHT_ROWS; i++) v[KEEP_LIGHTS + i] = lightGet(i); v[KEEP_FROM] = 2; v[KEEP_SLIDE] = slideAt; }
+static int mKept(int i) { return i % M_GESTURES * M_KEYS + i / M_GESTURES; }   // gesture by gesture, so that a new one goes at the end
+static void kept(uint8_t *v) {
+  for (int i = 0; i < M_SETTINGS; i++) v[KEEP_MKEYS + mKept(i)] = mKeyGet(i);
+  blepadLock(true); for (int i = 0; i < KEEP_LIGHTS; i++) v[i] = padGet(keptWhat(i)); blepadLock(false); for (int i = 0; i < LIGHT_ROWS; i++) v[KEEP_LIGHTS + i] = lightGet(i); v[KEEP_FROM] = 2; v[KEEP_SLIDE] = slideAt; }
 
 void k0Restore() {   // from blepadStart()
   uint8_t v[KEEP];
@@ -122,6 +125,7 @@ void k0Restore() {   // from blepadStart()
     blepadLock(true); for (int i = 0; i < KEEP_LIGHTS; i++) padSet(keptWhat(i), v[i]); blepadLock(false);
     for (int i = 0; i < LIGHT_ROWS; i++) lightSet(i, v[KEEP_LIGHTS + i]);
     slideSet(v[KEEP_SLIDE]);
+    for (int i = 0; i < M_SETTINGS; i++) mKeySet(i, v[KEEP_MKEYS + mKept(i)]);
     // Defaults that have changed since: the bass (row 2) and the lead (8), then the chords (1). What was chosen stays.
     const int from = had <= KEEP_FROM ? 0 : v[KEEP_FROM];
     if (from < 1 && lightGet(2) == 11) lightSet(2, 14);

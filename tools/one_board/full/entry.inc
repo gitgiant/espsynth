@@ -25,7 +25,7 @@ static void entryShow() {
   const int number = entry.digits.toInt();
   const bool fits = entry.digits.length() && number >= entryLow() && number <= entryHigh();
   String now = entry.what == 0 ? soundName(cur)
-             : entry.what == 1 ? String(cur + 1) : entry.what == 2 ? String(pattern + 1) : terminalText(P_tempo);
+             : entry.what == 1 ? String(cur + 1) : entry.what == 2 ? String(pattern + 1) : terminalText(P_tempo, 0);
   Batch b;
   b.line(eName, NAMES[entry.what]);
   b.line(eDigits, entry.digits + "_");
@@ -97,7 +97,7 @@ void entrySet() {
   else {
     const ParamInfo &p = PARAM_INFO[P_tempo];
     terminalNudge(P_tempo, toPos(p, (number - p.lo) / (p.hi - p.lo)) - toPos(p, engine.getParam(0, P_tempo)));
-    terminalNote("Tempo " + terminalText(P_tempo));
+    terminalNote("Tempo " + terminalText(P_tempo, 0));
   }
 }
 void entryLoop() { if (entryOn() && millis() - entry.at > ENTRY_MS) entryClose(); }

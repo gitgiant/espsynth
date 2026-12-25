@@ -374,8 +374,8 @@ String songStepText() {
 }
 String songHead() { return openId == nSongTab ? "Bar " + barOf(ed.at) + (ed.bars > 1 ? " to " + barOf(ed.at + songWidth() - 1) : String()) : songStepText(); }
 String songHelp() {   // the left of the foot, "" in other tabs
-  if (tall && songOpen()) return openId == nSongTab ? String("M1 + knob: pattern") : openId == nNotes ? String("Keys put notes") : lineValue();
-  if (openId == nSongTab) return "Bar " + barOf(ed.at) + (ed.bars > 1 ? " to " + barOf(ed.at + songWidth() - 1) : String()) + "   M1 + knob: pattern";
+  if (tall && songOpen()) return openId == nSongTab ? String("Num + knob: pattern") : openId == nNotes ? String("Keys put notes") : lineValue();
+  if (openId == nSongTab) return "Bar " + barOf(ed.at) + (ed.bars > 1 ? " to " + barOf(ed.at + songWidth() - 1) : String()) + "   Num + knob: pattern";
   if (openId != nNotes && openId != nLine) return "";
   return songStepText() + "   " + (openId == nNotes ? String("Keys put notes") : lineValue());
 }
