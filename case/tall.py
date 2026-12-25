@@ -32,7 +32,7 @@ AMP_AT = (145.5, 129.1)          # board's middle x, lower edge of its plugs
 POSTS = [(65.2, 10.5), (65.2, 121.0), (99.9, 134.3), (W - 6.7, H - 6.7), (W - 6.7, 134.3)]
 HOOKS, HOOK_Z = (38.0, 104.0), 17.2
 SNAPS = (20.0, 88.0, 157.0)      # y, on the left wall
-SNAP = dict(t=1.3, low=11.0, nub=0.7, half=6.0)
+SNAP = dict(t=1.2, low=11.0, nub=0.5, half=6.0)      # bends 0.5 over 7.4: about 1.6 %, across the layers
 NFC_AT = (30.0, 52.0)
 DIAL = (7.0, 16.8)               # half widths kept free for the dial and for its two buttons
 
@@ -189,6 +189,15 @@ def stand_ins():
     out["amp"] = amp()
     return out
 
+def snap_test(f, b):
+    """One snap and its piece of the left wall, cut from the real parts. In the case the right wall's hooks keep the back
+    from moving away from the snap; here a second wall and a stiff tab against it do."""
+    y0, y1 = SNAPS[1] - 12.0, SNAPS[1] + 12.0
+    box = (f ^ box3(0, LEFT, y0, y1, 0, BACK_IN)) + box3(0, 24.0, y0, y1, 0, 3.0) + box3(21.0, 24.0, y0, y1, 0, BACK_IN)
+    lid = (b ^ box3(0, LEFT + 2.0, y0, y1, 0, BACK_IN + BACK_T)) + box3(1.0, 24.0, y0, y1, BACK_IN, BACK_IN + BACK_T)
+    lid += box3(17.8, 20.8, y0 + 2, y1 - 2, SNAP["low"], BACK_IN + 0.1)
+    return box, lid
+
 def key_rows():
     """Middles of the numpad's six rows, down from the visible screen's upper edge, and the screen's height."""
     # its lower edge 0.6 above the opening's, the keys 1.4 in, 19.05 apart
@@ -236,6 +245,15 @@ def main():
     printed = dict(front=O.front_down(f), back=O.back_down(b), cap=O.front_down(c).rotate([180, 0, 0]), dac_clamp=O.clamp_down(_DAC))
     for n, q in printed.items():
         P.save(q, "tall_" + n)
+    box, lid = snap_test(f, b)
+    print("  snap test:", len(box.decompose()), len(lid.decompose()), f"overlap {(box ^ lid).volume():.2f}")
+    box, lid = O.front_down(box), O.back_down(lid)
+    for n, q in (("box", box), ("lid", lid)):
+        P.save(q, "tall_test_snap_" + n)
+    def at(q, x):
+        a = q.bounding_box()
+        return q.translate([x - (a[0] + a[3]) / 2, 128 - (a[1] + a[4]) / 2, -a[2]])
+    P.save_3mf([("snap_box", at(box, 111), 0, 0), ("snap_lid", at(lid, 145), 0, 0)], "tall_test_snap", support=False)
     return f, b, c, printed
 
 if __name__ == "__main__":
