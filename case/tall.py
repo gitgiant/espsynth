@@ -7,9 +7,10 @@ Built from slim.py's and onebox.py's parts; coordinates as there: mm, from the F
 z into the case. The e-ink is turned a quarter to the left: its ports come out of the left side, its dial end is at the
 bottom, its 2x10 header faces the numpad. Speaker, DAC (jack out of the top) and amp share the strip above the numpad.
 
-The numpad goes in from behind, keys first (2026-12-25): a lip on the front holds its edge all round, and two sloped
-rails on the back panel its feet. Sliding in from below failed in prints: the numpad is 5 thicker at its upper end, so no
-rear lip can be close to it all along, its feet catch on one, and clips at the end did not hold ("give up on the clip").
+The numpad slides in from below, its top flat with the face (the user, 2026-12-25): lips on the front at its left, upper
+and right edge, the lower end open, and one lip behind it at the knob end only, between its feet. It is 5 thinner at its
+lower end, which no fixed lip can follow, so a loose wedge() pushed in after it fills the slope and holds it up. Before:
+clips at the lower end ("give up on the clip") and going in from behind (dropped).
 The back: rigid hooks into the right wall go in first, snaps hold the left edge (no room for screws there), five M3 x 8
 the rest. Nothing needs supports.
 """
@@ -23,9 +24,8 @@ from slim import BACK_IN, BACK_T, HEAD, KT, PAD_T, POST_R, PW, poly_x
 
 W, H = 174.0, 177.0
 LEFT = 2.0                       # the left wall, by the ports: they sit 2.5 behind the outside
-LOW, LONG = 2.4, 116.4            # the wall below the numpad, at the case's lower edge (the user's pick); its pocket's length
-KY = LOW + LONG
-NUM_Y = LOW + (LONG - K0["size"][1]) / 2         # the numpad's lower edge
+KY = 118.8                       # the numpad's pocket ends here; open at the case's lower edge (the user's pick)
+NUM_Y = KY - 0.3 - K0["size"][1]                 # the numpad's lower edge
 CX = W - WALL - PW / 2
 X0, X1 = CX - PW / 2, W - WALL
 EC = (LEFT + 0.2 + O.CASE_H / 2, 4.0 + O.CASE_W / 2)      # the e-ink's middle
@@ -91,25 +91,57 @@ def snap_nubs(grow=0.0):
                                      for dx, dz in ((0.1, -1.1 - grow), (0.1, 1.1 + grow), (-n - 0.2, -0.2), (-n - 0.2, 0.2))])
     return out
 
-# The front lip reaches 1.0 over the pocket's edge: the key caps, 1.4 in from the numpad's edge, have to pass it on the way in.
-REACH = 1.0
-RAIL_X, PRESS = 41.5, 0.3        # the back's rails under the feet; how much closer than nominal: the gap at the front lip
+REACH = LIP["side"]              # the front lip's, printed: no key touches it
+SLOPE = (K0["thick"][1] - K0["thick"][0]) / K0["size"][1]
+# The lip behind the knob end: half its width (the feet start 13 from the edges), how far down it reaches, its play.
+CATCH = dict(half=33.5, reach=14.0, gap=0.2)
+WEDGE = dict(half=25.0, long=56.0, out=8.0)      # out: what sticks out of the test piece when it just touches
 
-def under(y):
-    """Depth of the plane the numpad's feet stand on, at case y."""
-    return k0_under(y - NUM_Y + WALL + 0.6)
+def catch(x, top, rear):
+    """The rear lip, from the plate behind (rear) up to the numpad's rear face; its lower edge sloped, to slide over."""
+    z = O.SINK + K0["thick"][1] + CATCH["gap"]
+    return poly_x([(top, rear), (top, z), (top - CATCH["reach"] + 3.0, z), (top - CATCH["reach"], z + 1.0), (top - CATCH["reach"], rear)],
+                  x - CATCH["half"], x + CATCH["half"])
 
-def rails():
-    """On the back, under the numpad's feet, sloped as it is: two thin walls a side, tied together."""
-    a, c, out = LOW + 1.0, KY - 1.0, Manifold()
-    for s in (-1, 1):
-        for q in (-3.5, 3.5):
-            x = CX + s * RAIL_X + q
-            out += poly_x([(y, z) for y in (a, c) for z in (under(y) - PRESS, BACK_IN + 0.1)], x - 0.8, x + 0.8)
-        for y in (a, NUM_Y + 5.5, 40.0, 78.0, NUM_Y + 110.8, c - 1.6):
-            x0, x1 = CX + s * RAIL_X - 3.6, CX + s * RAIL_X + 3.6
-            out += Manifold.hull_points([(x, q, z) for x in (x0, x1) for q in (y, y + 1.6) for z in (under(q) - PRESS, BACK_IN + 0.1)])
-    return out
+def wedge(x, low, rear, out=0.0):
+    """Under the numpad's thin end, thin end first, between its feet: touches when out of it stick out below the numpad's
+    lower edge (low), then 0.1 of thickness is 2.3 of way. The numpad lies against the front lip."""
+    y0, y1 = low - out, low - out + WEDGE["long"]
+    f = lambda y: LIP["t"] + K0["thick"][0] + (y - low) * SLOPE
+    w = poly_x([(y0, f(y0)), (y1, f(y1)), (y1, rear), (y0, rear)], x - WEDGE["half"], x + WEDGE["half"])
+    return w - poly_x([(y0 - 1, rear - 3.0), (y0, rear - 3.0), (y0 + 3.0, rear), (y0 + 3.0, rear + 1), (y0 - 1, rear + 1)], x - 12.0, x + 12.0)      # for a fingernail
+
+SLEEVE = dict(t=2.4, rear=17.0, plate=1.8)
+
+def sleeve():
+    """The pocket on its own, for a test: x from its middle, y from the numpad's lower edge. The same section all along, so
+    that it prints standing on its closed end, without supports. rear: 0.9 behind the thick end's feet."""
+    c, a, top = SLEEVE, PW / 2, K0["size"][1] + 0.3
+    z1 = c["rear"] + c["plate"]
+    b = box3(-a - c["t"], a + c["t"], 0, top + c["t"], 0, z1) - box3(-a, a, -1, top, LIP["t"], c["rear"])
+    b -= box3(-a + REACH, a - REACH, -1, top - LIP["top"], -1, LIP["t"] + 1)
+    b += catch(0.0, top + 0.1, c["rear"] + 0.1)
+    for s in (-1, 1):                               # wider where the numpad goes in
+        b -= Manifold.hull_points([(s * (a + dx), y, z) for z in (LIP["t"], c["rear"]) for dx, y in ((-0.5, -0.1), (0.8, -0.1), (0.0, 6.0), (-0.5, 6.0))])
+    for dx, wide in K0_HOLES:
+        b -= box3(dx - wide / 2, dx + wide / 2, top - 0.1, top + c["t"] + 1, 3.0, 14.0)
+    return b
+
+def sleeve_check(b):
+    pad = O.numpad(_NUM).translate([-CX, -WALL - 0.6, 0])
+    kw, kd = K0["size"]
+    caps = box3(-kw / 2 + 2.0, kw / 2 - 2.0, 1.4, kd - 3.0, -12, 1.5)
+    side = (PW - kw) / 2 - 0.02
+    for k in range(0, 125, 3):
+        for dx in (-side, side):
+            v = (pad + caps).translate([dx, -k, 0]) ^ b
+            if v.volume() > 0.1:
+                print(f"  ! sleeve, numpad {k} out: {v.volume():.2f}")
+    w = wedge(0.0, 0.0, SLEEVE["rear"], WEDGE["out"])
+    held = pad.translate([0, 0, -LIP["gap"]])
+    print(f"  sleeve: pieces {len(b.decompose())}, wedge in sleeve {(w ^ b).volume():.2f}, in numpad {(w ^ held).volume():.2f}, "
+          f"2 further {(w.translate([0, 2, 0]) ^ held).volume():.1f}")
+    return w
 
 def front():
     outline = rect(W, H, W / 2, H / 2, P.CORNER)
@@ -119,7 +151,7 @@ def front():
     b = outline.extrude(FACE) - window
     b += (outline - rect(W - LEFT - WALL, H - 2 * WALL, (LEFT + W - WALL) / 2, H / 2, 1.0)).extrude(BACK_IN)
     b += (rect(PW + 2 * KT, KY + KT, CX, (KY + KT) / 2, 2.0) ^ outline).extrude(BACK_IN)
-    b -= box3(X0 + REACH, X1 - REACH, LOW + REACH, KY - REACH, -1, FACE) + box3(X0, X1, LOW, KY, LIP["t"], BACK_IN + 1)
+    b -= box3(X0 + REACH, X1 - REACH, -1, KY - LIP["top"], -1, FACE) + box3(X0, X1, -1, KY, LIP["t"], BACK_IN + 1)
     for dx, wide in K0_HOLES:
         b -= box3(CX + dx - wide / 2, CX + dx + wide / 2, KY, KY + KT + 0.5, FACE, BACK_IN + 1)
     # the e-ink's bay: the walls carry its ends, a rail its side towards the numpad
@@ -142,7 +174,7 @@ def front():
     for x, y in POSTS:
         p, hole = post(x, y)
         b = b + (p ^ outline.extrude(BACK_IN)) - hole
-    b -= box3(X0, X1, LOW, KY, FACE, BACK_IN + 1)    # nothing of a post in the numpad's way
+    b -= box3(X0, X1, -1, KY, FACE, BACK_IN + 1)    # nothing of a post in the numpad's way
     return b - hook_nubs(0.25) - snap_nubs(0.2)
 
 def amp(z0=0.0):
@@ -155,7 +187,7 @@ def amp_holes():
 
 def back():
     z1 = BACK_IN + BACK_T
-    solid, cut = [rect(W, H, W / 2, H / 2, P.CORNER).extrude(BACK_T).translate([0, 0, BACK_IN]), rails()], []
+    solid, cut = [rect(W, H, W / 2, H / 2, P.CORNER).extrude(BACK_T).translate([0, 0, BACK_IN]), catch(CX, KY - 0.3, BACK_IN + 0.1)], []
     top = SKIN + O.EINK_T + 1.0                     # 1 of foam between pillar and e-ink
     for sx in (-1, 1):
         for sy in (-1, 1):
@@ -183,7 +215,8 @@ def stand_ins():
     s = O.stand_ins(dict(_EINK, size=(181.0, O.H)))
     out = {n: eink(b) for n, b in s.items() if n in ("e-ink", "dial", "USB-C plug", "SD card", "battery plug", "header plugs")}
     out["DAC board"], out["DAC clamp"] = dac(O.dac_board(_DAC)), dac(O.dac_clamp(_DAC))
-    out["numpad"] = O.numpad(_NUM).translate([0, NUM_Y - WALL - 0.6, -PRESS])      # pushed against the lip
+    out["numpad"] = O.numpad(_NUM).translate([0, NUM_Y - WALL - 0.6, -LIP["gap"]])      # held against the lip
+    out["wedge"] = wedge(CX, NUM_Y, BACK_IN)
     sp, z = P.SPK, P.spk_z(S.SPK_INSERT)[0]
     (bw, bh), e2 = sp["opening"], sp["ears"] / 2
     out["speaker"] = spk(box3(-bw / 2, bw / 2, -bh / 2, bh / 2, z, z + sp["deep"])
@@ -199,16 +232,6 @@ def snap_test(f, b):
     lid = (b ^ box3(0, LEFT + 2.0, y0, y1, 0, BACK_IN + BACK_T)) + box3(1.0, 24.0, y0, y1, BACK_IN, BACK_IN + BACK_T)
     lid += box3(17.8, 20.8, y0 + 2, y1 - 2, SNAP["low"], BACK_IN + 0.1)
     return box, lid
-
-def keys(grow=0.0):
-    """The key caps' outline in the case, for their way through the front."""
-    k = 1.4 - grow
-    return box3(CX - 49.5 + k, CX + 49.5 - k, NUM_Y + k, NUM_Y + K0["size"][1] - k, -12, LIP["t"] + 0.3)
-
-def ring_test(f):
-    """The front's opening with low walls: do the caps pass, does the lip hold, how tight is it lengthwise?"""
-    b = f ^ box3(X0 - KT, W, 0, KY + KT, -1, 9.0)
-    return b - hook_nubs(5.0)
 
 def key_rows():
     """Middles of the numpad's six rows, down from the visible screen's upper edge, and the screen's height."""
@@ -235,13 +258,13 @@ def check(f, b):
             v = s[a] ^ s[q]
             if v.volume() > 0.3:
                 bad.append(f"{a} / {q}: {v.volume():.1f} at " + " ".join(f"{k:.1f}" for k in v.bounding_box()))
-    side, end = (PW - K0["size"][0]) / 2 - 0.02, (LONG - K0["size"][1]) / 2 - 0.02
-    for dx in (-side, side):                        # from behind, in the pocket's corners
-        for dy in (-end, end):
-            for up in range(0, 22, 3):
-                v = (s["numpad"] + keys()).translate([dx, dy, up + 0.01]) ^ f
-                if v.volume() > 0.3:
-                    bad.append(f"numpad {up} out, {dx:.2f} {dy:.2f} aside / front: {v.volume():.1f}")
+    side = (PW - K0["size"][0]) / 2 - 0.02
+    for k in range(0, 125, 4):                      # on its way in, without the wedge
+        for dx in (-side, side):
+            v = s["numpad"].translate([dx, -k, LIP["gap"]])
+            for q in ("front", "back"):
+                if (v ^ s[q]).volume() > 0.3:
+                    bad.append(f"numpad {k} out, {dx:.2f} aside / {q}: {(v ^ s[q]).volume():.1f}")
     return bad
 
 def main():
@@ -264,10 +287,12 @@ def main():
     def at(q, x):
         a = q.bounding_box()
         return q.translate([x - (a[0] + a[3]) / 2, 128 - (a[1] + a[4]) / 2, -a[2]])
-    q = O.front_down(ring_test(f))
-    print("  ring:", len(q.decompose()))
-    P.save(q, "tall_ring")
-    P.save_3mf([("numpad_ring", at(q, 128), 0, 0)], "tall_ring", support=False)
+    q = sleeve()
+    w = sleeve_check(q)
+    q, w = q.rotate([-90, 0, 0]), w.rotate([90, 0, 0])      # on the closed end; the wedge on its thick end
+    P.save(q, "tall_sleeve")
+    P.save(w, "tall_wedge")
+    P.save_3mf([("numpad_sleeve", at(q, 128), 0, 0), ("wedge", at(w, 128).translate([0, 40, 0]), 0, 0)], "tall_sleeve", support=False)
     P.save_3mf([("snap_box", at(box, 111), 0, 0), ("snap_lid", at(lid, 145), 0, 0)], "tall_test_snap", support=False)
     return f, b, printed
 
