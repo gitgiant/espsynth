@@ -249,8 +249,8 @@ int groupMenu(int parent, const char *name, const char *called = nullptr) { cons
 // The sound itself, in three menus beside the presets, what is turned most at the top of each. screens.cpp checks that
 // no parameter of a patch is left out. Voice lists only what the sound's type (P_mode) uses, as the page does
 // (MODE_BOXES and UNUSED in app.js): each row of it and of the oscillators has the types it is for, a bit each.
-enum { FOR_ANALOG = 1, FOR_FM = 2, FOR_PLUCK = 4, FOR_WAVETABLE = 8, FOR_SAMPLER = 16, FOR_KIT = 32, FOR_FORMANT = 64, FOR_MODAL = 128, FOR_GRAINS = 256,
-       FOR_OSCS = FOR_ANALOG | FOR_WAVETABLE | FOR_FORMANT, FOR_ALL = 511 };
+enum { FOR_ANALOG = 1, FOR_FM = 2, FOR_PLUCK = 4, FOR_WAVETABLE = 8, FOR_SAMPLER = 16, FOR_KIT = 32, FOR_FORMANT = 64, FOR_MODAL = 128, FOR_GRAINS = 256, FOR_VOICE = 512,
+       FOR_OSCS = FOR_ANALOG | FOR_WAVETABLE | FOR_FORMANT, FOR_ALL = 1023 };
 struct ModeRow { uint16_t menu, id, types; };
 ModeRow *modeRows;
 int modeRowCount, modeShown;
@@ -289,7 +289,8 @@ void soundMenus(int sound) {
   nCard = node(voice, ",\"k\":\"l\",\"n\":\"Card\",\"stay\":1");
   nIntoSlot = otherNode(nCard, 'l', "Into slot");
   then(FOR_SAMPLER | FOR_KIT | FOR_GRAINS);
-  group(voice, "Formant"); then(FOR_FORMANT);
+  paramNode(voice, P_voVowel, CUR); then(FOR_FORMANT);
+  paramNode(voice, P_voShift, CUR); then(FOR_FORMANT | FOR_VOICE);
   group(voice, "Modal"); then(FOR_MODAL);
   group(voice, "Wavetable"); then(FOR_WAVETABLE);
   static const int OSC[3][3] = {{P_o1Wave, P_o1Width, P_o1Bend}, {P_o2Wave, P_o2Width, P_o2Sync}, {P_o3Wave, P_o3Width, -1}};   // not for a wavetable
@@ -321,7 +322,7 @@ void soundMenus(int sound) {
   group(voice, "Granular"); then(FOR_GRAINS);
   group(voice, "Drum kit"); then(FOR_KIT);
   for (int p : {P_o1Oct, P_o1Semi, P_o1Fine}) paramNode(voice, p, CUR);   // these tune a string and a sample
-  then(FOR_PLUCK | FOR_SAMPLER | FOR_MODAL | FOR_GRAINS);
+  then(FOR_PLUCK | FOR_SAMPLER | FOR_MODAL | FOR_GRAINS | FOR_VOICE);
   paramNode(voice, P_play, CUR);
   paramNode(voice, P_glide, CUR);
   then(FOR_ALL & ~FOR_KIT);

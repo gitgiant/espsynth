@@ -4,6 +4,7 @@
 #include <vector>
 #include "audio.h"
 #include "midimap.h"
+#include "words.h"
 #include "web.h"
 #include "src/engine/platform.h"
 #include "board.h"
@@ -90,6 +91,14 @@ static void appendKit(String &text, int ch, bool changedOnly) {
 static void kitDefaults(int ch) {
   for (int pad = 0; pad < Engine::KIT_PADS; pad++) engine.setKitPad(ch, pad, Engine::kitDefault(pad));
 }
+// What a channel sings (words.h): "words=...", its lines with | between them.
+static void appendWords(String &text, int ch) {
+  if (!wordsText(ch).length()) return;
+  String line = wordsText(ch);
+  line.replace("|", " ");
+  line.replace("\n", "|");
+  text += "words=" + line + "\n";
+}
 // The time signature the parameters ask for, made the song's (Song::BAR). Patterns keep their
 // lengths in ticks: this is for settings that were just loaded, not for a change the user makes
 // (web.cpp does that, and keeps each pattern's number of bars).
@@ -165,6 +174,12 @@ static void applyText(const String &text, int ch, uint8_t scopes, bool sections,
                                    (uint8_t)constrain(v[2], 0, 100), (uint8_t)constrain(v[3], 0, 127), (uint8_t)constrain(v[4], 0, 4)});
       continue;
     }
+    if (name == "words") {
+      String words = line.substring(eq + 1);
+      words.replace("|", "\n");
+      if ((scopes & (1 << PS_PATCH)) && !patchFile && ch >= 0 && ch < Engine::NUM_CHANNELS) wordsSet(ch, words);
+      continue;
+    }
     const float value = line.substring(eq + 1).toFloat();
     // Files from before the three-oscillator voice: one wave for both oscillators, and
     // "detune" (0 to 30 cents) for the second one.
@@ -202,6 +217,7 @@ static String settingsText(bool forSong = false) {
     text += "[" + String(ch + 1) + "]\n";
     appendParams(text, ch, PS_PATCH, true);
     appendKit(text, ch, true);
+    appendWords(text, ch);
     appendParams(text, ch, PS_MIXER, true);
   }
   for (int bus = Engine::NUM_CHANNELS; bus < Engine::STRIPS; bus++) {   // the FX channels
@@ -354,7 +370,7 @@ static bool songParse(const uint8_t *data, size_t len, bool apply, SongInfo &inf
       for (int ch = 0; ch < Engine::STRIPS; ch++)
         for (int i = 0; i < PARAM_COUNT; i++)
           if ((PARAM_INFO[i].scope != PS_GLOBAL || ch == 0) && !boardsOwn(i)) engine.setParam(ch, i, PARAM_INFO[i].def);
-      for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) kitDefaults(ch);
+      for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) { kitDefaults(ch); wordsSet(ch, ""); }
       applyText(String((const char *)data + r.at, n), 0, 0xFF, true);
       for (int k = 0; k < kept; k++) engine.setParam(0, keptId[k], keptValue[k]);
       applySignature();
@@ -371,6 +387,21 @@ static bool readBytes(const String &path, std::vector<uint8_t> &data, size_t max
   const bool ok = f.read(data.data(), data.size()) == data.size();
   f.close();
   return ok;
+}
+
+bool storeBigRead(const String &path, std::vector<uint8_t> &data, size_t max) {
+  if (mounted && LittleFS.exists(path)) {
+    audioQuietBegin();                           // reading this much makes the audio late
+    const bool ok = readBytes(path, data, max);
+    audioQuietEnd();
+    if (ok) return true;
+  }
+  return card().read(path, data, max);
+}
+bool storeBigWrite(const char *path, const uint8_t *data, size_t len) {
+  const size_t had = mounted && LittleFS.exists(path) ? LittleFS.open(path, "r").size() : 0;
+  if (mounted && LittleFS.usedBytes() - had + 2 * len + 128 * 1024 < LittleFS.totalBytes()) return writeFile(path, "/big.tmp", data, len);
+  return card().write(path, data, len);
 }
 
 static void loadSong() {
@@ -450,6 +481,7 @@ static uint32_t songMark() {
       const int32_t is[] = {ch, i, (int32_t)lroundf(v * 1000)};
       h = add(h, is, sizeof is);
     }
+  for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) h = add(h, wordsText(ch).c_str(), wordsText(ch).length());
   for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++)
     for (int pad = 0; pad < Engine::KIT_PADS; pad++) {
       const Engine::KitPad k = engine.kitPad(ch, pad);

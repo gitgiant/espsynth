@@ -11,7 +11,7 @@ import wave
 import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from build import ROOT, read_params, read_presets
+from build import ROOT, espeak, read_params, read_presets
 
 args = [a for a in sys.argv[1:] if a != "--solo"]
 song, out, samples = json.loads(pathlib.Path(args[0]).read_text(encoding="utf-8")), pathlib.Path(args[1]), args[2:]
@@ -39,7 +39,13 @@ for c in song["channels"]:
     settings += [f"{c['channel']}.{k}={x:g}" for k, x in v.items()]
 exe = ROOT / "tools/out/song_render"
 exe.parent.mkdir(parents=True, exist_ok=True)
-subprocess.run(["g++", "-O2", "-std=c++17", "-o", str(exe), str(ROOT / "tools/render.cpp"), "-lpthread"], check=True)
+words = {c["channel"]: c["words"] for c in song["channels"] if c.get("words")}
+if words:                                                 # what the channels in Voice mode sing
+    samples.append(f"voice={ROOT / 'tools/voice/voice.bin'}")
+    for ch, text in words.items():
+        out.with_suffix(f".words{ch}").write_text(text)
+        samples.append(f"words{ch}={out.with_suffix(f'.words{ch}')}")
+subprocess.run(["g++", "-O2", "-std=c++17", "-o", str(exe), str(ROOT / "tools/render.cpp"), *(espeak() if words else []), "-lpthread"], check=True)
 bars = max(c["bar"] - 1 + c["bars"] for c in song["playlist"]["clips"])
 seconds = bars * 4 * 60 / song["tempo"]
 

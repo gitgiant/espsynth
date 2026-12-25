@@ -23,6 +23,7 @@
 #include <atomic>
 #include <math.h>
 #include <stdint.h>
+#include "../espeak/es_words.h"
 #include "livefx.h"
 #include "loopfind.h"
 #include "params.h"
@@ -34,7 +35,7 @@ class Engine {
   static const int BLOCK = 32;        // frames per render block; modulation updates once per block
   static const int NUM_VOICES = 24;
   static const int NUM_CHANNELS = 8;
-  static const int EXTRA_BYTES = 192;          // a voice's memory for the modes in modes.cpp and sampler.cpp (Voice::extra)
+  static const int EXTRA_BYTES = 704;          // a voice's memory for the modes in modes.cpp, sampler.cpp and sing.cpp (Voice::extra)
   // The mixer's strips: the channels, then the FX channels, which play no notes but what the channels
   // send them. setParam and getParam take a strip where they say channel.
   static const int BUSES = 2, MASTER = NUM_CHANNELS + BUSES, STRIPS = MASTER + 1;   // the mixer: channels, FX channels, master
@@ -54,6 +55,7 @@ class Engine {
   void setBend(int channel, float semitones);
   void setParam(int channel, int id, float value);   // clamped; global parameters ignore the channel
   float getParam(int channel, int id) const;
+  void touch() { changeCount.fetch_add(1, std::memory_order_relaxed); }   // something else that is saved with the settings has changed
   uint32_t changes() const { return changeCount.load(std::memory_order_relaxed); }  // counts setParam calls
   void setMuted(bool on) { muted.store(on, std::memory_order_relaxed); }   // fades the output out/in over 3 ms
   bool quiet() const { return isQuiet.load(std::memory_order_relaxed); }   // no voices and no effect tails
@@ -190,6 +192,11 @@ class Engine {
   // is not sliced. at: SLICES_MAX + 1. The first is on the root key. And the tempo the sound is taken to have, or 0.
   int slices(int channel, uint32_t *at) const;
   float sliceTempo(int channel) const;
+  // Voice mode (sing.cpp): a channel's words, as es_words() makes them (copied); nullptr: none.
+  // `sounds`: es_sounds(), which stays where it is. Control thread, waits like setSample. Each note sings the next syllable.
+  struct Words;
+  void setWords(int channel, const EsWords *w, const uint8_t *sounds);
+  int syllables(int channel) const;
   // Imported wavetables: the Wavetable mode's tables User 1 to User 4 (`user` 0..3; see wavetables.h).
   // importTable builds one from `count` single cycles of `len` samples (2..4096) one after another;
   // clearTable empties it. Control thread; takes a moment (about 0.1 s on the board). A note
@@ -437,8 +444,13 @@ class Engine {
   Voice *heldVoice(int ch);                    // the newest voice of the channel whose key is still down
   void releaseNote(int ch, int note);          // ch 255 and note 255: every channel / every note
   void seqBlock();
-  void seqRun(uint64_t from, uint64_t to, bool away);        // away: only the channels that another synth plays; else only the others
-  void seqPart(const Song::Buf &b, int64_t start, int64_t offset, int64_t end, uint64_t from, uint64_t to, bool slides, bool away);
+  // whose: the channels it plays: SEQ_HERE, SEQ_AWAY (another synth plays them) or SEQ_SUNG (words, whose consonants come before the beat)
+  enum Whose : uint8_t { SEQ_HERE, SEQ_AWAY, SEQ_SUNG };
+  Whose whose(int ch) const { return isAway(ch) ? SEQ_AWAY : sungNowMask >> ch & 1 ? SEQ_SUNG : SEQ_HERE; }
+  SeqHeld &heldOf(Whose w) { return w == SEQ_AWAY ? aw->held : w == SEQ_SUNG ? aw->sung : seqHeld; }
+  void seqRun(uint64_t from, uint64_t to, Whose who);
+  void seqSung(uint64_t start, uint64_t len, bool once);
+  void seqPart(const Song::Buf &b, int64_t start, int64_t offset, int64_t end, uint64_t from, uint64_t to, bool slides, Whose who);
   void seqRange(uint64_t &start, uint64_t &end) const;       // where the loop runs, in either mode
   void seqAhead(uint64_t start, uint64_t len);
   void seqRelease(SeqHeld &h);
@@ -485,6 +497,14 @@ class Engine {
   void formantBlock(Voice &v, const ChanCoefs &c, float base, const float *mod, float *x);
   void modalStrike(Voice &v, const ChanCoefs &c);
   void modalSource(Voice &v, const ChanCoefs &c, float base, float *tmp);
+  void singStart(Voice &v);
+  void singEnd(Voice &v);
+  void singStop();
+  bool singWaits(Voice &v);                    // a block passes; true: its syllable is not due yet
+  bool singOver(const Voice &v) const;
+  static uint8_t &singStage(Voice &v);         // its amp envelope's own stage: the consonants after the key is let go are not faded
+  void singBlock(Voice &v, const ChanCoefs &c, float base, float *x);
+  void wordsFrom(bool inSong, int pattern, uint32_t tick);
   void grainSource(Voice &v, const ChanCoefs &c, float base, const float *mod, float *tmp);
   float lfoStep(int wave, uint32_t &phase, uint32_t inc, float &held, uint32_t &random);
   float randomUnit() { rng = rng * 1664525u + 1013904223u; return (float)(int32_t)rng * (1.0f / 2147483648.0f); }
@@ -659,7 +679,7 @@ class Engine {
   // Ensemble. The channels played elsewhere have a sequencer position of their own, awayLag ticks
   // (32.32) ahead of seqPos; seqWait holds the channels here back when play starts.
   static const uint32_t AWAY_RING = 256, AWAY_PEND = 128;
-  struct AwayRooms { SeqHeld held; Away out[AWAY_RING], in[AWAY_RING], pend[AWAY_PEND]; };
+  struct AwayRooms { SeqHeld held, sung; Away out[AWAY_RING], in[AWAY_RING], pend[AWAY_PEND]; };
   AwayRooms *aw = nullptr;                     // in PSRAM
   std::atomic<uint32_t> awayWant{0};           // setAway: channels + 256 * blocks ahead
   uint8_t awayNow = 0;
@@ -668,6 +688,16 @@ class Engine {
   uint64_t awayPos = 0, awayLag = 0, awayAt = 0;   // awayAt: when what the sequencer sends is due
   int awayPendN = 0;
   std::atomic<uint32_t> awayOutHead{0}, awayOutTail{0}, awayInHead{0}, awayInTail{0};
+  // Voice mode. The channels that sing have a sequencer position of their own too, SUNG_LEAD ahead of seqPos.
+  std::atomic<Words *> words[NUM_CHANNELS] = {};
+  std::atomic<uint32_t> wordStart[NUM_CHANNELS] = {};   // the syllable that play starts with
+  uint32_t wordNext[NUM_CHANNELS] = {};        // the syllable after the last one sung, counted on through the repeats
+  int64_t wordBeat[NUM_CHANNELS] = {};         // when that one was due, in samples
+  uint8_t sungNowMask = 0;
+  bool sungNow = false, sungOn = false;        // a note is being started ahead of its time; sungPos is in use
+  int sungDue = 0;                             // blocks until that note's own time
+  uint64_t sungPos = 0;
+  uint32_t sungLead() const { return (uint32_t)(0.36f * sr) / BLOCK; }   // blocks
   uint32_t seqLoops = 0;                       // times the loop came round since play started
   uint32_t seqCount = 0;                       // blocks of count-in left
   uint8_t countNext = 0;                       // bars of count-in for the next play (EV_COUNT)

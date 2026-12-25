@@ -16,6 +16,7 @@
 #include "../src/engine/sampler.cpp"
 #include "../src/engine/loopfind.cpp"
 #include "../src/engine/modes.cpp"
+#include "../src/engine/sing.cpp"
 #include "../src/engine/livefx.cpp"
 #include "../src/engine/wav.cpp"
 #include "../src/engine/ensemble.cpp"

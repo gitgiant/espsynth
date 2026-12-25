@@ -44,4 +44,6 @@ bool storePatchText(const String &name, String &text);
 bool storePatchPut(const String &name, const String &text);
 // A small text file (at most 16 KB), read whole, and written whole (through tmpPath, the sound faded).
 bool storeReadText(const String &path, String &text);
+bool storeBigRead(const String &path, std::vector<uint8_t> &data, size_t max);   // from flash, or else the SD card
+bool storeBigWrite(const char *path, const uint8_t *data, size_t len);           // to flash if it leaves room there, or else the card
 bool storeWriteText(const char *path, const char *tmpPath, const String &text);

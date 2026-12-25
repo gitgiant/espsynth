@@ -494,6 +494,7 @@ void Engine::releaseNote(int ch, int note) {
     // A sample set to play to the end ignores its key coming up (unless it loops: it would never end).
     if (note != 255 && v.mode == MODE_SAMPLER && (cc[v.ch].smpToEnd || cc[v.ch].smpSlice) && !sampleLoops(v)) continue;
     if (note != 255 && v.mode == MODE_KIT) continue;   // a drum plays to its end
+    if (v.mode == MODE_VOICE) { singEnd(v); v.note = 255; }   // it sings on to the syllable's end; its key may start another
     if (v.stage != CHOKE) v.stage = RELEASE;
     v.fStage = v.mStage[0] = v.mStage[1] = RELEASE;
     for (uint8_t &stage : v.fmStage) stage = RELEASE;
@@ -530,6 +531,8 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
       case EV_PLAY:
       case EV_PLAY_SONG:
         seqReleaseAll();
+        singStop();
+        for (int ch = 0; ch < NUM_CHANNELS; ch++) wordNext[ch] = wordStart[ch].load(std::memory_order_relaxed);
         seqOn = true;
         seqSong = e.type == EV_PLAY_SONG;
         if (seqSong) seqPos = (uint64_t)(e.a | e.b << 8 | e.ch << 16) << 32;
@@ -542,9 +545,10 @@ ENGINE_HOT void Engine::renderBlock(float *left, float *right) {
           for (int l = 0; l < 2; l++) if (cc[ch].lfoSync[l]) chanLfoPhase[ch][l] = 0;
         countEnd = seqCount * seqInc;
         countNext = 0;
+        sungOn = false;
         seqAwayStart();
         break;
-      case EV_STOP: seqReleaseAll(); seqOn = false; seqCount = seqWait = 0; countEnd = 0; break;
+      case EV_STOP: seqReleaseAll(); singStop(); for (uint32_t &n : wordNext) n = 0; seqOn = false; seqCount = seqWait = 0; countEnd = 0; break;
       case EV_COUNT: countNext = e.ch; break;
       case EV_PATTERN: seqPat = e.ch; break;
     }

@@ -4,10 +4,10 @@
 // and the side list), the piano roll (roll*.js), the playlist (playlist*.js, auto.js), files, sampler, drum kit, MIDI mappings,
 // browser output, pins, k0.js and extras.js (the numpad, scales, chords, the e-ink board), rack.js (the channels and the
 // sound browser), claude.js, then start.js. Function declarations are shared by all of them from the start; consts are not.
-const PROTOCOL = 27;
+const PROTOCOL = 28;
 const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, LISTEN:8, AUDIO:0x97, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12, SONG_SAVE:0x13, SONG_LOAD:0x14, SONG_DELETE:0x15, SONG_NEW:0x16, AUTO:0x25, EXTRAS:0x2D, UNDONE:0x2E, HISTORY:0x2F, LIVEFX:0x30, PLAYLISTS:0x31, LIVEFX_NAMES:0x8A, EXTRA_NAMES:0x89,
              SEQ_EDIT:0x20, SEQ_LENGTH:0x21, TRANSPORT:0x22, PL_EDIT:0x23, PL_MUTE:0x24, RECORD:0x26, PING:0x27, PONG:0x93, REC_NOTES:0x94, MIDI_MAP:0x28, MIDI_LEARN:0x29, MIDI_HEARD:0x95, MIDI_ACTION:0x96, K0:0x2A,
-             HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, PATTERN:0x84, PLAYLIST:0x85, SONG_LIST:0x86, SAMPLE_LIST:0x87, KIT:0x2B, TABLE_LIST:0x88, METER:0x90, SCOPE_DATA:0x91, PLAYHEAD:0x92};
+             HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, PATTERN:0x84, PLAYLIST:0x85, SONG_LIST:0x86, SAMPLE_LIST:0x87, KIT:0x2B, WORDS:0x32, TABLE_LIST:0x88, METER:0x90, SCOPE_DATA:0x91, PLAYHEAD:0x92};
 const CHANNELS = 8;
 const STRIPS = 11;                             // the mixer's: the channels, FX 1 and FX 2, which they send to, and the master
 const MASTER = STRIPS - 1;
@@ -83,6 +83,9 @@ const PRESETS = {
   "Crushed Loop": {group:"Showcase", hint:"Sampler: sample 1 going round through the bitcrusher and a band-pass, an old radio. Hold C4 for its own speed.",
             mode:4, smpLoop:1, attack:0, sustain:1, release:.2, cutoff:1, resonance:0, crsOn:1, crsBits:.42, crsRate:.65,
             fltOn:1, fltType:2, fltCut:.58, fltRes:.25, fltMix:.8, limOn:1, limGain:.6, fx1:10, fx2:7, fx3:11},
+  "Singer": {group:"Showcase", hint:"Voice: sings the words you type under Words, a syllable a note. Play a slow tune.",
+            mode:9, filterType:4, attack:0, sustain:1, release:.2, l1Rate:.732, l1Key:1, l1Fade:.12, m2Src:1, m2Dst:1, m2Amt:.545, limOn:1, limGain:.42,
+            choOn:1, choMix:.2, reverbOn:1, reverbSend:.35, fx1:11, fx2:4, fx3:6},
   // ---- Keys ----
   EPiano:  {group:"Keys", hint:"FM tines (algorithm 4>3, 2>1): play harder for more bark. Chorus. Wheel adds tremolo.",
             mode:1, fmAlgo:4, f2Level:.32, f2Decay:.8, f2Sustain:.15, f3Level:.7, f3Decay:.7, f3Sustain:0, f4Ratio:14, f4Level:.35, f4Decay:.45, f4Sustain:0,
@@ -389,6 +392,7 @@ function connect() {
       case MSG.PLAYLISTS: listsOnMessage(d); break;
       case MSG.SAMPLE_LIST: samplerOnList(d); break;
       case MSG.KIT: kitOnMessage(d); break;
+      case MSG.WORDS: wordsOnMessage(d); break;
       case MSG.TABLE_LIST: tablesOnList(d); break;
       case MSG.NOTICE: notice(textFrom(d, 2), d.getUint8(1) === 1); if (d.getUint8(1) === 1) loadFailed(); break;
       case MSG.METER: onMeter(d); break;
@@ -660,6 +664,7 @@ const oscTable = patchTable("Oscillators", OSC_BOXES, ["1", "2", "3"]);
 const opTable = patchTable("Operators", [1, 2, 3, 4].map(n => "Operator " + n), ["1", "2", "3", "4"]);
 opTable.classList.add("wide");
 const left = el("div", "main"), right = el("div", "aside");
+left.append(patchBox("Words"));
 for (const g of ["Granular", "Sampler", "Drum kit", "Pluck", "Modal"]) left.append(patchBox(g));
 left.append(oscTable);
 for (const g of ["Wavetable", "Formant", "Mix", "Unison"]) right.append(patchBox(g));
@@ -708,14 +713,15 @@ const MODES = [
   {boxes: ["Mix", "Unison"], osc: 3}, {boxes: ["FM"], osc: 0}, {boxes: ["Pluck"], osc: 1, unused: ONE},
   {boxes: ["Wavetable", "Mix", "Unison"], osc: 3, unused: WAVES}, {boxes: ["Sampler"], osc: 1, unused: ONE}, {boxes: ["Drum kit"], osc: 0},
   {boxes: ["Formant", "Mix", "Unison"], osc: 3}, {boxes: ["Modal"], osc: 1, unused: ONE},
-  {boxes: ["Granular", "Sampler"], osc: 1, unused: [...ONE, "smpStart", "smpEnd", "smpLoop", "smpLoopAt", "smpPlay", "smpFit", "smpBeats", "smpFade", "smpSlice", "smpDetail"]}];
+  {boxes: ["Granular", "Sampler"], osc: 1, unused: [...ONE, "smpStart", "smpEnd", "smpLoop", "smpLoopAt", "smpPlay", "smpFit", "smpBeats", "smpFade", "smpSlice", "smpDetail"]},
+  {boxes: ["Words", "Formant"], osc: 1, unused: [...ONE, "voVowel"]}];
 const MODE_BOXES = [...new Set(MODES.flatMap(m => m.boxes))].filter(g => g !== "FM");
 function showMode(mode) {
   const m = MODES[Math.round(mode)] || MODES[0], unused = m.unused || [], fm = m.boxes.includes("FM");
   for (const g of MODE_BOXES) patchBoxes[g].hidden = !m.boxes.includes(g);
   opTable.hidden = !fm;
   for (const f of voiceBar.querySelectorAll(".field")) if (PARAMS[ID[f.dataset.param]].group === "FM") f.hidden = !fm;
-  for (const f of patchBoxes["Sampler"].children) if (f.dataset.param) f.hidden = unused.includes(f.dataset.param);
+  for (const g of ["Sampler", "Formant"]) for (const f of patchBoxes[g].children) if (f.dataset.param) f.hidden = unused.includes(f.dataset.param);
   oscTable.hidden = !m.osc;
   oscTable.firstChild.textContent = m.osc === 1 ? "Tuning" : "Oscillators";
   (m.osc === 1 ? right : left).prepend(oscTable);
@@ -747,7 +753,7 @@ function linkBox(id) {
   addField(box, id, 0);
   box.append(now, el("div", "note", "The matrix synth shows what the e-ink synth plays. Both on the same Wi-Fi with the link on: they find each other."));
   addField(box, ID.ensOn, 0);
-  box.append(ens, el("div", "note", "Two synths play one song. On for both; the e-ink synth has the song, and its Setup says which channels the second one plays. Drum kits, samples and imported wavetables stay on the e-ink synth."));
+  box.append(ens, el("div", "note", "Two synths play one song. On for both; the e-ink synth has the song, and its Setup says which channels the second one plays. Drum kits, samples, words and imported wavetables stay on the e-ink synth."));
   const chans = box.appendChild(el("div", "einkOnly"));
   for (let ch = 0; ch < 8; ch++) addField(chans, ID.ensCh, ch, "Channel " + (ch + 1));
   setInterval(look, 3000);

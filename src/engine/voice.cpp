@@ -448,6 +448,8 @@ ENGINE_HOT void Engine::renderVoice(Voice &v, float *out) {
   const float *p = cur[v.ch];
   const float PER_SAMPLE = 1.0f / BLOCK;
 
+  if (v.mode == MODE_VOICE && v.stage != CHOKE && singWaits(v)) return;   // sung a little later
+
   if (v.glideLeft > 0) {                       // glide (or slide): the pitch moves once per block, ramped in between
     if (--v.glideLeft == 0) v.pitch = v.pitchTo; else v.pitch += v.glideStep;
     v.inc = incA4 * fastExp2((v.pitch - 69.0f) * (1.0f / 12.0f));
@@ -484,6 +486,7 @@ ENGINE_HOT void Engine::renderVoice(Voice &v, float *out) {
   else if (v.mode == MODE_SAMPLER || v.mode == MODE_KIT) samplerSource(v, c, base, tmp);
   else if (v.mode == MODE_MODAL) modalSource(v, c, base, tmp);
   else if (v.mode == MODE_GRANULAR) grainSource(v, c, base, mod, tmp);
+  else if (v.mode == MODE_VOICE) singBlock(v, c, base, tmp);
   else {
     analogSource(v, c, base, mod, tmp);
     if (v.mode == MODE_FORMANT) formantBlock(v, c, base, mod, tmp);
@@ -513,7 +516,9 @@ ENGINE_HOT void Engine::renderVoice(Voice &v, float *out) {
 
   // Amp envelope (and the matrix's Volume), ramped across the block inside the filter loop.
   float level;
+  if (v.mode == MODE_VOICE && v.stage != CHOKE && singOver(v)) v.stage = CHOKE;
   if (v.stage == CHOKE) level = v.level * 0.25f;
+  else if (v.mode == MODE_VOICE) level = envStep(singStage(v), v.level, c.amp);
   else if (v.mode != MODE_KIT) level = envStep(v.stage, v.level, c.amp);
   // A drum has no envelope of the patch's: full at once, then its pad's decay.
   else if (v.stage == ATTACK) { level = 1.0f; v.stage = DECAY; }

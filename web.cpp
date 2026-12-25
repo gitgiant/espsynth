@@ -20,6 +20,7 @@
 #include "simulator_gz.h"   // the same way, from web/simulator.html.gz (tools/simulator)
 #include "secrets.h"
 #include "store.h"
+#include "words.h"
 #include "playlists.h"
 #include "samples.h"
 #include "card.h"
@@ -444,6 +445,17 @@ static void followSignature() {
   for (int p = 0; p < Song::PATTERNS; p++) recOut.length(p);
 }
 
+// A channel's words, to one page, or (client < 0) to every page.
+static void sendWords(int client, int ch) {
+  uint8_t msg[5 + WORDS_MAX];
+  const String &text = wordsText(ch);
+  const uint16_t n = engine.syllables(ch);
+  msg[0] = MSG_WORDS; msg[1] = ch; msg[2] = wordsState(ch); msg[3] = n; msg[4] = n >> 8;
+  memcpy(msg + 5, text.c_str(), text.length());
+  if (client >= 0) toPage(client, msg, 5 + text.length()); else sendToOthers(msg, 5 + text.length(), -1);
+}
+void webSendWords(int ch) { sendWords(-1, ch); }
+
 static void sendState(uint8_t client) {
   const uint8_t hello[] = {MSG_HELLO, PROTOCOL_VERSION, PARAM_COUNT, CHANNELS};
   toPage(client, hello, sizeof(hello));
@@ -459,7 +471,7 @@ static void sendState(uint8_t client) {
   sendK0(client);
   sendExtras(client);
   sendLive(client);
-  for (int ch = 0; ch < CHANNELS; ch++) sendKit(client, ch);
+  for (int ch = 0; ch < CHANNELS; ch++) { sendKit(client, ch); sendWords(client, ch); }
 }
 
 // A playlist edit: applied whole, then passed on. If the board refuses it (too many clips), every
@@ -647,6 +659,14 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
         sendKit(-1, ch, client);              // as the engine took it
       }
       break;
+    case MSG_WORDS: {
+      String text;
+      text.reserve(len);
+      for (size_t i = 2; i < len; i++) text += (char)p[i];
+      wordsSet(ch, text);
+      webSendWords(ch);
+      break;
+    }
     case MSG_SEQ_LENGTH:
       if (len >= 3 && p[1] < Song::PATTERNS && engine.song.setLength(p[1], p[2])) sendToOthers(p, 3, client);
       break;
@@ -998,6 +1018,7 @@ void webStart() {
     http.send(200, "text/plain", "OLED: " + displayOledStateText() + "\n");
   });
   webFilesStart(http);
+  wordsStart(http);
   samplesStart(http);
 #if BOARD_PANEL
   cardStart(http);
@@ -1032,4 +1053,5 @@ void webLoop() {
   if (k0Seen != k0Version()) { k0Seen = k0Version(); sendK0(-1); }
   terminalLoop();
   storeLoop();
+  wordsLoop();
 }

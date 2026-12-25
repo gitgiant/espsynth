@@ -18,6 +18,7 @@ void Engine::seqReleaseAll() {
   if (awayNow) sendAway(AW_CUT, 255);
   seqRelease(seqHeld);
   seqRelease(aw->held);
+  seqRelease(aw->sung);
 }
 
 // A note's pitch in semitones: its key and its fine pitch (cents, at most a semitone either way).
@@ -30,8 +31,8 @@ static inline float notePitch(const SeqNote &n) {
 // 32.32): in Pattern mode the pattern's, in Song mode every playing clip's. Ends come first, so a
 // note can follow another on the same key. Slide notes go after all the notes that start with them
 // (a slide on the first tick of its note bends it).
-ENGINE_HOT void Engine::seqRun(uint64_t from, uint64_t to, bool away) {
-  SeqHeld &held = away ? aw->held : seqHeld;
+ENGINE_HOT void Engine::seqRun(uint64_t from, uint64_t to, Whose who) {
+  SeqHeld &held = heldOf(who);
   for (int i = 0; i < held.n;) {
     if (held.note[i].end < to) { noteEnd(held.note[i].ch, held.note[i].key); held.note[i] = held.note[--held.n]; }
     else i++;
@@ -39,7 +40,7 @@ ENGINE_HOT void Engine::seqRun(uint64_t from, uint64_t to, bool away) {
   for (int slides = 0; slides < 2; slides++) {
     if (!seqSong) {
       const Song::Buf &b = *song.live(seqPat);
-      seqPart(b, 0, 0, b.len, from, to, slides, away);
+      seqPart(b, 0, 0, b.len, from, to, slides, who);
       continue;
     }
     const Song::List &l = *song.liveList();
@@ -47,7 +48,7 @@ ENGINE_HOT void Engine::seqRun(uint64_t from, uint64_t to, bool away) {
       const Clip &c = l.clips[i];
       if (((uint64_t)c.start << 32) >= to) break;
       if (((uint64_t)(c.start + c.len) << 32) <= from || (c.flags & CLIP_MUTED) || (l.mute >> c.track & 1) || c.kind != CLIP_PATTERN) continue;
-      seqPart(*song.live(c.index), c.start, c.offset, c.start + c.len, from, to, slides, away);
+      seqPart(*song.live(c.index), c.start, c.offset, c.start + c.len, from, to, slides, who);
     }
   }
 }
@@ -55,8 +56,8 @@ ENGINE_HOT void Engine::seqRun(uint64_t from, uint64_t to, bool away) {
 // One clip's part of [from, to): the pattern `b` placed so that its tick `offset` is at `start`,
 // repeating, and heard until `end` (all in seqPos ticks). Notes are cut at the clip's end and where
 // the pattern starts again. Pattern mode is one clip: start 0, offset 0, end the pattern's length.
-ENGINE_HOT void Engine::seqPart(const Song::Buf &b, int64_t start, int64_t offset, int64_t end, uint64_t from, uint64_t to, bool slides, bool away) {
-  SeqHeld &held = away ? aw->held : seqHeld;
+ENGINE_HOT void Engine::seqPart(const Song::Buf &b, int64_t start, int64_t offset, int64_t end, uint64_t from, uint64_t to, bool slides, Whose who) {
+  SeqHeld &held = heldOf(who);
   const int64_t L = b.len;
   if (!L || !b.count) return;
   const int64_t F = std::max((int64_t)from, start << 32), T = std::min((int64_t)to, end << 32);
@@ -74,13 +75,20 @@ ENGINE_HOT void Engine::seqPart(const Song::Buf &b, int64_t start, int64_t offse
     }
     for (int i = lo; i < b.count && ((int64_t)b.notes[i].start << 32) < sb; i++) {
       const SeqNote &n = b.notes[i];
-      if (isAway(n.ch) != away || cc[n.ch].silent || (n.flags & NOTE_MUTED)) continue;   // muted channels and muted notes play nothing
+      if (whose(n.ch) != who || cc[n.ch].silent || (n.flags & NOTE_MUTED)) continue;   // muted channels and muted notes play nothing
       if (slides) {
         // The slide's length is turned into blocks at the tempo of the moment.
         if ((n.flags & NOTE_SLIDE) && seqInc) slideTo(n.ch, notePitch(n), (int)(((uint64_t)n.len << 32) / seqInc));
         continue;
       }
       if (n.flags & NOTE_SLIDE) continue;
+      if (who == SEQ_SUNG) {                   // how long until it is due; across the loop's end, the way round
+        uint64_t s0, s1;
+        seqRange(s0, s1);
+        const uint64_t at = (uint64_t)(base + n.start) << 32;
+        const uint64_t far = (at >= seqPos ? at - seqPos : at + (s1 - s0) - seqPos) + seqCount * seqInc;
+        sungDue = seqInc ? (int)std::min<uint64_t>(far / seqInc, 2 * sungLead()) : 0;
+      }
       noteStart(n.ch, n.key, n.vel, notePitch(n));
       seqStarted++;
       const uint64_t endAt = (uint64_t)std::min(base + n.start + n.len, cut) << 32;
@@ -160,16 +168,48 @@ __attribute__((noinline)) void Engine::seqAhead(uint64_t start, uint64_t len) {
     awayPos = due;
   }
   uint64_t end = swingA ? seqStep(awayPos, step) : awayPos + step;
-  if (end < len) seqRun(awayPos, end, true);
+  if (end < len) seqRun(awayPos, end, SEQ_AWAY);
   else {
-    seqRun(awayPos, len, true);
+    seqRun(awayPos, len, SEQ_AWAY);
     seqRelease(aw->held);
     end = start + (end - len) % (len - start);
-    seqRun(start, end, true);
+    seqRun(start, end, SEQ_AWAY);
   }
   awaySeq = false;
   awayPos = end;
   awayLag += step;
+}
+
+// Voice mode: the channels that sing, sungLead() blocks ahead of the others, so that a syllable's first consonants can
+// come before its beat and its last ones before the next (singStart, singEnd). At the song's end they wait for it.
+void Engine::seqSung(uint64_t start, uint64_t len, bool once) {
+  const uint64_t loop = len - start, lead = (sungLead() + 1) * seqInc;
+  if (!sungOn || seqPos >= len) { seqRelease(aw->sung); sungOn = true; sungPos = seqPos < len ? seqPos : start; }
+  const uint64_t counted = seqCount * seqInc;
+  if (counted >= lead) return;                 // still counting in
+  uint64_t ahead = lead - counted;
+  if (swingA) ahead = (uint64_t)(swingMove(seqPos, ahead, swingA) - (int64_t)seqPos);
+  if (ahead >= loop) ahead = loop - 1;
+  const uint64_t behind = sungPos >= seqPos ? sungPos - seqPos : sungPos + loop - seqPos;   // how far ahead it is now
+  if (behind >= ahead) { if (behind > ahead + 4 * lead && behind < loop) sungPos = seqPos; return; }   // (a loop made shorter)
+  uint64_t end = sungPos + (ahead - behind);
+  sungNow = true;
+  sungDue = sungLead();
+  if (end < len) seqRun(sungPos, end, SEQ_SUNG);
+  else {
+    seqRun(sungPos, len, SEQ_SUNG);
+    sungDue = sungLead();
+    if (once) end = len;
+    else {
+      seqRelease(aw->sung);
+      if (seqSong) for (uint32_t &n : wordNext) n = 0;   // the song starts again, and its words
+      end = start + (end - len);
+      seqRun(start, end, SEQ_SUNG);
+    }
+  }
+  sungNow = false;
+  sungDue = 0;
+  sungPos = end;
 }
 
 void Engine::runAway(const Away &a) {
@@ -227,6 +267,11 @@ ENGINE_HOT void Engine::seqBlock() {
     if (seqWait) { seqWait--; return; }
     if (!seqCount) awayLag -= std::min(awayLag, seqInc);
   }
+  const bool once = seqSong && songOnce.load(std::memory_order_relaxed) && !recSong.load(std::memory_order_relaxed);
+  uint8_t sung = 0;                            // the channels that sing
+  for (int ch = 0; ch < NUM_CHANNELS; ch++) if (cc[ch].mode == MODE_VOICE && !isAway(ch)) sung |= 1u << ch;
+  sungNowMask = sung;
+  if (sung || aw->sung.n) seqSung(start, len, once); else sungOn = false;
   if (seqCount) {                              // counting in: clicks on the beats, nothing else
     metroSpan(seqTotal, seqTotal + seqInc);
     seqCount--;
@@ -234,14 +279,13 @@ ENGINE_HOT void Engine::seqBlock() {
     seqSamples += BLOCK;
     return;
   }
-  const bool once = seqSong && songOnce.load(std::memory_order_relaxed) && !recSong.load(std::memory_order_relaxed);
   if (seqPos >= len) { seqRelease(seqHeld); seqPos = start + (seqPos - len) % (len - start); seqLoops++; }   // made shorter while playing
   uint64_t end = swingA ? seqStep(seqPos, seqInc) : seqPos + seqInc;
   if (end < len) {
-    seqRun(seqPos, end, false);
+    seqRun(seqPos, end, SEQ_HERE);
     if (metro) metroSpan(seqPos, end);
   } else {                                     // the loop comes round inside this block
-    seqRun(seqPos, len, false);
+    seqRun(seqPos, len, SEQ_HERE);
     if (metro) metroSpan(seqPos, len);
     if (once) {
       seqReleaseAll();
@@ -252,7 +296,7 @@ ENGINE_HOT void Engine::seqBlock() {
     seqRelease(seqHeld);                       // notes are cut at the loop's end
     end = start + (end - len) % (len - start);
     seqLoops++;
-    seqRun(start, end, false);
+    seqRun(start, end, SEQ_HERE);
     if (metro) metroSpan(start, end);
   }
   seqPos = end;

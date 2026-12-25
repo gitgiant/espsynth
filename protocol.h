@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 
-const uint8_t PROTOCOL_VERSION = 27;
+const uint8_t PROTOCOL_VERSION = 28;
 
 enum : uint8_t {
   // page -> board
@@ -96,6 +96,9 @@ enum : uint8_t {
                             //   int8 target (-1 the mix), int8 the knob's effect (-1 none), int8 DJ filter, its resonance,
                             //   the settings, each effect's character, each effect's amount
   MSG_LIVEFX_NAMES = 0x8A,  // the effects, then the settings, a line each: "name\tchoice|choice..."   (on connect)
+  MSG_WORDS        = 0x32,  // What a channel in Voice mode sings (words.h). page -> board: channel, then the words, a phrase a line.
+                            //   board -> page: channel, how they stand (0 ready, 1 being worked out, 2 the voice data is
+                            //   missing, 3 too long), uint16 syllables, then the words   (on connect and when anything changes)
   MSG_UNDONE       = 0x2E,  // page -> board: 0, then 1 undone or 0 done again: the e-ink panel says so
   MSG_HISTORY      = 0x2F,  // page -> board: 0, then 0 undo the song's last step, or if that was just undone do it again;
                             //   1 back, 2 forward; 3 keep what was just played (Recorder::keep). The board's own undo

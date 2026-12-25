@@ -154,10 +154,12 @@ void Engine::allNotesOff(int ch) { push({EV_ALL_OFF, (uint8_t)(channelOk(ch) ? c
 void Engine::seqPlay(int pattern, int fromTick) {
   if (pattern < 0 || pattern >= Song::PATTERNS) return;
   if (fromTick < 0 || fromTick > 65535) fromTick = 0;
+  wordsFrom(false, pattern, fromTick);
   push({EV_PLAY, (uint8_t)pattern, (uint8_t)(fromTick & 255), (uint8_t)(fromTick >> 8)});
 }
 void Engine::seqPlaySong(uint32_t fromTick) {
   if (fromTick >= Song::MAX_SONG) fromTick = 0;
+  wordsFrom(true, 0, fromTick);
   push({EV_PLAY_SONG, (uint8_t)(fromTick >> 16), (uint8_t)(fromTick & 255), (uint8_t)(fromTick >> 8)});
 }
 void Engine::setAway(uint8_t channels, int leadSamples) { awayWant.store(channels | (uint32_t)(leadSamples / BLOCK) << 8, std::memory_order_relaxed); }
@@ -297,6 +299,7 @@ Engine::Voice *Engine::startNote(uint8_t ch, uint8_t note, uint8_t velocity, flo
     v->ksTone = c.plTone;
   }
   if (v->mode == MODE_MODAL) modalStrike(*v, c);
+  if (v->mode == MODE_VOICE) singStart(*v);
   if (v->mode == MODE_SAMPLER || v->mode == MODE_GRANULAR) {
     v->smpSlot = c.smpSlot;
     v->smp = smp[c.smpSlot].load(std::memory_order_acquire);
@@ -621,6 +624,7 @@ void Engine::updateChannel(int ch, bool steps) {
   else if (c.mode == MODE_SAMPLER || c.mode == MODE_KIT) cost = c.mode == MODE_SAMPLER && c.smpFit == 1 ? 4 : 3;
   else if (c.mode == MODE_FORMANT) cost += 6;
   else if (c.mode == MODE_MODAL) cost = 6;
+  else if (c.mode == MODE_VOICE) cost = 8;
   else if (c.mode == MODE_GRANULAR) cost = 3 + (int)(c.grDensity * 2.0f);
   c.smpScale = c.ratio[0] / (c.smpRoot * sr);
   c.cost = (uint8_t)cost;

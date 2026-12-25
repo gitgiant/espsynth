@@ -28,6 +28,8 @@
 // N [offset]" puts it on the playlist. watch=NAME (watch_ch=1) prints "watch pos8 target now" for that
 // parameter after every 64 samples.
 // The Sampler: sample=FILE.wav puts that WAV file in sample slot 1 (sample3=FILE in slot 3, and so on).
+// Voice mode: words1=FILE.txt gives channel 1 its words (to words8), a phrase a line (built with WORDS and src/espeak,
+// as song_render.py does); voice=FILE is the voice data.
 // Imported wavetables: table1=FILE.wav (to table4) makes User 1 from a WAV file (see loadTable).
 #include <atomic>
 #include <chrono>
@@ -46,10 +48,35 @@
 #include "../src/engine/sampler.cpp"
 #include "../src/engine/loopfind.cpp"
 #include "../src/engine/modes.cpp"
+#include "../src/engine/sing.cpp"
 #include "../src/engine/livefx.cpp"
 #include "../src/engine/wav.cpp"
 
 static Engine engine;
+
+#ifdef WORDS
+static std::vector<char> voiceData, wordText[Engine::NUM_CHANNELS];
+static std::vector<char> readAll(const char *path) {
+  FILE *f = fopen(path, "rb");
+  if (!f) { perror(path); exit(1); }
+  std::vector<char> d;
+  for (int c; (c = fgetc(f)) != EOF;) d.push_back((char)c);
+  fclose(f);
+  return d;
+}
+static void giveWords() {
+  for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) {
+    if (wordText[ch].empty()) continue;
+    wordText[ch].push_back(0);
+    EsWords w;
+    const int why = es_words(voiceData.data(), (int)voiceData.size(), wordText[ch].data(), &w);
+    if (why) { fprintf(stderr, "words: error %d\n", why); exit(1); }
+    printf("words: channel %d, %d syllables\n", ch + 1, w.syllables);
+    engine.setWords(ch, &w, es_sounds(voiceData.data(), (int)voiceData.size()));
+    es_free(w.syllable); es_free(w.part); es_free(w.frame);
+  }
+}
+#endif
 
 // Reads a pattern or edit file (see the top of this file) and applies it. Returns whether it had clips.
 static bool loadPattern(const char *path, bool isEdit) {
@@ -189,6 +216,10 @@ int main(int argc, char **argv) {
       if (!loadSample(slot - 1, strchr(argv[i], '=') + 1)) return 1;
       continue;
     }
+#ifdef WORDS
+    if (!strncmp(argv[i], "voice=", 6)) { voiceData = readAll(argv[i] + 6); continue; }
+    if (!strncmp(argv[i], "words", 5) && argv[i][5] >= '1' && argv[i][5] <= '8' && argv[i][6] == '=') { wordText[argv[i][5] - '1'] = readAll(argv[i] + 7); continue; }
+#endif
     if (!strncmp(argv[i], "watch=", 6)) {
       watchId = paramByName(argv[i] + 6);
       if (watchId < 0) { fprintf(stderr, "unknown parameter %s\n", argv[i] + 6); return 1; }
@@ -244,6 +275,9 @@ int main(int argc, char **argv) {
     engine.setHelper([](void *) { helperWanted.store(true); }, nullptr);
   }
 
+#ifdef WORDS
+  giveWords();
+#endif
   std::vector<int16_t> pcm;
   int16_t out[CHUNK * 2];
   size_t next = 0;

@@ -40,6 +40,9 @@ def render(path, note, hold, seconds, values):
     args = [str(EXE), str(path), f"note={note}", f"hold={hold}", f"seconds={seconds}"]
     args += [f"{k}={v}" for k, v in values.items()] + ["echoSend=0", "reverbSend=0"]
     if values.get("mode", 0) in (4, 8): args.append(f"sample={OUT / 'presets' / 'test sample.wav'}")
+    if values.get("mode", 0) == 9:
+        (OUT / "presets" / "words.txt").write_text("la")
+        args += [f"voice={ROOT / 'tools/voice/voice.bin'}", f"words1={OUT / 'presets' / 'words.txt'}"]
     r = subprocess.run(args, capture_output=True, text=True)
     if r.returncode:
         sys.exit(f"render failed: {r.stderr.strip()}")
@@ -97,7 +100,7 @@ def main():
         if not drum and not fades and name not in PITCHED_OFF:      # (a string's tuning is checked by engine_check.py)
             ratio = f / want
             octaves = np.log2(ratio)
-            harmonic = values.get("mode", 0) == 3 and abs(ratio - round(ratio)) < 0.03      # a wavetable's loudest harmonic can be any
+            harmonic = values.get("mode", 0) in (3, 9) and abs(ratio - round(ratio)) < 0.03      # a wavetable's or a voice's loudest harmonic can be any
             if abs(octaves - round(octaves)) > 0.035 and abs(ratio - 1.5) > 0.03 and not harmonic: problems.append(f"loudest partial {f:.0f} Hz is not the note ({want:.0f} Hz)")
         if drum and tail > 1.0: problems.append("drum rings over a second")
         print(f"{name:11} {note:4d} {db(peak):6.1f}dB {db(held) if not drum else float('nan'):6.1f}dB {f:7.0f}Hz {bright:6.0f}Hz {rise * 1000:5.0f}ms {tail:6.2f}s"

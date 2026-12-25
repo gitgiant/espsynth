@@ -159,7 +159,7 @@ def build_page():
     simulator = simulator.read_bytes() if simulator.exists() else b""
     pack_header("simulator", simulator)
     script = f'const SIMULATOR = "{hashlib.sha1(simulator).hexdigest()[:8] if simulator else ""}";\n' + "const PARAMS = " + json.dumps(read_params(), separators=(",", ":")) + ";\n" + \
-        "\n".join((web / name).read_text(encoding="utf-8") for name in ("app.js", "windows.js", "roll.js", "roll_tools.js", "roll_view.js", "roll_pointer.js", "playlist.js", "playlist_view.js", "auto.js", "midifile.js", "files.js", "sampler.js", "kit.js", "midimap.js", "listen.js", "pins.js", "k0.js", "extras.js", "live.js", "rack.js", "claude.js", "start.js"))
+        "\n".join((web / name).read_text(encoding="utf-8") for name in ("app.js", "windows.js", "roll.js", "roll_tools.js", "roll_view.js", "roll_pointer.js", "playlist.js", "playlist_view.js", "auto.js", "midifile.js", "files.js", "sampler.js", "kit.js", "words.js", "midimap.js", "listen.js", "pins.js", "k0.js", "extras.js", "live.js", "rack.js", "claude.js", "start.js"))
     check_mirrors(script)
     script = re.sub(r"^[ \t]*//.*\n", "", script, flags=re.M)   # whole lines of comment stay off the board: 11 KB packed
     html = (web / "index.html").read_text(encoding="utf-8")
@@ -265,12 +265,25 @@ def compiler_cmd():
     return compiler
 
 
+def espeak():
+    """eSpeak NG (src/espeak, the Voice mode's words) for the PC: what to add to a tool's compiler command."""
+    files, out = sorted((ROOT / "src/espeak").glob("*.c")), ROOT / "tools/out/espeak"
+    out.mkdir(parents=True, exist_ok=True)
+    newest = max(f.stat().st_mtime for f in (ROOT / "src/espeak").iterdir())
+    objects = [out / (f.stem + ".o") for f in files]
+    if any(not o.exists() or o.stat().st_mtime < newest for o in objects):
+        c = {"g++": ["gcc"], "clang++": ["clang"]}.get(compiler_cmd()[0], [compiler_cmd()[0], "cc"])
+        if any([p.wait() for p in [subprocess.Popen([*c, "-O2", "-w", "-c", str(f), "-o", str(o)]) for f, o in zip(files, objects)]]):
+            sys.exit(1)
+    return ["-DWORDS", *map(str, objects)]
+
+
 def build_tool(name):
     """Compiles tools/<name>.cpp (the engine built for the PC) into tools/out; returns the program."""
     out = ROOT / "tools" / "out"
     out.mkdir(exist_ok=True)
     exe = out / (name + ".exe" if sys.platform == "win32" else name)
-    cmd = [*compiler_cmd(), "-O2", "-std=c++17", "-Wall", "-o", str(exe), str(ROOT / "tools" / (name + ".cpp"))]
+    cmd = [*compiler_cmd(), "-O2", "-std=c++17", "-Wall", "-o", str(exe), str(ROOT / "tools" / (name + ".cpp")), *(espeak() if name == "render" else [])]
     print(">", " ".join(cmd), flush=True)
     if subprocess.run(cmd).returncode:
         sys.exit(1)
