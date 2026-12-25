@@ -7,6 +7,7 @@
 //                                        (songs/ holds songs made this way)
 //   node tools/ask.js HOST play | stop   plays the song from its start (the open pattern, if the playlist is empty)
 //   node tools/ask.js HOST playlist [NAME]   starts that playlist (none: all songs), says each song, and is done when the second plays
+//                                        with ready after the name ("" for all songs): only chooses it, silently
 //   node tools/ask.js HOST save NAME [over]   saves the open song on the synth, under a name that is still free; over: replaces that saved song
 //   node tools/ask.js HOST undo [force]   takes back the last apply (10 are kept, in ~/.config/espsynth/ask.json)
 // It runs the script of the synth's own page (web/, the Claude tab: claude.js) with a stand-in for the browser, so
@@ -90,7 +91,9 @@ const show = lines => console.log(lines.join("\n"));
     if (name && !page("playlists").some(l => l.name === name)) fail(`There is no playlist "${name}". There are: ${page("playlists").map(l => l.name).join(", ") || "none"}`);
     const songs = name ? page("playlists").find(l => l.name === name).songs : page("songNames");
     console.log(`${name || "All songs"}, ${page("PARAMS[ID.songNext].choices[Math.round(state[0][ID.songNext])]")}, volume ${page("clText(ID.volume, state[0][ID.volume])")}: ${songs.join(", ")}`);
-    page(`listsSend("C" + ${JSON.stringify(name)}); listsSend("P")`);
+    page(`listsSend("C" + ${JSON.stringify(name)})`);
+    if (more === "ready") { await wait(1000); if (page("playlistNow") !== name) fail("The synth did not choose it."); console.log("Chosen, not started."); process.exit(0); }
+    page(`listsSend("P")`);
     const heard = [], since = Date.now();
     while (heard.length < 2) {
       await wait(200);
