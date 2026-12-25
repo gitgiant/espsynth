@@ -901,19 +901,19 @@ AMP = dict(at=(144.0, 160.0), pcb=(22.4, 38.4, 1.6), holes=(16.0, 15.2), post=8.
            rest=(7.2, 4.0, 5.0))      # a bare rest under the speaker end: x from the middle, y from the end, d
 INSERT_DEEP = INSERT[1] + 1.0         # M3 x 8 in both
 
-def spk_z():
+def spk_z(insert=INSERT_DEEP):
     """The speaker's front, and its posts' ends, from the face's front. The seat is raised until an
-    insert's hole under the ears leaves 1.0 of the face."""
+    insert's hole under the ears leaves 1.0 of the face. insert: that hole's depth."""
     s = SPK
-    front = T + max(s["seat_min"], 1.0 + INSERT_DEEP + s["post_gap"] - s["ear_z"] - T)
+    front = T + max(s["seat_min"], 1.0 + insert + s["post_gap"] - s["ear_z"] - T)
     return front, front + s["ear_z"] - s["post_gap"]
 
-def spk_mount(at=None):
+def spk_mount(at=None, insert=INSERT_DEEP):
     """Seat, ribs, corner walls and posts on the face, and the cuts (unmirrored, case coordinates)."""
     s = SPK
     x, y = at or s["at"]
     bw, bh = s["opening"]
-    front, top = spk_z()
+    front, top = spk_z(insert)
     rb = s["rib"]
     outer = rect(bw + 2 * rb, bh + 2 * rb, x, y)      # the seat reaches under the side walls and joins the posts
     walls = outer - rect(bw, bh, x, y) - rect(bw + 2 * rb + 1, s["ear_gap"], x, y)
@@ -928,7 +928,7 @@ def spk_mount(at=None):
         px = x + sx * s["ear_pitch"] / 2
         post = circle(s["post"], px, y).extrude(top - T + 0.01).translate([0, 0, T - 0.01])
         body += post - box3(x - bw / 2, x + bw / 2, y - bh, y + bh, front, top + 1)    # out of the body's way
-        cuts.append(circle(INSERT[0], px, y).extrude(INSERT_DEEP + 0.1).translate([0, 0, top - INSERT_DEEP]))
+        cuts.append(circle(INSERT[0], px, y).extrude(insert + 0.1).translate([0, 0, top - insert]))
     d, pitch, round_ = s["grille"]
     n = int(round_ / pitch) + 1
     for j in range(-n, n + 1):
