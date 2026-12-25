@@ -50,6 +50,10 @@ _DAC = dict(O.layout(), size=(100.0, O.H))
 _NUM = dict(O.layout(), size=(2 * CX, O.H))
 _EINK = dict(O.layout(), ex=0.0)
 
+# One layer left over each screw's hole: the heads' recesses are on the bed, and without it the ring round the hole would
+# start in mid-air. The screw pokes through it.
+HEAD_SKIN = 0.2
+
 def stepwise(solids, cuts):
     """The solids less the cuts, each step worked out at once (num_tri): worked out together, manifold3d 4.0.0 left
     parts of the back unjoined."""
@@ -170,7 +174,7 @@ def pots():
     b = Manifold.cylinder(10.0, P.POT_BODY / 2, P.POT_BODY / 2, 64) + box3(-7.0, 7.0, -21.0, -7.0, 6.0, 8.0)
     return {f"knob {n + 1}": b.rotate([0, 0, 90 * turn]).translate([x, y, FACE + 0.01]) for n, (x, y, turn) in enumerate(KNOBS)}
 
-def back():
+def back(skin=HEAD_SKIN):
     z1 = BACK_IN + BACK_T
     solid, cut = [rect(W, H, W / 2, H / 2, P.CORNER).extrude(BACK_T).translate([0, 0, BACK_IN])], []
     top = SKIN + O.EINK_T + 1.0                     # 1 of foam between pillar and e-ink
@@ -191,7 +195,7 @@ def back():
     solid += [hook_nubs(), snap_nubs()]
     for x, y in POSTS:
         solid.append(pad(x, y).translate([0, 0, BACK_IN - PAD_T]))
-        cut.append(Manifold.cylinder(20, O.POST["screw"] / 2, O.POST["screw"] / 2, 32).translate([x, y, z1 - 12]))
+        cut.append(Manifold.cylinder(12 - HEAD[1] - skin, O.POST["screw"] / 2, O.POST["screw"] / 2, 32).translate([x, y, z1 - 12]))
         cut.append(Manifold.cylinder(HEAD[1] + 0.1, HEAD[0] / 2, HEAD[0] / 2, 48).translate([x, y, z1 - HEAD[1]]))
     return stepwise(solid, cut)
 
@@ -255,7 +259,7 @@ def check(f, b):
     for n, v in ways.items():
         if (v ^ f).volume() > 0.3:
             bad.append(f"{n}: {(v ^ f).volume():.1f}")
-    s.update({"front": f, "back": b})
+    s.update({"front": f, "back": back(0.0)})      # without the skins the screws poke through
     z1 = BACK_IN + BACK_T
     for x, y in POSTS:
         s[f"screw {x:.0f},{y:.0f}"] = (Manifold.cylinder(8.0, 1.5, 1.5, 32).translate([x, y, z1 - HEAD[1] - 8.0])
