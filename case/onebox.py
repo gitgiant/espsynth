@@ -73,8 +73,8 @@ K0 = dict(size=(99.0, 116.0), thick=(8.2, 13.3), feet=1.3, foot_x=(3.0, 13.0), f
 # down, because the bottom has to come out first.
 BED = dict(t=3.0, hole=(0.0, 38.0, 28.0))
 # Holes in the wall above the numpad, for its USB-C port and mode switch, reached with the back off (the user,
-# 2026-12-24): width, and depth behind the numpad's rim, from and to. Places: panel.py, from Keychron's model.
-K0_HOLES = ((P.K0_USB, 14.0, 1.0, 9.4), (P.K0_SWITCH, 18.0, 1.0, 12.0))
+# 2026-12-24): place from the middle (panel.py, from Keychron's model) and width.
+K0_HOLES = ((P.K0_USB, 14.0), (P.K0_SWITCH, 18.0))
 # The speaker's amp, on the back behind the e-ink since the numpad's plate is closed (2026-12-24; behind the numpad
 # before), upright, its terminal and speaker plug down, towards the speaker. Place: board's middle x, lower edge y. Heights: the
 # blue terminal 8.8 (LCSC C474892, by its look and 3.5 pitch), the white plugs about 6, board 1.6.
@@ -264,8 +264,8 @@ def pocket(lay, body):
         lip += Manifold.hull_points([(x, y, z) for x in (a, b) for y, z in
                                      ((ky, 0), (ky, lt), (ky - top, lt), (ky - down, lt - ramp), (ky - down, 0))])
     body += lip
-    for dx, wide, a, b in K0_HOLES:
-        body -= rect(wide, b - a, w / 2 + dx, 0, 1.0).extrude(kt + 0.6).rotate([-90, 0, 0]).translate([0, ky - 0.3, SINK + (a + b) / 2]) ^ box3(0, w, 0, H, FACE, BACK_IN)
+    for dx, wide in K0_HOLES:                       # open to the back: a closed top would need supports in the hole
+        body -= box3(w / 2 + dx - wide / 2, w / 2 + dx + wide / 2, ky, ky + kt + 0.5, FACE, BACK_IN)
     return body
 
 def shell(lay, dac=True, screws=True, spk=True):
