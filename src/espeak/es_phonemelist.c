@@ -119,6 +119,8 @@ static int SubstitutePhonemes(PHONEME_LIST *plist_out)
 	return n_plist_out;
 }
 
+PHONEME_LIST *ph_list3;   // [N_PHONEME_LIST]: 32 KB, so not on the stack
+
 void MakePhonemeList(Translator *tr, int post_pause, bool start_sentence)
 {
 	int ix = 0;
@@ -141,7 +143,6 @@ void MakePhonemeList(Translator *tr, int post_pause, bool start_sentence)
 	int n_ph_list3;
 	PHONEME_LIST *plist3;
 	PHONEME_LIST *plist3_inserted = NULL;
-	PHONEME_LIST ph_list3[N_PHONEME_LIST];
 
 	PHONEME_LIST2 *plist2;
 	WORD_PH_DATA worddata;
@@ -150,7 +151,6 @@ void MakePhonemeList(Translator *tr, int post_pause, bool start_sentence)
 	plist2 = ph_list2;
 	phlist = phoneme_list;
 	end_sourceix = plist2[n_ph_list2-1].sourceix;
-	MAKE_MEM_UNDEFINED(&phoneme_list, sizeof(phoneme_list));
 
 	// is the last word of the clause unstressed ?
 	max_stress = 0;

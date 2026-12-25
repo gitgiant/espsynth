@@ -3,6 +3,7 @@
 // GPL version 3 or later: see LICENSE.
 #include "es_config.h"
 #include <ctype.h>
+#include <setjmp.h>
 #include <wchar.h>
 
 #include "es_espeak_ng.h"
@@ -29,6 +30,7 @@
 // ---- memory: a list of what is out, so that all of it can be given back at the end ----
 typedef struct Block { struct Block *next, *before; size_t size, pad; } Block;
 static Block all = { &all, &all, 0, 0 };
+static jmp_buf noMemory;                   // out of es_words(): eSpeak NG does not look at every malloc()
 
 static Block *raw(size_t n) {
 #ifdef ESP_PLATFORM
@@ -39,7 +41,7 @@ static Block *raw(size_t n) {
 }
 void *es_alloc(size_t n) {
   Block *b = raw(sizeof(Block) + n);
-  if (!b) return NULL;
+  if (!b) longjmp(noMemory, 1);
   memset(b, 0, sizeof(Block) + n);
   b->size = n;
   b->next = all.next; b->before = &all;
@@ -55,7 +57,7 @@ static Block *unlist(void *p) {
 void es_free(void *p) { if (p) free(unlist(p)); }
 void *es_realloc(void *p, size_t n) {
   void *q = es_alloc(n);
-  if (q && p) { const size_t had = ((Block *)p - 1)->size; memcpy(q, p, had < n ? had : n); es_free(p); }
+  if (p) { const size_t had = ((Block *)p - 1)->size; memcpy(q, p, had < n ? had : n); es_free(p); }
   return q;
 }
 
@@ -90,6 +92,7 @@ int wcmdq_head, wcmdq_tail;
 unsigned char *syllable_role;
 extern char *namedata;
 extern PHONEME_LIST2 *ph_list2;
+extern PHONEME_LIST *ph_list3;
 extern int saved_parameters[N_SPEECH_PARAM];
 static espeak_VOICE currentVoice;
 espeak_VOICE *espeak_GetCurrentVoice(void) { return &currentVoice; }
@@ -148,10 +151,9 @@ static int partRoom, frameRoom, syllableRoom, amplitude, fmtAmplitude, failed;
 static void *grown(void *list, int *room, int want, size_t each) {
   if (want <= *room) return list;
   const int now = want + want / 2 + 32;
-  void *p = es_realloc(list, now * each);
-  if (!p) { failed = ES_NO_MEMORY; return list; }
+  list = es_realloc(list, now * each);
   *room = now;
-  return p;
+  return list;
 }
 static uint16_t addFrame(const frame_t *f) {
   EsFrame x;
@@ -166,7 +168,6 @@ static uint16_t addFrame(const frame_t *f) {
   }
   for (int i = to->frames - 1; i >= 0 && i >= to->frames - 3; i--) if (!memcmp(&to->frame[i], &x, sizeof x)) return i;
   to->frame = grown(to->frame, &frameRoom, to->frames + 1, sizeof(EsFrame));
-  if (failed) return 0;
   if (to->frames >= 65535) { failed = ES_TOO_LONG; return 0; }
   to->frame[to->frames] = x;
   return to->frames++;
@@ -183,7 +184,6 @@ static void take(const intptr_t *q) {
   if (cmd == WCMD_MARKER) {
     if (q[1] == SYLLABLE_START) {
       to->syllable = grown(to->syllable, &syllableRoom, to->syllables + 1, sizeof(EsSyllable));
-      if (failed) return;
       s = &to->syllable[to->syllables++];
       s->first = s->vowel = s->end = to->parts;
       s->count = 0;
@@ -218,7 +218,6 @@ static void take(const intptr_t *q) {
   if (!p.len) return;
   if (to->parts >= 65535) { failed = ES_TOO_LONG; return; }
   to->part = grown(to->part, &partRoom, to->parts + 1, sizeof(EsPart));
-  if (failed) return;
   to->part[to->parts++] = p;
   s->count++;
 }
@@ -233,6 +232,7 @@ static int start(void) {
   extern char *source;
   phoneme_list = es_alloc((N_PHONEME_LIST + 1) * sizeof(PHONEME_LIST));
   ph_list2 = es_alloc(N_PHONEME_LIST * sizeof(PHONEME_LIST2));
+  ph_list3 = es_alloc(N_PHONEME_LIST * sizeof(PHONEME_LIST));
   frame_pool = es_alloc(N_WCMDQ * sizeof(frame_t));
   wcmdq = es_alloc(N_WCMDQ * sizeof *wcmdq);
   syllable_role = es_alloc(N_PHONEME_LIST + 1);
@@ -240,7 +240,6 @@ static int start(void) {
   embedded_list = es_alloc(N_EMBEDDED_LIST * sizeof *embedded_list);
   source = es_alloc(N_TR_SOURCE + 40);
   voice = es_alloc(sizeof *voice);
-  if (!phoneme_tab || !embedded_list || !source || !voice || !phoneme_list || !ph_list2 || !frame_pool || !wcmdq || !syllable_role) return ES_NO_MEMORY;
   translator = NULL;
   p_decoder = NULL;
   n_phoneme_list = 0;
@@ -255,7 +254,7 @@ static int start(void) {
   SetParameter(espeakRATE, 150, 0);
   SetParameter(espeakVOLUME, 100, 0);
   WavegenSetVoice(voice);
-  if (!(p_decoder = create_text_decoder())) return ES_NO_MEMORY;
+  p_decoder = create_text_decoder();
   return ES_OK;
 }
 
@@ -270,16 +269,9 @@ static void phrase(const char *text) {
   drain();
 }
 
-int es_words(const char *data, int size, const char *text, EsWords *out) {
-  memset(out, 0, sizeof *out);
-  if (!es_sounds(data, size)) return ES_NO_DATA;
-  to = out;
-  partRoom = frameRoom = syllableRoom = failed = 0;
-  amplitude = 32;
-  fmtAmplitude = 100;
+static void lines(const char *text) {
   failed = start();
   char *line = es_alloc(strlen(text) + 1);
-  if (!line) failed = ES_NO_MEMORY;
   while (*text && !failed) {
     int n = 0, letters = 0;
     for (; *text && *text != '\n'; text++) { line[n++] = *text; letters |= isalnum((unsigned char)*text); }
@@ -287,6 +279,17 @@ int es_words(const char *data, int size, const char *text, EsWords *out) {
     line[n] = 0;
     if (letters) phrase(line);
   }
+}
+
+int es_words(const char *data, int size, const char *text, EsWords *out) {
+  memset(out, 0, sizeof *out);
+  if (!es_sounds(data, size)) return ES_NO_DATA;
+  to = out;
+  partRoom = frameRoom = syllableRoom = failed = 0;
+  amplitude = 32;
+  fmtAmplitude = 100;
+  if (setjmp(noMemory)) failed = ES_NO_MEMORY;
+  else lines(text);
   if (!failed) for (int i = 0; i < 256; i++) out->tone[i] = i * 4 < N_TONE_ADJUST ? voice->tone_adjust[i * 4] : 128;
   // The syllables without the silence at their ends.
   for (int i = 0; i < out->syllables; i++) {
