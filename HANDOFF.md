@@ -6,7 +6,7 @@ _Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present st
 - Commit and push straight to main, submodules (`eink/`, `keychron/`) first. Pull first, commit your own files by path. `secrets.h` stays out of git.
 - Tests silent, volume stays as set (0 % when the user is away): send `MSG_SILENT` before notes, no `--loud`. Opening the synth board's serial port resets it (chime).
 - Logs to files, show failures only.
-- Design questions one at a time, a recommended answer first. Mock-ups before screens.
+- Design questions one at a time, with a recommendation. Mock-ups before screens.
 - Every new 3MF is opened on GiantBook. Don't start prints.
 - Numpad keys by their caps: ○ △ □ ✕, M1-M5.
 - No need to ask before loading the e-ink board; say when it restarts. On the VM use the address, not `.local`.
