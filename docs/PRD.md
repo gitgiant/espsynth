@@ -83,7 +83,7 @@ Layout H, version A: 182 × 206 × 34 mm, printed on the Bambu A1. Modelled; onl
 | NULLLAB NS4168 I2S amp + 3 W speaker | 2 sets | Built-in speaker | Both amps and one speaker seen in the tray photos. One set played through the e-ink board on 2026-12-23. One set planned for the case |
 | MAX98357A I2S amp | 1 | Older mono amp | No SD pin; not wired now |
 | WH148 potentiometer, B10K, 6 mm knurled shaft, with silver metal cap | 5 | Knobs | One photographed; the other four assumed the same, cap and plug included. Wires soldered on with heat-shrink, in order red, blue, yellow, into a white 3-pin plug that looks like JST-XH 2.54 mm (pitch not measured). Blue is on the middle leg = signal; yellow 3V3, red GND, so values rise clockwise (swap the two if they run backwards). Check each one before power. Cap diameter not measured (the case drawings assume 20 mm) |
-| WWZMDiB 4-digit 7-segment (TM1637) | 5 | Page + knob values | Four in the tray photo, the fifth not seen. Colon kind (":" in the middle; display marked 3642BS-1). 3.3 V; pins on the right |
+| WWZMDiB 4-digit 7-segment (TM1637) | 5 | None: the firmware for them is out (2026-12-25) | Four in the tray photo, the fifth not seen. Colon kind (":" in the middle; display marked 3642BS-1). 3.3 V; pins on the right |
 | HiLetgo MAX7219 4-in-1 dot matrix (32×8) | 1 | Envelope / step display | Run at 3.3 V: at 5 V it misreads the ESP32's signals |
 | AITRIP 2.42" SSD1309 128×64 OLED, I2C | 2 (second probable) | Fast mono info/visuals | One seen working. The tray photo shows one with its film on and no header pins fitted, so probably the other |
 | Thin-film FSR (box: "Film Pressure Sensor, 4PCS") | 4 | Velocity/pressure pads | Ordered as 0.4 mm, 20 g–2 kg. Each needs a 10k resistor |

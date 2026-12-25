@@ -15,4 +15,3 @@ String displayOledStateText();   // the OLED
 void displayOledDemo();          // half a minute of moving pictures on it, to judge how smooth it is
 void displayOledKhz(int khz);    // its bus speed (100..800), until the next start
 void displayOledFps(int fps);    // its most pictures a second (10..60), until the next start
-String displaySegStateText();   // and the number displays

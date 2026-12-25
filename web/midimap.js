@@ -9,7 +9,7 @@
 const MM_ANY = 255, MM_PLAYED = 255, MM_MAX = 128;
 const ACTION_NAMES = ["Play / stop", "Record", "Previous preset", "Next preset", "Next channel", "Previous channel", "Channel (pick with a knob)"];
 const CURVE_NAMES = ["Linear", "Log", "Exp"];
-const LEARNABLE = PARAMS.map((p, id) => id).filter(id => !NOT_LEARNABLE.includes(PARAMS[id].name));
+const LEARNABLE = PARAMS.map((p, id) => id).filter(id => !NOT_LEARNABLE.includes(PARAMS[id].name) && PARAMS[id].group !== "Spare");
 const mmDefaults = () => PARAMS.flatMap((p, id) => p.cc < 0 ? [] :
   [{src: 0, num: p.cc, midiCh: MM_ANY, kind: 0, target: id, ch: MM_PLAYED, curve: 0, from: 0, to: p.curve === "ENUM" ? p.hi : 1}]);
 let maps = mmDefaults();                       // until the board's arrive
@@ -217,7 +217,6 @@ function mmRender() {
       "Map the next knob, fader or pad moved on the controller");
     btn("+ Add by hand", () => mmAdd(r.kind, r.targets[0], pop.pin));
   }
-  if (!pop.list) { const f = favPopupRow(r, pop.pin); if (f) e.insertBefore(f, b); }
   b.append(el("div", "spacer"));
   btn("Close", mmClose).classList.add("sel");
   e.append(b);

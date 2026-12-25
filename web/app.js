@@ -4,10 +4,10 @@
 // and the side list), the piano roll (roll*.js), the playlist (playlist*.js, auto.js), files, sampler, drum kit, MIDI mappings,
 // browser output, pins, k0.js and extras.js (the numpad, scales, chords, the e-ink board), rack.js (the channels and the
 // sound browser), claude.js, then start.js. Function declarations are shared by all of them from the start; consts are not.
-const PROTOCOL = 26;
+const PROTOCOL = 27;
 const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, LISTEN:8, AUDIO:0x97, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12, SONG_SAVE:0x13, SONG_LOAD:0x14, SONG_DELETE:0x15, SONG_NEW:0x16, AUTO:0x25, EXTRAS:0x2D, UNDONE:0x2E, HISTORY:0x2F, LIVEFX:0x30, LIVEFX_NAMES:0x8A, EXTRA_NAMES:0x89,
              SEQ_EDIT:0x20, SEQ_LENGTH:0x21, TRANSPORT:0x22, PL_EDIT:0x23, PL_MUTE:0x24, RECORD:0x26, PING:0x27, PONG:0x93, REC_NOTES:0x94, MIDI_MAP:0x28, MIDI_LEARN:0x29, MIDI_HEARD:0x95, MIDI_ACTION:0x96, K0:0x2A,
-             HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, PATTERN:0x84, PLAYLIST:0x85, SONG_LIST:0x86, SAMPLE_LIST:0x87, KIT:0x2B, FAVS:0x2C, TABLE_LIST:0x88, METER:0x90, SCOPE_DATA:0x91, PLAYHEAD:0x92};
+             HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, PATTERN:0x84, PLAYLIST:0x85, SONG_LIST:0x86, SAMPLE_LIST:0x87, KIT:0x2B, TABLE_LIST:0x88, METER:0x90, SCOPE_DATA:0x91, PLAYHEAD:0x92};
 const CHANNELS = 8;
 const STRIPS = 11;                             // the mixer's: the channels, FX 1 and FX 2, which they send to, and the master
 const MASTER = STRIPS - 1;
@@ -388,7 +388,6 @@ function connect() {
       case MSG.SONG_LIST: filesOnSongList(d); break;
       case MSG.SAMPLE_LIST: samplerOnList(d); break;
       case MSG.KIT: kitOnMessage(d); break;
-      case MSG.FAVS: favOnMessage(d); break;
       case MSG.TABLE_LIST: tablesOnList(d); break;
       case MSG.NOTICE: notice(textFrom(d, 2), d.getUint8(1) === 1); if (d.getUint8(1) === 1) loadFailed(); break;
       case MSG.METER: onMeter(d); break;
@@ -777,6 +776,7 @@ PARAMS.forEach((p, id) => {
   if (p.group === "MIDI clock") { $("midiStatus").before(addField($("midiCard"), id, 0, p.label + " clock")); return; }
   if (p.name === "ensOn") return;             // in linkBox
   if (p.name === "linkOn") { linkBox(id); return; }
+  if (p.group === "Spare") return;            // places in the list with nothing behind them (param_list.h)
   const box = globalBoxes[p.group] ??= $("setup").appendChild(card(p.group === "Output" ? "Sound out" : p.group, p.name.startsWith("dsp") ? "older" : ""));
   addField(box, id, 0);
 });
@@ -953,7 +953,6 @@ function pick(value) {
     const preset = PRESETS[name];
     for (const id of PATCH_IDS) show(CH, id, PARAMS[id].name in preset ? preset[PARAMS[id].name] : PARAMS[id].def);
     sendParams(CH, PATCH_IDS);
-    send(Uint8Array.of(MSG.FAVS, CH, 255, 255));   // a preset brings no favourites: the engine's
     source[CH] = {name, saved: false, snap: snapshot(CH)};
   }
   showPicker();

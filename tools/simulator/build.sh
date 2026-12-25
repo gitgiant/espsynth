@@ -20,7 +20,7 @@ FLAGS="-w -DARDUINO=200 -I$H/arduino -Itools/one_board/full/sim -I$S -Ieink/src 
 rm -f $O/o/*.o
 emcc -c -Os $FLAGS $S/engine.c -o $O/o/chords_c.o
 for f in host numpad; do echo $H/$f.cpp; done > $O/files
-for f in terminal web web_files store samples slices card control favs k0 fxpad extras midi midimap padplay spectro wallpaper songview src/display/viz; do echo $S/$f.cpp; done >> $O/files
+for f in terminal web web_files store samples slices card k0 fxpad extras midi midimap padplay spectro wallpaper songview src/display/viz; do echo $S/$f.cpp; done >> $O/files
 ls $S/src/engine/*.cpp eink/src/ui/*.cpp eink/src/board/keys.cpp eink/src/link/link.cpp "$GFX/Adafruit_GFX.cpp" >> $O/files
 FLAGS="$FLAGS -std=c++17" O=$O xargs -P "$(nproc)" -I{} sh -c 'case "{}" in */src/engine/*) X="-O3 -include stddef.h" ;; *) X="-Os -include esp_all.h" ;; esac; emcc -c $FLAGS $X "{}" -o "$O/o/$(basename "{}").o"' < $O/files
 em++ -O3 $O/o/*.o -o $O/synth.js -sMODULARIZE -sEXPORT_NAME=SynthModule -sENVIRONMENT=web,node -sINITIAL_MEMORY=64MB -sALLOW_MEMORY_GROWTH \

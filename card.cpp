@@ -1,5 +1,7 @@
 // The e-ink terminal's SD card as the Sampler's library (see card.h). The requests and replies
 // are described in eink/src/files/files.h.
+#include "board.h"
+#if BOARD_PANEL
 #include "card.h"
 #include <WebServer.h>
 #include <algorithm>
@@ -390,3 +392,4 @@ void cardStart(WebServer &http) {
     h.send(200, "text/plain", "OK");
   });
 }
+#endif

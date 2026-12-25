@@ -7,7 +7,6 @@ import re
 import urllib.request
 
 BOX = "displayBoxes['LED matrix 32x8']"
-SEG = "displayBoxes['Number displays']"
 
 
 async def choose_mode(tab, name):
@@ -75,22 +74,6 @@ async def displays(tab, check, host, size="wide"):
     await tab.js(f"setParam(0, ID.dspMatrixShuffle, {was_shuffle}); setParam(0, ID.dspMatrixEvery, {was_every})")
     await tab.js(f"setParam(0, ID.dspMatrix, {was}); setParam(0, ID.dspMatrixSource, {was_source}); setParam(0, ID.dspMatrixShades, {was_shades})")
 
-    # The number displays: each Show choice reaches the board, which says what each display is
-    # told to show (dashes while its knob is not plugged in).
-    rows = await tab.js(f"{SEG} ? [...{SEG}.querySelectorAll('[data-param]')].map(r => r.dataset.param).join() : ''")
-    check("the Display tab has the number displays' box", rows == "dspSeg,dspSegLight", rows)
-    was_seg = await tab.js("state[0][ID.dspSeg]")
-    for choice, words in [("%", "showing each knob in %"), ("Value", "showing each knob's parameter"), ("Off", ", off,"), ("0-127", "showing each knob, 0 to 127")]:
-        await tab.js(f"[...{SEG}.querySelectorAll('[data-param=dspSeg] button')].find(b => b.textContent === '{choice}').click()")
-        await asyncio.sleep(0.5)
-        pins = json.load(urllib.request.urlopen(f"http://{host}/pins", timeout=5))
-        state = next(u["state"] for u in pins["uses"] if u["part"] == "Number displays")
-        shown = re.search(r"\[(.*)\]", state)
-        texts = shown.group(1).split(" | ") if shown else []
-        fine = words in state and (choice == "Off" or (len(texts) == 5 and all(re.fullmatch(r"----|[ \d.-]{4,5}", t) for t in texts)))
-        check(f"Show: {choice} reaches the board", fine, state)
-    await tab.js(f"setParam(0, ID.dspSeg, {was_seg})")
-
     await tab.js("openWin('Pins')")
     ok = await tab.wait("document.querySelectorAll('#pinBoard .pin').length > 0", 10)
     n = await tab.js("document.querySelectorAll('#pinBoard .pin').length")
@@ -102,8 +85,6 @@ async def displays(tab, check, host, size="wide"):
     check("picking the matrix lights its pins and its power", set(lit.split(",")) >= {"13", "14", "21", "3V3", "GND"}, lit)
     wires = await tab.js("[...document.querySelectorAll('#pinPart tr')].map(r => r.cells[0].textContent + '>' + r.cells[2].textContent).join()")
     check("its connector lists VCC to 3V3", "VCC>3V3" in wires and "DIN>GPIO 13" in wires, wires)
-    labels = await tab.js("[...document.querySelectorAll('#pinBoard .pinLabel')].map(l => l.textContent).filter(t => t.startsWith('Number displays')).join()")
-    check("the number displays' six wires are labelled", labels.count("Number displays") == 6, labels)
     await tab.shot("pins_" + size)
     await tab.js("[...document.querySelectorAll('#pinParts button')][0].click()")
     await tab.js("openWin('Synth')")

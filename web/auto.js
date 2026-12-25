@@ -286,7 +286,7 @@ for (let ch = 0; ch < STRIPS; ch++) $("autoCh").add(new Option(ch < CHANNELS ? `
 {
   let group = null;
   PARAMS.forEach((p, i) => {
-    if (p.name === "tempo" || p.name === "cpuLimit" || p.name === "modWheel" || p.group === "Output") return;   // not worth automating (or would fight the transport)
+    if (p.name === "tempo" || p.name === "cpuLimit" || p.name === "modWheel" || p.group === "Output" || p.group === "Spare") return;   // not worth automating (or would fight the transport)
     if (!group || group.label !== p.group) { group = document.createElement("optgroup"); group.label = p.group; $("autoParam").append(group); }
     group.append(new Option(p.label, i));
   });

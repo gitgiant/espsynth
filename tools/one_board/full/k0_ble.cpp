@@ -111,8 +111,6 @@ void k0Panic() {
   blepadLock(true); padSilence(); blepadLock(false);
   engine.allNotesOff(255);
 }
-bool k0Hosting() { return false; }
-bool k0Light(uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t) { return true; }
 
 static int mKept(int i) { return i % M_GESTURES * M_KEYS + i / M_GESTURES; }   // gesture by gesture, so that a new one goes at the end: after KEEP_MORPH, which must stay where it is (two bytes)
 static void kept(uint8_t *v) {

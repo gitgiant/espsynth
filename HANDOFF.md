@@ -21,14 +21,14 @@ _Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present st
 - **Live FX** (M3, page): `livefx.cpp` sound, `fxpad.cpp` keys. Not heard.
 - **Takes on the beat, undo (□ + ✕), Keep (□ + M4):** `rec.cpp`, `history.cpp`; `docs/STATUS.md`, top. Not heard.
 - **Web page**: windows (`web/windows.js`). Settings only the e-ink board has: one list, `extras.cpp`, feeds its menus and the page.
-- **Dead code pruned**; cabled menus, knobs, number displays stay until the user picks.
+- **Taken out:** number displays, cabled e-ink menus, Control mode, Favourites. Not loaded.
 - **Case:** `case/tall.py`, e-ink upright. Print `tall_front`, then `tall_back`.
 - **Upright screens** (Setup > Display > Upright, off): built, not loaded. `docs/STATUS.md`.
 - **Ensemble** (two synths, one song): on both boards, off, not heard: waits for the speaker. `docs/MATRIX.md`.
 - **Matrix synth** (the older board): e-ink's visuals; link works. Case: print next. `docs/MATRIX.md`.
 
 ## Build and check
-- E-ink board: `SPEAKER=1 sh tools/one_board/full/build.sh 192.168.0.61` builds and sends over Wi-Fi (`ota.py`: waits for 10 s of silence, refuses the older board, checks the new build started). If a build does not start: `/dev/ttyUSB0` in place of the address. `http://192.168.0.61/board`: the build it runs. Run `screens.sh` after touching `terminal.cpp` or the `.inc` files.
+- E-ink board: `SPEAKER=1 sh tools/one_board/full/build.sh 192.168.0.61` builds and sends over Wi-Fi (`ota.py`: waits for 10 s of silence, refuses the older board, checks the new build started). If a build does not start: `/dev/ttyUSB0` in place of the address. `/board`: the build it runs. Run `screens.sh` after touching `terminal.cpp` or the `.inc` files.
 - Older board: `python3 tools/build.py compile | usb | ota --host IP`.
 - No board needed: `node tools/simulator/check.js`; `tools/one_board/full/screens.sh` (screens and keys), `padplay_test.sh`, `tools/engine_check.py [section]`, `tools/build.py linkcheck | enscheck | fxcheck`.
 - On a board: `tools/one_board/full/watch.py` (restarts it), `tools/fx_cost.py`, `livefx_cost.py`, `mode_cost.py`, `tools/device_test.py HOST`, `tools/page_check.py HOST`. `/crash`: the last restarts and crash.
@@ -41,5 +41,5 @@ _Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present st
 ## Good to know
 - Read `/crash` before a load.
 - Internal RAM is the tight spot (lowest about 25 KB): big buffers go through `engineBig<T>()` (`platform.h`).
-- `ParamId` is one byte: 9 numbers left; new ones go at the end of `param_list.h`.
+- `ParamId` is one byte: 9 numbers left, and two Spare places; new ones go at the end of `param_list.h`.
 - USB SysEx from the synth: at most 48 bytes, 16 queued. The K0 Max needs `chooseConfiguration` in `usb_midi_host.cpp`.

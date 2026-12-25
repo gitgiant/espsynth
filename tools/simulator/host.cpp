@@ -75,7 +75,6 @@ const char *usbMidiHostState() { return "Simulator"; }
 bool usbMidiHostConnected() { return false; }
 uint32_t usbMidiHostConnections() { return 0; }
 bool usbMidiHostSend(const uint8_t *, size_t) { return false; }
-size_t usbMidiHostSendRoom() { return 0; }
 bool usbMidiHostRealtime(uint8_t) { return false; }
 size_t usbMidiHostReceive(uint8_t *, size_t) { return 0; }
 void knobsStart() {}

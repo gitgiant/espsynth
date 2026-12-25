@@ -86,7 +86,7 @@ Measured (`tools/fx_cost.py`, silent): 16 notes with four effects on all 8 chann
 **Next:** draw the pick in `case/panel.py`. Watch: the OLED holder's screws (39.5 either side of its middle) do not fit in any of them, put them above and below; TM1637 pins must be bent back. **Ask:** should the OLED take over the e-ink's menus and Favourites (new firmware)?
 - **2.25" ST7789 strip test** on that header: `eink/apps/strip_test/`, compiles; **untested**: not wired, flashed or run. Wiring in its first lines. Which socket row is 3V3 and which GND is unchecked: meter before connecting. Works with the e-ink out of the case. To flash, plug the panel into the Mac; put `apps/terminal` back after.
 
-**Control mode (2026-12-21).** The numpad drives the synth and the e-ink panel with no laptop: Fn + knob press toggles Play / Control. Pads 1-9 = the channel's Favourites, knob turns; Tab = panel menu; M1/M2 channel, M3/M4 mute/solo; Del/Bksp presets (Esc undoes); Num play, `/` record, `*` song, -/+ tempo, `.` default; lights show state. Synth (`control.*`, `favs.*`, protocol 16), numpad 0.9, panel all flashed and pushed. **Not tried on hardware:** at the last check the synth did not see the numpad at all (`MSG_K0` present 0): replug it into the board's USB port, switch on cable. Checks: `tools/favs_check.py HOST`, `page_check.py HOST --only numpad`, `keychron/test.sh`. PLAN.md "Control mode".
+**Taken out (2026-12-25, giant's pick): Control mode, Favourites, the matrix synth's menus for a cabled e-ink (and TCP port 82, the relay), the five number displays.** All in git up to aaaacd3. Knobs stay: the e-ink case gets one. Old files load: a `fav=` line is passed over; `dspSpare1`, `dspSpare2` in `param_list.h` keep the places of the displays' two settings, free for new globals. A numpad put in its host mode (Fn + knob press) is sent back to playing (`k0.cpp`). Protocol 27: page and firmware go together.
 
 **SD card samples on the panel (2026-12-21).** Menu, Samples, Card / Save to card; big folders list in parts. The card holds the user's 6,319 WAVs under `/samples`. Flashed and pushed. **Ask:** load and play one with the real dial; quicker way down long folders (by letter)?; should the slot list start on the channel's own slot? PLAN.md "SD card as sample storage".
 
@@ -104,9 +104,8 @@ Measured (`tools/fx_cost.py`, silent): 16 notes with four effects on all 8 chann
 
 **Number pad settings on page and panel (2026-12-19/20).** Numpad and Chords rows on the page, Number pad menu on the panel (`k0.cpp`, `web/k0.js`). Checked on the real numpad. **Ask:** how the menus feel with the real dial.
 
-**E-ink terminal (2026-12-19).** The synth (`terminal.cpp`) describes its menus to the panel; presets load from the panel. The cable is not wired: development runs through the relay (below). **Ask:** press each key on the panel; wire the three data wires, then drop the relay. PLAN.md "E-ink terminal".
 
-**Displays (2026-12-19).** MAX7219 matrix: 17 modes, Shuffle, fake grey (Shades), Peek. Its status line on `/pins` shows tick timing: about 500 a second but uneven (gaps to 4.5 ms, aim 2). **Ask:** build a precise hardware-timer version to even it out? Not started. **On hold:** first ask whether fake grey reads as grey (Sweep, 4 and 8 shades), then the new modes. Five TM1637 number displays and knobs: firmware done, nothing wired, dropped from the case. They are the colon kind (photo, 2026-12-23). PLAN.md "Displays".
+**Displays (2026-12-19).** MAX7219 matrix: 17 modes, Shuffle, fake grey (Shades), Peek. Its status line on `/pins` shows tick timing: about 500 a second but uneven (gaps to 4.5 ms, aim 2). **Ask:** build a precise hardware-timer version to even it out? Not started. **On hold:** first ask whether fake grey reads as grey (Sweep, 4 and 8 shades), then the new modes. Knobs: firmware done, nothing wired. PLAN.md "Displays".
 
 **Older, waiting on the user's ears:** Browser output (Mixer, Output, Browser On), reverb types, MIDI learn with a real controller, the 55 presets, DAC sound since the pads were soldered, Sampler, Song tab, automation, recording, piano roll 4b-4d by hand.
 
@@ -121,7 +120,6 @@ Measured (`tools/fx_cost.py`, silent): 16 notes with four effects on all 8 chann
 - Board: http://192.168.0.217 (synth.local may not resolve). Flash: `tools/build.py ota --host 192.168.0.217` (or `usb`). Python: `tools/out/venv/bin/python` (websockets, numpy).
 - `display.cpp` holds the other session's ("ko") uncommitted tick readout, which is in the board's firmware: build with it, never commit it.
 - Numpad: `cd keychron && ./build.sh flash` (plugged into the Mac); `.venv-tools/bin/python tools/k0.py identify`. If the build fails on stale deps: `rm -rf qmk_firmware/.build/obj_keychron_k0_max_midi`.
-- E-ink panel: `/dev/cu.usbserial-1130`. Build `cd eink && arduino-cli compile --fqbn esp32:esp32:esp32s3:FlashSize=8M,PartitionScheme=default_8MB,UploadSpeed=230400 --library . --build-path build apps/terminal`; upload with the same fqbn and build path and `-p` (stop the relay first). Relay: `nohup tools/out/venv/bin/python tools/eink_relay.py 192.168.0.217 /dev/cu.usbserial-1130 &` (check `pgrep -f eink_relay`). `eink/tools/eink_host.py key|shot|log` while it runs. `tools/terminal_check.py HOST` needs the relay stopped.
 - Pushing: if `gh` auth has expired, push over SSH (`git push git@github.com:gitgiant/<repo> main`).
 - Opening the board's serial port resets it (chime): use `dtr=False, rts=False`.
 
@@ -130,8 +128,8 @@ Measured (`tools/fx_cost.py`, silent): 16 notes with four effects on all 8 chann
 
 ## Reference
 - **Board:** ESP32-S3, 16 MB flash, 8 MB PSRAM, MAC 68:9d:d2:c3:1c:4c. USB-OTG pad bridged: the native port is a USB MIDI host (the numpad plugs in there); never power COM and plug the native port into a computer at once. COM port: flashing, logs, power.
-- **Pins:** all in `pins.h` (the page's Pins tab draws them). DAC PCM5102A on 3V3: BCK 15, LCK 16, DIN 17, XSMT 12 (soft mute). Matrix MAX7219 on 3V3: DIN 13, CS 14, CLK 21. OLED on 3V3: SDA 8, SCL 6. Knobs: wipers 2, 3, 5, 10, 7. TM1637: CLK 42, DIO 11, 18, 47, 1, 4. Amp (not wired): 41, 40, 39. Panel link: TX 38, RX 9.
-- **Code:** `src/engine/` (synth, no Arduino), `param_list.h` (every parameter; add a control with one line), `web.*`, `store.*`, `protocol.h` (bump `PROTOCOL` in `web/app.js` with it), `terminal.*` (panel host), `k0.*` (numpad), `control.*`, `favs.*`, `web/` (page, joined in the order in `tools/build.py`). Checks: `tools/engine_check.py`, `tools/device_test.py HOST`, `tools/page_check.py HOST [--only x]`.
+- **Pins:** all in `pins.h` (the page's Pins tab draws them). DAC PCM5102A on 3V3: BCK 15, LCK 16, DIN 17, XSMT 12 (soft mute). Matrix MAX7219 on 3V3: DIN 13, CS 14, CLK 21. OLED on 3V3: SDA 8, SCL 6. Knobs: wipers 2, 3, 5, 10, 7. Amp (not wired): 41, 40, 39. Free: 1, 4, 9, 11, 18, 38, 42, 47.
+- **Code:** `src/engine/` (synth, no Arduino), `param_list.h` (every parameter; add a control with one line), `web.*`, `store.*`, `protocol.h` (bump `PROTOCOL` in `web/app.js` with it), `terminal.*` (the e-ink board's menus), `k0.*` (numpad), `web/` (page, joined in the order in `tools/build.py`). Checks: `tools/engine_check.py`, `tools/device_test.py HOST`, `tools/page_check.py HOST [--only x]`.
 
 ## Good to know
 - Keep new tables and buffers in PSRAM: internal RAM starves Wi-Fi intake.

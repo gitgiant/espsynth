@@ -21,10 +21,7 @@ void webSendSampleList();                       // the sample slots and imported
 // The e-ink terminal (terminal.cpp) is one more page, reached without a WebSocket.
 void webTerminalOpen(bool open);                // open: it gets what every page gets (terminalFromSynth)
 void webTerminalMessage(uint8_t *p, size_t len);   // a message from it, as a page would send (protocol.h)
-// The sequencer as of the last meter (about 10 a second), for Control mode (control.h).
-bool webPlaying();
 uint8_t webRecFlags();   // as in MSG_PLAYHEAD: 1 Record on, 2 counting in, 4 recording
-int32_t webBeat();       // the beat playing, counted from the start of the pattern or song; -1 stopped
 
 // Play (from the start: the pattern or the song, whichever played last) or stop, as a page would;
 // for the MIDI clock (midi.cpp). No count-in.

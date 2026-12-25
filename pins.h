@@ -28,14 +28,5 @@ const KnobPins KNOB_PINS[] = {
 };
 const int KNOB_COUNT = sizeof(KNOB_PINS) / sizeof(KNOB_PINS[0]);
 
-// The e-ink terminal's cable (terminal.h): TX to its RX, RX to its TX, and ground.
-const int PIN_TERM_TX = 38, PIN_TERM_RX = 9;
-
-// Number displays: five TM1637 4-digit modules, one above each knob. VCC to 3V3 (not 5V), GND to
-// GND. They share one clock wire; each has its own data wire (display 1 first).
-const int PIN_SEG_CLK = 42;
-const int PIN_SEG_DIO[] = {11, 18, 47, 1, 4};
-const int SEG_COUNT = sizeof(PIN_SEG_DIO) / sizeof(PIN_SEG_DIO[0]);
-
 // The pin table as JSON for the Pins tab: every header pin, what is on it and its state now.
 String pinsJson();

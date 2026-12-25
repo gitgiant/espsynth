@@ -249,7 +249,6 @@ String panelWallpaperJson() {       // /visual on the web
 void displayStart() {}
 String displayStateText() { return "Not on this board"; }
 String displayOledStateText() { return "Not on this board"; }
-String displaySegStateText() { return "Not on this board"; }
 void displayOledDemo() {}
 void displayOledKhz(int) {}
 void displayOledFps(int) {}

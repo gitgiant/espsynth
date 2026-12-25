@@ -37,11 +37,11 @@ const browser = {
 for (const [k, value] of Object.entries(browser)) Object.defineProperty(globalThis, k, {value, configurable: true, writable: true});
 const page = code => vm.runInThisContext(code);
 
-// Everything the synth holds comes on connecting, the favourites of the last channel at the end; the playhead (the picked pattern) within a second.
+// Everything the synth holds comes on connecting, the last channel's drum kit at the end; the playhead (the picked pattern) within a second.
 async function read() {
   globalThis.synced = false;
   globalThis.songs = [];                       // the open song's name, then the saved ones
-  page(`connect(); { const got = ws.onmessage; ws.onmessage = e => { got(e); const d = new Uint8Array(e.data); if (d[0] === MSG.FAVS && d[1] === CHANNELS - 1) synced = true; if (d[0] === MSG.SONG_LIST) songs = textFrom(new DataView(e.data), 1).split("\\n"); }; ws.onclose = () => {}; ws.onerror = () => {}; }`);
+  page(`connect(); { const got = ws.onmessage; ws.onmessage = e => { got(e); const d = new Uint8Array(e.data); if (d[0] === MSG.KIT && d[1] === CHANNELS - 1) synced = true; if (d[0] === MSG.SONG_LIST) songs = textFrom(new DataView(e.data), 1).split("\\n"); }; ws.onclose = () => {}; ws.onerror = () => {}; }`);
   for (let i = 0; i < 100 && !globalThis.synced; i++) await wait(100);
   if (!globalThis.synced) fail(page("outdated") ? "The synth's page and firmware do not match." : "The synth does not answer. Is it on?");
   await wait(1200);

@@ -203,7 +203,7 @@ void showMode();
 void sendTree();
 void tabsLoop() {
   static uint32_t at;
-  if (!out || millis() - at < 300) return;
+  if (!linked || millis() - at < 300) return;
   at = millis();
   if (tall != panelTall()) { sendTree(); return; }
   static bool chordsWere;
@@ -377,11 +377,8 @@ void sendTree() {
   eRange = tall ? line(10, 270, 1) : line(14, 122, 1);
   eMeans = tall ? line(10, 320, 2) : line(14, 168, 2);
   node(nEntry, ",\"k\":\"t\",\"keys\":1,\"px\":" + String(tall ? 10 : 14) + ",\"py\":" + String(tall ? 400 : 220) + ",\"x\":" + quoted(tall ? "[0-9] type\n[Enter] set it\n[✕] delete a digit\n[○] cancel" : "[0-9] type     [Enter] set it     [✕] delete a digit     [○] cancel"));
-  nChannel = nRecord = nK0Save = -1;
 
   const int sound = nSound = menu = menuNode(0, "○ Sound");
-nFavs = -1;   // no Favourites here
-  for (int &f : nFav) f = MAX_NODES;
   const int presets = menuAbout(sound, "Presets", "built in, my patches");
   nPatches = otherNode(presets, 'l', "My patches");
   for (int g = 0; g < PRESET_GROUP_COUNT; g++) nPresets[g] = otherNode(presets, 'l', shortGroup(g).c_str());
@@ -464,6 +461,5 @@ nFavs = -1;   // no Favourites here
   sendPicture();
   showMode();
   sendStatus();
-  sendFavCells();
   say("{\"t\":\"ready\",\"home\":" + String(home) + ",\"menu\":" + String(menu) + "}");
 }

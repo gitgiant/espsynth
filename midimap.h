@@ -42,5 +42,3 @@ bool midimapFromWire(const uint8_t *p, size_t len);   // false: refused (too man
 // One MIDI message from the USB or COM port. True if the mappings took it (do not play it).
 // `heard` is when it was heard (for recording).
 bool midimapHandle(uint8_t type, int midiCh, uint8_t d1, uint8_t d2, int64_t heard);
-// The first parameter this controller moves (for a display beside the knob). False if none.
-bool midimapParamOf(uint8_t cc, int midiCh, int &ch, int &id);

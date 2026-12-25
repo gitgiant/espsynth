@@ -19,7 +19,7 @@ const K0_CHOICES = {
   quality: ["chordCard", "Quality", ["Scale's own", "Major", "Minor", "Sus4", "Sus2", "Diminished"], 0, "Every chord major, minor, suspended or diminished, in place of the one the scale gives"],
   channel: ["k0Box", "Plays channel", k0Numbers(16, i => i + 1), 1, "1 to 8 are the synth's channels"],
   profile: ["k0Box", "Profile", k0Numbers(8, i => "Profile " + (i + 1)), 0, "The numpad holds eight", "usb"],
-  keys: ["k0Box", "Keys", ["Controller", "Number pad", "Control"], 0, "A MIDI controller, a plain number pad, or Control mode: the numpad works the synth (Fn + knob press; firmware 0.9 on)", "usb"],
+  keys: ["k0Box", "Keys", ["Controller", "Number pad"], 0, "A MIDI controller or a plain number pad", "usb"],
 };
 // Those that are off or on.
 const K0_SWITCHES = {

@@ -1,17 +1,17 @@
 #include "k0.h"
 #include "k0_names.h"
-#include "control.h"
 #include "usb_midi_host.h"
 
 namespace {
 
 enum : uint8_t { CMD_IDENTIFY = 0x01, CMD_STATE = 0x02, CMD_PUSH = 0x03, CMD_LOAD = 0x10, CMD_READ = 0x11, CMD_WRITE = 0x12,
-                 CMD_COMMIT = 0x13, CMD_SAVE = 0x14, CMD_LIGHT_KEY = 0x20, CMD_SELECT = 0x30, CMD_ACTION = 0x31,
-                 CMD_KEY = 0x34, CMD_KNOB = 0x35, CMD_ACK = 0x7F };
+                 CMD_COMMIT = 0x13, CMD_SAVE = 0x14, CMD_SELECT = 0x30, CMD_ACTION = 0x31,
+                 CMD_ACK = 0x7F };
 // Actions, run as a tap of a key (CMD_ACTION), and the chord modifiers in the numpad's order.
 enum : uint8_t { ACT_ALL_NOTES_OFF = 9, ACT_LATCH = 17, ACT_CHORD_MOD = 19 };
 enum : uint8_t { MOD_MAJOR, MOD_MINOR, MOD_SUS, MOD_DIM, MOD_SEVENTH, MOD_SUS2 = 10 };   // MOD_SUS2: a bit of the state only
 enum : uint8_t { Q_OWN, Q_MAJOR, Q_MINOR, Q_SUS4, Q_SUS2, Q_DIM };
+const uint8_t HOST = 2;   // the numpad's third Keys setting, not used here
 const int NAME = 16;
 const uint8_t SYSEX_ID = 0x7D, PROTOCOL = 1, LIVE = 0x7F;
 const int HEAD = 23, CHORD_AT = 22;   // the start of a profile: name (16), ..., the chord
@@ -122,12 +122,6 @@ void answer(const uint8_t *m, int len) {
   if (waiting && (command == waitingFor || (command == CMD_ACK && n >= 1 && d[0] == waitingFor))) waiting = false;
   if (command == CMD_ACK && n >= 1 && d[0] == CMD_ACTION) tapTaken = true;
   switch (command) {
-    case CMD_KEY:   // host mode
-      if (n >= 2) controlKey(d[0], d[1]);
-      break;
-    case CMD_KNOB:
-      if (n >= 1) controlKnob(d[0]);
-      break;
     case CMD_IDENTIFY:
       if (n < 10 || st.present) break;
       st.present = true;
@@ -156,6 +150,7 @@ void answer(const uint8_t *m, int len) {
       const bool otherProfile = now[K0_PROFILE] != st.v[K0_PROFILE];
       if (memcmp(now, st.v, sizeof now)) { memcpy(st.v, now, sizeof now); changed(); }
       if (otherProfile) readProfile();
+      if (st.v[K0_MODE] == HOST) request({CMD_SELECT, K0_MODE, 0});   // Fn + knob press: it would send its keys here, where nothing takes them
       if (tapOut && tapTaken) tapOut = false;   // said after the tap was taken: it tells what the tap did
       steer();
       break;
@@ -199,7 +194,7 @@ void forget() {
 
 const char *const LABELS[K0_SETTINGS] = {"Profile", "Layout", "Scale", "Root", "Octave", "MIDI channel", "Keys", "Chord",
                                         "Quality", "7th", "9th", "11th", "13th", "Sub bass", "Bass note", "Latch"};
-const uint8_t MOST[K0_SETTINGS] = {7, 4, 28, 11, 10, 16, 2, 21, 5, 1, 1, 1, 1, 1, 1, 1};
+const uint8_t MOST[K0_SETTINGS] = {7, 4, 28, 11, 10, 16, 1, 21, 5, 1, 1, 1, 1, 1, 1, 1};
 const char *const LAYOUTS[] = {"Scale", "Iso", "Chromatic", "Chord", "Drum"};
 
 }  // namespace
@@ -219,7 +214,7 @@ String k0Text(uint8_t what, int value) {
     case K0_SCALE: return value < 21 ? String(SCALES[value]) : "Custom " + String(value - 20);
     case K0_ROOT: return ROOTS[value];
     case K0_OCTAVE: return String(value - 1);
-    case K0_MODE: return value == 2 ? "Control" : value ? "Number pad" : "Controller";
+    case K0_MODE: return value ? "Number pad" : "Controller";
     case K0_CHORD: return value < 14 ? String(CHORDS[value]) : "Custom " + String(value - 13);
     case K0_QUALITY: return QUALITIES[value];
     case K0_CHANNEL: return String(value);
@@ -238,16 +233,6 @@ void k0Set(uint8_t what, uint8_t value) {
     if (wantedChord < 0) readProfile();   // the write follows what is read: see answer()
     wantedChord = value;
   } else request({CMD_SELECT, what, value});   // the numpad then pushes its state
-}
-
-bool k0Hosting() { return st.present && st.v[K0_MODE] == 2; }
-
-bool k0Light(uint8_t key, uint8_t r, uint8_t g, uint8_t b, uint8_t effect, uint8_t rate) {
-  if (!st.present) return true;   // nothing to light: done
-  if (usbMidiHostSendRoom() < 6) return false;   // room kept for requests and the MIDI clock
-  const uint8_t m[] = {0xF0, SYSEX_ID, PROTOCOL, CMD_LIGHT_KEY, key, (uint8_t)(r & 127), (uint8_t)(g & 127), (uint8_t)(b & 127),
-                       effect, rate, 0xF7};
-  return usbMidiHostSend(m, sizeof m);
 }
 
 void k0Save() {

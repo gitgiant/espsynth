@@ -17,7 +17,6 @@ bool usbMidiHostConnected();                 // a MIDI device is plugged in
 uint32_t usbMidiHostConnections();           // how many times one has been plugged in
 // Sends F0 ... F7, at most 48 bytes. False if nothing is there to take it.
 bool usbMidiHostSend(const uint8_t *message, size_t len);
-size_t usbMidiHostSendRoom();                // how many more messages the send queue takes now
 // Sends one real-time byte (F8 clock, FA start, FB continue, FC stop). Any task.
 bool usbMidiHostRealtime(uint8_t byte);
 // The next message that arrived (F0 ... F7, at most 96 bytes) and its length, or 0.

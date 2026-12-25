@@ -43,7 +43,7 @@ void terminalSetPattern(int to) {
 }
 int terminalOpen() { return openId; }
 String terminalSoundName() { return soundName(cur); }
-int terminalPresetAt() { return browse.at; }
+int terminalPresetAt() { return presetAt; }
 bool entryOn() { return entry.what >= 0; }
 
 // back: the node that was open before the double tap, to go back to.
@@ -91,7 +91,7 @@ void entrySet() {
   }
   const int what = entry.what;
   entryClose();
-  if (what == 0) { browse.at = number - 2; terminalPreset(1); }   // from the one before it; -1 is none
+  if (what == 0) { presetAt = number - 2; terminalPreset(1); }   // from the one before it; -1 is none
   else if (what == 1) { terminalSetChannel(number - 1); terminalNote("Channel " + String(number)); }
   else if (what == 2) terminalSetPattern(number - 1);
   else {

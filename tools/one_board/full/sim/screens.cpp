@@ -8,7 +8,6 @@
 #include "audio.h"
 #include "card.h"
 #include "extras.h"
-#include "control.h"
 #include "protocol.h"
 #include "samples.h"
 #include "panel_here.h"
@@ -89,9 +88,6 @@ const char *cardEntry(int, bool *) { return ""; }
 bool cardLoad(const String &, int) { return true; }
 bool cardSave(int) { return true; }
 void cardFromTerminal(const uint8_t *, size_t) {}
-bool controlActive() { return false; }
-void controlFavPicked(int) {}
-void controlChannelPicked(int) {}
 
 // ---- the link and the panel ----
 struct Pipe : Stream {
@@ -305,7 +301,7 @@ int main() {
   run(500); tap(SQUARE); run(500); tap(SQUARE); is(terminalHome(), "home"); report({M2}, 100); knob(-1);
   is(k0State().v[K0_CHORD] == 6, "round to the last that follows the scale"); knob(1); report({}, 100); is(k0State().v[K0_CHORD] == 0, "and back");
   report({CIRCLE}, 100); is(terminalHome(), "a tab waits for its key to be let go"); const float mode = value(P_mode); knob(1); shot("06-preset"); knob(2); report({}, 100);
-  is(terminalHome() && terminalBrowsing(), "circle held: the knob is the preset, and no tab opens"); (void)mode;
+  is(terminalHome() && terminalPresetAt() == 2, "circle held: the knob is the preset, and no tab opens"); (void)mode;
   report({TRIANGLE}, 100); knob(2); shot("07-channel"); is(terminalChannel() == 2, "triangle held: the channel"); knob(-3); report({}, 100); is(terminalHome() && terminalChannel() == 0, "and down, to the first");
   const float bpm = value(P_tempo), loud = value(P_volume);
   report({SQUARE}, 100); knob(3); shot("08-pattern"); is(terminalPattern() == 3, "square held: the pattern"); knob(-5); report({}, 100); is(terminalHome() && terminalPattern() == 0, "down to the first");

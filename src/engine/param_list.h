@@ -252,8 +252,9 @@ G(dspMatrixPulse, "Pulse",   "LED matrix 32x8", 0,  ENUM, 0,   2,     "Off|Beat|
 G(dspMatrixPeek, "Peek",     "LED matrix 32x8", 1,  ENUM, 0,   1,     "Off|On",                   STEP,   -1)
 G(dspMatrixShuffle, "Shuffle", "LED matrix 32x8", 0, ENUM, 0,  2,     "Off|In order|Random",      STEP,   -1)
 G(dspMatrixEvery, "Change every", "LED matrix 32x8", 3, ENUM, 0, 6,  "5 s|10 s|15 s|30 s|1 min|2 min|5 min", STEP, -1)
-G(dspSeg,       "Show",      "Number displays", 1, ENUM, 0,   3,     "Off|0-127|%|Value",        STEP,   -1)
-G(dspSegLight,  "Brightness", "Number displays", 0.2857f, LIN, 0, 7, "n",                     STEP,   -1)
+// Free places (once the number displays'), kept so that the numbers after them stay: a new global can take one over.
+G(dspSpare1,    "Spare 1",   "Spare",    0,     ENUM, 0,     1,     "Off|On",                   STEP,   -1)
+G(dspSpare2,    "Spare 2",   "Spare",    0,     ENUM, 0,     1,     "Off|On",                   STEP,   -1)
 G(clockIn,      "Follow",    "MIDI clock", 0,   ENUM, 0,     1,     "Off|On",                   STEP,   -1)
 G(clockOut,     "Send",      "MIDI clock", 0,   ENUM, 0,     1,     "Off|On",                   STEP,   -1)
 G(swing,        "Swing",     "Transport", 0,    LIN,  50,    75,    "%",                        STEP,   -1)
