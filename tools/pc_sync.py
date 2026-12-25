@@ -21,11 +21,8 @@ async def tempo_kit(tab, check, size="wide"):
     await tab.wait("ws && ws.readyState === 1 && !outdated")
     await asyncio.sleep(1)
     # ---- what is on the page ----
-    boxes = await tab.js("['Transport', 'MIDI clock', 'Echo'].map(g => [...(globalBoxes[g] || insertBoxes[g]).querySelectorAll('[data-param]')].map(r => r.dataset.param).join('+')).join(' | ')")
-    check(f"{size}: the Mixer tab has Swing and the time signature, the clock switches and the echo's Sync",
-          boxes.startswith("swing+sigBeats+sigUnit | clockIn+clockOut | ") and "echoSync" in boxes, boxes)
-    lfo = await tab.js("['LFO 1', 'LFO 2'].map(g => [...patchBoxes[g].querySelectorAll('[data-param]')].map(r => r.dataset.param).join('+')).join(' | ')")
-    check(f"{size}: each LFO has a Sync choice", "l1Sync" in lfo and "l2Sync" in lfo, lfo)
+    missing = await tab.js("['swing', 'sigBeats', 'sigUnit', 'clockIn', 'clockOut', 'echoSync', 'l1Sync', 'l2Sync'].filter(p => !document.querySelector(`[data-param=${p}]`)).join()")
+    check(f"{size}: Swing, the time signature, the clock switches and each Sync have their controls", not missing, missing)
 
     # ---- the time signature ----
     was = await tab.js("[BAR, BEAT, state[0][ID.sigBeats], state[0][ID.sigUnit], state[0][ID.swing], patterns.map(p => p.len).join()]")
@@ -68,7 +65,7 @@ async def tempo_kit(tab, check, size="wide"):
     await tab.js("setParam(7, ID.mode, 5); flush()")
     await asyncio.sleep(0.5)
     shown = await tab.js("Object.keys(patchBoxes).filter(k => MODE_BOXES.includes(k) && !patchBoxes[k].hidden).join()")
-    check(f"{size}: Drum kit mode shows the Voice and Drum kit boxes only", shown == "Voice,Drum kit", shown)
+    check(f"{size}: Drum kit mode shows the Drum kit box only", shown == "Drum kit", shown)
     rows = await tab.js("[kitRows.length, kitRows[0].play.textContent, kitRows[15].play.textContent, kitRows[0].slot.options.length]")
     key = await tab.js("Math.round(realValue(PARAMS[ID.kitKey], state[7][ID.kitKey]))")
     names = await tab.js(f"[keyName({key}), keyName({key} + 15)]")

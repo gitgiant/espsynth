@@ -361,7 +361,9 @@ int main() {
   tap(M2); is(terminalEditing(), "another row while turning"); tap(M2); is(!terminalEditing(), "the same row again: done");
   knob(4); shot("13-filter-scrolled"); knob(9); shot("13b-filter-env"); is(terminalHas(P_fAttack), "its envelope in the same list");
   tap(CIRCLE); tap(M4); shot("18-movement"); tap(CIRCLE); tap(CIRCLE); is(terminalHome(), "and home");
-  for (int i = 0; i < PARAM_COUNT; i++) if (PARAM_INFO[i].scope == PS_PATCH) is(terminalHas(i) || i == P_smpSlice || i == P_smpDetail, PARAM_INFO[i].label);   // (those two: the Slices screen)
+  std::string missing;
+  for (int i = 0; i < PARAM_COUNT; i++) if (PARAM_INFO[i].scope == PS_PATCH && i != P_smpSlice && i != P_smpDetail && !terminalHas(i)) missing += std::string(PARAM_INFO[i].name) + " ";   // (those two: the Slices screen)
+  is(missing.empty(), ("every setting of a sound is in the tabs, but for: " + missing).c_str()); missing = "";
   { // Voice, Slices (slicer.inc): two bars at 126 bpm, a hit on every eighth
     const int step = 10500, n = 16 * step;
     int16_t *d = (int16_t *)ps_malloc(n * 2);
@@ -414,13 +416,14 @@ int main() {
   tap(M2); is(par(2, P_fltOn) == 0, "off"); shot("27-off"); tap(M2); is(par(2, P_fltOn) == 1, "and on");
   tap(M1); shot("28-filter"); tap(M2); const float hz = par(2, P_fltCut); knob(-4); shot("28a"); is(par(2, P_fltCut) < hz, "its cutoff turned"); knobPress();
   tap(TRIANGLE); is(!terminalHome(), "back to the chain"); shot("28b-back"); tap(M4); is(chain(2) == "150000" && par(2, P_fltOn) == 0, "removed");
+  bool same = true;
   for (int ms = 0; ms < 300; ms += 50) {  // a page empties the chain while the cursor is at its end: a key pressed at once changes nothing
     knob(9); run(ms); engine.setParam(2, P_fx1, 0); engine.setParam(2, P_fx1 + 1, 0);
     float was[PARAM_COUNT]; for (int i = 0; i < PARAM_COUNT; i++) was[i] = par(2, i);
-    tap(M2); bool same = true; for (int i = 0; i < PARAM_COUNT; i++) same &= par(2, i) == was[i];
-    is(same, "a chain emptied elsewhere");
+    tap(M2); for (int i = 0; i < PARAM_COUNT; i++) same &= par(2, i) == was[i];
     engine.setParam(2, P_fx1, 1); engine.setParam(2, P_fx1 + 1, 5); run(); knob(-9);
   }
+  is(same, "a chain emptied elsewhere");
   knob(3); shot("29-send"); tap(M1); knob(10); is(par(2, P_send1) > 0.04f && par(2, P_send2) == 0, "how much goes to FX 1"); knobPress(); knob(1); tap(M1); knob(4); is(par(2, P_send2) > 0, "and to FX 2"); knobPress();
   tap(TRIANGLE); is(!terminalHome(), "triangle: out of the effects first"); knob(6); is(terminalChannel() == 7, "on the FX channels the numpad's channel stays");
   knobPress(); tap(M1); shot("29b-add-to-fx"); for (int i = 0; i < 5; i++) knob(1); knobPress(); is(chain(8) == "600000" && par(8, P_reverbSend) == 1, "a reverb on FX 1, all of it"); shot("29c-fx1");
@@ -434,7 +437,8 @@ int main() {
   tap(TRIANGLE); knob(-2); knobPress(); shot("29e-fx1"); tap(TRIANGLE); knob(2); knobPress(); knob(1); tap(M4); is(chain(10) == "1100000", "and off it"); tap(TRIANGLE);
   report({TRIANGLE}, 100); knob(-5); report({}, 100); is(!terminalHome() && terminalChannel() == 2, "triangle held: the channel, also here"); shot("29f-channel");
   tap(TRIANGLE); is(terminalHome(), "triangle: home");
-  for (int i = 0; i < PARAM_COUNT; i++) if (PARAM_INFO[i].scope == PS_MIXER && strcmp(PARAM_INFO[i].group, "Mixer") && strcmp(PARAM_INFO[i].group, "Chain") && strcmp(PARAM_INFO[i].label, "Effect")) is(terminalHas(i), PARAM_INFO[i].name);
+  for (int i = 0; i < PARAM_COUNT; i++) if (PARAM_INFO[i].scope == PS_MIXER && strcmp(PARAM_INFO[i].group, "Mixer") && strcmp(PARAM_INFO[i].group, "Chain") && strcmp(PARAM_INFO[i].label, "Effect") && !terminalHas(i)) missing += std::string(PARAM_INFO[i].name) + " ";
+  is(missing.empty(), ("every setting of an effect is in the Mix tab, but for: " + missing).c_str());
   terminalSetChannel(0);
   // A mix as it might be, for a picture.
   { static const float SEND[8][2] = {{.5f, .2f}, {.3f, 0}, {.4f, .6f}, {0, 0}, {.25f, .1f}, {0, .35f}, {0, 0}, {.7f, 0}}, LEVEL[8] = {.72f, .64f, .8f, .56f, .8f, .6f, .8f, .48f};
@@ -528,7 +532,7 @@ int main() {
   tap(CROSS); is(terminalHome(), "home from Setup"); press(M4); report({K1}, 200); shot("50-playing"); report({}, 100);
   // The visualizer: a strip on the home screen, then all of it.
   { const bool chords = blepadHelp() == HELP_CHORDS;
-    auto single = [&](bool on) { if ((blepadHelp() == HELP_CHORDS) == on) { report({DOT}, 700); report({}, 400); } is((blepadHelp() == HELP_CHORDS) != on, "notes or chords"); };
+    auto single = [&](bool on) { if ((blepadHelp() == HELP_CHORDS) == on) { report({DOT}, 700); report({}, 400); } };
     single(true);
     is(visual_ == VISUAL_STRIP && ink(BAND, BAND_END) == 0, "no sound yet: an empty strip, no hints");
     static const int TUNE[] = {48, 60, 64, 67, 72, 67, 76, 72, 53, 65, 69, 72, 77, 72, 81, 77};

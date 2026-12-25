@@ -121,7 +121,7 @@ async def seeing4d(tab, check):
     await clear()
 
     # Scale: C major shades C#; with Lock a click on C# puts the note on C, a drag to F# lands on F, paint stays on the scale.
-    await tab.js("$('scaleRoot').value = 0; $('scaleRoot').onchange(); $('scale').value = 1; $('scale').onchange()")
+    await tab.js("$('scaleRoot').value = 0; $('scaleRoot').onchange(); $('scale').value = 0; $('scale').onchange()")
     a, b = await pixel(await X(300), await Y(61)), await pixel(await X(300), await Y(62))
     check("4d: rows outside the scale are shaded darker", sum(a) + 15 < sum(b), f"C# {a}, D {b}")
     check("4d: Lock is off until picked", await tab.js("!scaleLock && !$('scaleLock').disabled"))
@@ -139,7 +139,7 @@ async def seeing4d(tab, check):
     got = await notes()
     check("4d: with Lock painting along D# paints D", got == "[[0,24,62,0],[24,24,62,0],[48,24,62,0]]", got)
     await clear()
-    await tab.js("$('chord').value = 1; $('chord').onchange(); $('scaleRoot').value = 9; $('scaleRoot').onchange(); $('scale').value = 2; $('scale').onchange()")
+    await tab.js("$('chord').value = 1; $('chord').onchange(); $('scaleRoot').value = 9; $('scaleRoot').onchange(); $('scale').value = 1; $('scale').onchange()")
     await click(tab, await X(10), await Y(60))
     got = await notes()
     check("4d: with A minor locked a Major chord on C becomes C E G", got == "[[0,24,60,0],[0,24,64,0],[0,24,67,0]]", got)

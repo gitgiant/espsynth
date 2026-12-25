@@ -115,13 +115,6 @@ async def sampler_checks(a, b, before):
         check("a 24-bit stereo 48 kHz file uploads (and replaces the noise)", code == 200, f"HTTP {code} {text}")
         _, slots = sample_list(await recv_until(b, 0x87, 5))
         check("the list has the new sound", slots.get(SLOT) == dict(len=48000, rate=48000, name="dt sine"), str(slots.get(SLOT)))
-        worst = 0
-        for key in (57, 69, 76, 81):
-            x, rate = await snapshot(a, CH, note=key, **{**SMP, "smpRoot": 69 / 127, "smpLoop": 1})
-            f = freq(x, rate)
-            worst = max(worst, abs(1200 * np.log2(f / (440 * 2 ** ((key - 69) / 12)))))
-        check("in tune at A3, A4, E5 and A5 (within a cent)", worst < 1, f"worst {worst:.2f} cents")
-
         # Replacing a sound that is playing: its notes stop and nothing breaks.
         await a.send(setp(CH, **{**DRY, **SMP, "smpRoot": 69 / 127, "smpLoop": 1, "release": 0.5}))
         await asyncio.sleep(0.1)

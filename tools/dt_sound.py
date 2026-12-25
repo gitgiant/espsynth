@@ -82,42 +82,4 @@ async def sound_checks(ws):
     h = [harmonic(x, rate, A * n) for n in range(1, 6)]
     check("matrix: velocity to pulse width", h[3] < 0.05 * h[0] and h[1] > 0.5 * h[0], " ".join(f"{v / h[0]:.2f}" for v in h))
 
-
-    # The other two sources (tools/engine_check.py checks them in full on the PC).
-    x, rate = await snapshot(ws, ch, mode=1)
-    pk = peaks(x, rate)
-    check("FM, one operator: a sine at the note", near(pk[0][0], A) and len(pk) == 1, f"{pk[0][0]:.1f} Hz, level {np.abs(x).max():.2f}, {len(pk)} peak(s)")
-    x, rate = await snapshot(ws, ch, mode=1, f2Ratio=4, f2Level=0.5)     # phase swing of pi: J1/J0 = 0.94, J2/J0 = 1.60
-    h = [harmonic(x, rate, A * n) / harmonic(x, rate, A) for n in (3, 5, 7, 9)]
-    check("FM, operator 2 on operator 1: the sidebands the arithmetic says", all(abs(a / b - 1) < 0.1 for a, b in zip(h, (0.94, 0.94, 1.6, 1.6))), " ".join(f"{v:.2f}" for v in h))
-    x, rate = await snapshot(ws, ch, mode=2, wait=0.15)
-    f = peaks(x, rate)[0][0]
-    check("Pluck: a string in tune with the note", near(f / max(round(f / A), 1), A), f"{f:.1f} Hz, level {np.abs(x).max():.2f}")
-    x, rate = await snapshot(ws, ch, mode=3)
-    pk = peaks(x, rate)
-    check("Wavetable, Basic at 0%: a sine at the note", near(pk[0][0], A) and len(pk) == 1, f"{pk[0][0]:.1f} Hz, level {np.abs(x).max():.2f}, {len(pk)} peak(s)")
-    x, rate = await snapshot(ws, ch, mode=3, wtPos=1)
-    h = [harmonic(x, rate, A * n) for n in range(1, 6)]
-    check("Wavetable, Basic at 100%: a square", h[1] < 0.03 * h[0] and h[3] < 0.03 * h[0] and abs(h[2] / h[0] * 3 - 1) < 0.15, " ".join(f"{v / h[0]:.2f}" for v in h))
-    x, rate = await snapshot(ws, ch, mode=3, wtTable=1, wtPos=1)
-    check("Wavetable, Saw sweep at 100%: no aliasing to speak of", off_harmonics_db(x, rate, A) < -45, f"{off_harmonics_db(x, rate, A):.0f} dB off the harmonics")
-
-    # Insert effects (the same ideas as engine_check.py, on the board's output).
-    rms = lambda z: float(np.sqrt(np.mean(z ** 2)))
-    x, rate = await snapshot(ws, ch, drvOn=1, drvAmt=1, drvTone=1)
-    h = [harmonic(x, rate, A * n) for n in (1, 2, 3)]
-    check("Drive at 100%: odd harmonics, no even ones", h[2] > 0.15 * h[0] and h[1] < 0.02 * h[0], " ".join(f"{v / h[0]:.3f}" for v in h))
-    B5 = 987.77
-    x, rate = await snapshot(ws, ch, note=83)
-    y, rate = await snapshot(ws, ch, note=83, eqOn=1, eqMid=0)
-    g = 20 * np.log10(harmonic(y, rate, B5) / harmonic(x, rate, B5))
-    check("EQ mid at -15 dB: 15 dB less at its centre", abs(g + 15) < 1, f"{g:+.1f} dB")
-    lv = {}
-    for on in (0, 1):
-        for vel in (127, 64):
-            z, rate = await snapshot(ws, ch, vel=vel, cpOn=on, cpThresh=0)
-            lv[on, vel] = 20 * np.log10(rms(z))
-    apart, squeezed = lv[0, 127] - lv[0, 64], lv[1, 127] - lv[1, 64]
-    check("Compressor at 4:1 leaves a quarter of a level difference", abs(apart / squeezed - 4) < 0.6, f"{apart:.1f} dB becomes {squeezed:.1f} dB")
-    x, rate = await snapshot(ws, ch, choOn=1, choDepth=1, choMix=1, choRate=1)
-    check("Chorus spreads a pure tone", off_harmonics_db(x, rate, A) > -30 and rms(x) > 0.02, f"{off_harmonics_db(x, rate, A):.0f} dB off the note, level {rms(x):.2f}")
+    # FM, Pluck, Wavetable and the insert effects: tools/engine_check.py measures them, on the PC.

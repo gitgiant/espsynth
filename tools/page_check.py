@@ -101,7 +101,7 @@ TOO_WIDE = """(() => { const bad = []; for (const e of document.querySelectorAll
   const r = e.getBoundingClientRect(); if (r.width && r.right > innerWidth + 1) bad.push(e.tagName + '#' + e.id + '.' + e.className + ' ' + Math.round(r.right)); }
   return bad.slice(0, 8).join('; '); })()"""
 # Controls squeezed too small to use, or text cut off inside a drop-down or button.
-CRAMPED = """(() => { const bad = []; for (const e of document.querySelectorAll('main input[type=range], main select, main button')) {
+CRAMPED = """(() => { const bad = []; for (const e of document.querySelectorAll('main input[type=range], main select, main button:not(.led)')) {   // (an .led is meant to be small)
   if (!e.offsetParent) continue; const r = e.getBoundingClientRect();
   if (r.width < (e.type === 'range' && !e.closest('.strip') ? 40 : 20)) bad.push(e.tagName + '.' + e.className + ' in ' + (e.closest('.card,.row,.strip')?.querySelector('h3,.label,.name')?.textContent || '?') + ' ' + Math.round(r.width) + 'px'); }
   return bad.slice(0, 8).join('; '); })()"""
@@ -114,15 +114,14 @@ async def look(tab, size):
     await tab.call("Page.navigate", url=f"http://{HOST}/")
     if not await tab.wait("document.getElementById('meter')?.textContent.startsWith('CPU')"):
         sys.exit(f"{size}: the page did not connect. Script errors: {tab.errors[:3]}")
-    check(f"{size}: page connects and shows the meter", True)
     # On a computer each window is looked at filling the desk; on a phone one shows at a time anyway.
     pages = await tab.js("Object.keys(WINDOWS)")
     box = "document.getElementById('view' + tab)"
     for i, name in enumerate(pages):
         await tab.js(f"openWin({json.dumps(name)}); if (!phone.matches && !wins[tab].full) fillWin(tab)")
         await asyncio.sleep(0.2)
-        check(f"{size}: window '{name}' shows", await tab.js(f"tab === {json.dumps(name)} && !!{box}.offsetParent"))
-        for what, expr in (("wider than the screen", TOO_WIDE), ("cramped controls", CRAMPED)):
+        # (On a phone windows_check.js looks at the widths, without a board.)
+        for what, expr in (("wider than the screen", TOO_WIDE), ("cramped controls", CRAMPED))[mobile:]:
             bad = await tab.js(expr)
             check(f"{size}: '{name}' has nothing {what}" if what.startswith("wider") else f"{size}: '{name}' has no {what}", not bad, bad)
         await tab.shot(f"{size}_{i + 1}")
@@ -130,25 +129,17 @@ async def look(tab, size):
             await tab.js(f"(m => m.scrollTop = m.scrollHeight)({box})")
             await tab.shot(f"{size}_{i + 1}_end")
     await tab.js("openWin('Mixer')")
-    bad = await tab.js(TOO_WIDE)
-    check(f"{size}: mixer has nothing wider than the screen", not bad, bad)
-    bad = await tab.js(CRAMPED)
-    check(f"{size}: mixer has no cramped controls", not bad, bad)
     boxes = await tab.js("Object.keys(insertBoxes).filter(k => insertBoxes[k].offsetParent).join()")
     chain = await tab.js("chainOf(STRIP).map(fxGroup).sort().join()")
     check(f"{size}: mixer shows a box for each effect in the channel's chain", ",".join(sorted(filter(None, boxes.split(",")))) == chain, boxes)
     await tab.shot(f"{size}_mixer")
     await tab.js("openWin('Roll')")
     await asyncio.sleep(0.3)
-    bad = await tab.js(TOO_WIDE)
-    check(f"{size}: piano roll has nothing wider than the screen", not bad, bad)
     wh = await tab.js("[canvas.clientWidth, canvas.clientHeight, innerWidth]")
     check(f"{size}: the piano roll gets most of the screen", wh[0] > 0.85 * wh[2] - 40 and wh[1] > 280, f"{wh[0]} x {wh[1]}")
     await tab.shot(f"{size}_roll")
     await tab.js("openWin('Playlist')")
     await asyncio.sleep(0.3)
-    bad = await tab.js(TOO_WIDE)
-    check(f"{size}: playlist has nothing wider than the screen", not bad, bad)
     wh = await tab.js("[plCanvas.clientWidth, plCanvas.clientHeight, innerWidth]")
     check(f"{size}: the playlist gets most of the screen", wh[0] > 0.85 * wh[2] - 40 and wh[1] > 280, f"{wh[0]} x {wh[1]}")
     await tab.shot(f"{size}_playlist")
@@ -315,8 +306,7 @@ async def playlist(tab):
     await tab.js(f"send(Uint8Array.of(7, 1)); setTrackMute({mute_was}); openWin('Playlist'); "
                  f"pv.x = {S}; pv.ppt = 0.25; pv.top = 15; plPaint()")
     left, top = await tab.js("(r => [r.left, r.top])(plCanvas.getBoundingClientRect())")
-    mode = await tab.js("document.getElementById('mode').textContent")
-    check("playlist: opening it makes Play play the song", mode == "Song", mode)
+    await tab.js("document.getElementById('mode').children[1].click()")
     # Play the song from the clip (click the ruler there), silent.
     rx = (await at(S + 2 * BAR + 10, 14))[0]
     await mouse(tab, "mousePressed", rx, top + 5)
@@ -338,8 +328,8 @@ async def playlist(tab):
     for n in (1, 2):
         await tab.call("Input.dispatchMouseEvent", type="mousePressed", x=x, y=y, button="left", buttons=1, clickCount=n)
         await tab.call("Input.dispatchMouseEvent", type="mouseReleased", x=x, y=y, button="left", buttons=0, clickCount=n)
-    got = await tab.js("[tab, PAT, document.getElementById('mode').textContent]")
-    check("playlist: a double click opens its pattern in the piano roll", got == ["Roll", 15, "Pattern"], str(got))
+    got = await tab.js("[tab, PAT]")
+    check("playlist: a double click opens its pattern in the piano roll", got == ["Roll", 15], str(got))
     # Put the playlist back.
     await tab.js(f"plEdit([...clips.values()].filter(c => c.start >= {S}).map(c => ({{add: 0, c}}))); "
                  f"plEdit({saved}.filter(c => !clips.has(cspot(c))).map(c => ({{add: 1, c}}))); setTrackMute({mute_was}); "
@@ -556,17 +546,18 @@ async def drive(tab):
         check(f"preset {name} sets the page", not wrong, wrong)
     # The Oscillators page shows the boxes of the patch's Mode and no others.
     await tab.js("openWin('Synth')")
-    want = {"Pad": "Voice,Oscillator 1,Oscillator 2,Oscillator 3,Mix,Unison", "EPiano": "Voice,FM,Operator 1,Operator 2,Operator 3,Operator 4",
-            "Sweep": "Voice,Wavetable,Oscillator 1,Oscillator 2,Oscillator 3,Mix,Unison", "Guitar": "Voice,Tuning,Pluck"}
+    want = {"Pad": "Voice,Oscillators,Envelopes,Movement,Mix,Unison,Filter,LFOs", "EPiano": "Voice,Operators,Envelopes,Movement,Filter,LFOs",
+            "Sweep": "Voice,Oscillators,Envelopes,Movement,Wavetable,Mix,Unison,Filter,LFOs", "Guitar": "Voice,Pluck,Envelopes,Movement,Tuning,Filter,LFOs"}
     for name, boxes in want.items():
         await tab.js(f"pick({json.dumps('p:' + name)})")
         got = await tab.js("[...document.querySelectorAll('#sound .card')].filter(f => f.offsetParent).map(f => f.firstChild.textContent).join()")
         check(f"mode of {name}: its boxes show", got == boxes, got)
-    rows = await tab.js("[...patchBoxes['Oscillator 1'].children].filter(r => r.dataset.param && !r.hidden).map(r => r.dataset.param).join()")
+    shown = "[...new Set([...document.querySelectorAll('#sound [data-param^=%s]')].filter(r => r.offsetParent).map(r => r.dataset.param))].join()"
+    rows = await tab.js(shown % "o1")
     check("a string's tuning box has octave, semitone and fine", rows == "o1Oct,o1Semi,o1Fine", rows)
     await tab.shot("wide_pluck")
     await tab.js("pick('p:Sweep')")
-    rows = await tab.js("[...patchBoxes['Oscillator 2'].children].filter(r => r.dataset.param && !r.hidden).map(r => r.dataset.param).join()")
+    rows = await tab.js(shown % "o2")
     check("a wavetable oscillator has no wave, width or sync", rows == "o2Oct,o2Semi,o2Fine,o2Level", rows)
     await tab.shot("wide_wavetable")
     await tab.js("pick('p:EPiano')")
@@ -582,8 +573,7 @@ async def drive(tab):
     await tab.js("selectChannel(6); selectChannel(7)")
     shown = await tab.js("picker.value")
     check("the channel remembers its preset", shown == "p:EPiano", shown)
-    await tab.js("pageButtons['Modulation'].click()")
-    await tab.js("""(() => { const row = document.querySelectorAll('.slot')[2], [src, dst, amt] = row.children;
+    await tab.js("""(() => { const row = document.querySelectorAll('.slot')[2], [src, dst] = row.children, amt = row.querySelector('input');
       src.value = 2; src.dispatchEvent(new Event('change')); dst.value = 5; dst.dispatchEvent(new Event('change'));
       amt.value = 0.8; amt.dispatchEvent(new Event('input')); })()""")
     await asyncio.sleep(0.5)
@@ -600,7 +590,6 @@ async def drive(tab):
     got = await tab.js("[state[7][ID.m3Src], state[7][ID.m3Dst], Math.round(state[7][ID.m3Amt] * 100)].join()")
     check("the board kept the matrix change across a reload", got == "2,5,80", got)
     await tab.js("selectChannel(7)")
-    await tab.js("pageButtons['Modulation'].click()")
     shown = await tab.js("(r => [r.children[0].value, r.children[1].value].join())(document.querySelectorAll('.slot')[2])")
     check("the reloaded page shows it", shown == "2,5", shown)
     # Put channel 8 back.

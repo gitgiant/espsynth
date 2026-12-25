@@ -54,7 +54,7 @@ async def sampler_box(tab, check):
     await tab.js("setParam(7, ID.mode, 4); setParam(7, ID.smpSlot, 15)")
     await asyncio.sleep(0.3)
     got = await tab.js("[...document.querySelectorAll('#sound .card')].filter(f => f.offsetParent).map(f => f.firstChild.textContent).join()")
-    check("Mode Sampler: Voice, Sampler and Tuning show", got == "Voice,Sampler,Tuning", got)
+    check("Mode Sampler: its boxes show", got == "Voice,Sampler,Envelopes,Movement,Tuning,Filter,LFOs", got)
     keys = await tab.js("[...patchBoxes['Sampler'].querySelectorAll('output')].map(o => o.textContent).join()")
     check("Root key shows as a note name (C4)", "C4" in keys, keys)
     await tab.js(f"window._file = {MAKE_WAV}; window._pick = pickFile; pickFile = (a, then) => then(window._file); window.confirm = () => true")

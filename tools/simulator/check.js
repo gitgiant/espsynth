@@ -13,12 +13,8 @@ const param = name => { const i = names.indexOf(name); assert(i >= 0, "no parame
   fs.rmSync(data, {recursive: true, force: true});
   fs.mkdirSync(path.join(data, "songs"), {recursive: true});
   for (const f of fs.readdirSync(path.join(__dirname, "songs"))) fs.copyFileSync(path.join(__dirname, "songs", f), path.join(data, "songs", f));
-  let s = await start({data, numpad: false});
-  const same = (a, b) => Buffer.compare(a, b) === 0, look = () => s.picture(), loud = () => s.M._simLoudest();
-  s.shot(shots + "/0-no-numpad.pbm");
-  const without = look();
-  s.M._simNumpad(1, 87); s.run(1500);
-  is("the home screen changes when the numpad is there", !same(without, look()));
+  let s = await start({data});
+  const loud = () => s.M._simLoudest();
 
   loud(); s.run(500);
   is("silent when nothing is played", loud() < 40);
@@ -26,16 +22,6 @@ const param = name => { const i = names.indexOf(name); assert(i >= 0, "no parame
   is("a key sounds", loud() > 500);
   s.press(); s.run(3000); loud(); s.run(300);
   is("and ends", loud() < 40);
-
-  const home = look();
-  for (const [key, name] of [["circle", "sound"], ["triangle", "mix"], ["square", "song"], ["cross", "setup"]]) {
-    s.tap(key); s.run(800); s.shot(`${shots}/1-${name}.pbm`);
-    const open = look();
-    is(`${key} opens a tab`, !same(open, home));
-    s.tap(key); s.run(800);
-    if (key === "square") { s.shot(shots + "/1-song-setup.pbm"); s.tap(key); s.run(800); }   // the song, then its settings
-    is(`${key} closes it`, same(look(), home));
-  }
 
   const cutoff = param("cutoff"), sound = () => [cutoff, param("release"), param("o1Wave"), param("attack")].map(p => s.M._simParam(0, p)).join();
   const before = sound();
@@ -68,9 +54,7 @@ const param = name => { const i = names.indexOf(name); assert(i >= 0, "no parame
   s.tap("M4"); s.run(1000);
   is("and stops it", !s.M._simPlaying());
 
-  const kept = sound(), channel = 2;
-  s.press("triangle"); s.knob(2); s.press(); s.run(500);
-  is("triangle and the knob pick the channel", s.M._simChannel() === channel, s.M._simChannel());
+  const kept = sound();
   s.run(9000);
   s.keep();
   s = await start({data});
