@@ -569,11 +569,11 @@ static void onSongMessage(uint8_t client, uint8_t *p, size_t len) {
     if (storeSongDelete(name)) { playlistsSongGone(name); sendSongList(-1); sendNotice(client, "Deleted the song \"" + name + "\""); }
     else sendNotice(client, "Could not delete the song \"" + name + "\"", true);
   } else if (p[0] == MSG_SONG_LOAD) {
-    playlistsHold();
+    playlistsEnd();
     int clips;
     if (!webLoadSong(name, clips)) sendNotice(client, "Could not load the song \"" + name + "\"", true);
   } else {
-    playlistsHold();
+    playlistsEnd();
     engine.seqStop();
     engine.allNotesOff();
     storeSongNew();

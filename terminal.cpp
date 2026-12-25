@@ -620,7 +620,7 @@ void fromTerminal(const char *json) {
     if (!name.length()) return;
     if (id == nPatches) soundAwaited[cur] = name;
     if (id == nPatches) toSynth({MSG_PATCH_LOAD, (uint8_t)cur}, name);
-    else if (id == nSongs) { songMode = true; toSynth({MSG_SONG_LOAD, 0}, name); }   // play then plays the song, not a pattern
+    else if (id == nSongs) toSynth({MSG_SONG_LOAD, 0}, name);
   }
 }
 

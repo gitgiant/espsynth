@@ -12,6 +12,7 @@ struct List { String name; std::vector<String> songs; };
 static std::vector<List> lists;
 static String chosen;
 static std::vector<String> played;       // Shuffle: since it began or went round
+static bool running;                     // a playlist was started
 static bool waiting;                     // a song has ended, its last sounds fade
 static uint32_t endedAt;
 
@@ -162,7 +163,10 @@ static void playAfter(String now) {
 
 bool playlistsHold() { const bool was = waiting; waiting = false; return was; }
 
+void playlistsEnd() { running = waiting = false; }
+
 void playlistsPlay() {
+  running = true;
   waiting = false;
   played.clear();
   engine.seqStop();
@@ -174,7 +178,7 @@ void playlistsLoop() {
   const uint32_t now = millis();
   if (now - at >= 200) {
     at = now;
-    engine.setSongOnce(order() != REPEAT && !unsaved());   // else it goes round without a gap
+    engine.setSongOnce(running && order() != REPEAT && !unsaved());   // else it goes round without a gap
   }
   if (engine.takeSongEnd()) { waiting = true; endedAt = now; }
   if (!waiting) return;

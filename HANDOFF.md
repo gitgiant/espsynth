@@ -20,7 +20,7 @@ _Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present st
 - **Live FX** (M3, page): `livefx.cpp` sound, `fxpad.cpp` keys. Not heard.
 - **Takes on the beat, undo (□ + ✕), Keep (□ + M4):** `rec.cpp`, `history.cpp`; `docs/STATUS.md`. Not heard.
 - **Web page**: `web/windows.js`. E-ink-only settings: `extras.cpp`, for its menus and the page.
-- **Playlists** (Setup > Playlists; page: Load, save): when a song ends the next saved one plays (In order, Shuffle, Repeat). `playlists.cpp`. Not loaded.
+- **Playlists** (□ twice > Playlists; page: Load, save): saved songs one after another (In order, Shuffle, Repeat). `playlists.cpp`. Not loaded.
 - **Taken out:** number displays, cabled e-ink menus, Control mode, Favourites. Not loaded.
 - **Case:** `case/tall.py`, e-ink upright. Print `tall_front`, then `tall_back`.
 - **Upright screens** (Setup > Display > Upright, off): `docs/STATUS.md`.
