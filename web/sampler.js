@@ -30,7 +30,7 @@ function samplerOnList(d) {
 }
 
 // The tempo and length in beats of a slot's sound: as Beats says on this channel, or as found. 0: it has none.
-function loopOf(slot) {
+function sampleLoop(slot) {
   const s = samples[slot], beats = Number(PARAMS[ID.smpBeats].choices[Math.round(state[CH][ID.smpBeats])]) || 0;
   return !s ? [0, 0] : beats ? [beats * 60 * s.rate / s.len, beats] : [s.bpm, s.beats];
 }
@@ -50,7 +50,7 @@ const slotNow = () => Math.round(state[CH][ID.smpSlot]);
 function samplerDraw() {
   const slot = slotNow(), s = samples[slot];
   smpDown.disabled = smpClear.disabled = !s;
-  const [bpm, beats] = loopOf(slot);
+  const [bpm, beats] = sampleLoop(slot);
   smpTempo.hidden = !bpm;
   smpTempo.textContent = `Song at ${+bpm.toFixed(1)} bpm`;
   smpNotes.hidden = cuts.length < 2;
@@ -128,7 +128,7 @@ const uploadSample = (slot, smpUp) => pickFile(".wav,audio/wav,audio/x-wav", asy
 });
 smpUp.onclick = () => uploadSample(slotNow(), smpUp);
 smpDown.onclick = () => { const s = samples[slotNow()]; if (s) download(`/sample.wav?slot=${slotNow() + 1}`, s.name + ".wav"); };
-smpTempo.onclick = () => { const p = PARAMS[ID.tempo], [bpm] = loopOf(slotNow()); if (bpm) setParam(0, ID.tempo, (Math.min(p.hi, Math.max(p.lo, bpm)) - p.lo) / (p.hi - p.lo)); };
+smpTempo.onclick = () => { const p = PARAMS[ID.tempo], [bpm] = sampleLoop(slotNow()); if (bpm) setParam(0, ID.tempo, (Math.min(p.hi, Math.max(p.lo, bpm)) - p.lo) / (p.hi - p.lo)); };
 smpClear.onclick = async () => {
   const slot = slotNow(), s = samples[slot];
   if (!s || !confirm(`Remove "${s.name}" from slot ${slot + 1}? Every patch that plays slot ${slot + 1} goes silent.`)) return;
