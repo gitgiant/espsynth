@@ -18,6 +18,8 @@ static String currentSong;          // the name of the song last saved or loaded
 static uint32_t cleanSong;          // songMark() as it was then
 static const char *NAME_FILE = "/song.txt", *NAME_TMP = "/song.txt.tmp";   // the two of them, over a restart
 static String savedName;            // that file
+static String songList;             // storeListSongs(), kept: reading the folder opens every song
+static bool songListKnown;
 
 static String patchPath(const String &name) { return String(PATCH_DIR) + "/" + name + ".txt"; }
 
@@ -424,6 +426,7 @@ bool storeSongSave(const String &name) {
   if (!storeNameOk(name)) return false;
   std::vector<uint8_t> data;
   songBytes(data, true);
+  songListKnown = false;
   if (!writeFile(songPath(name).c_str(), "/songs.tmp", data.data(), data.size())) return false;
   currentSong = name;
   cleanSong = songMark();
@@ -443,6 +446,7 @@ bool storeSongDelete(const String &name) {
   if (!mounted || !storeNameOk(name) || !LittleFS.exists(songPath(name))) return false;
   audioQuietBegin();
   const bool ok = LittleFS.remove(songPath(name));
+  songListKnown = false;
   audioQuietEnd();
   if (ok && name == currentSong) currentSong = "";
   return ok;
@@ -458,6 +462,7 @@ bool storeSongFile(const String &name, std::vector<uint8_t> &data) {
 
 bool storeSongPut(const String &name, const uint8_t *data, size_t len) {
   SongInfo info;
+  songListKnown = false;
   return storeNameOk(name) && len <= SONG_MAX && songParse(data, len, false, info) &&
          writeFile(songPath(name).c_str(), "/songs.tmp", data, len);
 }
@@ -566,4 +571,7 @@ static String listDir(const char *dir, const char *ext) {
 }
 
 String storeListPatches() { return listDir(PATCH_DIR, ".txt"); }
-String storeListSongs() { return listDir(SONG_DIR, ".sng"); }
+String storeListSongs() {
+  if (!songListKnown) { songList = listDir(SONG_DIR, ".sng"); songListKnown = mounted; }
+  return songList;
+}

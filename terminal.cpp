@@ -315,7 +315,7 @@ void sendPlaylists() {
   for (int i = 0; ; i++) {
     const String song = nth(songs, i);
     if (!song.length()) break;
-    const int place = playlistsPlace(song);
+    const int place = chosen.length() ? playlistsPlace(song) : i + 1;
     all += (place ? String(place) : String("-")) + "  " + song + "\n";
   }
   sendList(nListSongs, all, "");

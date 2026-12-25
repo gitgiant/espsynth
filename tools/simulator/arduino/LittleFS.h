@@ -6,6 +6,7 @@
 #include <unistd.h>
 #include <memory>
 
+extern uint32_t simOpens;    // files opened: quick here, but some 10 ms each on the board
 extern uint32_t simWrites;   // goes up with every change, so that the page knows when to keep them
 class File {
   struct Open { FILE *f = nullptr; DIR *d = nullptr; std::string path; ~Open() { if (f) fclose(f); if (d) closedir(d); } };
@@ -16,6 +17,7 @@ class File {
   File(const std::string &path, const char *mode) {
     auto n = std::make_shared<Open>();
     n->path = path;
+    simOpens++;
     if (*mode == 'r' && folder(path)) n->d = opendir(path.c_str()); else n->f = fopen(path.c_str(), *mode == 'r' ? "rb" : "wb");
     if (*mode != 'r') simWrites++;
     if (n->f || n->d) o = n;

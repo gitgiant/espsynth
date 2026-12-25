@@ -83,6 +83,9 @@ const param = name => { const i = names.indexOf(name); assert(i >= 0, "no parame
   playEnd();
   is("in a playlist the next one plays", last.song === "Counting Sheep" && s.M._simPlaying(), last.song);
   is("as loud as it was set", Math.abs(s.M._simParam(0, param("volume")) - 0.2) < 1e-4);
+  const opened = s.M._simOpened();
+  lists("C");
+  is("the songs are not read from flash again for a list", s.M._simOpened() - opened <= 2, s.M._simOpened() - opened);   // on the board that held up everything for minutes
   lists("NTwo"); lists("STwo\nNeon Rain\nBasement Lights"); lists("P");
   playEnd();
   is("the playlist's next", last.song === "Basement Lights" && s.M._simPlaying(), last.song);
