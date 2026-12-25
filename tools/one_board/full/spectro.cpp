@@ -53,8 +53,8 @@ void Spectro::slice(const int16_t *s, float rate) {
       to[r] = 255 * v * sqrtf(v);                // the quiet parts lighter: the notes stand out
     }
   }
-  at_ = (at_ + 1) % SLICES;
-  for (int i = 0; i < GAP; i++) memset(b_->level[(at_ + i) % SLICES], 0, ROWS);
+  at_ = (at_ + 1) % wide_;
+  for (int i = 0; i < GAP; i++) memset(b_->level[(at_ + i) % wide_], 0, ROWS);
   fresh_ = true;
 }
 
@@ -65,11 +65,12 @@ void Spectro::draw(GFXcanvas1 &c, int y0, int h) {
       {15, 47, 7, 39, 13, 45, 5, 37}, {63, 31, 55, 23, 61, 29, 53, 21}};
   if (!b_) return;
   fresh_ = false;
+  if (wide_ != c.width() / SLICE_W) { wide_ = c.width() / SLICE_W; at_ = 0; memset(b_->level, 0, sizeof b_->level); }   // the panel was turned
   for (int y = 0; y < h; y++) {
     const int row = ROWS - 1 - y * ROWS / h;
-    uint8_t *line = c.getBuffer() + (y0 + y) * (eink::W / 8);
+    uint8_t *line = c.getBuffer() + (y0 + y) * (c.width() / 8);
     const uint8_t *dots = DOTS[y & 7];
-    for (int x = 0; x < eink::W; x += 8) {
+    for (int x = 0; x < c.width(); x += 8) {
       uint8_t bits = 0xFF;
       for (int i = 0; i < 8; i++) if (b_->level[(x + i) / SLICE_W][row] > dots[i] * 4 + 3) bits &= ~(0x80 >> i);
       *line++ = bits;

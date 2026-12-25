@@ -40,13 +40,14 @@ void helpToggle() {
   const String lines = helpLines();
   {
     Batch b;
-    for (int i = 0; i < 14; i++) b.line(nHelpLine[i], nth(lines, i));
+    if (tall) b.line(nHelpLine[0], lines);   // one text, broken into lines there
+    else for (int i = 0; i < 14; i++) b.line(nHelpLine[i], nth(lines, i));
   }
   say("{\"t\":\"go\",\"id\":" + String(nHelp) + "}");
 }
 void sendHelp() {
   nHelp = node(0, ",\"k\":\"p\",\"n\":\"Help\"");
-  for (int i = 0; i < 14; i++) nHelpLine[i] = node(nHelp, ",\"k\":\"t\",\"keys\":1,\"px\":" + String(i < 7 ? 12 : 404) + ",\"py\":" + String(57 + 28 * (i % 7)));
+  for (int i = 0; i < 14; i++) nHelpLine[i] = node(nHelp, ",\"k\":\"t\",\"keys\":1,\"px\":" + String(tall ? 5 : i < 7 ? 12 : 404) + ",\"py\":" + String((tall ? 94 : 57) + 28 * (i % 7)));
   nHelpClose = node(nHelp, ",\"k\":\"a\"");
   say("{\"t\":\"page\",\"id\":" + String(nHelp) + ",\"dial\":-1,\"ok\":" + String(nHelpClose) + "}");
 }

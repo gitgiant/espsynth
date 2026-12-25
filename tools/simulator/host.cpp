@@ -1,6 +1,7 @@
 // The e-ink synth on a computer: the board's own sources (build.sh's copies), with this file in place of its audio, its
 // panel, its radio and its wires. One thread: simRun() renders the sound and gives every task its turn, so a second of
 // the synth is 44100 frames, however fast they are asked for. simulator.js asks for them in the browser, check.js in node.
+#include "board/turn.h"
 #include "panel_here.cpp"   // the panel's task, whose turns are taken below
 #include "board.h"
 #include "k0.h"
@@ -109,18 +110,20 @@ static const bool *hurryUp;
 static const uint32_t PARTIAL_MS = 430, FULL_MS = 4200;
 const int Panel::BYTES;
 void Panel::begin(void (*)()) { shown_ = onPanel; canvas.fillScreen(WHITE); }
-static uint8_t reversed(uint8_t b) { uint8_t r = 0; for (int i = 0; i < 8; i++) r |= (b >> i & 1) << (7 - i); return r; }
 uint32_t Panel::show(bool full, uint32_t seenAt, const bool *hurry) {
   const uint8_t *now = canvas.getBuffer();
   full |= first_ || turned();
+  bool flip = flip_;
+  static uint8_t upright[BYTES];
+  if (shownTall_) { quarter<W, H>(now, flip, upright); now = upright; flip = false; }
   bool same = true;
   for (int i = 0; i < BYTES; i++) {
-    const uint8_t b = (flip_ ? reversed(now[BYTES - 1 - i]) : now[i]) ^ (dark_ ? 0xFF : 0);
+    const uint8_t b = (flip ? reversed(now[BYTES - 1 - i]) : now[i]) ^ (dark_ ? 0xFF : 0);
     same &= b == shown_[i];
     shown_[i] = b;
   }
   if (same && !full) return 0;
-  shownFlip_ = flip_; shownDark_ = dark_; first_ = false;
+  shownFlip_ = flip_; shownDark_ = dark_; first_ = reshaped_ = false;
   partials_ = full ? 0 : partials_ + 1;
   const uint32_t t = millis(), takes = instant ? 0 : full ? FULL_MS : PARTIAL_MS;
   const int32_t wait = seenAt ? (int32_t)(seenAt - takes - t) : 0;
@@ -198,6 +201,7 @@ EMSCRIPTEN_KEEPALIVE uint32_t simPictures() { return eink::pictures; }          
 EMSCRIPTEN_KEEPALIVE int simFull() { return eink::wasFull; }                      // the last one was a full refresh
 EMSCRIPTEN_KEEPALIVE int simStartsIn() { return (int)(eink::startsAt - millis()); }   // ms until it begins to show (below 0: since)
 EMSCRIPTEN_KEEPALIVE int simFlipped() { return panel.flipped(); }
+EMSCRIPTEN_KEEPALIVE int simTall() { return panel.isTall(); }                    // the panel stands: its left is the top
 EMSCRIPTEN_KEEPALIVE void simInstant(int on) { eink::instant = on; if (on) eink::doneBy = millis(); }
 EMSCRIPTEN_KEEPALIVE uint32_t simMillis() { return simNow; }
 EMSCRIPTEN_KEEPALIVE uint32_t simChanges() { return simWrites; }                  // goes up when a file in data/ changes

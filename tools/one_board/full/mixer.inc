@@ -92,7 +92,7 @@ String mixText() {
   else if (onSend(c) >= 0) s += turned("Amount", P_send1 + onSend(c)) + "," + none + "," + none + "," + none;
   else {
     const bool runs = on(FX_ON[c.fx[mixer.slot]]);
-    s += key("Settings", "", false) + "," + key("On / off", runs ? "on" : "off", false) + "," + key("Move", mixer.where == MOVING ? "turn the knob" : "", mixer.where == MOVING) + "," + key("Remove", "", false);
+    s += key("Settings", "", false) + "," + key("On / off", runs ? "on" : "off", false) + "," + key("Move", mixer.where == MOVING ? (tall ? "turn" : "turn the knob") : "", mixer.where == MOVING) + "," + key("Remove", "", false);
   }
   s += "],\"r\":[";
   for (int i = 0; i <= MASTER; i++) {
@@ -101,8 +101,10 @@ String mixText() {
     const bool muted = i < MASTER && engine.getParam(i, P_mute) >= 0.5f, solo = i < CHANNELS && engine.getParam(i, P_solo) >= 0.5f;
     String name = i < CHANNELS ? soundName(i) : stripName(i);
     if (i >= CHANNELS) { const Chain b = chainOf(i); for (int k = 0; k < b.n; k++) name += (k ? ", " : ": ") + fxName(b.fx[k]); }
-    s += (i ? ",[" : "[") + quoted(i < CHANNELS ? String(i + 1) : String()) + "," + quoted(name) + "," + String(muted || solo ? -1 : (int)lroundf(v * 1000)) + "," +
-         quoted(muted ? String("muted") : (solo ? "solo   " : "") + text(p, v)) + "]";
+    s += (i ? ",[" : "[") + quoted(i < CHANNELS ? String(i + 1) : String()) + "," + quoted(name) + "," + String((muted || solo) && !tall ? -1 : (int)lroundf(v * 1000)) + "," +
+         quoted(muted && !tall ? String("muted") : (solo && !tall ? "solo   " : "") + text(p, v));
+    if (tall && i < CHANNELS) s += "," + String((int)lroundf(200 * engine.getParam(i, P_pan)) - 100) + "," + String((int)muted) + "," + String((int)solo);
+    s += "]";
   }
   s += "],\"at\":" + String(mixer.at) + ",\"deep\":" + String(in || mixer.turning >= 0);
   s += ",\"h\":" + quoted(stripName(strip)) + ",\"n\":" + String(FX_SLOTS) + ",\"s\":[";
@@ -121,6 +123,7 @@ String mixText() {
 // The left of the foot on the Mix tab, in place of what the numpad plays; "" elsewhere.
 String mixHelp() {
   if (openId != nMix) return "";
+  if (tall) return mixer.turning >= 0 ? "Then press: done" : mixer.where == MOVING ? "Turn to move it" : mixer.where == IN_EFFECTS ? "Turn: pick" : "Turn: channel";
   if (mixer.turning >= 0) return "Turn, then press: done";
   if (mixer.where == MOVING) return "Turn to move it, press: done";
   if (mixer.where == IN_EFFECTS) return "Turn: pick.  Hold: back";
@@ -144,9 +147,9 @@ String mixLoadText() { return "CPU " + String(mixLoad.cpu) + "%   Dropouts " + S
 void mixShow(bool anyway = false) {
   if (openId != nMix && !anyway) return;
   const String now = mixText();
-  const bool drawn = now != mixer.was || footHelp() + barText() != barWas;
+  const bool drawn = now != mixer.was || footNow() != barWas;
   if (now != mixer.was) say(mixer.was = now);
-  if (mixLoadNew(drawn) || footHelp() + barText() != barWas) sendBar();
+  if (mixLoadNew(drawn) || footNow() != barWas) sendBar();
 }
 void mixTurn(int param) {   // the knob turns this from now on (terminalEditing, terminalCursorParam), or no more
   mixer.turning = mixer.turning == param ? -1 : param;

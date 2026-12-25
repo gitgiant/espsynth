@@ -58,6 +58,8 @@ static Wallpaper wallpaper;
 static SongView songView;
 void panelSong(const SongLook &look) { songView.show(look); }
 void panelFx(const FxLook *look) { songView.show(look); }
+void panelChords(const ChordLook &look) { songView.show(look); }
+void panelSound(const SoundLook &look) { songView.show(look); }
 void panelSlices(const SliceLook *look) { songView.show(look); }
 void panelTouched() { wallpaper.touch(); }
 static volatile int visual;
@@ -122,11 +124,14 @@ static void panelTask(void *) {
 static bool flipSaved = true;   // turned unless the user says otherwise: the case has the USB-C at the top
 static bool darkSaved = true;   // white on black unless the user says otherwise
 static bool trailsSaved;
+static bool tallSaved;          // sideways, until the upright case is there
 static int visualSaved, timingSaved = TIMING_MOST / 2;
 static uint32_t lookAt, soundAt;
 static void setFlip(bool on) { panel.flip(on); keys.flip(on); }
 bool panelFlipped() { return panel.flipped(); }
 void panelFlip(bool on) { setFlip(on); lookAt = millis(); }
+bool panelTall() { return panel.isTall(); }
+void panelSetTall(bool on) { panel.tall(on); lookAt = millis(); }
 bool panelDark() { return panel.isDark(); }
 void panelSetDark(bool on) { panel.dark(on); lookAt = millis(); }
 bool panelTrails() { return ui.trails(); }
@@ -149,14 +154,15 @@ String panelTimingText(int v) {
 static void lookLoop() {   // written as store.cpp writes: 3 s after the change, and only after 3 s of silence
   const uint32_t now = millis();
   if (!engine.quiet() || engine.playing()) soundAt = now;
-  const bool flip = panel.flipped(), dark = panel.isDark(), trails = ui.trails();
+  const bool flip = panel.flipped(), dark = panel.isDark(), trails = ui.trails(), tall = panel.isTall();
   const int vis = visual, early = timing;
-  if ((flip == flipSaved && dark == darkSaved && trails == trailsSaved && vis == visualSaved && early == timingSaved) || now - lookAt < 3000 || now - soundAt < 3000) return;
+  if ((flip == flipSaved && dark == darkSaved && trails == trailsSaved && tall == tallSaved && vis == visualSaved && early == timingSaved) || now - lookAt < 3000 || now - soundAt < 3000) return;
   Preferences p;
   if (p.begin("panel", false)) {
     if (flip != flipSaved) p.putBool("flip", flip);
     if (dark != darkSaved) p.putBool("dark", dark);
     if (trails != trailsSaved) p.putBool("trails", trails);
+    if (tall != tallSaved) p.putBool("tall", tall);
     if (vis != visualSaved) p.putUChar("visual", vis);
     if (early != timingSaved) p.putUChar("timing", early);
   }
@@ -164,6 +170,7 @@ static void lookLoop() {   // written as store.cpp writes: 3 s after the change,
   flipSaved = flip;
   darkSaved = dark;
   trailsSaved = trails;
+  tallSaved = tall;
   visualSaved = vis;
   timingSaved = early;
 }
@@ -174,12 +181,14 @@ Stream &panelHereStart() {
     flipSaved = p.getBool("flip", true);
     darkSaved = p.getBool("dark", true);
     trailsSaved = p.getBool("trails", false);
+    tallSaved = p.getBool("tall", false);
     visualSaved = p.getUChar("visual", VISUAL_OFF) % VISUALS;
     timing = timingSaved = min((int)p.getUChar("timing", TIMING_MOST / 2), TIMING_MOST);
   }
   p.end();
   setFlip(flipSaved);
   panel.dark(darkSaved);
+  panel.tall(tallSaved);
   ui.trails(trailsSaved);
   setVisual(visualSaved);
   host.in = term.out = xStreamBufferCreateWithCaps(8192, 1, MALLOC_CAP_SPIRAM);
@@ -202,8 +211,8 @@ static void tests() {               // from loop()
   }
   if (shoot) {                      // the picture, a row of hex a line
     shoot = false;
-    const int w = (eink::W + 7) / 8;
-    for (int y = 0; y < eink::H; y++) {
+    const int w = panel.canvas.width() / 8;
+    for (int y = 0; y < panel.canvas.height(); y++) {
       char line[2 * w + 1];
       for (int x = 0; x < w; x++) sprintf(line + 2 * x, "%02x", panel.canvas.getBuffer()[y * w + x]);
       Serial.printf("SHOT %d %s\n", y, line);

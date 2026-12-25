@@ -55,12 +55,54 @@ static void curve(GFXcanvas1 &c, const Song::Auto &a, float tick, float perPixel
 void SongView::draw(GFXcanvas1 &c, int y, int h) {
   fresh_ = false;
   const SongLook l = looks_[now_];
-  c.fillRect(0, y, W, h, WHITE);
+  c.fillRect(0, y, c.width(), h, WHITE);
+  if (c.width() < c.height()) { upright(c, y, h); return; }
   if (what_ == SLICES) { slices(c, y, *slices_); return; }
   if (what_ == FX) { effects(c, y, *fx_); return; }
   if (l.screen == SongLook::SONG) song(c, y, l);
   else if (l.screen == SongLook::NOTES) notes(c, y, l);
   else line(c, y, l);
+}
+
+// One block of the song with what is in it. X: where l.first is, px: pixels a tick, room: from what width on it has its number.
+void SongView::clip(GFXcanvas1 &c, const SongLook &l, const Clip &k, int X, float px, int by, int bh, uint32_t last, int room) {
+  const uint32_t from = max(k.start, l.first), to = min(k.start + k.len, last);
+  const int x0 = X + lroundf((from - l.first) * px) + 1, x1 = max(X + (int)lroundf((to - l.first) * px) - 1, x0 + 2);
+  c.fillRect(x0, by, x1 - x0, bh, WHITE);
+  if (k.flags & CLIP_MUTED) { for (int x = x0; x < x1; x += 2) { c.drawPixel(x, by, BLACK); c.drawPixel(x, by + bh - 1, BLACK); } }
+  else c.drawRect(x0, by, x1 - x0, bh, BLACK);
+  const int iy = by + 3, ih = bh - 6;
+  if (k.kind == CLIP_AUTO) {
+    const Song::Auto &a = engine.song.getAuto(k.index % Song::AUTOS);
+    if (a.count && a.len) curve(c, a, (from - k.start + k.offset) % a.len, 1 / px, x0 + 1, x1 - 1, iy, ih, true);
+    return;
+  }
+  const Song::Buf &p = engine.song.get(k.index % Song::PATTERNS);
+  const int notes = min((int)p.count, (int)Song::MAX_NOTES), len = max((int)p.len, 1);
+  int lo = 127, hi = 0;
+  for (int n = 0; n < notes; n++) if (p.notes[n].start < len) { lo = min(lo, (int)p.notes[n].key); hi = max(hi, (int)p.notes[n].key); }
+  const int thick = constrain(ih / (hi - lo + 1), 2, 4);
+  const bool flat = hi - lo < 3;   // a drum: in the middle
+  for (long rep = (long)k.start - k.offset; rep < (long)to; rep += len) {
+    if (rep + len <= (long)from) continue;
+    if (rep > (long)from) { const int x = X + lroundf((rep - (long)l.first) * px); c.drawFastVLine(x, by, 4, BLACK); c.drawFastVLine(x, by + bh - 4, 4, BLACK); }
+    for (int n = 0; n < notes; n++) {
+      const SeqNote &s = p.notes[n];
+      const long a = rep + s.start, b = min(a + (long)s.len, rep + len);
+      if (s.start >= len || s.flags & NOTE_MUTED || a < (long)from || a >= (long)to) continue;
+      const int nx = X + (int)((a - (long)l.first) * px) + 1, nw = max((int)((min(b, (long)to) - a) * px) - 1, 2);
+      if (flat) c.fillRect(nx, iy + ih / 2 - 4 + (hi - s.key) * 3, min(nw, x1 - 1 - nx), 8, BLACK);
+      else c.fillRect(nx, keyRow(s.key, lo, hi, iy, ih, thick), min(nw, x1 - 1 - nx), thick, BLACK);
+    }
+  }
+  if (from == k.start && x1 - x0 > room) {   // the pattern's number, where there is room
+    const String t(k.index + 1);
+    c.setFont(&FreeSansBold9pt7b);
+    const int w = widthOf(c, t.c_str()) + 6;
+    c.fillRect(x0, by, w + 1, 18, WHITE);
+    c.fillRect(x0, by, w, 17, BLACK);
+    write(c, &FreeSansBold9pt7b, x0 + 2, by + 14, t.c_str(), WHITE);
+  }
 }
 
 void SongView::song(GFXcanvas1 &c, int y, const SongLook &l) {
@@ -82,43 +124,7 @@ void SongView::song(GFXcanvas1 &c, int y, const SongLook &l) {
     for (int i = 0; i < count; i++) {
       const Clip k = list.clips[i];
       if (k.track != track || k.start >= last || k.start + k.len <= l.first) continue;
-      const uint32_t from = max(k.start, l.first), to = min(k.start + k.len, last);
-      const int x0 = X + lroundf((from - l.first) * px) + 1, x1 = max(X + (int)lroundf((to - l.first) * px) - 1, x0 + 2);
-      c.fillRect(x0, by, x1 - x0, bh, WHITE);
-      if (k.flags & CLIP_MUTED) { for (int x = x0; x < x1; x += 2) { c.drawPixel(x, by, BLACK); c.drawPixel(x, by + bh - 1, BLACK); } }
-      else c.drawRect(x0, by, x1 - x0, bh, BLACK);
-      const int iy = by + 3, ih = bh - 6;
-      if (k.kind == CLIP_AUTO) {
-        const Song::Auto &a = engine.song.getAuto(k.index % Song::AUTOS);
-        if (a.count && a.len) curve(c, a, (from - k.start + k.offset) % a.len, 1 / px, x0 + 1, x1 - 1, iy, ih, true);
-        continue;
-      }
-      const Song::Buf &p = engine.song.get(k.index % Song::PATTERNS);
-      const int notes = min((int)p.count, (int)Song::MAX_NOTES), len = max((int)p.len, 1);
-      int lo = 127, hi = 0;
-      for (int n = 0; n < notes; n++) if (p.notes[n].start < len) { lo = min(lo, (int)p.notes[n].key); hi = max(hi, (int)p.notes[n].key); }
-      const int thick = constrain(ih / (hi - lo + 1), 2, 4);
-      const bool flat = hi - lo < 3;   // a drum: in the middle
-      for (long rep = (long)k.start - k.offset; rep < (long)to; rep += len) {
-        if (rep + len <= (long)from) continue;
-        if (rep > (long)from) { const int x = X + lroundf((rep - (long)l.first) * px); c.drawFastVLine(x, by, 4, BLACK); c.drawFastVLine(x, by + bh - 4, 4, BLACK); }
-        for (int n = 0; n < notes; n++) {
-          const SeqNote &s = p.notes[n];
-          const long a = rep + s.start, b = min(a + (long)s.len, rep + len);
-          if (s.start >= len || s.flags & NOTE_MUTED || a < (long)from || a >= (long)to) continue;
-          const int nx = X + (int)((a - (long)l.first) * px) + 1, nw = max((int)((min(b, (long)to) - a) * px) - 1, 2);
-          if (flat) c.fillRect(nx, iy + ih / 2 - 4 + (hi - s.key) * 3, min(nw, x1 - 1 - nx), 8, BLACK);
-          else c.fillRect(nx, keyRow(s.key, lo, hi, iy, ih, thick), min(nw, x1 - 1 - nx), thick, BLACK);
-        }
-      }
-      if (from == k.start && x1 - x0 > 2 * BW - 4) {   // the pattern's number, where there is room
-        const String t(k.index + 1);
-        c.setFont(&FreeSansBold9pt7b);
-        const int w = widthOf(c, t.c_str()) + 6;
-        c.fillRect(x0, by, w + 1, 18, WHITE);
-        c.fillRect(x0, by, w, 17, BLACK);
-        write(c, &FreeSansBold9pt7b, x0 + 2, by + 14, t.c_str(), WHITE);
-      }
+      clip(c, l, k, X, px, by, bh, last, 2 * BW - 4);
     }
   }
   if (l.play >= (int32_t)l.first && l.play < (int32_t)last) playLine(c, X + (int)((l.play - l.first) * px), y0 - 1, y1);
@@ -143,16 +149,20 @@ void SongView::song(GFXcanvas1 &c, int y, const SongLook &l) {
 }
 
 // What the pattern's and the automation's screens share: bars and beats along the top, M1-M4 at the foot.
-static const int GX = 50, GY = 20, GH = 146;
+struct Place { int x, y, h, right; };
+static Place gridPlace(GFXcanvas1 &c) { return c.width() > c.height() ? Place{50, 20, 146, W - 4} : Place{32, 26, 596, c.width() - 2}; }
+static void keyStrip(GFXcanvas1 &c, int y, const char (*name)[20], const char (*is)[20]);
 static float grid(GFXcanvas1 &c, int y, const SongLook &l, uint32_t len) {
+  const auto [GX, GY, GH, right] = gridPlace(c);
   const int bar = Song::BAR, beat = max(Song::BEAT, 1);
-  const float px = (float)(W - 4 - GX) / (SongView::SHOWN_BARS * bar);
-  for (uint32_t t = l.first; t <= l.first + SongView::SHOWN_BARS * bar; t += beat) {
+  const float px = (float)(right - GX) / (l.bars * bar);
+  for (uint32_t t = l.first; t <= l.first + l.bars * bar; t += beat) {
     const int x = GX + lroundf((t - l.first) * px);
     const bool on = t % bar == 0;
     if (t <= len) dotted(c, x, y + GY, y + GY + GH, on ? 2 : 6);
     if (on && t < len) write(c, &FreeSans9pt7b, x + 2, y + 14, String(t / bar + 1).c_str());
   }
+  if (c.width() < c.height()) { keyStrip(c, y + GY + GH + 10, l.name, nullptr); return px; }
   for (int i = 0; i < 4; i++) {
     if (!l.name[i][0]) continue;
     cap(c, 8 + i * 196, y + 194, i);
@@ -161,6 +171,7 @@ static float grid(GFXcanvas1 &c, int y, const SongLook &l, uint32_t len) {
   return px;
 }
 static void cursor(GFXcanvas1 &c, int y, const SongLook &l, float px) {
+  const auto [GX, GY, GH, right] = gridPlace(c);
   const int x = GX + (int)((l.at - l.first) * px), w = max((int)(l.width * px), 5);
   c.drawRect(x, y + GY - 2, w, GH + 4, BLACK);
   c.drawRect(x + 1, y + GY - 1, w - 2, GH + 2, BLACK);
@@ -168,19 +179,21 @@ static void cursor(GFXcanvas1 &c, int y, const SongLook &l, float px) {
 }
 
 void SongView::notes(GFXcanvas1 &c, int y, const SongLook &l) {
+  const auto [GX, GY, GH, right] = gridPlace(c);
   const Song::Buf &p = engine.song.get(l.index % Song::PATTERNS);
   const int count = min((int)p.count, (int)Song::MAX_NOTES);
   const float px = grid(c, y, l, p.len);
   int lo = 127, hi = 0;
   for (int i = 0; i < count; i++) if (p.notes[i].ch == l.ch && p.notes[i].start < p.len) { lo = min(lo, (int)p.notes[i].key); hi = max(hi, (int)p.notes[i].key); }
   if (lo > hi) lo = 55, hi = 65;
-  while (hi - lo < 11) { hi++; if (hi - lo < 11) lo--; }
+  const int least = GH > 300 ? 23 : 11;
+  while (hi - lo < least) { hi++; if (hi - lo < least) lo--; }
   const float rh = (float)GH / (hi - lo + 1);
   static const char *const NAMES[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-  auto rowY = [&](int key) { return y + GY + (int)((hi - key) * rh); };
+  auto rowY = [&, GY = GY](int key) { return y + GY + (int)((hi - key) * rh); };
   int named = 9999;
   for (int k = lo; k <= hi; k++) {   // a line under each C, names as far as they fit
-    if (k % 12 == 0) for (int x = GX; x < W - 4; x += 4) c.drawPixel(x, rowY(k - 1), BLACK);
+    if (k % 12 == 0) for (int x = GX; x < right; x += 4) c.drawPixel(x, rowY(k - 1), BLACK);
     const int ty = rowY(k) + (int)(rh / 2) + 6;
     bool used = k % 12 == 0;
     for (int i = 0; i < count && !used; i++) used = p.notes[i].ch == l.ch && p.notes[i].key == k && p.notes[i].start < p.len;
@@ -188,7 +201,7 @@ void SongView::notes(GFXcanvas1 &c, int y, const SongLook &l) {
     named = ty;
     write(c, &FreeSans9pt7b, 4, ty, (String(NAMES[k % 12]) + String(k / 12 - 1)).c_str());
   }
-  const uint32_t last = l.first + SHOWN_BARS * Song::BAR;
+  const uint32_t last = l.first + l.bars * Song::BAR;
   for (int i = 0; i < count; i++) {
     const SeqNote &n = p.notes[i];
     if (n.ch != l.ch || n.start >= p.len || n.start >= last || n.start + n.len <= l.first) continue;
@@ -202,18 +215,19 @@ void SongView::notes(GFXcanvas1 &c, int y, const SongLook &l) {
 }
 
 void SongView::line(GFXcanvas1 &c, int y, const SongLook &l) {
+  const auto [GX, GY, GH, right] = gridPlace(c);
   const Song::Auto &a = engine.song.getAuto(l.index % Song::AUTOS);
   const float px = grid(c, y, l, a.len);
   write(c, &FreeSans9pt7b, 4, y + GY + 13, "max");
   write(c, &FreeSans9pt7b, 4, y + GY + GH, "min");
-  if (a.count && a.len > l.first) curve(c, a, l.first, 1 / px, GX, GX + (int)((min((uint32_t)a.len, l.first + SHOWN_BARS * Song::BAR) - l.first) * px), y + GY, GH);
+  if (a.count && a.len > l.first) curve(c, a, l.first, 1 / px, GX, GX + (int)((min((uint32_t)a.len, l.first + l.bars * Song::BAR) - l.first) * px), y + GY, GH);
   for (int i = 0; i < min((int)a.count, (int)Song::MAX_POINTS); i++) {
-    if (a.pts[i].tick < l.first || a.pts[i].tick > l.first + SHOWN_BARS * Song::BAR) continue;
+    if (a.pts[i].tick < l.first || a.pts[i].tick > l.first + l.bars * Song::BAR) continue;
     const int x = GX + (int)((a.pts[i].tick - l.first) * px), at = y + GY + lroundf((GH - 2) * (1 - a.pts[i].value / 65535.0f));
     c.fillCircle(x, at, 5, BLACK);
     if (a.pts[i].tick < l.at || a.pts[i].tick >= l.at + l.width) c.fillCircle(x, at, 3, WHITE);   // the one at the cursor is filled
   }
-  if (l.play >= (int32_t)l.first && l.play < (int32_t)(l.first + SHOWN_BARS * Song::BAR)) playLine(c, GX + (int)((l.play - l.first) * px), y + GY - 1, y + GY + GH);
+  if (l.play >= (int32_t)l.first && l.play < (int32_t)(l.first + l.bars * Song::BAR)) playLine(c, GX + (int)((l.play - l.first) * px), y + GY - 1, y + GY + GH);
   cursor(c, y, l, px);
 }
 
@@ -225,7 +239,8 @@ static const SliceKey SLICE_CAPS[] = {{"1", 0, 3, 1, 1}, {"2", 1, 3, 1, 1}, {"3"
 static const int CAPS = 17;
 
 void SongView::slices(GFXcanvas1 &c, int y, const SliceLook &l) {
-  static const int X = 10, WIDE = 430, TOP = 14, TALL = 90;
+  const bool up = c.width() < c.height();
+  const int X = up ? 3 : 10, WIDE = up ? 266 : 430, TOP = up ? 10 : 14, TALL = up ? 130 : 90;
   auto column = [&](int32_t at) { return X + (int)((int64_t)at * WIDE / max(l.len, (uint32_t)1)); };
   // The most the sound does between two places in it.
   auto most = [&](uint32_t from, uint32_t to) {
@@ -249,7 +264,10 @@ void SongView::slices(GFXcanvas1 &c, int y, const SliceLook &l) {
     if (!(x > lx0 && x < lx1)) dotted(c, x, y + TOP, y + TOP + TALL, 3);
     c.drawFastVLine(x, y + TOP - (here ? 8 : 2), here ? 10 : 4, BLACK);
   }
-  for (int i = 0; i < 4; i++) {
+  char does[4][20], is[4][20];
+  for (int i = 0; i < 4; i++) { strcpy(does[i], l.does[i]); strcpy(is[i], l.is[i]); }
+  if (up) keyStrip(c, y + 152, does, is);
+  else for (int i = 0; i < 4; i++) {
     const int kx = 8 + (i & 1) * 214, ky = y + 142 + (i >> 1) * 42;
     cap(c, kx, ky, i);
     write(c, &FreeSansBold12pt7b, kx + 43, ky + 1, l.does[i]);
@@ -258,18 +276,18 @@ void SongView::slices(GFXcanvas1 &c, int y, const SliceLook &l) {
   }
   for (int i = 0; i < CAPS; i++) {
     const SliceKey &k = SLICE_CAPS[i];
-    const int x = 462 + k.x * 81, ky = y + 3 + k.y * 40, w = 81 * k.w - 5, h = 40 * k.h - 4, n = l.page + i;
+    const int kw = up ? 68 : 81, kh = up ? 94 : 40, x = (up ? 1 : 462) + k.x * kw, ky = y + (up ? 210 : 3) + k.y * kh, w = kw * k.w - (up ? 2 : 5), h = kh * k.h - 4, n = l.page + i;
     const bool num = i == CAPS - 1, on = !num && n == l.lit && lit;
     const uint16_t ink = on ? WHITE : BLACK;
     if (on) c.fillRect(x, ky, w, h, BLACK);
     else c.drawRect(x, ky, w, h, BLACK);
     write(c, &FreeSansBold9pt7b, x + 4, ky + 14, k.cap, ink);
-    if (num) { if (l.count > CAPS - 1) write(c, &FreeSans9pt7b, x + 4, ky + 31, "next 16"); continue; }
+    if (num) { if (l.count > CAPS - 1) write(c, &FreeSans9pt7b, x + 4, ky + 31, up ? "next" : "next 16"); continue; }
     if (n >= l.count) continue;
     const String t(n + 1);
     c.setFont(&FreeSans9pt7b);
-    write(c, &FreeSans9pt7b, x + w - 5 - widthOf(c, t.c_str()), ky + 14, t.c_str(), ink);
-    const int wide = w - 12, my = k.h == 1 ? ky + h - 10 : ky + h / 2 + 8, tall = k.h == 1 ? 8 : 18;
+    write(c, &FreeSans9pt7b, x + w - 5 - widthOf(c, t.c_str()), ky + (up && strlen(k.cap) > 3 ? 32 : 14), t.c_str(), ink);
+    const int wide = w - 12, my = up ? ky + (h + 18) / 2 : k.h == 1 ? ky + h - 10 : ky + h / 2 + 8, tall = up ? h / 2 - 14 : k.h == 1 ? 8 : 18;
     const uint32_t from = l.at[n], long_ = l.at[n + 1] - from;
     for (int q = 0; q < wide; q++) {
       const int p = most(from + (uint64_t)q * long_ / wide, from + (uint64_t)(q + 1) * long_ / wide) * tall / 127;
@@ -333,3 +351,5 @@ void SongView::effects(GFXcanvas1 &c, int y, const FxLook &l) {
   c.setCursor(W - 13 - widthOf(c, l.foot[1]), y + 262);
   c.print(l.foot[1]);
 }
+
+#include "songview_tall.inc"

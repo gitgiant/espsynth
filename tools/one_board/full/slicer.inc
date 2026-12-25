@@ -98,5 +98,5 @@ void sliceLoop() {   // the numpad follows the sound, whatever is open
 }
 void sendSlicer(int parent) {
   nSlices = node(parent, ",\"k\":\"d\",\"n\":\"Slices\"");
-  say("{\"t\":\"pic\",\"id\":" + String(nSlices) + ",\"n\":1,\"y\":34,\"h\":204}");
+  say("{\"t\":\"pic\",\"id\":" + String(nSlices) + ",\"n\":1," + (tall ? "\"y\":72,\"h\":681}" : "\"y\":34,\"h\":204}"));
 }

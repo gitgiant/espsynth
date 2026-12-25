@@ -32,6 +32,8 @@ void midiDrop(uint8_t ch, uint8_t note) { char t[24]; snprintf(t, sizeof t, "~%x
 void midiSlide(uint8_t ch, uint8_t from, uint8_t to) { char t[24]; snprintf(t, sizeof t, "~%x:%d:%d ", ch, from, to); sent += t; }
 bool panelFlipped() { return flipped_; }
 void panelFlip(bool on) { flipped_ = on; }
+bool panelTall();
+void panelSetTall(bool on);
 static int visual_;
 String matrixLinkState() { return "Host: the matrix synth is connected"; }
 String ensembleLinkState() { return "Second synth plays 1, 2"; }
@@ -108,7 +110,7 @@ namespace eink {
 const int Panel::BYTES;
 void Panel::begin(void (*)()) {}
 static uint32_t seenAt_;
-uint32_t Panel::show(bool, uint32_t at, const bool*) { if (at) seenAt_ = at; partials_ = 0; shownFlip_ = flip_; shownDark_ = dark_; return 1; }
+uint32_t Panel::show(bool, uint32_t at, const bool*) { if (at) seenAt_ = at; partials_ = 0; shownFlip_ = flip_; shownDark_ = dark_; reshaped_ = false; return 1; }
 }
 static eink::Panel panel;
 static eink::Keys keys_;
@@ -119,6 +121,10 @@ static Wallpaper wallpaper;
 static SongView songView;
 void panelSong(const SongLook &look) { songView.show(look); }
 void panelFx(const FxLook *look) { songView.show(look); }
+void panelChords(const ChordLook &look) { songView.show(look); }
+void panelSound(const SoundLook &look) { songView.show(look); }
+bool panelTall() { return panel.isTall(); }
+void panelSetTall(bool on) { panel.tall(on); }
 void panelSlices(const SliceLook *look) { songView.show(look); }
 void panelTouched() { wallpaper.touch(); }
 void panelSetVisual(int v) {
@@ -174,7 +180,7 @@ void panelSetDark(bool on) { panel.dark(on); }
 static void shot(const char *name) {
   run();
   FILE *f = fopen((std::string(name) + ".pbm").c_str(), "wb");
-  fprintf(f, "P4\n%d %d\n", eink::W, eink::H);
+  fprintf(f, "P4\n%d %d\n", panel.canvas.width(), panel.canvas.height());
   for (int i = 0; i < eink::Panel::BYTES; i++) fputc((uint8_t)(panel.isDark() ? 0 : 0xFF) ^ panel.canvas.getBuffer()[i], f);
   fclose(f);
 }
@@ -197,9 +203,11 @@ static void play(std::initializer_list<int> keys, int on, int len) {
 }
 static int ink(int y0, int y1) {   // black pixels in those rows
   int n = 0;
-  for (int i = y0 * eink::W / 8; i < y1 * eink::W / 8; i++) n += 8 - __builtin_popcount(panel.canvas.getBuffer()[i]);
+  for (int i = y0 * panel.canvas.width() / 8; i < y1 * panel.canvas.width() / 8; i++) n += 8 - __builtin_popcount(panel.canvas.getBuffer()[i]);
   return n;
 }
+static const bool UP = getenv("UPRIGHT");   // the upright panel: more rows, other places
+static const int BAND = UP ? 490 : 140, BAND_END = UP ? 745 : 236;
 static float value(int param) { return engine.getParam(terminalChannel(), param); }
 
 enum : uint8_t { CIRCLE = 0x29, TRIANGLE = 0x4C, SQUARE = 0x2B, CROSS = 0x2A, M1 = 0x68, M2, M3, M4, M5_TAP, M5_HELD,
@@ -219,6 +227,7 @@ int main() {
   terminalStart();
   link_.begin(term, onFrame);
   ui.begin(panel, link_, keys_);
+  if (getenv("UPRIGHT")) panel.tall(true);   // the same keys on the upright panel
   ui.picture(&spectro);
   ui.picture(&songView, 1);
   spectro.begin();
@@ -374,9 +383,9 @@ int main() {
   knobPress(); is(!terminalEditing() && !terminalHome(), "pressed: done with it"); tap(M2); knob(-5); is(par(2, P_pan) < 0.5f, "M2: pan"); knobHold(600); is(!terminalEditing() && !terminalHome(), "the knob held: done with it");
   tap(M3); is(par(2, P_mute) == 1, "M3: mute"); shot("22-muted"); tap(M3); tap(M4); is(par(2, P_mute) == 0 && par(2, P_solo) == 1, "M4: solo"); tap(M4);
   auto foot = [](const char *t) { return foot_.find(t) != foot_.npos; };
-  is(foot("CPU 23%   Dropouts 0"), "how busy it is, in the foot of the mixer");
+  is(foot(UP ? "CPU 23%  Drop 0" : "CPU 23%   Dropouts 0"), "how busy it is, in the foot of the mixer");
   run(5000); const int feet = feet_; for (int i = 0; i < 40; i++) { cpu_ = 20 + i % 8; run(250); } is(feet_ == feet, "a small move of it does not have the panel redraw");
-  cpu_ = 64; run(1000); is(foot("CPU 64%") && feet_ == feet + 1, "a big one does"); dropouts_ = 3; run(500); is(foot("Dropouts 3"), "a dropout at once"); shot("22-busy"); cpu_ = 23; dropouts_ = 0; run(5000);
+  cpu_ = 64; run(1000); is(foot("CPU 64%") && feet_ == feet + 1, "a big one does"); dropouts_ = 3; run(500); is(foot(UP ? "Drop 3" : "Dropouts 3"), "a dropout at once"); shot("22-busy"); cpu_ = 23; dropouts_ = 0; run(5000);
   knobPress(); shot("23-no-effects"); tap(M1); shot("24-add"); tap(M1); is(chain(2) == "100000" && par(2, P_drvOn) == 1, "distortion added"); is(!terminalHome(), "and back in the mixer");
   knob(1); knobPress(); tap(M4); is(chain(2) == "150000" && par(2, P_echoOn) == 1, "the fourth of those left: echo");
   knob(1); tap(M1); knob(4); knobPress(); shot("25-chain"); is(chain(2) == "157000", "a filter, picked with the knob");
@@ -446,7 +455,7 @@ int main() {
       is(terminalChannel() == 4, "a pattern opened: its channel"); is(clips(4) == 2, "in a block that was put there"); tap(K1); is((int)engine.song.get(4).count == notes + 3, "a chord key puts its notes"); tap(M1); report({0x6E}, 5); report({}, 5); shot("30g-pattern-note");
       knob(-1); tap(M1); is((int)engine.song.get(4).count == notes - 1, "M1 deletes all of them there"); tap(M4); is(engine.song.get(4).len == 2 * 384, "twice as long"); terminalTake(3); shot("30g2-take"); report({SQUARE}, 60); report({SQUARE, CROSS}, 60); report({}, 200); shot("30g3-undone"); report({SQUARE}, 60); report({SQUARE, CROSS}, 60); report({}, 200); run(7000); tap(M4); shot("30h-pattern-long"); }
     tap(M5_TAP); is(sent.find("play") != std::string::npos, "M5 plays it"); run(600); shot("30i-pattern-plays"); tap(M5_TAP); sent = ""; knobHold(700); run(400);
-    tap(SQUARE); shot("30j-song-menu"); knob(4); knobPress(); shot("30k-line"); is(engine.song.getAuto(0).count == 2, "an automation of the last setting"); { report({0x6E}, 100); knob(-20); report({}, 100); knob(6); knobPress(); report({0x6E}, 100); knob(12); report({}, 100); is(engine.song.getAuto(0).count == 3, "a point by turning"); knob(9); tap(M3); tap(M3); is(engine.song.getAuto(0).count == 4, "or by M3"); shot("30l-line-points"); knob(-4); report({M1}, 100); knob(6); report({}, 200); shot("30la-line-bent"); { bool bent = false; const Song::Auto &a = engine.song.getAuto(0); for (int i = 0; i < a.count; i++) bent |= a.pts[i].tension == 60; is(bent, "M1 held and the knob: bent"); }
+    tap(SQUARE); shot("30j-song-menu"); knob(UP ? 30 : 4); knobPress(); shot("30k-line"); is(engine.song.getAuto(0).count == 2, "an automation of the last setting"); { report({0x6E}, 100); knob(-20); report({}, 100); knob(6); knobPress(); report({0x6E}, 100); knob(12); report({}, 100); is(engine.song.getAuto(0).count == 3, "a point by turning"); knob(9); tap(M3); tap(M3); is(engine.song.getAuto(0).count == 4, "or by M3"); shot("30l-line-points"); knob(-4); report({M1}, 100); knob(6); report({}, 200); shot("30la-line-bent"); { bool bent = false; const Song::Auto &a = engine.song.getAuto(0); for (int i = 0; i < a.count; i++) bent |= a.pts[i].tension == 60; is(bent, "M1 held and the knob: bent"); }
     report({M1}, 100); { report({M1, 0x6E}, 60); report({M1}, 5); knobPress(); } report({}, 200); shot("30lb-line-double"); is(engine.song.getAuto(0).count == 4, "no point was put in"); knob(4); tap(M1); is(engine.song.getAuto(0).count == 3, "M1 takes it out"); tap(M1); }
     knobHold(700); run(400); shot("30m-song-line"); is(clips(5) == 1, "on a track of its own"); tap(M5_TAP); run(500); shot("30n-song-plays"); tap(M5_TAP);
     { static Song::Auto a = engine.song.getAuto(0); a.len = 4 * 384; a.count = 4;   // automation beside notes
@@ -490,22 +499,22 @@ int main() {
     fxPut(0, LiveFx::ECHO, 1); is(lightNext(what, value) && what == 19 + LiveFx::ECHO && value == 1, "an effect turned"); fxPut(0, LiveFx::ECHO, 4); while (lightNext(what, value)) {}
     fxKey(FX_PAGE, LiveFx::HALF, true); is(lightNext(what, value) && what == 43 && value == 8, "held on a page: the numpad can't know"); fxKey(FX_PAGE, LiveFx::HALF, false); while (lightNext(what, value)) {}
     }
-  knob(-6); knob(4); knobPress(); knob(1); is(trails_, "trails"); knob(-1); is(!trails_, "and off"); knobPress(); knob(-6);
-  tap(M2); knob(1); is(visual_ == VISUAL_STRIP, "the visualizer"); shot("42b-visualizer"); knobPress(); tap(CROSS); tap(M4); shot("42c-link"); tap(CROSS); knob(1); knobPress(); shot("42-system"); tap(CROSS);
+  knob(UP ? -30 : -6); knob(UP ? 14 : 4); knobPress(); knob(1); is(trails_, "trails"); knob(-1); is(!trails_, "and off"); knobPress(); knob(UP ? -30 : -6);
+  tap(M2); knob(1); is(visual_ == VISUAL_STRIP, "the visualizer"); shot("42b-visualizer"); knobPress(); tap(CROSS); tap(M4); shot("42c-link"); tap(CROSS); knob(UP ? 3 : 1); knobPress(); shot("42-system"); tap(CROSS);
   tap(M2); shot("43-numpad"); tap(M2); shot("44-keys"); knob(30); shot("45-keys-end"); tap(CROSS); tap(CROSS);
   tap(CROSS); is(terminalHome(), "home from Setup"); tap(M5_TAP); report({K1}, 200); shot("50-playing"); report({}, 100);
   // The visualizer: a strip on the home screen, then all of it.
   { const bool chords = blepadHelp() == HELP_CHORDS;
     auto single = [&](bool on) { if ((blepadHelp() == HELP_CHORDS) == on) { report({DOT}, 700); report({}, 400); } is((blepadHelp() == HELP_CHORDS) != on, "notes or chords"); };
     single(true);
-    is(visual_ == VISUAL_STRIP && ink(140, 236) == 0, "no sound yet: an empty strip, no hints");
+    is(visual_ == VISUAL_STRIP && ink(BAND, BAND_END) == 0, "no sound yet: an empty strip, no hints");
     static const int TUNE[] = {48, 60, 64, 67, 72, 67, 76, 72, 53, 65, 69, 72, 77, 72, 81, 77};
     twice(CIRCLE); digits("5"); tap(ENTER); sent = "";
     for (int k : TUNE) play({k}, 3, 5);
     play({48, 60, 64, 67, 72}, 12, 20); play({53, 60, 65, 69, 77}, 12, 20);
-    is(ink(140, 236) > 2000, "the sound is drawn"); shot("70-visual-strip");
+    is(ink(BAND, BAND_END) > 2000, "the sound is drawn"); shot("70-visual-strip");
     for (int i = 0; i < 80; i++) play({}, 0, 1);
-    const int still = ink(140, 236); play({}, 0, 10); is(ink(140, 236) == still, "silence: it stands still");
+    const int still = ink(BAND, BAND_END); play({}, 0, 10); is(ink(BAND, BAND_END) == still, "silence: it stands still");
     single(false);
     report({K1, STAR}, 300); play({48, 60, 64, 67, 71}, 8, 12); shot("71-visual-chords"); report({}, 100);
     single(true);
@@ -516,7 +525,7 @@ int main() {
     panel.dark(true); shot("73-visual-dark"); panel.dark(false);
     tap(CROSS); shot("74-setup-over"); is(!terminalHome(), "a tab opens over it"); while (!terminalHome()) { run(500); tap(CROSS); }
     linked = false; run(700); shot("75-visual-no-numpad"); is(ink(0, 236) > 500, "without the numpad: how to get it going");
-    play({48, 60}, 4, 8); is(blepadHelp() == HELP_NO_NUMPAD && ink(140, 236) > 6000, "until there is a sound: the visualizer"); shot("75b-visual-no-numpad"); linked = true; run(700); panelSetVisual(VISUAL_WALL); linked = false; run(700); shot("75c-moon-no-numpad"); is(ink(100, 236) > 6000, "without the numpad: the wallpaper all the same"); linked = true; battery = 14; songName_ = "Jazzy Chords"; songChanged_ = true; run(700); shot("75d-low-unsaved"); report({DOT}, 600); report({}, 700); shot("75e-low-chords"); report({DOT}, 600); report({}, 100); battery = 87; songName_ = ""; songChanged_ = false; panelSetVisual(VISUAL_WHOLE); run(700);
+    play({48, 60}, 4, 8); is(blepadHelp() == HELP_NO_NUMPAD && ink(BAND, BAND_END) > 6000, "until there is a sound: the visualizer"); shot("75b-visual-no-numpad"); linked = true; run(700); panelSetVisual(VISUAL_WALL); linked = false; run(700); shot("75c-moon-no-numpad"); is(ink(UP ? 300 : 100, BAND_END) > 6000, "without the numpad: the wallpaper all the same"); linked = true; battery = 14; songName_ = "Jazzy Chords"; songChanged_ = true; run(700); shot("75d-low-unsaved"); report({DOT}, 600); report({}, 700); shot("75e-low-chords"); report({DOT}, 600); report({}, 100); battery = 87; songName_ = ""; songChanged_ = false; panelSetVisual(VISUAL_WHOLE); run(700);
     // The wallpapers, with the texts over them.
     panel.dark(true);
     static const char *const NAMES[] = {"moon", "sunset", "ridges", "planets", "beach", "flight"};

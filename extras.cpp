@@ -24,6 +24,7 @@ static const struct Row { const char *group, *name; int most; int (*get)(); void
   {"Screen", "Dark mode", 1, [] { return (int)panelDark(); }, [](int v) { panelSetDark(v); }, onOff},
   {"Screen", "Trails", 1, [] { return (int)panelTrails(); }, [](int v) { panelSetTrails(v); }, onOff},
   {"Screen", "Flip screen", 1, [] { return (int)panelFlipped(); }, [](int v) { panelFlip(v); }, onOff},
+  {"Screen", "Upright", 1, [] { return (int)panelTall(); }, [](int v) { panelSetTall(v); }, onOff},
   FX_ROW(FXS_QUANTIZE, 5), FX_ROW(FXS_GLIDE, 5), FX_ROW(FXS_BUILD, 3), FX_ROW(FXS_TAPE, 3), FX_ROW(FXS_FRESH, 1),
 };
 int extraCount() { return EXTRA_LIGHTS + LIGHT_ROWS; }

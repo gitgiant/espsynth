@@ -181,7 +181,9 @@ $("sound").onclick = () => {
 $("sound").ariaPressed = soundOn;
 
 // ---- the panel ----
-const g = $("screen").getContext("2d"), image = g.createImageData(W, H), shown = new Uint8Array(W * H), old = new Uint8Array(W * H), next = new Uint8Array(W * H);
+const g = $("screen").getContext("2d");
+let image = g.createImageData(W, H), tall = false;   // tall: the panel stands, its left end up (Setup > Display > Upright)
+const shown = new Uint8Array(W * H), old = new Uint8Array(W * H), next = new Uint8Array(W * H);
 const INK = [38, 40, 43], PAPER = [226, 225, 218], FLASH = [[.12, 1], [.3, 0], [.48, 1], [.62, 2]];   // a full refresh: all black, all white, the picture inverted, then itself
 const PIXEL = Array.from({length: 256}, (_, v) => INK.map((c, i) => c + (PAPER[i] - c) * v / 255));
 const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -189,8 +191,15 @@ let pictures = 0, change = null;
 function takePicture() {
   pictures = synth._simPictures();
   const at = synth._simPanel(), bits = synth.HEAPU8, top = W * H - 1;
+  if (tall !== !!synth._simTall()) {
+    tall = !tall;
+    $("screen").width = tall ? H : W;
+    $("screen").height = tall ? W : H;
+    image = g.createImageData($("screen").width, $("screen").height);
+    document.body.classList.toggle("tall", tall);
+  }
   old.set(shown);
-  for (let i = 0; i <= top; i++) next[top - i] = bits[at + (i >> 3)] >> 7 - (i & 7) & 1 ? 255 : 0;   // it is mounted upside down
+  for (let i = 0; i <= top; i++) next[tall ? i % W * H + H - 1 - (i / W | 0) : top - i] = bits[at + (i >> 3)] >> 7 - (i & 7) & 1 ? 255 : 0;   // it is mounted upside down
   change = {full: synth._simFull(), from: synth._simMillis() + Math.max(0, synth._simStartsIn())};
 }
 function drawPanel() {

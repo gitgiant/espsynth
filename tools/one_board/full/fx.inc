@@ -30,6 +30,6 @@ String fxFoot() {
 }
 void sendFx() {
   nLiveFx = node(0, ",\"k\":\"p\",\"n\":\"Live FX\"");
-  say("{\"t\":\"pic\",\"id\":" + String(nLiveFx) + ",\"n\":1,\"y\":0,\"h\":272}");
+  say("{\"t\":\"pic\",\"id\":" + String(nLiveFx) + ",\"n\":1,\"y\":0,\"h\":" + String(tall ? 792 : 272) + "}");
   say("{\"t\":\"page\",\"id\":" + String(nLiveFx) + ",\"full\":1,\"dial\":-1,\"ok\":-1}");
 }

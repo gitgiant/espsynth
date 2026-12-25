@@ -40,7 +40,16 @@ def blue_noise(n=64):
     return (rank + 0.5) / (n * n)
 
 
-NOISE = np.tile(blue_noise(), (5, 13))[:H, :W]
+TILE = blue_noise()
+NOISE = np.tile(TILE, (5, 13))[:H, :W]
+
+
+def stand():
+    """From here on the pictures are for the upright panel: 272 x 792, y counted from the top."""
+    global W, H, UP, X, Y, NOISE
+    W, H, UP = 272, 792, 0
+    Y, X = np.mgrid[0:H, 0:W].astype(float)
+    NOISE = np.tile(TILE, (13, 5))[:H, :W]
 
 
 def dots(grey):
@@ -65,20 +74,20 @@ def rough(octaves, seed):
     return out
 
 
-def moon():
+def moon(sea=118, mx=560, my=62, big=1.0, count=150, sides=118, frames_=8):
     """The moon over the sea; its reflection glitters."""
-    sea = 118
-    d = np.hypot(X - 560, Y - 62)
-    sky = dots(np.clip(Y / sea, 0, 1) ** 2 * 0.22 + 0.30 * np.exp(-np.clip(d - 40, 0, None) / 26)) | (stars(150, 3, 95) & (d > 60))
+    U, V = (X - mx) / big + 560, (Y - my) / big + 62
+    d = np.hypot(U - 560, V - 62)
+    sky = dots(np.clip(Y / sea, 0, 1) ** 2 * 0.22 + 0.30 * np.exp(-np.clip(d - 40, 0, None) / 26)) | (stars(count, 3, sea - 23) & (d > 60))
     spots = np.zeros((H, W))
     for cx, cy, r, a in ((545, 52, 13, .33), (566, 46, 9, .28), (572, 72, 14, .30), (548, 78, 7, .25), (584, 58, 6, .22), (556, 64, 5, .2)):
-        spots += a * np.clip(1.4 - np.hypot(X - cx, Y - cy) / r, 0, 1)
+        spots += a * np.clip(1.4 - np.hypot(U - cx, V - cy) / r, 0, 1)
     sky = np.where(d < 40, dots(1 - spots - 0.12 * (d / 40) ** 4), sky)
-    for base, octaves, seed, grey in ((92, ((20, 90), (9, 31), (3, 9)), 11, .30), (106, ((16, 120), (8, 37), (3, 11)), 5, .13)):
-        top = base - rough(octaves, seed) + 34 * np.exp(-((np.arange(W) - 585) / 150.) ** 2)   # a gap under the moon
+    for base, octaves, seed, grey in ((sea - 26, ((20, 90), (9, 31), (3, 9)), 11, .30), (sea - 12, ((16, 120), (8, 37), (3, 11)), 5, .13)):
+        top = base - rough(octaves, seed) + 34 * np.exp(-((np.arange(W) - mx - 25) / 150.) ** 2)   # a gap under the moon
         sky = np.where((Y > top) & (Y < sea), dots(grey - 0.10 * (Y - top) / 30), sky) | ((np.abs(Y - top) < 0.9) & (Y < sea))
     frames = []
-    for f in range(8):
+    for f in range(frames_):
         s, still = sky.copy(), np.random.default_rng(21)
         s[UP + sea:] = False
         for y in range(sea, H - UP):
@@ -91,20 +100,21 @@ def moon():
                     s[UP + y, x:x + l] = True
             r, wide = np.random.default_rng(1000 * f + y // 2), 16 + p * 62
             for _ in range(4 + int(4 * (1 - p))):
-                x, l = int(560 + np.clip(r.normal(0, wide * 0.45), -118, 118)), int(4 + (6 + p * 26) * r.random())
+                x, l = int(mx + np.clip(r.normal(0, wide * 0.45), -sides, sides)), int(4 + (6 + p * 26) * r.random())
                 s[UP + y, x - l // 2:x + l // 2] = True
         s[UP + sea] = True
         frames.append(s)
     return frames
 
 
-def sunset():
-    d = np.hypot(X - 396, Y - 102)
-    s = dots(0.30 * np.exp(-np.clip(d - 86, 0, None) / 28)) | (stars(200, 9, 100) & (d > 105))
-    stripe = (Y > 48) & ((Y - HORIZON) % 14 < 1.5 + 6.5 * np.clip((Y - 44) / 68, 0, 1))
-    s = np.where(d < 84, dots(1 - 0.55 * np.clip((Y - 18) / 94, 0, 1) ** 1.5) & ~stripe, s)
-    s[UP + HORIZON:] = False
-    s[UP + HORIZON] = True
+def sunset(sx=396, horizon=HORIZON, big=1.0):
+    V = (Y - horizon) / big + HORIZON
+    d = np.hypot((X - sx) / big, V - 102)
+    s = dots(0.30 * np.exp(-np.clip(d - 86, 0, None) / 28)) | (stars(200, 9, horizon - 12) & (d > 105))
+    stripe = (V > 48) & ((V - HORIZON) % 14 < 1.5 + 6.5 * np.clip((V - 44) / 68, 0, 1))
+    s = np.where(d < 84, dots(1 - 0.55 * np.clip((V - 18) / 94, 0, 1) ** 1.5) & ~stripe, s)
+    s[UP + horizon:] = False
+    s[UP + horizon] = True
     return [s]
 
 
@@ -116,11 +126,12 @@ def ball(s, x0, y0, r, bright, bands=0.):
     return np.where(q < 1, dots(light * bright * (1 - bands + bands * np.sin(dy * r / 2.6 + dx * r / 9))), s)
 
 
-def planets():
+def planets(cx=470, cy=104, bottom=232, cloud=(200, 150), others=((690, 146, 21, .95), (208, 150, 13, .85)), orbit=(178, 10, 66, 38),
+            twinkle=((120, 128), (300, 40), (620, 34), (735, 176), (60, 170), (380, 176))):
     """A planet with rings, two more, stars; a small moon goes round the planet, behind it and in front of it."""
-    cx, cy, r0 = 470, 104, 62
-    s = stars(350, 41, 232)
-    s |= dots(0.20 * np.exp(-(((Y - 150) + (X - 200) * 0.22) / 38) ** 2) * (1 + 0.6 * np.sin(X / 41) * np.cos(Y / 19 + X / 63)))
+    r0 = 62
+    s = stars(350, 41, bottom)
+    s |= dots(0.20 * np.exp(-(((Y - cloud[1]) + (X - cloud[0]) * 0.22) / 38) ** 2) * (1 + 0.6 * np.sin(X / 41) * np.cos(Y / 19 + X / 63)))
     a = np.deg2rad(-16)
     u, v = (X - cx) * np.cos(a) + (Y - cy) * np.sin(a), -(X - cx) * np.sin(a) + (Y - cy) * np.cos(a)
     d, e = np.hypot(u, v), np.hypot(u, v / 0.27)
@@ -133,13 +144,12 @@ def planets():
     planet = np.where(ring & (v < 0), rings, False)
     planet = np.where(d < r0, body, planet) | (np.abs(d - r0) < 0.7)
     planet = np.where(ring & (v >= 0), rings, planet)
-    for x, y, r, bright in ((690, 146, 21, .95), (208, 150, 13, .85)):
+    for x, y, r, bright in others:
         s = ball(s, x, y, r, bright, 0.25) | (np.abs(np.hypot(X - x, Y - y) - r) < 0.6)
-    twinkle = ((120, 128), (300, 40), (620, 34), (735, 176), (60, 170), (380, 176))
     frames, steps = [], 48
     for f in range(steps):
         t = 2 * np.pi * f / steps
-        x, y = cx + 178 * np.cos(t) + 10 * np.sin(t), cy + 66 * np.sin(t) - 38 * np.cos(t)
+        x, y = cx + orbit[0] * np.cos(t) + orbit[1] * np.sin(t), cy + orbit[2] * np.sin(t) - orbit[3] * np.cos(t)
         g = s
         if np.sin(t) < 0:
             g = np.where(front, planet, ball(g, x, y, 6, 1.0))
@@ -197,21 +207,19 @@ def beach(sway=None):
         return solid, solid & ~inner
 
     if sway is not None:
-        palm(226, 190, 268, 62, -14, 1.0)
-        palm(238, 192, 218, 98, 10, 0.72)
+        for one in ((226, 190, 268, 62, -14, 1.0), (238, 192, 218, 98, 10, 0.72)) if UP else ((34, 690, 112, 270, -30, 1.9), (52, 696, 178, 450, -16, 1.25)):
+            palm(*one)
         return cut()
     # A parasol and a deck chair.
-    ux, uy = 598, 128
+    ux, uy, right, down = (598, 128, 0, 0) if UP else (205, 618, -393, 490)
     d.pieslice([(ux - 30) * k, (UP + uy - 13) * k, (ux + 30) * k, (UP + uy + 23) * k], 180, 360, fill=255)
-    line([(ux, uy - 14), (ux + 3, 184)], 2)
-    line([(612, 184), (630, 172), (650, 178)], 2.6)
-    line([(612, 171), (630, 178)], 2.2)
-    line([(616, 178), (613, 187)], 1.6)
-    line([(645, 177), (648, 187)], 1.6)
+    line([(ux, uy - 14), (ux + 3, 184 + down)], 2)
+    for pts, w in (([(612, 184), (630, 172), (650, 178)], 2.6), ([(612, 171), (630, 178)], 2.2), ([(616, 178), (613, 187)], 1.6), ([(645, 177), (648, 187)], 1.6)):
+        line([(x + right, y + down) for x, y in pts], w)
     stripes = (np.abs(X - ux) < 31) & (Y > uy - 13) & (Y < uy + 5) & (np.abs(np.abs(X - ux) - 12) < 1)
     solid, edges = cut()
     clouds = np.zeros((H, W), bool)
-    for x, y, s in ((392, 34, 1.0), (560, 22, 0.8), (742, 96, 0.8), (96, 100, 0.9), (640, 74, 0.55)):
+    for x, y, s in ((392, 34, 1.0), (560, 22, 0.8), (742, 96, 0.8), (96, 100, 0.9), (640, 74, 0.55)) if UP else ((70, 175, 1.0), (222, 215, 0.8), (232, 345, 0.7), (30, 372, 0.8)):
         for dx, dy, q in ((-30, 0, 9), (-15, -6, 13), (3, -9, 16), (20, -3, 12), (34, 1, 8)):
             clouds |= (np.hypot(X - x - dx * s, (Y - y - dy * s) * 1.15) < q * s) & (Y < y + 5 * s)
     return solid & ~stripes, edges & ~stripes, clouds
@@ -254,13 +262,60 @@ for solid, edges in palms:
         data += np.packbits(layer, axis=1)[py:py + ph, px:px + pw].tobytes()
 noise = (NOISE[:64, :64] * 256).astype(int).ravel()
 
+wide, high, skyline = W, H, UP + HORIZON                # of the pictures so far
+
+# The same for the upright panel. They are mostly dark, so a 0 is followed by how many there are.
+stand()
+TALL_HORIZON = 430
+
+
+def zeros(bits):
+    flat, out, i = np.packbits(bits, axis=1).ravel(), bytearray(), 0
+    while i < len(flat):
+        n = 1
+        while not flat[i] and n < 255 and i + n < len(flat) and not flat[i + n]:
+            n += 1
+        out += bytes([0, n]) if not flat[i] else bytes([flat[i]])
+        i += n
+    return bytes(out)
+
+
+tall, tallScenes, tallPatches, tallStarts = bytearray(), [], [], []
+for name, frames in (("moon", moon(470, 150, 235, 1.5, 200, 70, 6)), ("sunset", sunset(136, TALL_HORIZON, 1.25)),
+                     ("planets", planets(136, 330, 780, (60, 560), ((214, 585, 24, .95), (52, 668, 14, .85)), (112, 10, 176, 30),
+                                         ((40, 150), (230, 180), (30, 470), (245, 700), (120, 740), (150, 520))))):
+    tallScenes.append((len(tall), len(tallStarts), len(frames)))
+    tall += zeros(frames[0])
+    for frame in frames:
+        tallStarts.append(len(tallPatches))
+        for x, y, w, h in boxes(frame != frames[0]):
+            tallPatches.append((len(tall), x, y, w, h))
+            tall += zeros(frame[y:y + h, x * 8:(x + w) * 8])
+    if len(sys.argv) > 1:
+        Image.fromarray(frames[0]).save(Path(sys.argv[1]) / f"{name}-tall.png")
+tallStarts.append(len(tallPatches))
+tallLayers = []
+for layer in beach():
+    tallLayers.append(len(tall))
+    tall += zeros(layer)
+palms = [beach(sway) for sway in np.linspace(-1, 1, SWAYS)]
+any_ = np.any([solid for solid, _ in palms], axis=0)
+qx, qe = np.flatnonzero(any_.any(axis=0))[[0, -1]] // 8
+qy, qb = np.flatnonzero(any_.any(axis=1))[[0, -1]]
+qw, qh = qe + 1 - qx, qb + 1 - qy
+tallPalms = []
+for solid, edges in palms:
+    for layer in (solid, edges):
+        tallPalms.append(len(tall))
+        tall += zeros(layer[qy:qy + qh, qx * 8:(qx + qw) * 8])
+
 out = Path(__file__).resolve().parent / "one_board" / "full" / "wallpapers_gen.h"
 row = lambda items, n: ",\n".join(",".join(items[i:i + n]) for i in range(0, len(items), n))
-out.write_text(f"""// Made by tools/wallpapers.py: do not edit. Pictures of {W} x {H}, a bit a pixel, a set bit is lit. A scene is its first
+out.write_text(f"""// Made by tools/wallpapers.py: do not edit. Pictures of {wide} x {high}, a bit a pixel, a set bit is lit. A scene is its first
 // frame whole; each frame then has boxes that go over it: PATCHES from STARTS[scene.start + frame] to the next one.
 #pragma once
 #include <stdint.h>
-const int WALL_W = {W}, WALL_H = {H}, WALL_HORIZON = {UP + HORIZON};
+const int WALL_W = {wide}, WALL_H = {high}, WALL_HORIZON = {skyline};
 struct WallScene {{ uint32_t at; uint16_t start, frames; }};
 struct WallPatch {{ uint32_t at; uint8_t x; uint8_t w; uint16_t y, h; }};   // x and w in bytes
 static const WallScene WALL_SCENES[] = {{{", ".join("{%d, %d, %d}" % s for s in scenes)}}};   // moon, sunset, planets
@@ -273,5 +328,14 @@ static const uint16_t WALL_STARTS[] = {{{row([str(s) for s in starts], 30)}}};
 static const WallPatch WALL_PATCHES[] = {{{row(["{%d,%d,%d,%d,%d}" % (at, x, w, y, h) for at, x, y, w, h in patches], 8)}}};
 static const uint8_t WALL_DATA[] = {{
 {row([str(b) for b in data], 40)}}};
+// The upright panel's, 272 x 792, packed: a 0 is followed by how many there are. TALL_PALMS: of each sway all, then its edges.
+const int TALL_HORIZON = {TALL_HORIZON};
+static const WallScene TALL_SCENES[] = {{{", ".join("{%d, %d, %d}" % s for s in tallScenes)}}};
+static const uint32_t TALL_BEACH[] = {{{', '.join(map(str, tallLayers))}}}, TALL_PALMS[] = {{{', '.join(map(str, tallPalms))}}};
+static const int TALL_PALM_X = {qx}, TALL_PALM_Y = {qy}, TALL_PALM_W = {qw}, TALL_PALM_H = {qh};
+static const uint16_t TALL_STARTS[] = {{{row([str(s) for s in tallStarts], 30)}}};
+static const WallPatch TALL_PATCHES[] = {{{row(["{%d,%d,%d,%d,%d}" % (at, x, w, y, h) for at, x, y, w, h in tallPatches], 8)}}};
+static const uint8_t TALL_DATA[] = {{
+{row([str(b) for b in tall], 40)}}};
 """)
-print(f"{len(data) / 1024:.0f} KB, {len(patches)} boxes")
+print(f"{len(data) / 1024:.0f} KB, {len(patches)} boxes; upright {len(tall) / 1024:.0f} KB, {len(tallPatches)} boxes")

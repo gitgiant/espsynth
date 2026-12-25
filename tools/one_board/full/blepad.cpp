@@ -122,6 +122,8 @@ String blepadChord(int i) {
 
 static volatile bool heard;                    // a key has come since the numpad was switched on
 static volatile bool sliced;
+static volatile int8_t chordKey = -1;
+int blepadChordKey() { return chordKey; }
 void blepadSlices(int first, int count) {
   static int wasFirst, wasCount;
   if (first == wasFirst && count == wasCount) return;
@@ -190,6 +192,7 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
     const bool plays = !typing && letGo && !fxOn;
     xSemaphoreTake(lock, portMAX_DELAY); padKeys(plays ? now : none, channel, millis()); xSemaphoreGive(lock);
     panelTouched();
+    if (plays) for (int i = 0; i < 6; i++) if (now[i] >= 0x59 && now[i] <= 0x61 && !in(held, now[i])) chordKey = now[i] - 0x59;
     if (typing) {
       letGo = !memcmp(now, none, 6);
       for (int i = 0; i < 6; i++) if (now[i] && !in(held, now[i])) type(now[i]);

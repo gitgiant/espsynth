@@ -108,7 +108,8 @@ String quoted(const char *s) {
   String q = "\"";
   for (; *s; s++) {
     if (*s == '"' || *s == '\\') q += '\\';
-    if ((uint8_t)*s >= 32) q += *s;
+    if (*s == '\n') q += "\\n";
+    else if ((uint8_t)*s >= 32) q += *s;
   }
   return q + '"';
 }
@@ -278,7 +279,8 @@ int node(int parent, const String &fields) {
   say("{\"t\":\"n\",\"id\":" + String(id) + (parent ? ",\"p\":" + String(parent) : String()) + fields + "}");
   return id;
 }
-bool shown(int id) { return parents[id] == openId; }
+bool tall = false;      // the screens that were sent are for an upright panel (tabs.inc)
+bool shown(int id) { return parents[id] == openId || (tall && parents[id] && parents[parents[id]] == openId); }   // upright, a menu shows some of what is in its menus
 int menuNode(int parent, const char *name) { return node(parent, ",\"k\":\"m\",\"n\":" + quoted(name)); }
 int textNode(int x, int y, int font, const char *t = "") {
   return node(home, ",\"k\":\"t\",\"px\":" + String(x) + ",\"py\":" + String(y) + ",\"f\":" + String(font) + ",\"x\":" + quoted(t));
@@ -700,6 +702,7 @@ void fromTerminal(Line &from, const char *json) {
     songOpened(id);
     sliceOpened(id);
     fxOpened(id);
+    soundOpened(id);
 #endif
     openId = id;
     atId = -1;
@@ -708,6 +711,9 @@ void fromTerminal(Line &from, const char *json) {
     for (int i = 1; i < nodes(); i++) if (refs[i].param != NO_PARAM && shown(i)) b.param(i);
     b.flush();
     if (id == nK0Menu || id == nK0Chords) sendK0();
+#if BOARD_NUMPAD
+    if (tall && id == nSongMenu) sendK0();   // it shows some of theirs
+#endif
     if (id == nCard) cardList(cardDir);   // fresh, unless a load is running
   } else if (jsonIs(json, "t", "v")) {
     const int v = jsonInt(json, "v", 0);
@@ -970,7 +976,7 @@ void terminalKey(const char *key) { say(String("{\"t\":\"key\",\"k\":\"") + key 
 
 int terminalCursorParam() {
   if (mixTurning() >= 0) return mixTurning();
-  if (!terminalInMenu() || atId <= 0 || atId >= nodes() || parents[atId] != openId) return -1;
+  if (!terminalInMenu() || atId <= 0 || atId >= nodes() || !shown(atId)) return -1;
   return refs[atId].param == NO_PARAM ? -1 : refs[atId].param;
 }
 

@@ -27,10 +27,10 @@ class Wallpaper : public eink::Picture {
   bool under() const override { return true; }
   void draw(GFXcanvas1 &c, int y, int h) override;
  private:
-  static const int POINTS = Spectro::ROWS, LINES = 17, ROWS_DEEP = 11, AWAKE_MS = 60000, DAY = 60, SLOT = 9, TRIP = 9 * SLOT /* frames */, AFTER_KEY_MS = 600, AHEAD_MS = 700,   // a picture of the sound is begun this long before its step
+  static const int POINTS = Spectro::ROWS, LINES = 17 /* ridges; upright TALL_LINES */, TALL_LINES = 27, ROWS_DEEP = 11, AWAKE_MS = 60000, DAY = 60, SLOT = 9, TRIP = 9 * SLOT /* frames */, AFTER_KEY_MS = 600, AHEAD_MS = 700,   // a picture of the sound is begun this long before its step
       SHORTEST_MS = 1300, EARLY_MS = 950, LATE_MS = 760;   // a step begins this long before its beat: drawing, sending, the panel's own 430; later than LATE_MS it would miss it
  
-  struct Buffers { uint8_t ridge[LINES][POINTS], land[ROWS_DEEP][POINTS], heard[POINTS], one[eink::W / 8 * eink::H], other[eink::W / 8 * eink::H]; float shore[eink::W], wet[eink::W], hill[eink::W], crest[3][eink::W], force[3][eink::W]; uint8_t things[eink::W / 8 * eink::H], edges[eink::W / 8 * eink::H]; };   // one, other: the scene as it is, and its next picture
+  struct Buffers { uint8_t ridge[TALL_LINES][POINTS], land[ROWS_DEEP][POINTS], heard[POINTS], one[eink::W / 8 * eink::H], other[eink::W / 8 * eink::H]; float shore[eink::W], wet[eink::W], hill[eink::W], crest[3][eink::W], force[3][eink::W]; uint8_t things[eink::W / 8 * eink::H], edges[eink::W / 8 * eink::H], clouds[eink::W / 8 * eink::H]; };   // one, other: the scene as it is, and its next picture
   Buffers *b_ = nullptr;
   volatile Scene scene_ = MOON;
   volatile bool fresh_ = false;
@@ -40,7 +40,8 @@ class Wallpaper : public eink::Picture {
   uint32_t barsAt_ = 0, seenAt_ = 0, beatAt_ = 0, target_ = 0;   // beatAt_: of the step that is due; target_: of the last one, shown or left out
   uint32_t stepMs() const;                       // from one step to the next: a bar, or a half, or more when that is too short for the panel
   bool due();                                    // is it time for a step?
-  struct Job { Scene scene; int frame, y, h; } job_ = {}, shown_ = {MOON, 0, -1, 0};
+  struct Job { Scene scene; int frame, y, h; bool tall; } job_ = {}, shown_ = {MOON, 0, -1, 0, false};
+  bool tall_ = false;                            // the canvas it was last given is upright
   volatile bool threaded_ = false, asked_ = false;   // asked_: job_ and next_ are work()'s until it is false again
   bool ready_ = false;                           // next_ holds job_, not shown yet
   uint8_t *now_ = nullptr, *next_ = nullptr;

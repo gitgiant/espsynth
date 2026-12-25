@@ -365,14 +365,19 @@ void songPick(int i) {   // M1-M4
   else pointEdit(i == 0, i == 1 ? -0.05f : i == 2 ? 0.05f : 0);
 }
 
-String songHelp() {   // the left of the foot, "" in other tabs
-  if (openId == nSongTab) return "Bar " + barOf(ed.at) + (ed.bars > 1 ? " to " + barOf(ed.at + songWidth() - 1) : String()) + "   M1 + knob: pattern";
-  if (openId != nNotes && openId != nLine) return "";
+int songShownBars() { return tall ? 2 : SongView::SHOWN_BARS; }
+String songStepText() {
   static const char *const STEPS[] = {"1/4", "1/8", "1/16", "1/32"};
   int s = 0;
   while (s < 3 && Song::TPQ >> s > ed.step) s++;
-  const String at = "Bar " + barOf(ed.in) + ", " + String((ed.in % Song::BAR) / ed.step + 1) + " of " + STEPS[s];
-  return at + "   " + (openId == nNotes ? String("Keys put notes") : lineValue());
+  return "Bar " + barOf(ed.in) + ", " + String((ed.in % Song::BAR) / ed.step + 1) + " of " + STEPS[s];
+}
+String songHead() { return openId == nSongTab ? "Bar " + barOf(ed.at) + (ed.bars > 1 ? " to " + barOf(ed.at + songWidth() - 1) : String()) : songStepText(); }
+String songHelp() {   // the left of the foot, "" in other tabs
+  if (tall && songOpen()) return openId == nSongTab ? String("M1 + knob: pattern") : openId == nNotes ? String("Keys put notes") : lineValue();
+  if (openId == nSongTab) return "Bar " + barOf(ed.at) + (ed.bars > 1 ? " to " + barOf(ed.at + songWidth() - 1) : String()) + "   M1 + knob: pattern";
+  if (openId != nNotes && openId != nLine) return "";
+  return songStepText() + "   " + (openId == nNotes ? String("Keys put notes") : lineValue());
 }
 
 void songShow(bool anyway = false) {
@@ -381,6 +386,7 @@ void songShow(bool anyway = false) {
   memset(&l, 0, sizeof l);
   l.edits = engine.song.changes();
   l.play = -1;
+  l.bars = songShownBars();
   const bool inSong = openId == nSongTab;
   auto put = [](char (&to)[20], const String &s) { snprintf(to, sizeof to, "%s", s.c_str()); };
   if (inSong) {
@@ -392,7 +398,7 @@ void songShow(bool anyway = false) {
     l.top = ed.top; l.first = ed.first; l.at = ed.at; l.width = songWidth();
     for (int r = 0; r < 4; r++) { String name, about; trackNames(ed.top + r, name, about); put(l.name[r], name); put(l.about[r], about); }
   } else {
-    const uint32_t len = songInside(), shown = SongView::SHOWN_BARS * Song::BAR;
+    const uint32_t len = songInside(), shown = songShownBars() * Song::BAR;
     if (ed.in >= len) ed.in = (len - 1) / ed.step * ed.step;
     ed.inFirst = ed.in / shown * shown;
     l.screen = openId == nNotes ? SongLook::NOTES : SongLook::LINE;
@@ -407,7 +413,7 @@ void songShow(bool anyway = false) {
     l.play = ed.play / each * each;
   }
   if (memcmp(&l, &ed.was, sizeof l) || anyway) { ed.was = l; panelSong(l); }
-  if (footHelp() + barText() != barWas) sendBar();
+  if (footNow() != barWas) sendBar();
 }
 
 void songKey(const char *json) {
@@ -449,6 +455,6 @@ void sendSong() {   // for sendTree(): the tab, and what is in it; its other set
   nSongTab = node(0, ",\"k\":\"d\",\"n\":\"□ Song\"");
   nNotes = node(nSongTab, ",\"k\":\"d\",\"n\":\"Pattern\"");
   nLine = node(nSongTab, ",\"k\":\"d\",\"n\":\"Automation\"");
-  for (int id : {nSongTab, nNotes, nLine}) say("{\"t\":\"pic\",\"id\":" + String(id) + ",\"n\":1,\"y\":34,\"h\":204}");
+  for (int id : {nSongTab, nNotes, nLine}) say("{\"t\":\"pic\",\"id\":" + String(id) + ",\"n\":1," + (tall ? "\"y\":72,\"h\":681}" : "\"y\":34,\"h\":204}"));
   nSongMenu = menuNode(nSongTab, "Song setup");
 }
