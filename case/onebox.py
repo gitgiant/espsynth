@@ -275,7 +275,8 @@ def pocket(lay, body):
 SLIDE = dict(t=1.5, left=1.6, right=2.4, top=2.4, deep=3.5, wall=2.4, flare=(0.8, 10.0))
 
 # Printed (the user, 2026-12-25): no key touches either lip, but 100.2 wide leaves the numpad (99) too much play. slim.py's
-# opening is SLIDE_W wide; slide_frame(SLIDE_W, 30) tries it: the upper end only, the same lip on both sides, stiffer arms.
+# opening is SLIDE_W wide; slide_test() tries a tighter and a
+# looser one: the upper end only, the same lip on both sides, stiffer arms. Settle SLIDE_W by it.
 SLIDE_W = 99.6
 
 def slide_frame(pw=None, ph=None):
@@ -290,6 +291,14 @@ def slide_frame(pw=None, ph=None):
     inside = rect(pw, ph + 20, 0, ph / 2 - 10, PARTS["k0"]["r"])
     inside += P.CrossSection([[(a - out, -1), (b + out, -1), (b + out, 0), (b, up), (a, up), (a - out, 0)]])       # wider where it goes in
     return lip.extrude(c["t"]) + (outer - inside).extrude(c["t"] + c["deep"])
+
+def slide_test(pw, marks, ph=40.0):
+    """A short slide_frame; notches in its upper edge tell the pieces apart."""
+    f = slide_frame(pw, ph)
+    for i in range(marks):
+        x = (i - (marks - 1) / 2) * 6.0
+        f -= box3(x - 1.25, x + 1.25, ph + 1.5, ph + 4.0, -1, 10.0)
+    return f
 
 def shell(lay, dac=True, screws=True, spk=True):
     """Face and walls, one piece."""
@@ -677,9 +686,11 @@ def main():
         f = front_down(slide_frame())
         P.save(f, "onebox_test_slide")
         P.save_3mf([("numpad_slide_frame", at(f, 128, 128), 0, 0)], "onebox_test_slide", support=False)
-        f = front_down(slide_frame(SLIDE_W, 30.0))
-        P.save(f, "onebox_test_width")
-        P.save_3mf([("numpad_width_99_6", at(f, 128, 128), 0, 0)], "onebox_test_width", support=False)
+        two = [front_down(slide_test(99.4, 1)), front_down(slide_test(99.7, 2))]
+        P.save_3mf([("one_notch_99_4", at(two[0], 128, 100), 0, 0), ("two_notches_99_7", at(two[1], 128, 156), 0, 0)],
+                   "onebox_test_width", support=False)
+        for q, n in zip(two, ("99_4", "99_7")):
+            P.save(q, "onebox_test_width_" + n)
         P.save_3mf([("numpad_lip_strip", at(t["lip"], 128, 128), 0, 0)], "onebox_test_lip", support=TREE)
         P.save_3mf([("numpad_pocket", at(t["pocket"], 128, 128), 0, 0)], "onebox_test_pocket", support=TREE)
         P.save_3mf([("eink", at(t["eink"], 128, 128), 0, 0)], "onebox_test_2_eink")
