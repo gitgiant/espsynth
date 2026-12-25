@@ -35,6 +35,10 @@ const param = name => { const i = names.indexOf(name); assert(i >= 0, "no parame
 
   const song = fs.readFileSync(path.join(__dirname, "songs", "Neon Rain.sng")), p = s.M._malloc(song.length);
   s.M.HEAPU8.set(song, p);
+  const old = Buffer.from(song), t = old.indexOf("tempo="), volume = param("volume"), set = s.M._simParam(0, volume), o = s.M._malloc(old.length);
+  old.write("volume=0".padEnd(old.indexOf("\n", t) - t, ".00000"), t);   // songs used to carry the volume they were saved at
+  s.M.HEAPU8.set(old, o);
+  is("a song saved at volume 0 leaves the volume alone", s.M._simSong(s.M.stringToNewUTF8("Neon Rain"), o, old.length) === 1 && set > 0 && s.M._simParam(0, volume) === set, s.M._simParam(0, volume));
   is("a song file opens", s.M._simSong(s.M.stringToNewUTF8("Neon Rain"), p, song.length) === 1);
   is("another file does not", s.M._simSong(s.M.stringToNewUTF8("Nothing"), p + 9, 200) === 0);
   s.run(1500);

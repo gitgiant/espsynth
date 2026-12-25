@@ -40,9 +40,9 @@ bool storeNameOk(const String &name) {
 // Adds a channel's "name=value" lines. With changedOnly, values still at their default are
 // left out, which keeps the settings file small.
 // forSong leaves out what belongs to this board rather than to a song (the Output box).
-// The board's own settings, which a song does not carry: the outputs, the MIDI clock switches, the link to the other synth, and the displays ("dsp").
+// The board's own settings, which a song neither saves nor changes: the volume (turned for the room), the outputs, the MIDI clock switches, the link to the other synth, and the displays ("dsp").
 static bool boardsOwn(int id) {
-  return id == P_outSpeaker || id == P_outPhones || id == P_outBrowser || id == P_clockIn || id == P_clockOut || id == P_linkOn || id == P_ensOn || id == P_songNext ||
+  return id == P_volume || id == P_outSpeaker || id == P_outPhones || id == P_outBrowser || id == P_clockIn || id == P_clockOut || id == P_linkOn || id == P_ensOn || id == P_songNext ||
          strncmp(PARAM_INFO[id].name, "dsp", 3) == 0;
 }
 static void appendParams(String &text, int ch, ParamScope scope, bool changedOnly, bool forSong = false) {
@@ -394,7 +394,7 @@ static uint32_t songMark() {
   uint32_t h = notes;
   for (int ch = 0; ch < Engine::STRIPS; ch++)
     for (int i = 0; i < PARAM_COUNT; i++) {
-      if ((PARAM_INFO[i].scope == PS_GLOBAL && ch) || boardsOwn(i) || i == P_modWheel || i == P_volume || moved[ch][i]) continue;
+      if ((PARAM_INFO[i].scope == PS_GLOBAL && ch) || boardsOwn(i) || i == P_modWheel || moved[ch][i]) continue;
       const float v = engine.getParam(ch, i);
       if (fabsf(v - PARAM_INFO[i].def) < 0.0005f) continue;   // so that a parameter that is new in the firmware changes nothing
       const int32_t is[] = {ch, i, (int32_t)lroundf(v * 1000)};

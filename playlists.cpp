@@ -143,16 +143,13 @@ static String after(const std::vector<String> &all, const String &now) {
 // Loads and plays the song after `now`; one that is gone, or has nothing on its timeline, is passed over.
 static void playAfter(String now) {
   const std::vector<String> all = songsNow();
-  const float volume = engine.getParam(0, P_volume);   // turned for the room: it stays from song to song
   if (now.length()) played.push_back(now);
   for (size_t i = 0; i < all.size(); i++) {
     now = after(all, now);
     played.push_back(now);
     int clips = engine.song.list().count;
     if (now != storeSongName() || unsaved()) {
-      const bool ok = webLoadSong(now, clips);
-      engine.setParam(0, P_volume, volume);
-      if (!ok) continue;
+      if (!webLoadSong(now, clips)) continue;
     }
     if (!clips) continue;
     engine.seqPlaySong(0);

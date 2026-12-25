@@ -408,7 +408,7 @@ void cardStart(WebServer &http) {
     uint8_t *data = samplesTakeUpload(len);
     const String to = h.arg("path");
     const char *why = !data ? "No file, or too big for the synth's memory"
-                    : to.indexOf("..") >= 0 || !to.startsWith(String(CARD_ROOT) + "/") || to.length() > 200 || !isWav(to) ? "path=/samples/... .wav" : nullptr;
+                    : to.indexOf("..") >= 0 || !to.startsWith((String(CARD_ROOT) + "/").c_str()) || to.length() > 200 || !isWav(to) ? "path=/samples/... .wav" : nullptr;
     if (why || step != IDLE) {
       if (data) heap_caps_free(data);
       return why ? h.send(400, "text/plain", why) : h.send(503, "text/plain", "The card is busy");
