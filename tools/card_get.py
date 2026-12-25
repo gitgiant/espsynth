@@ -89,8 +89,7 @@ if what == "put":
             there[folder] = set() if new else set((ask("/card", dir=folder) or b"").decode("utf-8", "replace").lower().split("\n"))
         if p.name.lower() in there[folder]:
             continue
-        if done % 10 == 0:
-            wait_for_silence()
+        wait_for_silence()
         data = p.read_bytes()
         why = put(f"{folder}/{p.name}", data)
         if why:

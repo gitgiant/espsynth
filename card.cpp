@@ -316,6 +316,7 @@ void cardFromTerminal(const uint8_t *m, size_t len) {
       step = SAVE_NAME;
       return rename();
     case SAVE_NAME:
+      if (status == NOT_FOUND && file && tries > 1) return finish("");   // renamed the first time, its reply lost
       if (status == EXISTS && !file && ++suffix < 99) return rename();
       if (status) {
         finish(statusText(status));

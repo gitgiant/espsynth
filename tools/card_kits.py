@@ -30,8 +30,10 @@ for m in sorted((tdm / "machines").iterdir()):
             per[full(m.name)] += 1
 for p in sorted(acid.rglob("*")):
     if p.suffix.lower() == ".wav" and p.is_file() and not p.is_symlink() and not p.name.startswith(".") and "__MACOSX" not in p.parts:
-        folder = re.sub(r"[^\w -]", "_", p.parent.name).strip()
-        jobs.append((p, out / "TB-303" / folder / (re.sub(r"[^\w .#-]", "_", p.stem) + ".wav")))
+        folder = p.parent.parent.name + " " + p.parent.name.replace("bpm", "")     # Basslines/120bpm: "Basslines 120"
+        folder = re.sub(r"[^\w -]", "_", folder).strip()
+        name = re.sub(r"^AM_(.*)_(\d+)([A-G]#?)$", r"\1 \3 \2bpm", p.stem)          # the tempo as the Sampler reads it
+        jobs.append((p, out / "TB-303" / folder / (re.sub(r"[^\w .#-]", "_", name) + ".wav")))
         per["TB-303/" + folder] += 1
 assert len({str(b).lower() for _, b in jobs}) == len(jobs), "two files with one name"
 def mono16(b):
