@@ -6,6 +6,7 @@
 //   node tools/ask.js HOST apply FILE     the same, and does it
 //                                        (songs/ holds songs made this way)
 //   node tools/ask.js HOST play | stop   plays the song from its start (the open pattern, if the playlist is empty)
+//   node tools/ask.js HOST playlist [NAME]   starts that playlist (none: all songs), says each song, and is done when the second plays
 //   node tools/ask.js HOST save NAME [over]   saves the open song on the synth, under a name that is still free; over: replaces that saved song
 //   node tools/ask.js HOST undo [force]   takes back the last apply (10 are kept, in ~/.config/espsynth/ask.json)
 // It runs the script of the synth's own page (web/, the Claude tab: claude.js) with a stand-in for the browser, so
@@ -15,7 +16,7 @@ const [host, command, arg, more] = process.argv.slice(2);
 const store = path.join(os.homedir(), ".config", "espsynth", "ask.json");
 const fail = text => { console.error(text); process.exit(1); };
 const wait = ms => new Promise(done => setTimeout(done, ms));
-if (!host || !["guide", "now", "check", "apply", "save", "play", "stop", "undo"].includes(command) || (["check", "apply", "save"].includes(command) && !arg)) fail("node tools/ask.js HOST guide | now | check FILE | apply FILE | save NAME [over] | play | stop | undo [force]");
+if (!host || !["guide", "now", "check", "apply", "save", "play", "stop", "playlist", "undo"].includes(command) || (["check", "apply", "save"].includes(command) && !arg)) fail("node tools/ask.js HOST guide | now | check FILE | apply FILE | save NAME [over] | play | stop | playlist [NAME] | undo [force]");
 
 // A page element that takes anything: it keeps what is set, lists a few more, and anything else of it is another one.
 function stub() {
@@ -82,6 +83,21 @@ const show = lines => console.log(lines.join("\n"));
     await wait(1500);
     if (page("play.on") !== (command === "play")) fail(`The synth did not ${command}.`);
     console.log(command === "stop" ? "Stopped." : page("play.song") ? "Playing the song." : "Playing the pattern.");
+    process.exit(0);
+  }
+  if (command === "playlist") {
+    const name = arg ?? "";
+    if (name && !page("playlists").some(l => l.name === name)) fail(`There is no playlist "${name}". There are: ${page("playlists").map(l => l.name).join(", ") || "none"}`);
+    const songs = name ? page("playlists").find(l => l.name === name).songs : page("songNames");
+    console.log(`${name || "All songs"}, ${page("PARAMS[ID.songNext].choices[Math.round(state[0][ID.songNext])]")}, volume ${page("clText(ID.volume, state[0][ID.volume])")}: ${songs.join(", ")}`);
+    page(`listsSend("C" + ${JSON.stringify(name)}); listsSend("P")`);
+    const heard = [], since = Date.now();
+    while (heard.length < 2) {
+      await wait(200);
+      const now = page("songName");
+      if (Date.now() - since > 3000 && page("play.on") && page("play.song") && now !== heard.at(-1)) { heard.push(now); console.log(`${Math.round((Date.now() - since) / 1000)} s: playing "${now}"`); }
+      if (Date.now() - since > (heard.length ? 900000 : 20000)) fail(heard.length ? "Still on the first song after 15 minutes." : "The synth did not start it.");
+    }
     process.exit(0);
   }
   if (command === "undo") {
