@@ -7,9 +7,11 @@ Built from slim.py's and onebox.py's parts; coordinates as there: mm, from the F
 z into the case. The e-ink is turned a quarter to the left: its ports come out of the left side, its dial end is at the
 bottom, its 2x10 header faces the numpad. Speaker, DAC (jack out of the top) and amp share the strip above the numpad.
 
-The numpad slides in from below and ends at the case's lower edge (the user's pick, over M1 to M5 beside the screen).
-Lips on both faces hold it, and clips at the pocket's lower end (CLIP, REAR), so there is no end cap. The back: rigid hooks into the right wall go in first, snaps hold the left edge (no room for screws there),
-five M3 x 8 the rest. Nothing needs supports.
+The numpad goes in from behind, keys first (2026-12-25): a lip on the front holds its edge all round, and two sloped
+rails on the back panel its feet. Sliding in from below failed in prints: the numpad is 5 thicker at its upper end, so no
+rear lip can be close to it all along, its feet catch on one, and clips at the end did not hold ("give up on the clip").
+The back: rigid hooks into the right wall go in first, snaps hold the left edge (no room for screws there), five M3 x 8
+the rest. Nothing needs supports.
 """
 import onebox as O
 import panel as P
@@ -17,21 +19,21 @@ import slim as S
 from manifold3d import Manifold
 from onebox import FACE, K0, K0_HOLES, LIP, NFC, SKIN, WALL, k0_under
 from panel import PARTS, box3, rect
-from slim import BACK_IN, BACK_T, HEAD, KT, PAD_T, POST_R, PW, REACH, poly_x, poly_y
+from slim import BACK_IN, BACK_T, HEAD, KT, PAD_T, POST_R, PW, poly_x
 
 W, H = 174.0, 177.0
 LEFT = 2.0                       # the left wall, by the ports: they sit 2.5 behind the outside
-KY = 118.1                       # the numpad's opening ends here: its lower edge is 2 from the case's (the user, 2026-12-25)
-UP = KY - PARTS["k0"]["win"][1] - WALL           # from onebox.py's place, where a wall is below it
+LOW, LONG = 2.4, 116.4            # the wall below the numpad, at the case's lower edge (the user's pick); its pocket's length
+KY = LOW + LONG
+NUM_Y = LOW + (LONG - K0["size"][1]) / 2         # the numpad's lower edge
 CX = W - WALL - PW / 2
 X0, X1 = CX - PW / 2, W - WALL
 EC = (LEFT + 0.2 + O.CASE_H / 2, 4.0 + O.CASE_W / 2)      # the e-ink's middle
 SPK_AT = (78.0, 151.0)
 DAC_X = 131.6                    # right end of the DAC's holder
 AMP_AT = (145.5, 129.1)          # board's middle x, lower edge of its plugs
-SLIM = (63.15, 8.0)              # between the e-ink's bay and the left finger's slit: a thinner post
-POSTS = [SLIM, (65.2, 121.0), (99.9, 134.3), (W - 6.7, H - 6.7), (W - 6.7, 134.3)]
-HOOKS, HOOK_Z = (60.0, 104.0), 17.2
+POSTS = [(65.2, 10.5), (65.2, 121.0), (99.9, 134.3), (W - 6.7, H - 6.7), (W - 6.7, 134.3)]
+HOOKS, HOOK_Z = (22.0, 100.0), 17.2
 SNAPS = (20.0, 88.0, 157.0)      # y, on the left wall
 SNAP = dict(t=1.2, low=11.0, nub=0.5, half=6.0)      # bends 0.5 over 7.4: about 1.6 %, across the layers
 NFC_AT = (30.0, 52.0)
@@ -66,14 +68,12 @@ def spk(b):
 
 def post(x, y):
     top, d = BACK_IN - PAD_T, P.INSERT_DEEP
-    r = 3.5 if (x, y) == SLIM else POST_R
-    p = Manifold.cylinder(top - FACE + 0.1, r, r, 48).translate([x, y, FACE - 0.1])
+    p = Manifold.cylinder(top - FACE + 0.1, POST_R, POST_R, 48).translate([x, y, FACE - 0.1])
     hole = Manifold.cylinder(d + 0.1, P.INSERT[0] / 2, P.INSERT[0] / 2, 32).translate([x, y, top - d])
     return p, hole + pad(x, y, O.PAD_FIT).translate([0, 0, top])
 
 def pad(x, y, grow=0.0):
-    r = grow + (3.9 if (x, y) == SLIM else O.PAD_R)  # 0.8 or more stays round the screw head's hole
-    return Manifold.cylinder(PAD_T + 0.1, r, r, 48).translate([x, y, 0])
+    return Manifold.cylinder(PAD_T + 0.1, O.PAD_R + grow, O.PAD_R + grow, 48).translate([x, y, 0])
 
 def hook_nubs(grow=0.0):
     n, out = 1.0 + grow, Manifold()
@@ -91,51 +91,25 @@ def snap_nubs(grow=0.0):
                                      for dx, dz in ((0.1, -1.1 - grow), (0.1, 1.1 + grow), (-n - 0.2, -0.2), (-n - 0.2, 0.2))])
     return out
 
-# The numpad's hold (the user, 2026-12-25): it slides in past "some very short notches" at the opening's lower end, which
-# keep it from sliding back out. No separate spring, "wrong idea". So the pocket's two side walls end in free fingers, a
-# bump on each, which end up at the numpad's round lower corners. First tried as an enclosure() of its own, one piece.
-# Printed: "test fitting is good but its only bottom lip need top lip": a lip on the rear face too. The numpad's lower end
-# is 5 thinner than its upper one, which goes in first, so a stiff lip there can't be close to it: the fingers carry it
-# (REAR) and spring in behind the numpad with the click. For that they are longer, and thicker to click as firmly
-# (24 by 1.6 as printed). Both lips slope underneath, so they need no supports.
-CLIP = dict(out=1.2, free=34.0, t=2.4, y=-0.7, high=17.5, flange=12.0)
-REAR = dict(out=2.0, y=(3.2, 8.6), z=9.85, rise=0.58)       # z: its underside at the wall; rise: per mm out, 30 degrees
+# The front lip reaches 1.0 over the pocket's edge: the key caps, 1.4 in from the numpad's edge, have to pass it on the way in.
+REACH = 1.0
+RAIL_X, PRESS = 41.5, 0.3        # the back's rails under the feet; how much closer than nominal: the gap at the front lip
 
-def bump(out, high):
-    """On a wall at x 0, into the opening (+x); y 0 to 5: a long slope on the way in, a steeper one against falling out."""
-    return Manifold.hull_points([(x, y, z) for z in (0.0, high) for x, y in ((-0.5, 0.0), (0.0, 0.0), (out, 2.8), (out, 3.4), (0.0, 3.4 + 1.1 * out), (-0.5, 5.0))])
+def under(y):
+    """Depth of the plane the numpad's feet stand on, at case y."""
+    return k0_under(y - NUM_Y + WALL + 0.6)
 
-OY = UP + WALL                   # where CLIP's y starts in the case
-RIGHT = 45.0                     # the right finger is the case's own wall, 3.2 thick: longer, to bend as easily
-SLIT = 2.3                       # beside the left finger, through the face: it bends 1.8 outwards
-
-def grip(free, high):
-    """On a wall at x 0, into the pocket (+x), y from the opening's lower end: bump and rear lip of the finger; above it
-    the front and rear lips."""
-    h, (y0, y1), r = PARTS["k0"]["win"][1], REAR["y"], REAR
-    tilt = (K0["thick"][1] - K0["thick"][0]) / K0["size"][1]                               # follows the numpad's rear face
-    b = box3(-0.1, REACH["side"], free, h + 0.1, 0, LIP["t"])
-    b += poly_y([(-0.1, 14.9), (1.4, 16.4), (1.4, high), (-0.1, high)], free, h + 0.1)
-    b += Manifold.hull_points([(x, y, z) for x, y in ((-0.1, y0 - 3.4), (r["out"], y0), (r["out"], y1), (-0.1, y1 + 2.0))
-                               for z in (r["z"] + r["rise"] * max(x, 0) + tilt * y, high)])
-    return b + bump(CLIP["out"], high).translate([0, CLIP["y"], 0])
-
-def upper_lips(high):
-    h = PARTS["k0"]["win"][1]
-    return (box3(-0.1, PW + 0.1, h - REACH["top"], h + 0.1, 0, LIP["t"])
-            + Manifold.hull_points([(x, h + 0.1 - q, z) for x in (0.0, PW) for q, z in ((0, 14.9), (1.5, 16.4), (1.5, high), (0, high))]))
-
-def pocket_lips():
-    high = BACK_IN - 0.3
-    return (grip(CLIP["free"], high) + grip(RIGHT, high).mirror([1, 0, 0]).translate([PW, 0, 0]) + upper_lips(high)).translate([X0, OY, 0])
-
-def clips_in(b):
-    """Frees the two fingers: the left one by a slit through the face, both from the back panel."""
-    t, y0, y1 = CLIP["t"], OY + CLIP["y"], OY + CLIP["free"]
-    b += box3(X0 - t - SLIT - 1.6, X0, y1, y1 + 5.0, 0, BACK_IN)                             # the finger's root
-    b -= box3(X0 - t - SLIT, X0 - t, y0 - 0.4, y1, -1, BACK_IN + 1) + box3(X0 - t - 0.1, X0 + 0.01, y0 - 0.4, y0, -1, BACK_IN + 1)
-    b += box3(X0 - t, X0, y0, y1 + 0.1, 0, BACK_IN - 0.3)
-    return b - box3(X0 - t - 0.1, X0 + 0.1, y0, y1, BACK_IN - 0.3, BACK_IN + 1) - box3(X1 - 0.1, W + 1, -1, OY + RIGHT, BACK_IN - 0.3, BACK_IN + 1)
+def rails():
+    """On the back, under the numpad's feet, sloped as it is: two thin walls a side, tied together."""
+    a, c, out = LOW + 1.0, KY - 1.0, Manifold()
+    for s in (-1, 1):
+        for q in (-3.5, 3.5):
+            x = CX + s * RAIL_X + q
+            out += poly_x([(y, z) for y in (a, c) for z in (under(y) - PRESS, BACK_IN + 0.1)], x - 0.8, x + 0.8)
+        for y in (a, NUM_Y + 5.5, 40.0, 78.0, NUM_Y + 110.8, c - 1.6):
+            x0, x1 = CX + s * RAIL_X - 3.6, CX + s * RAIL_X + 3.6
+            out += Manifold.hull_points([(x, q, z) for x in (x0, x1) for q in (y, y + 1.6) for z in (under(q) - PRESS, BACK_IN + 0.1)])
+    return out
 
 def front():
     outline = rect(W, H, W / 2, H / 2, P.CORNER)
@@ -145,7 +119,7 @@ def front():
     b = outline.extrude(FACE) - window
     b += (outline - rect(W - LEFT - WALL, H - 2 * WALL, (LEFT + W - WALL) / 2, H / 2, 1.0)).extrude(BACK_IN)
     b += (rect(PW + 2 * KT, KY + KT, CX, (KY + KT) / 2, 2.0) ^ outline).extrude(BACK_IN)
-    b -= box3(X0, X1, -1, KY, -1, BACK_IN + 1)
+    b -= box3(X0 + REACH, X1 - REACH, LOW + REACH, KY - REACH, -1, FACE) + box3(X0, X1, LOW, KY, LIP["t"], BACK_IN + 1)
     for dx, wide in K0_HOLES:
         b -= box3(CX + dx - wide / 2, CX + dx + wide / 2, KY, KY + KT + 0.5, FACE, BACK_IN + 1)
     # the e-ink's bay: the walls carry its ends, a rail its side towards the numpad
@@ -168,13 +142,7 @@ def front():
     for x, y in POSTS:
         p, hole = post(x, y)
         b = b + (p ^ outline.extrude(BACK_IN)) - hole
-    b -= box3(X0, X1, -1, KY, FACE, BACK_IN + 1)      # nothing of a post in the numpad's way
-    lips = pocket_lips()
-    for y in HOOKS:                                 # the back's hooks go through the rear lip
-        lips -= box3(X1 - 2.9, X1, y - 5.5, y + 5.5, FACE, BACK_IN + 1)
-    for dx, wide in K0_HOLES:
-        lips -= box3(CX + dx - wide / 2, CX + dx + wide / 2, KY - 2.0, KY + 0.2, FACE, BACK_IN + 1)
-    b = clips_in(b) + (lips ^ outline.extrude(BACK_IN))
+    b -= box3(X0, X1, LOW, KY, FACE, BACK_IN + 1)    # nothing of a post in the numpad's way
     return b - hook_nubs(0.25) - snap_nubs(0.2)
 
 def amp(z0=0.0):
@@ -187,7 +155,7 @@ def amp_holes():
 
 def back():
     z1 = BACK_IN + BACK_T
-    solid, cut = [rect(W, H, W / 2, H / 2, P.CORNER).extrude(BACK_T).translate([0, 0, BACK_IN])], []
+    solid, cut = [rect(W, H, W / 2, H / 2, P.CORNER).extrude(BACK_T).translate([0, 0, BACK_IN]), rails()], []
     top = SKIN + O.EINK_T + 1.0                     # 1 of foam between pillar and e-ink
     for sx in (-1, 1):
         for sy in (-1, 1):
@@ -215,7 +183,7 @@ def stand_ins():
     s = O.stand_ins(dict(_EINK, size=(181.0, O.H)))
     out = {n: eink(b) for n, b in s.items() if n in ("e-ink", "dial", "USB-C plug", "SD card", "battery plug", "header plugs")}
     out["DAC board"], out["DAC clamp"] = dac(O.dac_board(_DAC)), dac(O.dac_clamp(_DAC))
-    out["numpad"] = O.numpad(_NUM).translate([0, UP + 0.5, 0])                  # clicked in
+    out["numpad"] = O.numpad(_NUM).translate([0, NUM_Y - WALL - 0.6, -PRESS])      # pushed against the lip
     sp, z = P.SPK, P.spk_z(S.SPK_INSERT)[0]
     (bw, bh), e2 = sp["opening"], sp["ears"] / 2
     out["speaker"] = spk(box3(-bw / 2, bw / 2, -bh / 2, bh / 2, z, z + sp["deep"])
@@ -232,42 +200,20 @@ def snap_test(f, b):
     lid += box3(17.8, 20.8, y0 + 2, y1 - 2, SNAP["low"], BACK_IN + 0.1)
     return box, lid
 
-def enclosure():
-    """x from the opening's left wall, y from its lower end, z from the front. The lip lies on the bed. Small ledges at the
-    rear (45 degrees underneath) keep the numpad's thick end from falling out behind; its thin end has 5 of room there."""
-    c, w, h = CLIP, PW, PARTS["k0"]["win"][1]
-    high, free, t = c["high"], c["free"], c["t"]
-    side = box3(-t, 0, c["y"], h + t, 0, high) + box3(-c["flange"], 0.1, free, h + t, 0, 3.0)
-    side += grip(free, high)
-    b = side + side.mirror([1, 0, 0]).translate([w, 0, 0])
-    b += box3(-c["flange"], w + c["flange"], h, h + 6.0, 0, 3.0) + box3(-t, w + t, h, h + t, 0, high)
-    b += upper_lips(high)
-    for dx, wide in K0_HOLES:
-        b -= box3(w / 2 + dx - wide / 2, w / 2 + dx + wide / 2, h - 2.0, h + t + 0.1, 3.0, high + 1)
-    return b
+def keys(grow=0.0):
+    """The key caps' outline in the case, for their way through the front."""
+    k = 1.4 - grow
+    return box3(CX - 49.5 + k, CX + 49.5 - k, NUM_Y + k, NUM_Y + K0["size"][1] - k, -12, LIP["t"] + 0.3)
 
-def enclosure_check():
-    """Slides the numpad in; what each finger has to bend, and what else it meets."""
-    b, h, (kw, kd) = enclosure(), PARTS["k0"]["win"][1], K0["size"]
-    pad = O.numpad(_NUM).translate([PW / 2 - CX, -WALL - 0.6, 0])                         # its lower edge at y 0
-    fingers = box3(-9, PW + 9, -3, CLIP["free"] - 0.1, -1, 30)
-    for k in range(0, 129, 4):
-        v = pad.translate([0, h - kd - k, 0]) ^ b
-        if (v - fingers).volume() > 0.1:
-            print(f"  ! enclosure, numpad {k} out: {(v - fingers).volume():.1f}")
-    for up in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.4):
-        print(f"    {up} below the upper wall: overlap with the bumps {(pad.translate([0, h - kd - up, 0]) ^ b).volume():.2f}")
-    seat, part = pad.translate([0, h - kd - 0.1, 0]), lambda y0, y1: box3(-9, PW + 9, y0, y1, 5.0, 30)
-    for n, y0, y1 in (("lower", 0.0, 12.0), ("upper", h - 30.0, h + 3.0)):                # how far back until a lip holds it
-        k = next(k for k in range(60) if ((seat.translate([0, 0, k * 0.05]) ^ part(y0, y1)) ^ b).volume() > 0.02)
-        print(f"    {n} end: {k * 0.05:.2f} of play front to back, and {LIP['gap']} at the front lip")
-    return b
+def ring_test(f):
+    """The front's opening with low walls: do the caps pass, does the lip hold, how tight is it lengthwise?"""
+    b = f ^ box3(X0 - KT, W, 0, KY + KT, -1, 9.0)
+    return b - hook_nubs(5.0)
 
 def key_rows():
     """Middles of the numpad's six rows, down from the visible screen's upper edge, and the screen's height."""
-    # its lower edge 1.1 above the opening's, the keys 1.4 in, 19.05 apart
     upper = EC[1] - P.EINK_CLIP["win_x"] + 69.5
-    top = UP + WALL + 1.1 + K0["size"][1] - 1.4
+    top = NUM_Y + K0["size"][1] - 1.4
     return [round(upper - (top - (k + 0.5) * 19.03 + 0.475), 1) for k in range(6)]
 
 def check(f, b):
@@ -289,15 +235,13 @@ def check(f, b):
             v = s[a] ^ s[q]
             if v.volume() > 0.3:
                 bad.append(f"{a} / {q}: {v.volume():.1f} at " + " ".join(f"{k:.1f}" for k in v.bounding_box()))
-    side = (PW - K0["size"][0]) / 2 - 0.05
-    for k in range(0, 133, 4):
-        for dx in (-side, side):
-            v = s["numpad"].translate([dx, -k, 0.0])
-            if k:                                   # the fingers are meant to be touched on the way
-                v -= box3(0, W, -1, OY + REAR["y"][1] + 2.1, -1, BACK_IN)
-            for q in ("front", "back"):
-                if (v ^ s[q]).volume() > 0.3:
-                    bad.append(f"numpad {k} out, {dx:.2f} aside / {q}: {(v ^ s[q]).volume():.1f}")
+    side, end = (PW - K0["size"][0]) / 2 - 0.02, (LONG - K0["size"][1]) / 2 - 0.02
+    for dx in (-side, side):                        # from behind, in the pocket's corners
+        for dy in (-end, end):
+            for up in range(0, 22, 3):
+                v = (s["numpad"] + keys()).translate([dx, dy, up + 0.01]) ^ f
+                if v.volume() > 0.3:
+                    bad.append(f"numpad {up} out, {dx:.2f} {dy:.2f} aside / front: {v.volume():.1f}")
     return bad
 
 def main():
@@ -320,11 +264,10 @@ def main():
     def at(q, x):
         a = q.bounding_box()
         return q.translate([x - (a[0] + a[3]) / 2, 128 - (a[1] + a[4]) / 2, -a[2]])
-    q = enclosure_check()
-    q = q.mirror([1, 0, 0])
-    print("  enclosure:", len(q.decompose()))
-    P.save(q, "tall_enclosure_lips")
-    P.save_3mf([("numpad_enclosure", at(q, 128), 0, 0)], "tall_enclosure_lips", support=False)
+    q = O.front_down(ring_test(f))
+    print("  ring:", len(q.decompose()))
+    P.save(q, "tall_ring")
+    P.save_3mf([("numpad_ring", at(q, 128), 0, 0)], "tall_ring", support=False)
     P.save_3mf([("snap_box", at(box, 111), 0, 0), ("snap_lid", at(lid, 145), 0, 0)], "tall_test_snap", support=False)
     return f, b, printed
 
