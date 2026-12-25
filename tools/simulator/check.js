@@ -134,6 +134,15 @@ const param = name => { const i = names.indexOf(name); assert(i >= 0, "no parame
   is("and again over itself", s.M.FS.readdir("card/songs").filter(f => f.startsWith("New One")).join() === "New One.sng");
   ws(0, [0x15, 0, ...Buffer.from("New One")]);
   is("deleted there", !has("card/songs/New One.sng") && songs.length === 64);
+  s.M.FS.rename("card/songs/Card 07.sng", "card/songs/Card 07.sng.old");
+  ws(0, [0x13, 0, ...Buffer.from("card 08")]);
+  is("a twin in small letters goes to flash, and a song half replaced comes back", has("data/songs/card 08.sng") && has("card/songs/Card 07.sng") && songs.length === 65, songs.length);
+  s.M.FS.rename("card", "out");
+  ws(0, [0x13, 0, ...Buffer.from("No Card")]);
+  is("the card pulled out: saved to flash, its songs not listed", has("data/songs/No Card.sng") && songs.length === 6, songs.length);
+  s.M.FS.rename("out", "card"); s.run(45000);
+  ws(0, [0x15, 0, ...Buffer.from("No Card")]); s.run(200);
+  is("and back in", songs.length === 65, songs.length);
   console.log(failed ? `${failed} of ${checks} failed` : `all ${checks} passed`);
   process.exit(failed ? 1 : 0);
 })();

@@ -396,12 +396,22 @@ static bool songRead(const String &name, std::vector<uint8_t> &data) {
   if (songListCard) songListKnown = false;   // it may be the card that has gone
   return false;
 }
+// The card takes "Sun" and "sun" for one file: the second of them goes to flash.
+static bool songTwin(const String &name) {
+  const String list = storeListSongs();
+  for (int at = 0, end; at < (int)list.length(); at = end + 1) {
+    if ((end = list.indexOf('\n', at)) < 0) end = list.length();
+    const String other = list.substring(at, end);
+    if (other != name && !strcasecmp(other.c_str(), name.c_str())) return true;
+  }
+  return false;
+}
 static bool songWrite(const String &name, const uint8_t *data, size_t len) {
   const String path = songPath(name);
-  const bool here = mounted && LittleFS.exists(path);
+  const bool here = mounted && LittleFS.exists(path), twin = songTwin(name);
   songListKnown = false;
   if (here && writeFile(path.c_str(), "/songs.tmp", data, len)) return true;
-  if (!card().write(path, data, len)) return !here && writeFile(path.c_str(), "/songs.tmp", data, len);
+  if (twin || !card().write(path, data, len)) return !here && writeFile(path.c_str(), "/songs.tmp", data, len);
   if (here) { audioQuietBegin(); LittleFS.remove(path); audioQuietEnd(); }   // it no longer fits in flash
   return true;
 }

@@ -52,6 +52,7 @@ class File {
 };
 struct SimFS {
   const char *root = "data";
+  bool readRAW(uint8_t *, uint32_t) { return !access(root, F_OK); }
   std::string at(const String &p) { return std::string(root) + p.c_str(); }
   bool begin(bool) { ::mkdir(root, 0777); return true; }
   File open(const String &p, const char *mode = "r", bool = false) { return File(at(p), mode); }
