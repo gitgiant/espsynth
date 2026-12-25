@@ -39,6 +39,11 @@ void extraSet(int i, int v) {
   if (isM(i)) mKeySet(i - EXTRA_MKEYS, v); else if (i < EXTRA_LIGHTS) ROWS[i].set(v); else lightSet(i - EXTRA_LIGHTS, v);
 }
 String extraText(int i, int v) { return isM(i) ? String(mKeyText(i - EXTRA_MKEYS, v)) : i < EXTRA_LIGHTS ? ROWS[i].text(v) : String(lightText(v)); }
+static int sameAs(int i) {   // it has the same choices as that many rows before, 0: as none
+  const int m = i - EXTRA_MKEYS;
+  if (isM(i)) for (int j = 1; j <= m; j++) if (mList(m / M_GESTURES, m % M_GESTURES) == mList((m - j) / M_GESTURES, (m - j) % M_GESTURES)) return j;
+  return i > EXTRA_LIGHTS;
+}
 size_t extraState(uint8_t *to) {
   size_t n = 0;
   to[n++] = blepadBattery() < 0 ? 255 : blepadBattery();
@@ -61,6 +66,7 @@ int extraMost(int) { return 0; }
 int extraGet(int) { return 0; }
 void extraSet(int, int) {}
 String extraText(int, int) { return ""; }
+static int sameAs(int) { return 0; }
 #endif
 
 String extraNames() {
@@ -68,9 +74,7 @@ String extraNames() {
   for (int i = 0; i < extraCount(); i++) {
     if (i) all += '\n';
     all += String(extraGroup(i)) + "\t" + extraName(i) + "\t";
-    int back = i > EXTRA_LIGHTS;   // the same choices as that many rows before
-    const int m = i - EXTRA_MKEYS;
-    if (isM(i)) for (int j = 1; j <= m && !back; j++) if (mList(m / M_GESTURES, m % M_GESTURES) == mList((m - j) / M_GESTURES, (m - j) % M_GESTURES)) back = j;
+    const int back = sameAs(i);
     if (back) { all += "=" + String(back); continue; }
     for (int v = 0; v <= extraMost(i); v++) all += (v ? "|" : "") + extraText(i, v);
   }
