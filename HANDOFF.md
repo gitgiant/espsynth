@@ -23,7 +23,7 @@ _Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present st
 - **Playlists** (□ twice > Playlists; page: Load, save): saved songs one after another (In order, Shuffle, Repeat). `playlists.cpp`. On the e-ink.
 - **Songs on card samples:** five, in sample slots 2-14 of the e-ink (devvm `~/loop-samples/small`); flash nearly full.
 - **Songs on the SD card:** new ones go there, lists show both places (`store.cpp`). Kits: `tools/card_kits.py`, `card_get.py HOST put DIR`; never into this repo.
-- **Case:** `case/tall.py`, e-ink upright. Print `tall_front`, then `tall_back`.
+- **Case:** `case/tall.py`, e-ink upright.
 - **Upright screens** (Setup > Display > Upright, off): `docs/STATUS.md`.
 - **Ensemble** (two synths, one song; off, not heard) and **Matrix synth** (older board, e-ink's visuals; case next): `docs/MATRIX.md`.
 
