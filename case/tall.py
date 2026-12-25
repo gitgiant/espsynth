@@ -29,8 +29,9 @@ EC = (LEFT + 0.2 + O.CASE_H / 2, 4.0 + O.CASE_W / 2)      # the e-ink's middle
 SPK_AT = (78.0, 151.0)
 DAC_X = 131.6                    # right end of the DAC's holder
 AMP_AT = (145.5, 129.1)          # board's middle x, lower edge of its plugs
-POSTS = [(65.2, 10.5), (65.2, 121.0), (99.9, 134.3), (W - 6.7, H - 6.7), (W - 6.7, 134.3)]
+POSTS = [(63.9, 10.5), (65.2, 121.0), (99.9, 134.3), (W - 6.7, H - 6.7), (W - 6.7, 134.3)]
 HOOKS, HOOK_Z = (38.0, 104.0), 17.2
+SLIM, SLIM_R = (63.9, 10.5), 3.7   # this post is thinner: the click's spring bends towards it
 SNAPS = (20.0, 88.0, 157.0)      # y, on the left wall
 SNAP = dict(t=1.2, low=11.0, nub=0.5, half=6.0)      # bends 0.5 over 7.4: about 1.6 %, across the layers
 NFC_AT = (30.0, 52.0)
@@ -64,16 +65,45 @@ def spk(b):
     return b.rotate([0, 0, 90]).translate([*SPK_AT, 0])
 
 def post(x, y):
-    top, d = BACK_IN - PAD_T, P.INSERT_DEEP
-    p = Manifold.cylinder(top - FACE + 0.1, POST_R, POST_R, 48).translate([x, y, FACE - 0.1])
+    top, d, r = BACK_IN - PAD_T, P.INSERT_DEEP, SLIM_R if (x, y) == SLIM else POST_R
+    p = Manifold.cylinder(top - FACE + 0.1, r, r, 48).translate([x, y, FACE - 0.1])
     hole = Manifold.cylinder(d + 0.1, P.INSERT[0] / 2, P.INSERT[0] / 2, 32).translate([x, y, top - d])
     return p, hole + pad(x, y, O.PAD_FIT).translate([0, 0, top])
 
 def pad(x, y, grow=0.0):
-    return Manifold.cylinder(PAD_T + 0.1, O.PAD_R + grow, O.PAD_R + grow, 48).translate([x, y, 0])
+    r = grow + (SLIM_R - 0.3 if (x, y) == SLIM else O.PAD_R)
+    return Manifold.cylinder(PAD_T + 0.1, r, r, 48).translate([x, y, 0])
+
+# The user's idea (2026-12-25): the numpad clicks past two short bumps and stays. It does not give itself, so the left
+# bump sits on a spring, a part of its own put in from the back (as a tongue of the wall it would need supports or a slit
+# in the front); the right one is fixed. They end up at the numpad's round lower corners and push it against the pocket's
+# upper wall. The numpad's lower end is 5 thinner than its upper one, which has to pass there, so the back's ribs cannot
+# reach it: the cap still props it, or it rocks when a low key is pressed.
+CLICK = dict(tongue=1.4, fixed=0.6)
+BUMP_Y = KY - K0["size"][1] - 1.7                # 1.9 would just touch
+SPRING = dict(t=1.6, root=33.0, end=47.0, x=65.8, z=(FACE + 0.15, BACK_IN - 0.2), gap=0.15)
+
+def bump(out, high):
+    """On a wall at x 0, into the opening (+x); y 0 to 5: a long slope on the way in, a steeper one against falling out."""
+    return Manifold.hull_points([(x, y, z) for z in (0.0, high) for x, y in ((-0.5, 0.0), (0.0, 0.0), (out, 2.8), (out, 3.4), (0.0, 3.4 + 1.1 * out), (-0.5, 5.0))])
+
+def spring(t=None):
+    """In its place: an arm in a window of the pocket's left wall, its root held between that wall and a rib."""
+    c, (za, zb) = SPRING, SPRING["z"]
+    t, g, high = t or c["t"], c["gap"], zb - za
+    b = box3(X0 - t, X0, BUMP_Y, c["root"] + 1, za, zb) + bump(CLICK["tongue"], high).translate([X0, BUMP_Y, za])
+    b += box3(X0 - KT - 0.5, X0, c["root"], c["end"] - 5.0 - g, za, zb)                   # fills the window
+    b += box3(c["x"] + g, X0 - KT - g, c["root"], c["end"], za, zb)                       # behind the wall
+    return b
 
 def cap_nubs(grow=0.0):
-    return S.nubs(grow).translate([X0 - S.X0, UP, 0])
+    """Right: on slim.py's arm. Left, where the spring is in the way of an arm: low on the cap's side, on a tongue."""
+    (a, b), n = CAP["z"], CAP["nub"] + grow
+    right, left, y = X1 - CAP["play"], X0 + CAP["play"], UP + CAP["arm"] - 2.0
+    return (Manifold.hull_points([(right + dx, y + dy, z) for z in (a - grow, b + grow)
+                                  for dx, dy in ((-0.1, -1.6 - grow), (-0.1, 1.6 + grow), (n, -0.4), (n, 0.4))])
+            + Manifold.hull_points([(left - dx, 2.2 + dy, z) for z in (3.0 - grow, b + grow)
+                                    for dx, dy in ((-0.1, -1.2 - grow), (-0.1, 1.2 + grow), (n - 0.2, -0.3), (n - 0.2, 0.3))]))
 
 def hook_nubs(grow=0.0):
     n, out = 1.0 + grow, Manifold()
@@ -125,7 +155,11 @@ def front():
     for x, y in POSTS:
         p, hole = post(x, y)
         b = b + (p ^ outline.extrude(BACK_IN)) - hole
+    c = SPRING
+    b += box3(c["x"] - 1.6, c["x"], c["root"] - 1.0, c["end"] + 2.0, FACE - 0.1, BACK_IN - 0.2) + box3(c["x"] - 1.6, X0 - 0.5, c["end"] + 0.2, c["end"] + 1.8, FACE - 0.1, BACK_IN - 0.2)
+    b -= box3(X0 - KT - 0.01, X0 + 0.01, BUMP_Y - 0.4, c["end"] - 5.0, FACE, BACK_IN + 1)
     b -= box3(X0, X1, -1, KY, FACE, BACK_IN + 1)      # nothing of a post in the numpad's way
+    b += bump(CLICK["fixed"], 12.0).mirror([1, 0, 0]).translate([X1, BUMP_Y, 0.1])
     return b - cap_nubs(0.2) - hook_nubs(0.25) - snap_nubs(0.2)
 
 def move(b):
@@ -170,8 +204,10 @@ def cap():
     """slim.py's, its lower part UP taller and hollow, open to the back."""
     g, (za, zb), rear, y1 = CAP["play"], CAP["z"], BACK_IN - 0.2, UP + WALL
     b = box3(X0 + g, X1 - g, 0.0, y1, 0.0, rear) - box3(X0 + g + 2.0, X1 - g - 2.0, 2.4, y1 - 2.0, 1.6, rear + 1)
-    for x in (X0 + g, X1 - g - CAP["thick"]):
-        b += box3(x, x + CAP["thick"], y1 - 0.1, UP + CAP["arm"], za, zb)
+    b += box3(X1 - g - CAP["thick"], X1 - g, y1 - 0.1, UP + CAP["arm"], za, zb)
+    b -= box3(X0 + g + 1.2, X0 + g + 2.5, -1, y1 - 2.0, 1.6, rear + 1)             # the left side: a tongue, free in front, below
+    b -= box3(X0, X0 + g + 2.5, -1, 2.4, 1.6, rear + 1) - box3(X0 + g, X0 + g + 1.2, 0.2, 2.5, 2.1, rear)
+    b -= box3(X0, X0 + g + 2.5, -1, y1 - 2.0, 1.6, 2.1)
     for s in (-1, 1):                               # under the numpad's lower feet
         x = CX + s * S.RIB_X
         b += poly_x([(y1 - 0.1, k0_under(WALL) + 0.1), (UP + 12.5, k0_under(12.5) + 0.1), (UP + 12.5, rear), (y1 - 0.1, rear)], x - 4.0, x + 4.0)
@@ -182,6 +218,7 @@ def stand_ins():
     out = {n: eink(b) for n, b in s.items() if n in ("e-ink", "dial", "USB-C plug", "SD card", "battery plug", "header plugs")}
     out["DAC board"], out["DAC clamp"] = dac(O.dac_board(_DAC)), dac(O.dac_clamp(_DAC))
     out["numpad"] = O.numpad(_NUM).translate([0, UP, 0])
+    out["spring"] = spring()
     sp, z = P.SPK, P.spk_z(S.SPK_INSERT)[0]
     (bw, bh), e2 = sp["opening"], sp["ears"] / 2
     out["speaker"] = spk(box3(-bw / 2, bw / 2, -bh / 2, bh / 2, z, z + sp["deep"])
@@ -198,33 +235,21 @@ def snap_test(f, b):
     lid += box3(17.8, 20.8, y0 + 2, y1 - 2, SNAP["low"], BACK_IN + 0.1)
     return box, lid
 
-# The user's idea (2026-12-25): instead of the end cap, short bumps at the opening's lower end that the numpad clicks past.
-# The numpad does not give, so the left bump sits on a springy tongue of the pocket's wall (it bends along the layers);
-# the right one is fixed. Both end up against the numpad's round lower corners (radius 4.5). Not in the case yet.
-CLICK = dict(tongue=1.4, fixed=0.6, t=1.6, high=10.0)
+SLOT_X = EC[0] + O.CASE_H / 2 + O.CLEAR          # the slot test's left edge: the e-ink's bay ends there
 
-def bump(out, high):
-    """On a wall at x 0, into the opening (+x); y 0 to 5: a long slope on the way in, a steeper one against falling out."""
-    return Manifold.hull_points([(x, y, z) for z in (0.0, high) for x, y in ((-0.5, 0.0), (0.0, 0.0), (out, 2.8), (out, 3.4), (0.0, 3.4 + 1.1 * out), (-0.5, 5.0))])
-
-def click_test(long, marks):
-    """A short channel, open above, to push the numpad through on the table: walls, a strap under it, the two bumps.
-    long: the tongue's length, the shorter the firmer. Marks: notches in the strap's edge."""
-    c, w, y1 = CLICK, PW, long + 16.0
-    b = box3(-3.0, w + 3.2, long + 3.0, y1, 0, 1.6)
-    b += box3(-3.0, 0, long, y1, 0, c["high"]) + box3(w, w + 3.2, long + 3.0, y1, 0, c["high"])
-    b += box3(w, w + 3.2, 0, long + 4.0, 0, c["high"])
-    b += box3(-c["t"], 0, 0, long + 1.0, 0, c["high"]) + bump(c["tongue"], c["high"])
-    b += bump(c["fixed"], c["high"]).mirror([1, 0, 0]).translate([w, 0, 0])
-    for i in range(marks):
-        b -= box3(w / 2 + i * 6.0, w / 2 + i * 6.0 + 2.5, y1 - 2.0, y1 + 1, -1, 3)
-    return b
+def slot_test(f, b):
+    """The numpad's slot in full size, cut from the front and the back (the user, 2026-12-25): does it slide in, click and
+    stay? The back has windows, only to save time and filament."""
+    box = box3(SLOT_X, W, 0, KY + KT, -1, BACK_IN + BACK_T + 1)
+    lid = b ^ box
+    for y0, y1 in ((16.0, 62.0), (70.0, 117.0)):
+        lid -= box3(CX - S.RIB_X + 7.0, CX + S.RIB_X - 7.0, y0, y1, BACK_IN - 1, BACK_IN + BACK_T + 1)
+    return f ^ box, lid
 
 def key_rows():
     """Middles of the numpad's six rows, down from the visible screen's upper edge, and the screen's height."""
-    # its lower edge 0.6 above the opening's, the keys 1.4 in, 19.05 apart
     upper = EC[1] - P.EINK_CLIP["win_x"] + 69.5
-    top = UP + WALL + 0.6 + K0["size"][1] - 1.4
+    top = KY - 1.4                               # the click pushes it up against the upper wall
     return [round(upper - (top - (k + 0.5) * 19.03 + 0.475), 1) for k in range(6)]
 
 def check(f, b, c):
@@ -244,15 +269,21 @@ def check(f, b, c):
     for i, a in enumerate(n):
         for q in n[i + 1:]:
             v = s[a] ^ s[q]
-            if v.volume() > 0.3:
+            if v.volume() > 0.3 and {a, q} != {"numpad", "spring"}:        # those two press on each other
                 bad.append(f"{a} / {q}: {v.volume():.1f} at " + " ".join(f"{k:.1f}" for k in v.bounding_box()))
     side = (PW - K0["size"][0]) / 2 - 0.05
     for k in range(0, 133, 4):
         for dx in (-side, side):
             v = s["numpad"].translate([dx, -k, 0.0])
             for q in ("front", "back"):
+                if q == "front" and k:              # the bumps are meant to touch on the way
+                    v -= box3(0, W, BUMP_Y - 0.1, BUMP_Y + 5.1, -1, BACK_IN)
                 if (v ^ s[q]).volume() > 0.3:
                     bad.append(f"numpad {k} out, {dx:.2f} aside / {q}: {(v ^ s[q]).volume():.1f}")
+    for x, sp in ((SPRING["t"], spring()), (2.0, spring(2.0))):         # bent all the way out, does the arm meet anything
+        arm = (sp ^ box3(0, X0 + 3, 0, SPRING["root"] - 1.5, 0, BACK_IN)).translate([-(CLICK["tongue"] + CLICK["fixed"] - PW + K0["size"][0]), 0, 0])
+        if (arm ^ (f + b)).volume() > 0.3:
+            bad.append(f"spring {x}, bent / case: {(arm ^ (f + b)).volume():.1f}")
     return bad
 
 def main():
@@ -275,11 +306,20 @@ def main():
     def at(q, x):
         a = q.bounding_box()
         return q.translate([x - (a[0] + a[3]) / 2, 128 - (a[1] + a[4]) / 2, -a[2]])
+    box, lid = slot_test(f, b)
+    print("  slot test:", len(box.decompose()), len(lid.decompose()))
+    soft, firm = spring(), spring(2.0)
+    firm -= box3(SPRING["x"], X0 - KT - 1.5, SPRING["root"] + 6.0, SPRING["root"] + 8.0, 0, BACK_IN)      # a notch tells them apart
+    parts = dict(front=O.front_down(box), back=O.back_down(lid), cap=printed["cap"], spring_soft=O.front_down(soft), spring_firm=O.front_down(firm))
+    for n, q in parts.items():
+        P.save(q, "tall_slot_" + n)
+    def on(q, x, y):
+        a = q.bounding_box()
+        return q.translate([x - (a[0] + a[3]) / 2, y - (a[1] + a[4]) / 2, -a[2]])
+    P.save_3mf([("slot_front", on(parts["front"], 67, 118), 0, 0), ("slot_back", on(parts["back"], 189, 118), 0, 0),
+                ("end_piece", on(parts["cap"], 128, 202), 0, 0), ("spring_soft", on(parts["spring_soft"], 58, 110), 0, 0),
+                ("spring_firm_notched", on(parts["spring_firm"], 78, 110), 0, 0)], "tall_slot", support=False)
     P.save_3mf([("snap_box", at(box, 111), 0, 0), ("snap_lid", at(lid, 145), 0, 0)], "tall_test_snap", support=False)
-    two = [click_test(16.0, 1), click_test(13.0, 2)]
-    for n, q in zip(("soft", "firm"), two):
-        P.save(q, "tall_test_click_" + n)
-    P.save_3mf([("one_notch_soft", at(two[0], 128), 0, -22), ("two_notches_firm", at(two[1], 128), 0, 22)], "tall_test_click", support=False)
     return f, b, c, printed
 
 if __name__ == "__main__":
