@@ -24,7 +24,7 @@ int64_t simMicros = 1000000;
 uint32_t simNow = 1000, simWrites, simOpens;
 SimSerial Serial;
 SimEsp ESP;
-SimFS LittleFS;
+SimFS LittleFS, SD{"card"};
 
 // ---- audio.cpp ----
 Engine engine;
@@ -93,7 +93,10 @@ String ensembleLinkState() { return "Not in the simulator"; }
 String ensembleLinkText() { return ""; }
 
 namespace eink {
-void Files::begin() {}
+void Files::begin() { begun_ = true; }
+bool Files::mount() { return mounted_ = SD.exists(""); }
+void Files::close() {}
+void Files::closeDir() {}
 void Files::tick() {}
 void Files::onMessage(Link &link, const uint8_t *d, int n) {
   if (n < 2) return;

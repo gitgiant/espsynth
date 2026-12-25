@@ -47,6 +47,7 @@ static eink::Keys keys;
 static eink::Link &link_ = *new (engineBigAlloc(sizeof(eink::Link))) eink::Link();   // its buffers: internal RAM is for Wi-Fi
 static eink::Ui ui;
 static eink::Files files;
+eink::Files &panelCard() { return files; }
 
 static void onFrame(uint8_t channel, const uint8_t *data, int len) {
   if (channel == eink::CH_FILES) files.onMessage(link_, data, len);

@@ -1,6 +1,8 @@
 // The e-ink terminal on the same chip as its host: the link is two buffers in memory, no cable.
 #pragma once
 #include <Arduino.h>
+namespace eink { class Files; }
+eink::Files &panelCard();    // the SD card, for the synth's own files (songs, store.cpp)
 Stream &panelHereStart();   // starts the terminal's task; returns the host's end of the link
 bool panelFlipped();         // the picture is turned by 180 degrees, for a panel mounted the other way up
 void panelFlip(bool on);     // kept over a restart

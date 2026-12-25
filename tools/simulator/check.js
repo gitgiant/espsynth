@@ -112,6 +112,28 @@ const param = name => { const i = names.indexOf(name); assert(i >= 0, "no parame
   is("playlists are kept", last.lists === "Two\nTwo\tNeon Rain\tBasement Lights" && s.M._simParam(0, param("songNext")) === 2, last.lists);
   is("a restart is silent", s.M._simLoudest() < 40);
   s.shot(shots + "/4-restarted.pbm");
+
+  // Songs on the SD card: 60 there, beside the four in flash.
+  const card = path.join(OUT, "check_card"), neon = fs.readFileSync(path.join(__dirname, "songs", "Neon Rain.sng"));
+  fs.rmSync(card, {recursive: true, force: true});
+  fs.mkdirSync(path.join(card, "songs"), {recursive: true});
+  for (let i = 0; i < 60; i++) fs.writeFileSync(path.join(card, "songs", `Card ${String(i).padStart(2, "0")}.sng`), neon);
+  s = await start({data, card});
+  is("60 songs on the card do not slow the start", s.M._simOpened() < 60, s.M._simOpened());
+  let songs = [];
+  s.M.onWs = (client, bytes) => { hear(client, bytes); if (bytes[0] === 0x86) songs = Buffer.from(bytes.slice(1)).toString().split("\n").slice(1); };
+  ws(1); s.run(200);
+  is("the list has both places'", songs.length === 64 && songs.includes("Card 59") && songs.includes("Neon Rain"), songs.length);
+  let was = s.M._simOpened();
+  ws(0, [0x14, 0, ...Buffer.from("Card 07")]);
+  is("a song from the card opens", last.song === "Card 07" && s.M._simOpened() - was <= 8, last.song + " " + (s.M._simOpened() - was));
+  const has = f => s.M.FS.analyzePath(f).exists;
+  ws(0, [0x13, 0, ...Buffer.from("New One")]); ws(0, [0x13, 0, ...Buffer.from("Neon Rain")]);
+  is("a new song is saved to the card, one in flash stays there", has("card/songs/New One.sng") && !has("data/songs/New One.sng") && !has("card/songs/Neon Rain.sng") && songs.length === 65, songs.length);
+  ws(0, [0x13, 0, ...Buffer.from("New One")]);
+  is("and again over itself", s.M.FS.readdir("card/songs").filter(f => f.startsWith("New One")).join() === "New One.sng");
+  ws(0, [0x15, 0, ...Buffer.from("New One")]);
+  is("deleted there", !has("card/songs/New One.sng") && songs.length === 64);
   console.log(failed ? `${failed} of ${checks} failed` : `all ${checks} passed`);
   process.exit(failed ? 1 : 0);
 })();

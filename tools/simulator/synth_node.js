@@ -2,17 +2,18 @@
 //   run(ms)                 lets that much of its time pass (about a hundred times faster than time)
 //   tap(key), press(...keys), knob(clicks), knobPress()     what a hand does on the numpad, keys by their caps ("circle", "M1", "7")
 //   shot(name)              the panel as a PBM file, the way it is looked at
-// data: a folder that stands for the synth's flash, read at the start and written by keep().
+// data: a folder that stands for the synth's flash, read at the start and written by keep(). card: one for the SD card, not written.
 const fs = require("fs"), path = require("path");
 const OUT = path.join(__dirname, "../out/simulator");
 const CODES = {circle: 0x29, triangle: 0x4C, square: 0x2B, cross: 0x2A, M1: 0x68, M2: 0x69, M3: 0x6A, M4: 0x6B, knob: 0x6E,
   Num: 0x53, "/": 0x54, "*": 0x55, "-": 0x56, "+": 0x57, Enter: 0x58, 1: 0x59, 2: 0x5A, 3: 0x5B, 4: 0x5C, 5: 0x5D, 6: 0x5E, 7: 0x5F, 8: 0x60, 9: 0x61, 0: 0x62, ".": 0x63};
 
-async function start({data, numpad = true} = {}) {
+async function start({data, card, numpad = true} = {}) {
   const M = await require(path.join(OUT, "synth.js"))({locateFile: f => path.join(OUT, f)});
   const walk = (at, to) => { for (const f of fs.readdirSync(at, {withFileTypes: true})) f.isDirectory() ? (M.FS.mkdir(to + "/" + f.name), walk(path.join(at, f.name), to + "/" + f.name)) : M.FS.writeFile(to + "/" + f.name, fs.readFileSync(path.join(at, f.name))); };
   M.FS.mkdir("data");
   if (data && fs.existsSync(data)) walk(data, "data");
+  if (card) { M.FS.mkdir("card"); walk(card, "card"); }
   M._simStart();
   const buffer = M._malloc(8), run = ms => M._simRun(0, Math.round(ms * 44.1));
   const report = bytes => { M.HEAPU8.set(bytes, buffer); M._simReport(buffer, bytes.length); run(20); };

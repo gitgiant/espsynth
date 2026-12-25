@@ -6,6 +6,22 @@
 #include "midimap.h"
 #include "web.h"
 #include "src/engine/platform.h"
+#include "board.h"
+#if BOARD_PANEL
+#include "panel_here.h"
+#include <files/files.h>
+static eink::Files &card() { return panelCard(); }
+#else
+static struct {   // no card
+  bool ready() { return false; }
+  bool has(const String &) { return false; }
+  bool read(const String &, std::vector<uint8_t> &, size_t) { return false; }
+  bool write(const String &, const uint8_t *, size_t) { return false; }
+  bool remove(const String &) { return false; }
+  bool list(const String &, const char *, std::vector<String> &) { return false; }
+} noCard;
+static auto &card() { return noCard; }
+#endif
 
 static const char *STATE_FILE = "/state.txt", *STATE_TMP = "/state.tmp", *PATCH_DIR = "/patches";
 static const char *SONG_FILE = "/song.bin", *SONG_TMP = "/song.tmp", *SONG_DIR = "/songs";
@@ -19,7 +35,8 @@ static uint32_t cleanSong;          // songMark() as it was then
 static const char *NAME_FILE = "/song.txt", *NAME_TMP = "/song.txt.tmp";   // the two of them, over a restart
 static String savedName;            // that file
 static String songList;             // storeListSongs(), kept: reading the folder opens every song
-static bool songListKnown;
+static bool songListKnown, songListCard;   // songListCard: with the card's
+static uint32_t songListAt;
 
 static String patchPath(const String &name) { return String(PATCH_DIR) + "/" + name + ".txt"; }
 
@@ -102,6 +119,7 @@ static bool writeFile(const char *path, const char *tmpPath, const uint8_t *data
   bool ok = f && f.write(data, len) == len;
   if (f) f.close();
   if (ok) ok = LittleFS.rename(tmpPath, path);
+  else LittleFS.remove(tmpPath);   // full: not left there, half
   const uint32_t late = audioQuietEnd();
   Serial.printf("%s: %u bytes %s in %u ms, %u late audio buffers (hidden by the fade)\n", path,
                 (unsigned)len, ok ? "written" : "NOT written", (unsigned)(millis() - t0), (unsigned)late);
@@ -364,9 +382,29 @@ static void loadSong() {
   Serial.printf("Song loaded from flash: %d notes, %d clips, %d automations\n", info.notes, info.clips, info.autos);
 }
 
-// ---- named songs: /songs/<name>.sng ----
+// ---- named songs: /songs/<name>.sng, in flash or on the SD card ----
+// New ones go to the card if there is one, because the flash is small. One that is in flash stays there, and plays without
+// the card. The same name in both places: the one in flash is meant.
 
 static String songPath(const String &name) { return String(SONG_DIR) + "/" + name + ".sng"; }
+
+static bool songRead(const String &name, std::vector<uint8_t> &data) {
+  if (!storeNameOk(name)) return false;
+  const String path = songPath(name);
+  if (mounted && LittleFS.exists(path)) return readBytes(path, data, SONG_MAX);
+  if (card().read(path, data, SONG_MAX)) return true;
+  if (songListCard) songListKnown = false;   // it may be the card that has gone
+  return false;
+}
+static bool songWrite(const String &name, const uint8_t *data, size_t len) {
+  const String path = songPath(name);
+  const bool here = mounted && LittleFS.exists(path);
+  songListKnown = false;
+  if (here && writeFile(path.c_str(), "/songs.tmp", data, len)) return true;
+  if (!card().write(path, data, len)) return !here && writeFile(path.c_str(), "/songs.tmp", data, len);
+  if (here) { audioQuietBegin(); LittleFS.remove(path); audioQuietEnd(); }   // it no longer fits in flash
+  return true;
+}
 
 // A number for what a song's file holds, to tell whether the open song has changed. Not in it: the volume, which is turned
 // for the room, the wheel, and what an automation moves, which is left where it stopped.
@@ -426,8 +464,7 @@ bool storeSongSave(const String &name) {
   if (!storeNameOk(name)) return false;
   std::vector<uint8_t> data;
   songBytes(data, true);
-  songListKnown = false;
-  if (!writeFile(songPath(name).c_str(), "/songs.tmp", data.data(), data.size())) return false;
+  if (!songWrite(name, data.data(), data.size())) return false;
   currentSong = name;
   cleanSong = songMark();
   return true;
@@ -435,7 +472,7 @@ bool storeSongSave(const String &name) {
 
 bool storeSongLoad(const String &name, SongInfo &info) {
   std::vector<uint8_t> data;
-  if (!storeNameOk(name) || !readBytes(songPath(name), data, SONG_MAX) || !songParse(data.data(), data.size(), false, info)) return false;
+  if (!songRead(name, data) || !songParse(data.data(), data.size(), false, info)) return false;
   { const HistoryOff off(history); songParse(data.data(), data.size(), true, info); }
   currentSong = name;
   cleanSong = songMark();
@@ -443,11 +480,14 @@ bool storeSongLoad(const String &name, SongInfo &info) {
 }
 
 bool storeSongDelete(const String &name) {
-  if (!mounted || !storeNameOk(name) || !LittleFS.exists(songPath(name))) return false;
-  audioQuietBegin();
-  const bool ok = LittleFS.remove(songPath(name));
+  if (!storeNameOk(name)) return false;
+  bool ok;
+  if (mounted && LittleFS.exists(songPath(name))) {
+    audioQuietBegin();
+    ok = LittleFS.remove(songPath(name));
+    audioQuietEnd();
+  } else ok = card().remove(songPath(name));
   songListKnown = false;
-  audioQuietEnd();
   if (ok && name == currentSong) currentSong = "";
   return ok;
 }
@@ -457,14 +497,12 @@ const String &storeSongName() { return currentSong; }
 
 bool storeSongFile(const String &name, std::vector<uint8_t> &data) {
   if (!name.length()) { songBytes(data, true); return true; }
-  return storeNameOk(name) && readBytes(songPath(name), data, SONG_MAX);
+  return songRead(name, data);
 }
 
 bool storeSongPut(const String &name, const uint8_t *data, size_t len) {
   SongInfo info;
-  songListKnown = false;
-  return storeNameOk(name) && len <= SONG_MAX && songParse(data, len, false, info) &&
-         writeFile(songPath(name).c_str(), "/songs.tmp", data, len);
+  return storeNameOk(name) && len <= SONG_MAX && songParse(data, len, false, info) && songWrite(name, data, len);
 }
 
 bool storePatchText(const String &name, String &text) { return storeNameOk(name) && readFile(patchPath(name), text); }
@@ -554,8 +592,7 @@ bool storeDeletePatch(const String &name) {
   return ok;
 }
 
-static String listDir(const char *dir, const char *ext) {
-  std::vector<String> names;
+static String listDir(const char *dir, const char *ext, std::vector<String> names = {}) {   // names: more of them, from the card
   const int e = strlen(ext);
   if (mounted) {
     File d = LittleFS.open(dir);
@@ -565,6 +602,7 @@ static String listDir(const char *dir, const char *ext) {
     }
   }
   std::sort(names.begin(), names.end(), [](const String &a, const String &b) { return a.compareTo(b) < 0; });
+  names.erase(std::unique(names.begin(), names.end()), names.end());
   String out;
   for (auto &n : names) { if (out.length()) out += '\n'; out += n; }
   return out;
@@ -572,6 +610,13 @@ static String listDir(const char *dir, const char *ext) {
 
 String storeListPatches() { return listDir(PATCH_DIR, ".txt"); }
 String storeListSongs() {
-  if (!songListKnown) { songList = listDir(SONG_DIR, ".sng"); songListKnown = mounted; }
+  if (!songListCard && millis() - songListAt > 30000 && card().ready()) songListKnown = false;   // a card was put in
+  if (!songListKnown) {
+    std::vector<String> names;
+    songListCard = card().list(SONG_DIR, ".sng", names);
+    songListAt = millis();
+    songList = listDir(SONG_DIR, ".sng", names);
+    songListKnown = mounted;
+  }
   return songList;
 }

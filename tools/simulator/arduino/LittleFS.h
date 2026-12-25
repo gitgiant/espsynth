@@ -37,11 +37,23 @@ class File {
     }
     return File();
   }
+  String getNextFileName(bool *folderToo) {
+    while (o && o->d) {
+      const dirent *e = readdir(o->d);
+      if (!e) break;
+      if (e->d_name[0] == '.') continue;
+      const std::string p = o->path + "/" + e->d_name;
+      *folderToo = folder(p);
+      return String(p);
+    }
+    return String();
+  }
   void close() { o = nullptr; }
 };
 struct SimFS {
-  static std::string at(const String &p) { return std::string("data") + p.c_str(); }
-  bool begin(bool) { ::mkdir("data", 0777); return true; }
+  const char *root = "data";
+  std::string at(const String &p) { return std::string(root) + p.c_str(); }
+  bool begin(bool) { ::mkdir(root, 0777); return true; }
   File open(const String &p, const char *mode = "r", bool = false) { return File(at(p), mode); }
   bool exists(const String &p) { return !access(at(p).c_str(), F_OK); }
   bool remove(const String &p) { simWrites++; return !::remove(at(p).c_str()); }
@@ -51,3 +63,4 @@ struct SimFS {
   size_t usedBytes() { return 0; }
 };
 extern SimFS LittleFS;
+extern SimFS SD;   // the card: in the slot if there is a folder card/

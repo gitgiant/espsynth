@@ -8,7 +8,7 @@
 //                         nothing is sounding
 //   /song.bin             the sequencer's patterns (binary, see store.cpp), saved the same way,
 //                         and only while the transport is stopped
-//   /songs/<name>.sng     a named song: the patterns, playlist and automations as in /song.bin,
+//   /songs/<name>.sng     (here, or on the e-ink board's SD card) a named song: the patterns, playlist and automations as in /song.bin,
 //                         then every setting (tempo, each channel's patch and mixer)
 //   /midimap.txt          the MIDI mappings (midimap.cpp), saved like /state.txt
 //
