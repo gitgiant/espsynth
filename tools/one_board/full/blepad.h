@@ -28,6 +28,8 @@ void slideSet(int v);
 String slideText(int v);
 // The effects of the numpad's key lights: which for what (LIGHT_ROWS of them, in the menu's order), as in its firmware.
 const int LIGHT_ROWS = 10, LIGHT_EFFECTS = 16;
+bool lightsOnGet();              // all of the numpad's lights: off saves its battery
+void lightsOnSet(bool on);
 int lightGet(int row);
 void lightSet(int row, int effect);
 const char *lightName(int row);

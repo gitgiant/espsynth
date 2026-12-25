@@ -47,7 +47,7 @@ void midiDrop(uint8_t ch, uint8_t note);
 
 static NimBLEAddress target;
 static volatile bool found, linked;
-static volatile uint32_t reports, drops;
+static volatile uint32_t reports, drops, reportAt;
 static uint8_t held[6], wheel;
 static volatile uint8_t channel;              // the panel's channel
 static volatile uint32_t pressed;             // what was pressed, a bit each, until loop() has done it: the row keys, and
@@ -275,7 +275,7 @@ static bool mClick() {
   return was;
 }
 static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
-  reports = reports + 1;
+  reports = reports + 1; reportAt = millis();
   heard = true;
   if (n == 8) {
     uint8_t now[6] = {};
@@ -396,9 +396,12 @@ int blepadBattery() { return linked ? battery : -1; }
 // What the numpad's key lights show (its docs/PROTOCOL.md, "Over Bluetooth"). It keeps the effects and runs them itself.
 // All a host can send a keyboard is its lock lights: Caps Lock is the clock, and the three after it carry a message in six
 // steps. Nothing is answered, so each is sent twice. NOT YET TRIED on the numpad: that its Bluetooth module passes these on.
-enum { LIGHT_CHORDS = 16, LIGHT_TONE, SAID = LIGHT_ROWS + 9 + LiveFx::COUNT + 11 };
+enum { LIGHT_CHORDS = 16, LIGHT_TONE, LIGHT_ALL = 53, SAID = LIGHT_ROWS + 1 + 9 + LiveFx::COUNT + 11 };
 static uint8_t lights[LIGHT_ROWS] = {2, 9, 4, 5, 6, 7, 15, 9, 10, 14};   // by the numpad's order: notes, chords, M1, Num, / * - +, Enter, 0
 static const uint8_t LIGHT_OF[LIGHT_ROWS] = {0, 1, 9, 8, 7, 3, 4, 5, 6, 2};   // by the menu's: what is used most first
+static bool lightsOn = true;
+bool lightsOnGet() { return lightsOn; }
+void lightsOnSet(bool on) { lightsOn = on; }
 int lightGet(int row) { return lights[LIGHT_OF[row]]; }
 void lightSet(int row, int effect) { lights[LIGHT_OF[row]] = constrain(effect, 0, LIGHT_EFFECTS - 1); }
 const char *lightName(int row) {
@@ -419,6 +422,7 @@ static uint8_t said[SAID], sayLeft[SAID];
 static int lightNow(int i, const FxState &fx) {
   if (i < LIGHT_ROWS) return lights[i];
   i -= LIGHT_ROWS;
+  if (!i--) return lightsOn;
   if (i < 9) return fxComboMask(i / 3) >> i % 3 * 6 & 63;
   i -= 9;
   if (i < LiveFx::COUNT) return fx.character[i];
@@ -439,6 +443,7 @@ static int lightWhat(int i) {
   static const uint8_t REST[] = {39, 38, 36, 35, LIGHT_CHORDS, LIGHT_TONE, 40, 41, 42, 43, 18};
   if (i < LIGHT_ROWS) return i;
   i -= LIGHT_ROWS;
+  if (!i--) return LIGHT_ALL;
   if (i < 9) return 44 + i;
   i -= 9;
   return i < LiveFx::COUNT ? 19 + i : REST[i - LiveFx::COUNT];
@@ -477,11 +482,12 @@ static bool lightSay(int what, int value, uint32_t end) {
   vTaskDelay(pdMS_TO_TICKS(110));   // the rest between two messages
   return true;
 }
+static const uint32_t LIGHTS_REST = 120000;   // its lights go off this long after the last key (its config.h), and it sleeps: each message would wake it
 // In FX mode, every 4 s and when it has jumped: which 1/16 of four bars it is, sent so that it ends on that 1/16.
 static bool lightBeat() {
   static uint32_t toldAt, toldBeat;
   static bool told;
-  if (!fxOn || sayLeft[SAID - 1]) { told = false; return false; }
+  if (!fxOn || !lightsOn || sayLeft[SAID - 1] || millis() - reportAt > LIGHTS_REST) { told = false; return false; }
   const float perMs = engine.tempoNow() * (96 * 256 / 60000.0f);   // 1/256 ticks
   const uint32_t now = millis(), beat = engine.fx.beat(), SIXTEENTH = 24 * 256;
   const int32_t off = (int32_t)(beat - toldBeat - (uint32_t)((now - toldAt) * perMs)) % (64 * (int32_t)SIXTEENTH);

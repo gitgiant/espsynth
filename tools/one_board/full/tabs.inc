@@ -416,6 +416,7 @@ void sendTree() {
   const int setup = menuNode(0, "✕ Setup");
   const int display = menuAbout(setup, "Display", "key lights, wallpaper, dark mode");
   const int keyLights = menuAbout(display, "Key lights", "notes, chords, modifiers");
+  extraNode(keyLights, EXTRA_LIGHTS_ON);
   for (int i = EXTRA_LIGHTS; i < extraCount(); i++) extraNode(keyLights, i);
   for (int i : {EXTRA_WALLPAPER, EXTRA_TIMING, EXTRA_DARK, EXTRA_FLIP, EXTRA_TALL}) extraNode(display, i);
   const int fx = menuAbout(setup, "Live FX", "on the beat, filter, build-up");

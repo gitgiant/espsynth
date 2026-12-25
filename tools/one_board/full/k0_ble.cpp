@@ -12,7 +12,7 @@ static K0State st;
 static uint32_t version = 1;
 const int KEEP_PADS = 7, KEEP_KEY = KEEP_PADS + sizeof SCALES / sizeof *SCALES,   // and each scale's partner, the key change,
   KEEP_LIGHTS = KEEP_KEY + 1, KEEP_FROM = KEEP_LIGHTS + LIGHT_ROWS,   // and the key lights, which light defaults they are from,
-  KEEP_SLIDE = KEEP_FROM + 1, KEEP_MKEYS = KEEP_SLIDE + 1, KEEP_MORPH = KEEP_MKEYS + M_SETTINGS, KEEP = KEEP_MORPH + 2;   // how long the bass slides, what the keys do, and Morph, on and its keys
+  KEEP_SLIDE = KEEP_FROM + 1, KEEP_MKEYS = KEEP_SLIDE + 1, KEEP_MORPH = KEEP_MKEYS + M_SETTINGS, KEEP_LIGHTS_ON = KEEP_MORPH + 2, KEEP = KEEP_LIGHTS_ON + 1;   // how long the bass slides, what the keys do, Morph, on and its keys, and all the lights
 static uint8_t saved[KEEP];
 static uint32_t changedAt, soundAt;
 const uint8_t GONE = 255;   // the place of a setting there was once (Going down): padplay.cpp knows no such one
@@ -114,7 +114,7 @@ void k0Panic() {
 
 static int mKept(int i) { return i % M_GESTURES * M_KEYS + i / M_GESTURES; }   // gesture by gesture, so that a new one goes at the end: after KEEP_MORPH, which must stay where it is (two bytes)
 static void kept(uint8_t *v) {
-  v[KEEP_MORPH] = morphGet(); v[KEEP_MORPH + 1] = morphKeysGet();
+  v[KEEP_MORPH] = morphGet(); v[KEEP_MORPH + 1] = morphKeysGet(); v[KEEP_LIGHTS_ON] = lightsOnGet();
   for (int i = 0; i < M_SETTINGS; i++) v[KEEP_MKEYS + mKept(i)] = mKeyGet(i);
   blepadLock(true); for (int i = 0; i < KEEP_LIGHTS; i++) v[i] = padGet(keptWhat(i)); blepadLock(false); for (int i = 0; i < LIGHT_ROWS; i++) v[KEEP_LIGHTS + i] = lightGet(i); v[KEEP_FROM] = 2; v[KEEP_SLIDE] = slideAt; }
 
@@ -127,7 +127,7 @@ void k0Restore() {   // from blepadStart()
     blepadLock(true); for (int i = 0; i < KEEP_LIGHTS; i++) padSet(keptWhat(i), v[i]); blepadLock(false);
     for (int i = 0; i < LIGHT_ROWS; i++) lightSet(i, v[KEEP_LIGHTS + i]);
     slideSet(v[KEEP_SLIDE]);
-    morphKeysSet(v[KEEP_MORPH + 1]); morphSet(v[KEEP_MORPH]);
+    morphKeysSet(v[KEEP_MORPH + 1]); morphSet(v[KEEP_MORPH]); lightsOnSet(v[KEEP_LIGHTS_ON]);
     for (int i = 0; i < M_SETTINGS; i++) mKeySet(i, v[KEEP_MKEYS + mKept(i)]);
     // Defaults that have changed since: the bass (row 2) and the lead (8), then the chords (1). What was chosen stays.
     const int from = had <= KEEP_FROM ? 0 : v[KEEP_FROM];
