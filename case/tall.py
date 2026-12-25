@@ -31,6 +31,9 @@ NUM_Y = LOW + (LONG - K0["size"][1]) / 2         # the numpad's lower edge
 CX = W - WALL - PW / 2
 X0, X1 = CX - PW / 2, W - WALL
 EC = (LEFT + 0.2 + O.CASE_H / 2, 4.0 + O.CASE_W / 2)      # the e-ink's middle
+# The screen's opening: 0.5 (3 pixels) over the picture's edge (139.00 x 47.74) on each side. panel.py's leaves 1.5 round it,
+# which showed as a white border in dark mode ("more front plate cover", the user, 2026-12-25).
+WINDOW = (138.0, 46.74)
 SPK_AT = (78.0, 151.0)
 DAC_X = 131.6                    # right end of the DAC's holder
 AMP_AT = (168.4, 133.2)          # lying down since the knob came: its board's right end (terminal), middle y; speaker plug to the left
@@ -112,7 +115,7 @@ def back_lips():
 def front():
     outline = rect(W, H, W / 2, H / 2, P.CORNER)
     x0, y0, x1, y1, t, rz = LEFT, EC[1] - O.CASE_W / 2 - O.CLEAR, EC[0] + O.CASE_H / 2 + O.CLEAR, EC[1] + O.CASE_W / 2 + O.CLEAR, *O.RAIL
-    ww, wh = P.EINK_CLIP["win"]
+    ww, wh = WINDOW
     window = eink(rect(ww, wh, -P.EINK_CLIP["win_x"], O.EY).extrude(FACE + 1).translate([0, 0, -0.5]))
     b = outline.extrude(FACE) - window
     b += (outline - rect(W - LEFT - WALL, H - 2 * WALL, (LEFT + W - WALL) / 2, H / 2, 1.0)).extrude(BACK_IN)
