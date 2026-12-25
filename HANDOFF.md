@@ -16,7 +16,7 @@ _Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present st
 - **Claude tab** (`web/claude.js`): asks the Claude API from the browser (key kept there); `tools/ask.js`: from the VM, no key. Checks: `node tools/claude_check.js`, `windows_check.js`.
 - **Simulator** (`tools/simulator/`): the e-ink firmware as a web page; rerun `build.sh web`.
 - **Sample loops, slicer:** `PLAN.md`.
-- **Numpad keys, seven gestures each** (Setup > Buttons): `mkeys.h`. Not loaded.
+- **Numpad keys, seven gestures each** (Setup > Buttons): `mkeys.h`. Loaded.
 - **Morph** (M2 again): chords, 7-9 follow the last. Not loaded; `docs/STATUS.md`.
 - **Live FX** (M3, page): `livefx.cpp` sound, `fxpad.cpp` keys. Not heard.
 - **Takes on the beat, undo (□ + ✕), Keep (□ + M4):** `rec.cpp`, `history.cpp`; `docs/STATUS.md`, top. Not heard.
