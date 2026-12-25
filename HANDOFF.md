@@ -16,13 +16,12 @@ _Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present st
 - **Claude tab** (`web/claude.js`): asks the Claude API from the browser (key kept there); `tools/ask.js`: from the VM, no key. Checks: `node tools/claude_check.js`, `windows_check.js`.
 - **Simulator** (`tools/simulator/`): the e-ink firmware as a web page; rerun `build.sh web`.
 - **Numpad keys, seven gestures each** (Setup > Buttons): `mkeys.h`. Loaded.
-- **Morph** (M2 again): 7-9 follow the last chord; Num / * too, not loaded.
-- **Live FX** (M3, page): `livefx.cpp` sound, `fxpad.cpp` keys. Not heard.
+- **Morph** (M2 again): 7-9 follow the last chord. **Live FX** (M3, page): `livefx.cpp`, `fxpad.cpp`. Not heard.
 - **Takes on the beat, undo (□ + ✕), Keep (□ + M4):** `rec.cpp`, `history.cpp`; `docs/STATUS.md`. Not heard.
 - **Web page**: `web/windows.js`. E-ink-only settings: `extras.cpp`, for its menus and the page.
 - **Playlists** (□ twice > Playlists; page: Load, save): saved songs one after another (In order, Shuffle, Repeat). `playlists.cpp`. On the e-ink.
 - **Songs on card samples:** five, in sample slots 2-14 of the e-ink (devvm `~/loop-samples/small`); flash nearly full.
-- **Taken out:** number displays, cabled e-ink menus, Control mode, Favourites. Not loaded.
+- **Songs on the SD card:** new ones go there, lists show both places (`store.cpp`, `eink/src/files/direct.cpp`). 303 and drum kits: `tools/card_kits.py`, `card_get.py HOST put DIR`; never into this public repo.
 - **Case:** `case/tall.py`, e-ink upright. Print `tall_front`, then `tall_back`.
 - **Upright screens** (Setup > Display > Upright, off): `docs/STATUS.md`.
 - **Ensemble** (two synths, one song; off, not heard) and **Matrix synth** (older board, e-ink's visuals; case next): `docs/MATRIX.md`.
@@ -40,6 +39,6 @@ _Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present st
 
 ## Good to know
 - Read `/crash` before a load.
-- Internal RAM is the tight spot (lowest about 33 KB): big buffers go through `engineBig<T>()` (`platform.h`).
+- Internal RAM is the tight spot (lowest about 25 KB): big buffers go through `engineBig<T>()` (`platform.h`).
 - `ParamId` is one byte: 9 numbers left, and one Spare place; new ones go at the end of `param_list.h`.
 - USB SysEx from the synth: at most 48 bytes, 16 queued. The K0 Max needs `chooseConfiguration` in `usb_midi_host.cpp`.
