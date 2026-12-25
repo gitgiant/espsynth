@@ -242,7 +242,7 @@ int main() {
   { // Morph: M2 goes round notes, chords, Morph
     press(M2); run(400); is(blepadHelp() == HELP_CHORDS && !morphGet(), "M2: chords"); press(M2); run(400); is(morphGet() && blepadHelp() == HELP_CHORDS, "and Morph"); shot("02b-morph");
     tap(K5); run(400); is(blepadChord(4) == "G" && blepadChord(7) == "Cmaj7", "after V the top row goes home"); shot("02c-morph-moved");
-    is(blepadChord(9) == "Fmaj9" && blepadChord(10) == "Dm9" && blepadChord(11) == "B7sus4", "the row above, the other way round"); sent = "";
+    is(blepadChord(9) == "Fmaj9" && blepadChord(10) == "Dm9" && blepadChord(11) == "Bm7b5", "the row above, the other way round"); sent = "";
     report({SLASH}, 200); is(sent.find("90:50") != std::string::npos && blepadChord(-1) == "Dm9" && blepadChordKey() == 10, "/ plays its chord"); report({}, 400); shot("02e-morph-above");
     morphKeysSet(3); tap(K8); run(400); is(blepadChord(4) == "G", "all of them, by fifths"); shot("02d-morph-fifths"); morphKeysSet(0);
     press(M2); run(400); is(blepadHelp() == HELP_NOTES && !morphGet(), "and notes"); sent = ""; }

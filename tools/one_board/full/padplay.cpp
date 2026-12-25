@@ -450,11 +450,12 @@ static void setBend(int to, uint32_t ms) {
 // A chord on a key of Morph made richer, as the knob would, until it is let go.
 static void enrich(int by, uint8_t pad, uint32_t ms) {
   if (bend || !by) return;
-  uint8_t steps[13]; int n = 0;
+  uint8_t steps[12]; int n = 0;
   for (int s = 0; s < 12; s++) if (k0_scale_masks[k0_profile()->scale] >> s & 1) steps[n++] = s;
-  steps[n] = 12;
-  morphSus = by > 1 && steps[pad % n + 1] - steps[pad % n] == 1;
-  setBend(by > 1 ? (morphSus ? 1 : 2) : has7() ? 2 : 1, ms);
+  const auto over = [&](int more) { const int at = pad % n + more; return 12 * (at / n) + steps[at % n] - steps[pad % n]; };   // semitones over its root
+  const bool grates = by > 1 && over(1) == 1;                       // its 9th would
+  morphSus = grates && over(3) == 5 && over(4) == 7 && over(6) == 10;   // where the scale has no such 7sus4: just the 7th, as Bm7b5
+  setBend(by > 1 ? (grates ? 1 : 2) : has7() ? 2 : 1, ms);
 }
 static void plain(uint32_t ms) { morphSus = false; if (bend) setBend(0, ms); else shape(); }
 
@@ -492,9 +493,10 @@ static void nameOf(const uint8_t *notes, int count, char *to, int size) {
   const char *top = h(20) || h(21) ? "13" : h(17) || h(18) ? "11" : h(13) || h(14) ? "9" : "7";
   const char *third = dim ? (h(10) ? "m" : "dim") : minor ? "m" : aug ? "aug" : "";
   const char *sus = h(3) || h(4) ? "" : h(5) ? "sus4" : h(2) ? "sus2" : h(17) || h(18) ? "" : count == 2 || !seventh ? "5" : "";
-  if (seventh) snprintf(to, size, "%s%s%s%s%s%s", root, third, h(11) ? "maj" : "", top, sus, dim && h(10) ? "b5" : "");
+  const bool flat5 = !strncmp(sus, "sus", 3) && h(6) && !h(7);   // B E F: sus4 on a scale step without a perfect 5th
+  if (seventh) snprintf(to, size, "%s%s%s%s%s%s", root, third, h(11) ? "maj" : "", top, sus, (dim && h(10)) || flat5 ? "b5" : "");
   else if (*top != '7') snprintf(to, size, "%s%s%sadd%s", root, third, sus, top);
-  else snprintf(to, size, "%s%s%s", root, third, sus);
+  else snprintf(to, size, "%s%s%s%s", root, third, sus, flat5 ? "b5" : "");
 }
 // The bass and the lead as the chord has them now. notes: the chord's; root: which of them is its root.
 static void walkersFollow(const uint8_t *notes, int count, int root) {

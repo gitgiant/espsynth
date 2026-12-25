@@ -23,7 +23,7 @@ enum : uint8_t { PAD_SCALE, PAD_ROOT, PAD_OCTAVE, PAD_CHORD, PAD_CHORDS /* 0 not
 // plain chords stay while the richer ones move): 1-6 stay, 7-9 are a step up, a fifth down and a third down from the last
 // chord, each a step richer than the chord type (7ths). Num / * above them, in every way, are the other way round: a step
 // down, a fifth up, a third up, richer still: 9ths, or 7sus4 where the scale's 9th would grate (a semitone over the root,
-// as INK does). So they shape no chords in Morph, and come here as PAD_ABOVE and the next two. The other ways: 5 is the last one again, and the keys around it lie so
+// as INK does), or only the 7th where that has no perfect 5th (Bm7b5). So they shape no chords in Morph, and come here as PAD_ABOVE and the next two. The other ways: 5 is the last one again, and the keys around it lie so
 // many steps of the scale from it. They move when all of them are let go, so that keys held together keep their places,
 // and stay in the octave set. A new way is one row of MORPHS (padplay.cpp).
 enum : uint8_t { MORPH_TOP, MORPH_STEPS /* the scale, up and down */, MORPH_THIRDS, MORPH_FIFTHS /* 4 and 6 a step, 2 and 8 a fifth */, MORPH_WAYS };

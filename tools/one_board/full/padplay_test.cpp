@@ -245,12 +245,12 @@ int main() {
   auto names = [](const char *want) { got = padName(0); for (int i = 1; i < 9; i++) got += std::string(" ") + padName(i); is("on the keys", want); };
   auto tap = [&](std::initializer_list<uint8_t> k) { for (uint8_t x : k) { keys({x}); keys({}); } };
   padRelease(); padBegin(); keys({}); padSet(PAD_MORPH, 1); checks++; if (!padGet(PAD_CHORDS) || !padGet(PAD_MORPH)) { failed++; printf("FAIL Morph is on\n"); } got = "";
-  tap({K1}); is("I", "+48 +52 +55 -48 -52 -55 "); names("C Dm Em F G Am Dm7 Fmaj7 Am7"); auto above = [](const char *want) { got = std::string(padName(9)) + " " + padName(10) + " " + padName(11); is("on Num / *", want); }; above("B7sus4 G9 E7sus4"); tap({K5}); names("C Dm Em F G Am Am7 Cmaj7 Em7"); text("C Major | Triad Morph | G3 B3 D4");
+  tap({K1}); is("I", "+48 +52 +55 -48 -52 -55 "); names("C Dm Em F G Am Dm7 Fmaj7 Am7"); auto above = [](const char *want) { got = std::string(padName(9)) + " " + padName(10) + " " + padName(11); is("on Num / *", want); }; above("Bm7b5 G9 E7sus4"); tap({K5}); names("C Dm Em F G Am Am7 Cmaj7 Em7"); text("C Major | Triad Morph | G3 B3 D4");
   tap({K8}); is("V to I, with its 7th", "+48 +52 +55 +59 -48 -52 -55 -59 "); tap({K1}); is("the lower ones stay plain", "+48 +52 +55 -48 -52 -55 ");
   padSet(PAD_CHORD, 1); names("Cmaj7 Dm7 Em7 Fmaj7 G7 Am7 Dm9 Fmaj9 Am9"); padSet(PAD_CHORD, 0); keys({K8}); padBend(-1, true, t); got = padChord(); is("the knob takes it back", "F"); keys({K8, K1}); keys({K1}); keys({}); silent("top row"); got = "";
   tap({K2}); keys({K8}); keys({K8, STAR}); got = padChord(); is("* takes its 7th out", "G"); keys({}); silent("top row, *");
   const uint8_t A1 = PAD_ABOVE, A2 = A1 + 1, A3 = A1 + 2;
-  tap({K1}); keys({A2}); got = padChord(); is("/: V, a 9th", "G9"); keys({}); above("Fmaj9 Dm9 B7sus4"); keys({A2, K1}); keys({K1}); keys({}); silent("above and below"); above("B7sus4 G9 E7sus4");
+  tap({K1}); keys({A2}); got = padChord(); is("/: V, a 9th", "G9"); keys({}); above("Fmaj9 Dm9 Bm7b5"); keys({A2, K1}); keys({K1}); keys({}); silent("above and below"); above("Bm7b5 G9 E7sus4");
   keys({A3}); got = padChord(); is("*: iii, no flat 9th", "E7sus4"); keys({}); tap({K1}); got = ""; tap({K1}); is("and I is plain after it", "+48 +52 +55 -48 -52 -55 ");
   keys({A1, STAR}); keys({A1, NUM}); keys({A2, ENTER}); keys({A3, K0}); keys({}); silent("above, with what shapes chords"); tap({K1});
   padSet(PAD_MORPH_KEYS, MORPH_STEPS); names("F G Am Bdim C Dm Em F G"); tap({K6}); keys({K6}); checks++; if (strcmp(padName(4), "Dm")) { failed++; printf("FAIL the names move under a held key\n"); }
@@ -260,6 +260,19 @@ int main() {
   tap({K2}); is("and home", "+48 +52 +55 -48 -52 -55 ");
   keys({K7}); keys({K7, K2}); got = ""; keys({K2}); is("one chord on two keys", ""); keys({K2, K0}); is("the bass under it", "+41 "); keys({}); silent("two keys");
   keys({K5}); padSet(PAD_ROOT, 2); keys({}); silent("another key under a chord"); padSet(PAD_ROOT, 0);
+  for (int s = 0; s < 21; s++) for (int root : {0, 6}) for (int last = K1; last <= K6; last++) {   // nothing outside the scale, and "sus4" is one (scales of five have no such names for theirs)
+    padSet(PAD_SCALE, s); padSet(PAD_ROOT, root); padSet(PAD_MORPH_KEYS, MORPH_TOP); tap({(uint8_t)last});
+    for (uint8_t k : std::initializer_list<uint8_t>{K7, K8, K9, A1, A2, A3}) {
+      keys({(uint8_t)last}); keys({}); keys({k}); checks++;
+      uint16_t mask = 0; for (int n = 0; n < 128; n++) if (sounding[0][n]) { mask |= 1 << n % 12; if (!(k0_scale_masks[s] >> (n + 12 - root) % 12 & 1)) { failed++; printf("FAIL scale %d: %s has %d\n", s, padChord(), n); } }
+      const std::string name = padChord(); const int at = std::string("C C#D D#E F F#G G#A A#B ").find(name.substr(0, name[1] == '#' ? 2 : 1)) / 2;
+      const auto has = [&](int n) { return mask >> (at + n) % 12 & 1; };
+      if (__builtin_popcount(k0_scale_masks[s]) == 7 && name.find("sus4") != name.npos && !(has(5) && (has(7) || name.find("b5") != name.npos))) { failed++; printf("FAIL scale %d: %s is none\n", s, name.c_str()); }
+      if (name != padName(k >= A1 ? 9 + k - A1 : k - K1)) { failed++; printf("FAIL %s is not on the key\n", name.c_str()); }
+      keys({});
+    }
+  }
+  padSet(PAD_ROOT, 0); got = "";
   for (int s = 0; s < 21; s++) for (int way = 0; way < MORPH_WAYS; way++) { padSet(PAD_SCALE, s); padSet(PAD_MORPH_KEYS, way); for (int i = 0; i < 60; i++) tap({(uint8_t)(K1 + rand() % 9)}); silent("every scale"); }
   padSet(PAD_SCALE, 0); keys({K5}); padSet(PAD_CHORDS, 1); keys({}); silent("out of it under a chord"); names("C Dm Em F G Am Bdim C Dm"); checks++; if (padGet(PAD_MORPH)) { failed++; printf("FAIL chords end Morph\n"); }
   got = ""; keys({A1}); keys({}); is("Num / * are no chords outside Morph", "");
