@@ -268,6 +268,23 @@ def pocket(lay, body):
         body -= box3(w / 2 + dx - wide / 2, w / 2 + dx + wide / 2, ky, ky + kt + 0.5, FACE, BACK_IN)
     return body
 
+# The user's next idea (2026-12-25): the numpad slides in from the case's lower edge, under a lip on the other three
+# sides. First a frame to try only that: it is laid over the numpad on the table and pushed on from the top edge.
+# t: as thick as the lip and its gap together (LIP), so the keys get no more room than in the case. left, right: two
+# reaches to compare, the longer one away from the knob. deep: the walls' height beside the numpad, short of the switch's slider.
+SLIDE = dict(t=1.5, left=1.6, right=2.4, top=2.4, deep=3.5, wall=2.4, flare=(0.8, 10.0))
+
+def slide_frame():
+    """Lip and walls round the numpad's left, upper and right edge; x from the middle, y from the opening's lower end."""
+    pw, ph = PARTS["k0"]["win"]
+    c, (out, up) = SLIDE, SLIDE["flare"]
+    a, b, k = -pw / 2, pw / 2, c["wall"]
+    outer = rect(pw + 2 * k, ph + k, 0, (ph + k) / 2, 2.0)
+    lip = outer - P.CrossSection([[(a + c["left"], -1), (b - c["right"], -1), (b - c["right"], ph - c["top"]), (a + c["left"], ph - c["top"])]])
+    inside = rect(pw, ph + 20, 0, ph / 2 - 10, PARTS["k0"]["r"])
+    inside += P.CrossSection([[(a - out, -1), (b + out, -1), (b + out, 0), (b, up), (a, up), (a - out, 0)]])       # wider where it goes in
+    return lip.extrude(c["t"]) + (outer - inside).extrude(c["t"] + c["deep"])
+
 def shell(lay, dac=True, screws=True, spk=True):
     """Face and walls, one piece."""
     w, h = lay["size"]
@@ -651,6 +668,9 @@ def main():
             P.save(b, f"onebox_test_{n}")
         P.save_3mf([("dac_knob", at(t["dac_knob"], 118, 128), 0, 0), ("dac_clamp", at(k, 160, 128), 0, 0)], "onebox_test_1_dac_knob")
         P.save_3mf([("dac", at(t["dac"], 118, 128), 0, 0), ("dac_clamp", at(k, 165, 128), 0, 0)], "onebox_test_dac")
+        f = front_down(slide_frame())
+        P.save(f, "onebox_test_slide")
+        P.save_3mf([("numpad_slide_frame", at(f, 128, 128), 0, 0)], "onebox_test_slide", support=False)
         P.save_3mf([("numpad_lip_strip", at(t["lip"], 128, 128), 0, 0)], "onebox_test_lip", support=TREE)
         P.save_3mf([("numpad_pocket", at(t["pocket"], 128, 128), 0, 0)], "onebox_test_pocket", support=TREE)
         P.save_3mf([("eink", at(t["eink"], 128, 128), 0, 0)], "onebox_test_2_eink")
