@@ -224,10 +224,11 @@ static void meant(const uint8_t *raw, uint8_t *now) {
   static uint8_t was[6], as[M_KEYS];
   const uint32_t ms = millis();
   bool leave = false, notes = false;
+  xSemaphoreTake(lock, portMAX_DELAY); const bool morph = padGet(PAD_MORPH); xSemaphoreGive(lock);
   xSemaphoreTake(mLock, portMAX_DELAY);
   for (int i = 0; i < 6; i++) {
     if (const int m = mIndex(was[i]); m >= 0 && !in(raw, was[i])) mkeys.release(m, ms);
-    notes |= raw[i] >= 0x59 && raw[i] <= 0x62;
+    notes |= (raw[i] >= 0x59 && raw[i] <= 0x62) || (morph && raw[i] >= 0x53 && raw[i] <= 0x55 && !workKeys);
   }
   for (int i = 0; i < 6; i++) {
     const uint8_t k = raw[i];
@@ -246,9 +247,11 @@ static void meant(const uint8_t *raw, uint8_t *now) {
         if (m <= K_M4) is = combo ? KEY_COMBO + m : 0;
       } else if (m >= K_ROLES) {
         const bool row = workKeys && !fxOn && !typing && k < 0x57;
-        mine &= !notes && !row && !fxOn && !sliced;
-        if (fxOn) mkeys.other();
+        const bool chord = morph && k <= 0x55 && !row && !typing && !fxOn && !sliced;   // Num / * play
+        mine &= !notes && !row && !fxOn && !sliced && !chord;
+        if (fxOn || chord) mkeys.other();
         if (row) is = KEY_ROW + k - 0x53;
+        else if (chord) is = PAD_ABOVE + k - 0x53;
         else if (!typing && !fxOn && !sliced) is = mRoleKey(mkeys.set[m][M_HOLD]);
       }
       mkeys.press(m, ms, mine);
@@ -284,7 +287,7 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
     const bool plays = !typing && letGo && !fxOn;
     xSemaphoreTake(lock, portMAX_DELAY); padKeys(plays ? now : none, channel, millis()); xSemaphoreGive(lock);
     panelTouched();
-    if (plays) for (int i = 0; i < 6; i++) if (now[i] >= 0x59 && now[i] <= 0x61 && !in(held, now[i])) chordKey = now[i] - 0x59;
+    if (plays) for (int i = 0; i < 6; i++) if (now[i] >= 0x59 && now[i] <= 0x61 && !in(held, now[i])) chordKey = now[i] - 0x59; else if (now[i] >= PAD_ABOVE && now[i] < PAD_ABOVE + 3 && !in(held, now[i])) chordKey = 9 + now[i] - PAD_ABOVE;
     if (typing) {
       letGo = !memcmp(now, none, 6);
       for (int i = 0; i < 6; i++) if (typed && now[i] && !in(held, now[i])) type(now[i]);   // the key that began it is not typed

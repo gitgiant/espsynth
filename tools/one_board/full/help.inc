@@ -20,6 +20,9 @@ const char *helpLines() {
       "[1-9] the chords, hold for the keys below\n[Knob] rotates it, pressed: its color\n[Enter] major / minor     [/] sus\n[Num] dominant 7th\n[*] 7th, + [Knob]: 9th, 11th, 13th\n[+] partner scale, + [Knob]: brighter\n"
       "[0] bass, + [Knob]: walks, pressed: slides\n[-] lead, + [Knob]: walks, pressed: jumps\n{M}\n"
       "[□] + [✕] undo     [□] + [PLAY] keep last notes\n[○] [△] [□] [✕] tabs, + [Knob]: quick change";
+  static const char *const MORPH =
+      "[1-6] chords that stay\n[7] [8] [9] a step up, a fifth down,\na third down from the last chord\n[Num] [/] [*] a step down, a fifth up,\na third up, richer\n[Knob] rotates it, pressed: its color\n[Enter] major / minor     [+] partner scale\n"
+      "[0] bass, + [Knob]: walks, pressed: slides\n[-] lead, + [Knob]: walks, pressed: jumps\n{M}";
   static const char *const SONG =
       "[Knob] moves the frame along the song\n[Knob] press: frame of 1, 2, 4 or 8 bars\n[Knob] pressed and turned: other tracks\n[Knob] held down: back\n[Num] [/] [*] [-] the four tracks\ntap: block in or out     + [Knob]: which pattern\nheld, [Knob] pressed: open it\n"
       "[PLAY] play from the frame, stop\n[1-9] play as always\n[□] again: tempo, scale, chords, load song,\nand Automate: a line for the last setting\nthat you turned\n[□] + [✕] undo     [□] + [PLAY] keep last notes";
@@ -42,7 +45,7 @@ const char *helpLines() {
       "Hold a key: its effect, on the beat\n[Enter] keeps what is held; again: off\n[Knob] speed, cutoff or size of the last one\n[Knob] pressed and turned: how much of it\n[M1] [M2] with effects held: save them\n[M1] [M2] later: play them all\n[FX] ends every effect, and home\n"
       "With no effect on:\n[Knob] DJ filter: left dark, right thin\n[Knob] press: filter off\n[Knob] pressed and turned: resonance\n[△] + [Knob] the whole mix, or one channel\n[PLAY] play / stop, hold: record\n[✕] Setup, Live FX: when they start, lengths";
   if (helpBack == nLiveFx) return EFFECTS;
-  if (helpBack == home) return chordHome() ? CHORDS : NOTES;
+  if (helpBack == home) return chordHome() ? morphGet() && !morphKeysGet() ? MORPH : CHORDS : NOTES;
   return helpBack == nSongTab ? SONG : helpBack == nNotes ? PATTERN : helpBack == nLine ? AUTOMATION : helpBack == nMix ? MIXER : helpBack == nSlices ? SLICES : MENU;
 }
 void helpToggle() {

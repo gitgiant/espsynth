@@ -36,8 +36,8 @@ bool smoothGet();        // chords turned to lie close to the one before (PAD_SM
 void smoothSet(bool on);
 int blepadHeard();        // what was played since the last call: a key, 128 as all are let go, -1: nothing
 int blepadBattery();      // the numpad's, in percent; -1: not known
-String blepadChord(int i);   // the name of the chord struck last (-1), or of the one on key 1-9 (0-8)
-int blepadChordKey();     // the number key struck last, less one; -1: none yet
+String blepadChord(int i);   // the name of the chord struck last (-1), or of the one on key 1-9 (0-8), or Num / * in Morph (9-11)
+int blepadChordKey();     // the number key struck last, less one, or 9-11 for Num / * in Morph; -1: none yet
 int blepadHelp();         // which keys the panel should explain now
 // What the keys are set to do (mkeys.h): M_SETTINGS of them, a key's gestures one after the other.
 #include "mkeys.h"

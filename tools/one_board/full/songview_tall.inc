@@ -208,23 +208,29 @@ void SongView::uprightChords(GFXcanvas1 &c, const ChordLook &l) {
   write(c, &FreeSans9pt7b, 7, 116, l.sound, BLACK, ACROSS - 10);
   eink::wrapKeys(c, "[Knob] rotates, pressed: color\n[0] bass, [Knob] walks it\n[+] partner scale\n[Enter] major / minor\n[M1] with [Knob]: chord type", 5, 158, ACROSS - 3, 0, 33, BLACK);
   static const char *const CAPS[] = {"Num", "/", "*", "-"}, *const DO[] = {"dom 7", "sus", "7th", "lead"};
-  for (int i = 0; i < 4; i++) {
+  const bool morph = *l.key[9];
+  for (int i = morph ? 3 : 0; i < 4; i++) {
     const int x = i * 68 + 1, y = rowAt(0) + 1;
     c.drawRoundRect(x, y, 66, 105, 5, BLACK);
     keyCap(c, x + 6, y + 27, CAPS[i]);
     write(c, &FreeSans9pt7b, x + 6, y + 66, DO[i], BLACK, 58);
   }
-  for (int k = 0; k < 9; k++) {
-    const int x = k % 3 * 91 + 1, y = rowAt(3 - k / 3) + 1, w = 88, h = 105;
+  for (int k = 0; k < (morph ? 12 : 9); k++) {
+    const bool above = k > 8;
+    const int x = k % 3 * (above ? 68 : 91) + 1, y = rowAt(3 - k / 3) + 1, w = above ? 66 : 88, h = 105;
     const bool on = k == l.struck;
     const uint16_t ink = on ? WHITE : BLACK;
     if (on) c.fillRoundRect(x, y, w, h, 5, BLACK); else c.drawRoundRect(x, y, w, h, 5, BLACK);
+    char top[12], under[12] = "";   // the narrow ones: Em7sus4 in two lines
+    strlcpy(top, l.key[k], sizeof top);
+    if (char *sus = above ? strstr(top, "sus") : nullptr) { strlcpy(under, sus, sizeof under); *sus = 0; }
     const GFXfont *f = &FreeSansBold18pt7b;
-    for (const GFXfont *g : {&FreeSansBold18pt7b, &FreeSansBold12pt7b, &FreeSansBold9pt7b}) { c.setFont(f = g); if (widthOf(c, l.key[k]) <= w - 8) break; }
-    const int wide = min(widthOf(c, l.key[k]), w - 6);
-    write(c, f, x + (w - wide) / 2, y + 50, l.key[k], ink, w - 6);
+    for (const GFXfont *g : {&FreeSansBold18pt7b, &FreeSansBold12pt7b, &FreeSansBold9pt7b}) { c.setFont(f = g); if (widthOf(c, top) <= w - 8) break; }
+    const int wide = min(widthOf(c, top), w - 6);
+    write(c, f, x + (w - wide) / 2, y + (*under ? 34 : 50), top, ink, w - 6);
+    if (*under) { c.setFont(&FreeSansBold9pt7b); write(c, &FreeSansBold9pt7b, x + (w - widthOf(c, under)) / 2, y + 58, under, ink, w - 6); }
     const char t[] = {(char)('1' + k), 0};
-    keyCap(c, x + (w - 21) / 2, y + 88, t, ink);
+    keyCap(c, x + (w - (k == 9 ? 47 : 21)) / 2, y + 88, above ? CAPS[k - 9] : t, ink);
   }
   footer(c, l.foot, l.mark);
 }

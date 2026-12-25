@@ -79,20 +79,22 @@ static const Relative RELATIVES[K0_SCALES] = {
 static uint8_t keyChange;
 
 // Morph: which of the scale's chords 1-9 are. For each way and key: whether it stays, how far it is from the chord played
-// last, in steps of the scale and in fifths (as near as the scale has one), and whether it is a step richer.
+// last, in steps of the scale and in fifths (as near as the scale has one), and how much richer it is.
 static bool morph;
 static uint8_t morphKeys;                                       // PAD_MORPH_KEYS
 static int centre, struck;                                      // what they go by; the one played last, which they go by next
-static const struct Move { int8_t steps, fifths; bool moves, rich; } MORPHS[MORPH_WAYS][PAD_COUNT] = {
-    {{0}, {1}, {2}, {3}, {4}, {5}, {1, 0, true, true}, {0, -1, true, true}, {-2, 0, true, true}},
+static const struct Move { int8_t steps, fifths; bool moves; uint8_t rich; } MORPHS[MORPH_WAYS][PAD_COUNT] = {
+    {{0}, {1}, {2}, {3}, {4}, {5}, {1, 0, true, 1}, {0, -1, true, 1}, {-2, 0, true, 1}},
     {{-4, 0, true}, {-3, 0, true}, {-2, 0, true}, {-1, 0, true}, {0, 0, true}, {1, 0, true}, {2, 0, true}, {3, 0, true}, {4, 0, true}},
     {{-8, 0, true}, {-6, 0, true}, {-4, 0, true}, {-2, 0, true}, {0, 0, true}, {2, 0, true}, {4, 0, true}, {6, 0, true}, {8, 0, true}},
     {{-1, -1, true}, {0, -1, true}, {1, -1, true}, {-1, 0, true}, {0, 0, true}, {1, 0, true}, {-1, 1, true}, {0, 1, true}, {1, 1, true}},
 };
-static bool richAt(int key) { return morph && MORPHS[morphKeys][key].rich; }
+static const Move ABOVE[PAD_MORPHS - PAD_COUNT] = {{-1, 0, true, 2}, {0, 1, true, 2}, {2, 0, true, 2}};   // Num / *, in every way
+static const Move &moveAt(int key) { return key < PAD_COUNT ? MORPHS[morphKeys][key] : ABOVE[key - PAD_COUNT]; }
+static int richAt(int key) { return morph ? moveAt(key).rich : 0; }
 static uint8_t chordAt(int key) {   // the engine's pad
   if (!morph) return key;
-  const Move &m = MORPHS[morphKeys][key];
+  const Move &m = moveAt(key);
   if (!m.moves) return m.steps;
   int n = 0, fifth = 0, nearest = 12;
   for (int s = 0; s < 12; s++) if (k0_scale_masks[k0_profile()->scale] >> s & 1) {
@@ -324,10 +326,12 @@ static bool in(const uint8_t *list, uint8_t k) { for (int i = 0; i < KEYS; i++) 
 // The engine's key for a key code. The top row and M1-M4 work the screen, so what shapes chords is on the row above
 // 7 8 9 (Num / *, see setDominant() and shape()), and only while it is held (padBegin); 0 and - are walkTo(). The rest (dim, 11th, 13th, bass
 // only) is on the knob or in the menu. The chords are on 1 to 9: a scale's seven, and the first two an octave up.
-static bool isPad(uint8_t k) { return k >= KEY_1 && k < KEY_1 + PAD_COUNT; }
+static bool isAbove(uint8_t k) { return morph && k >= PAD_ABOVE && k < PAD_ABOVE + PAD_MORPHS - PAD_COUNT; }
+static bool isPad(uint8_t k) { return (k >= KEY_1 && k < KEY_1 + PAD_COUNT) || isAbove(k); }
+static int padOf(uint8_t k) { return isAbove(k) ? PAD_COUNT + k - PAD_ABOVE : k - KEY_1; }
 static uint8_t slotOf(uint8_t k) {
-  static const uint8_t pads[PAD_COUNT] = {S_P1, S_P2, S_P3, S_P4, S_P5, S_P6, S_P7, S_P8, S_P9};
-  return isPad(k) ? pads[k - KEY_1] : K0_NO_SLOT;
+  static const uint8_t pads[PAD_MORPHS] = {S_P1, S_P2, S_P3, S_P4, S_P5, S_P6, S_P7, S_P8, S_P9, S_M1, S_M2, S_M3};   // the last three: free here
+  return isPad(k) ? pads[padOf(k)] : K0_NO_SLOT;
 }
 
 // / * and -: sus, the 7th and the 9th. They add it to the chord, or take it out where the chord type (M1
@@ -338,6 +342,7 @@ static bool set7, set9;                                   // PAD_7, PAD_9
 static bool numDown;                                      // Num: see setDominant
 static uint8_t typeNow() { return numDown ? (uint8_t)CH_DOM7 : type; }
 static bool susDown, seventhDown;              // the keys
+static bool morphSus;                                     // the chord on a key of Morph is a sus4: see enrich
 static bool without7;                                     // held, it takes it out
 static int bend;                                          // see setBend
 static bool shaped[5];                                    // what this holds of the engine's sus, 7th, 9th, 11th and 13th
@@ -352,7 +357,7 @@ static void shape() {
   const uint8_t type = typeNow();
   const bool sus = type == CH_SUS2 || type == CH_SUS4;
   const bool seventh = seventhDown ? stackAt || !without7 : has7();
-  const bool want[5] = {susDown && !sus, seventh && !(numDown && !susDown),   // the engine's dominant chord has its own
+  const bool want[5] = {(susDown || morphSus) && !sus, seventh && !(numDown && !susDown),   // the engine's dominant chord has its own
                         has9() || stack(), stack() == 2, stack() == 3};   // a 13th without the 11th, which would clash with the 3rd
   uint8_t plain = type;
   if (type == CH_SEVENTH || type == CH_NINTH || type == CH_ADD9 || (sus && susDown)) plain = CH_TRIAD;
@@ -442,7 +447,16 @@ static void setBend(int to, uint32_t ms) {
   if (to != -2 && flipBent) { flipBent = false; flipHeld(ms); }
 }
 
-static void enrich(uint32_t ms) { if (!bend) setBend(has7() ? 2 : 1, ms); }   // as the knob would, until it is let go
+// A chord on a key of Morph made richer, as the knob would, until it is let go.
+static void enrich(int by, uint8_t pad, uint32_t ms) {
+  if (bend || !by) return;
+  uint8_t steps[13]; int n = 0;
+  for (int s = 0; s < 12; s++) if (k0_scale_masks[k0_profile()->scale] >> s & 1) steps[n++] = s;
+  steps[n] = 12;
+  morphSus = by > 1 && steps[pad % n + 1] - steps[pad % n] == 1;
+  setBend(by > 1 ? (morphSus ? 1 : 2) : has7() ? 2 : 1, ms);
+}
+static void plain(uint32_t ms) { morphSus = false; if (bend) setBend(0, ms); else shape(); }
 
 // Num makes any chord a dominant 7th: the engine's own, with no quality set in the menu or by Enter over it.
 // (The engine's major quality with a 7th is a major 7th.)
@@ -523,19 +537,20 @@ const char *padChord() { return chords ? name : ""; }
 static bool padHeld() { for (uint8_t k : down) if (isPad(k)) return true; return false; }
 
 // The names on the keys, as they are with nothing held.
-static char padNames[PAD_COUNT][12];
+static char padNames[PAD_MORPHS][12];
 static void namePads() {
   if (bend || enterDown || numDown || susDown || seventhDown || padHeld()) return;
   flipBase = padGet(PAD_QUALITY);
-  for (int i = 0; i < PAD_COUNT; i++) {
-    if (richAt(i)) enrich(now_ms);
+  for (int i = 0; i < PAD_MORPHS; i++) {
+    if (i >= PAD_COUNT && !morph) { *padNames[i] = 0; continue; }
+    if (richAt(i)) { plain(now_ms); enrich(richAt(i), chordAt(i), now_ms); }
     uint8_t notes[K0_KEY_NOTES];
     const int count = k0_pad_notes(chordAt(i), notes), first = count > 1 ? k0_chord_mods() >> CM_SUB & 1 : 0;
     nameOf(notes + first, count - first, padNames[i], sizeof padNames[i]);
   }
-  setBend(0, now_ms);
+  if (morph) plain(now_ms);
 }
-const char *padName(int i) { return i >= 0 && i < PAD_COUNT ? padNames[i] : ""; }
+const char *padName(int i) { return i >= 0 && i < PAD_MORPHS ? padNames[i] : ""; }
 
 bool padBend(int by, bool pressed, uint32_t ms) {
   if (slicing()) return false;
@@ -565,7 +580,7 @@ bool padBend(int by, bool pressed, uint32_t ms) {
   return true;
 }
 // The chord is let go: the joystick springs back.
-static void spring(uint32_t ms) { if (!padHeld()) { setBend(0, ms); turn = 0; } }
+static void spring(uint32_t ms) { if (!padHeld()) { plain(ms); turn = 0; } }
 
 static void singleOn(int i, uint8_t channel) {
   // 1-9 are the scale's first nine notes, 0 the one below the first.
@@ -641,6 +656,7 @@ void padSilence() {
   stepped = K0_SCALES;
   useScale();
   bend = turn = stackAt = 0;
+  morphSus = false;
   shape();
 }
 
@@ -718,9 +734,9 @@ static void press(uint8_t k, uint8_t channel, uint32_t ms) {
   holding[slot] = true;
   const bool pad = isPad(k);
   if (pad) {
-    k0_profile()->slots[slot].tap.a = lastPad = struck = chordAt(k - KEY_1);
+    k0_profile()->slots[slot].tap.a = lastPad = struck = chordAt(padOf(k));
     lastPadKey = k;
-    if (richAt(k - KEY_1)) enrich(ms);
+    enrich(richAt(padOf(k)), lastPad, ms);
     for (Walker &w : walkers) { w.struck = true; w.steps = 0; }
     if (flipping()) flip(lastPad, ms);
   }
@@ -748,6 +764,7 @@ void padBegin() {
   memcpy(partners, PARTNERS, sizeof partners);
   k0_select_profile(LAY_CHORD);   // the factory's chord profile
   k0_profile()->velocity = VELOCITY;
+  for (uint8_t slot : {S_M1, S_M2, S_M3}) { k0_profile()->slots[slot] = {}; k0_profile()->slots[slot].tap.type = ACT_PAD; }
   k0_profile()->hold_10ms = 0;    // no tap leaves a chord key on
   chords = false;
   *name = 0;

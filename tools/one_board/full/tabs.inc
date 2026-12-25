@@ -4,12 +4,14 @@
 // and Backspace, M5 is Fn. [x] is drawn as a key cap (eink/src/ui/ui.h, "keys" and "tabs").
 
 // Lines that follow the numpad, looked at a few times a second (tabsLoop) and sent when they have changed.
-int hHint[4], hSound, hLow, hFoot, hChord, hNotes, hKey[9], nEntry, eName, eDigits, eRange, eMeans, nScale, nBattery, nVoice, nPatternMenu, nLink, nEnsemble, nSlices, nButton[M_KEYS];
+int hHint[4], hSound, hLow, hFoot, hChord, hNotes, hKey[12], nEntry, eName, eDigits, eRange, eMeans, nScale, nBattery, nVoice, nPatternMenu, nLink, nEnsemble, nSlices, nButton[M_KEYS];
 String buttonWas[M_KEYS];
 struct Watched { int *id; String (*text)(); String was; };
 String hint0(), hint1(), hint2(), hint3();
 bool chordHome() { return blepadHelp() == HELP_CHORDS; }   // the home screen shows the chords in place of the song and the hints
-template <int I> String keyText() {   // the chords on 1-9
+template <int I> String keyText() {   // the chords on 1-9, and in Morph on Num / *
+  static const char *const ABOVE[] = {"Num", "/", "*"};
+  if (I > 8) return chordHome() && morphGet() ? "[" + String(ABOVE[I - 9]) + "] " + blepadChord(I) : String();
   return chordHome() ? "[" + String(I + 1) + "] " + blepadChord(I) : String();
 }
 String chordText() { const String c = blepadChord(-1); return !chordHome() ? String() : c.length() ? c : String(morphGet() ? "Morph" : "Chords"); }
@@ -24,7 +26,7 @@ String batteryText() { const int b = blepadBattery(); return b < 0 ? String("not
 String batteryLow() { const int b = blepadBattery(); return b < 0 || b > 20 ? String() : "Numpad " + String(b) + " %"; }   // home shows it only then
 String voiceText() { return text(P_mode, engine.getParam(cur, P_mode)); }
 Watched watched[] = {{&hHint[0], hint0}, {&hHint[1], hint1}, {&hHint[2], hint2}, {&hHint[3], hint3}, {&nScale, scaleText}, {&nBattery, batteryText}, {&nLink, matrixLinkState}, {&nEnsemble, ensembleLinkState}, {&nVoice, voiceText}, {&hChord, chordText}, {&nAutomate, automateText}, {&hFoot, homeFoot}, {&hNotes, chordNotes},
-  {&hKey[0], keyText<0>}, {&hKey[1], keyText<1>}, {&hKey[2], keyText<2>}, {&hKey[3], keyText<3>}, {&hKey[4], keyText<4>}, {&hKey[5], keyText<5>}, {&hKey[6], keyText<6>}, {&hKey[7], keyText<7>}, {&hKey[8], keyText<8>}};
+  {&hKey[0], keyText<0>}, {&hKey[1], keyText<1>}, {&hKey[2], keyText<2>}, {&hKey[3], keyText<3>}, {&hKey[4], keyText<4>}, {&hKey[5], keyText<5>}, {&hKey[6], keyText<6>}, {&hKey[7], keyText<7>}, {&hKey[8], keyText<8>}, {&hKey[9], keyText<9>}, {&hKey[10], keyText<10>}, {&hKey[11], keyText<11>}};
 String barWas;
 
 int pictureWas;
@@ -56,11 +58,12 @@ const char *hintLine(int line) {
                                        "chord held:  [Knob] rotates, pressed: color     [0] bass  [-] lead: [Knob] moves it"};
   static const char *const SLICES[] = {CONTROLS, "[1-9] and the keys around them play the slices     [Num] the next 16", "Sound, Voice, Slices: how the sample is cut     [○] [✕] together: help", TABS};
   static const char *const NOTES[] = {CONTROLS, "[1-9] notes of the scale     [0] the note below, [Knob] moves it", "hold [.] chords     Setup, Buttons: what each key does     [○] [✕] together: help", TABS};
+  static const char *const MORPH = "while held:  [Enter] major / minor   [+] partner scale     [1] to [6] stay, the rest morph";
   if (tall) return line ? "" : hintTall();
   if (wallpaperOn() && !(chordHome() && line < 2) && blepadHelp() != HELP_NO_NUMPAD) return "";
   switch (blepadHelp()) {
     case HELP_NO_NUMPAD: return NONE[line];
-    case HELP_CHORDS: return CHORDS[line];
+    case HELP_CHORDS: return line == 2 && morphGet() ? morphKeysGet() ? "while held:  [Enter] major / minor   [+] partner scale     all chords morph" : MORPH : CHORDS[line];
     case HELP_SLICES: return SLICES[line];
     case HELP_SILENT: return line == 2 ? SILENT : NOTES[line];
     default: return NOTES[line];
@@ -170,7 +173,7 @@ void chordShow() {
   memset(&l, 0, sizeof l);
   auto put = [](auto &to, const String &s) { strlcpy(to, s.c_str(), sizeof to); };
   put(l.name, chordText()); put(l.notes, blepadNotes()); put(l.sound, soundName(cur)); put(l.foot, cardNote.length() ? cardNote : barText()); put(l.mark, playMark());
-  for (int i = 0; i < 9; i++) put(l.key[i], blepadChord(i));
+  for (int i = 0; i < 12; i++) put(l.key[i], blepadChord(i));
   l.struck = blepadChord(-1).length() ? blepadChordKey() : -1;
   if (shows && !memcmp(&l, &was, sizeof l)) return;
   shows = true;
@@ -357,7 +360,7 @@ void sendTree() {
   for (int i = 0; i < 4; i++) hHint[i] = node(home, ",\"k\":\"t\",\"keys\":1,\"px\":" + String(tall ? 10 : 14) + ",\"py\":" + String((tall ? 170 : 122) + 28 * i));
   hChord = tall ? 0 : textNode(14, 56, 3);
   hNotes = tall ? 0 : textNode(16, 98, 1);
-  for (int i = 0; i < 9; i++) hKey[i] = tall ? 0 : node(home, ",\"k\":\"t\",\"keys\":1,\"px\":" + String(400 + 130 * (i % 3)) + ",\"py\":" + String(102 - 38 * (i / 3)));
+  for (int i = 0; i < 12; i++) hKey[i] = tall ? 0 : node(home, ",\"k\":\"t\",\"keys\":1,\"px\":" + String(400 + 130 * (i % 3)) + ",\"py\":" + String(120 - 32 * (i / 3)));
   // The panel's own dial, which the case hides, still turns the channel at home; its press plays and stops.
   homeChannel = node(home, ",\"k\":\"v\",\"max\":" + String(CHANNELS - 1));
   nPlay = node(home, ",\"k\":\"a\"");
@@ -415,7 +418,7 @@ nFavs = -1;   // no Favourites here
   }
   const int numpad = menuAbout(setup, "Numpad", "battery, what the buttons do");
   nBattery = node(numpad, ",\"k\":\"t\",\"n\":\"Battery\"");
-  explain(numpad, "Keys", "[1-9]|Notes of the scale.  Chords: 8 and 9 are 1 and 2, higher\n[1-9]|Morph: some go with the last chord.  Song, Chords, Morph keys\n[0]|The note below, or a sub bass with chords\n[0] and [Knob]|Hold and turn: the bass walks the scale.  Pressed: slides\n[-]|With a chord held: a lead note above it.  [Knob] walks it\n[-] and [Knob]|Pressed and turned: the lead jumps along the chord\n[0] and [-]|Both: [Knob] walks the last one, pressed the other\n[+]|While held: the partner scale.  Song, Scale sets it\n[+] and [Knob]|Hold and turn: right to brighter scales, left to darker\n[+] and [Knob]|Pressed and turned: another key, by Song, Scale, Key change\n[.]|Hold: notes or chords\n"
+  explain(numpad, "Keys", "[1-9]|Notes of the scale.  Chords: 8 and 9 are 1 and 2, higher\n[1-9]|Morph: some go with the last chord, and [Num] [/] [*] too\n[0]|The note below, or a sub bass with chords\n[0] and [Knob]|Hold and turn: the bass walks the scale.  Pressed: slides\n[-]|With a chord held: a lead note above it.  [Knob] walks it\n[-] and [Knob]|Pressed and turned: the lead jumps along the chord\n[0] and [-]|Both: [Knob] walks the last one, pressed the other\n[+]|While held: the partner scale.  Song, Scale sets it\n[+] and [Knob]|Hold and turn: right to brighter scales, left to darker\n[+] and [Knob]|Pressed and turned: another key, by Song, Scale, Key change\n[.]|Hold: notes or chords\n"
           "[Enter]|While held: major becomes minor, minor major\n[Num]|While held: a dominant 7th\n[/]|While held: sus4\n[*]|While held: add the 7th.  [Knob]: 9th, 11th, 13th, octaves\n"
           "[□] and [✕]|Undo.  Again: do it again.  With [Knob]: further back, forward\n[Knob]|With a chord held: rotates it, its notes lower or higher\n[Knob]|Pressed and turned: right 7th, 9th, 13th; left sus, minor, dim\n"
           "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[○] and [Knob]|Hold and turn: presets, then my patches\n[△] and [Knob]|Hold and turn: channels\n[□] and [Knob]|Hold and turn: patterns\n[✕] and [Knob]|Hold and turn: volume.  Pressed and turned: tempo\n[○] [△] [□] [✕]|Tap twice quickly: type the number, then [Enter]\n[Num] [/] [*] [-]|In Mix, Song, notes, slices: the four boxes\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n[Knob]|In a tab, held down: back\n"

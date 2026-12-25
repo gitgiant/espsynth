@@ -21,11 +21,15 @@ enum : uint8_t { PAD_SCALE, PAD_ROOT, PAD_OCTAVE, PAD_CHORD, PAD_CHORDS /* 0 not
                  PAD_PARTNER = 32 /* + a scale: the one + held swaps it for, as 1 + scale; 0 none */ };
 // Morph, a mode of its own beside notes and chords, with all that chords have. Top row (after INK Synth's chord grid, whose
 // plain chords stay while the richer ones move): 1-6 stay, 7-9 are a step up, a fifth down and a third down from the last
-// chord, each a step richer than the chord type (7ths). The others: 5 is the last one again, and the keys around it lie so
+// chord, each a step richer than the chord type (7ths). Num / * above them, in every way, are the other way round: a step
+// down, a fifth up, a third up, richer still: 9ths, or 7sus4 where the scale's 9th would grate (a semitone over the root,
+// as INK does). So they shape no chords in Morph, and come here as PAD_ABOVE and the next two. The other ways: 5 is the last one again, and the keys around it lie so
 // many steps of the scale from it. They move when all of them are let go, so that keys held together keep their places,
 // and stay in the octave set. A new way is one row of MORPHS (padplay.cpp).
 enum : uint8_t { MORPH_TOP, MORPH_STEPS /* the scale, up and down */, MORPH_THIRDS, MORPH_FIFTHS /* 4 and 6 a step, 2 and 8 a fifth */, MORPH_WAYS };
 const int PAD_COUNT = 9;          // chords: 1-9
+const int PAD_MORPHS = PAD_COUNT + 3;   // and Num / * in Morph
+const uint8_t PAD_ABOVE = 0x74;   // the key codes of those three, which are no keyboard's here
 // With * held it steps from its 7th to the 9th, 11th and 13th, then through them an octave higher; back, an octave lower.
 // The knob, `by` clicks clockwise, with `pressed` if it is held down: bends the chord that is held (turned: its
 // voicing; pressed and turned: its colour or how rich it is) until it is let go. False if none is held.
@@ -38,7 +42,7 @@ bool padScaleStep(int by, uint32_t ms);
 // And pressed and turned: another key, up clockwise, down back, by PAD_KEY_CHANGE. It stays.
 bool padKeyStep(int by, uint32_t ms);
 const char *padChord();           // the name of the chord struck last, as it is now; "" before one and for notes
-const char *padName(int i);       // and of the ones on 1-9, with nothing held
+const char *padName(int i);       // and of the ones on 1-9, and in Morph on Num / *, with nothing held
 // How dark (0) or bright the scale is, 7 for Dorian, with the chord held: flipped, bent or with + held.
 const int PAD_TONE_MAX = 14;
 int padTone();

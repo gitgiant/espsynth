@@ -33,8 +33,8 @@ struct FxLook {                      // Live FX: the numpad with its effects, an
 };
 
 struct ChordLook {                   // upright: the chord struck last, and the pad with the chords of its keys
-  char name[16], notes[32], sound[24], foot[40], mark[4], key[9][12];
-  int8_t struck;                     // the key of it, 0-8
+  char name[16], notes[32], sound[24], foot[40], mark[4], key[12][12];
+  int8_t struck;                     // the key of it, 0-8, or 9-11: Num / * in Morph, where they have chords too
 };
 
 struct SoundLook {                   // upright: the wave, the filter and the envelope above the menus of a sound
