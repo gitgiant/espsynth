@@ -3,7 +3,7 @@
 _Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present state only. Detail: `docs/STATUS.md`. Designs: `PLAN.md`. Parts: `docs/PRD.md`._
 
 ## Rules from the user
-- Commit and push straight to main, submodules (`eink/`, `keychron/`) first. Pull first, commit your own files by path. `secrets.h` stays out of git.
+- Commit and push straight to main, submodules (`eink/`, `keychron/`) first. Pull first, commit your own files. `secrets.h` stays out of git.
 - Tests silent, volume stays as set (0 % when the user is away): send `MSG_SILENT` before notes, no `--loud`. Opening its serial port resets it.
 - Logs to files.
 - Design questions one at a time. Mock-ups before screens.

@@ -1,6 +1,6 @@
 """Packs eSpeak NG's English voice data (sounds, rules, dictionary) into voice.bin, which the Voice mode reads (es_words.c).
 
-    python3 tools/voice_data.py ESPEAK_DATA_DIR OUT/voice.bin
+    python3 tools/voice/pack.py ESPEAK_DATA_DIR OUT/voice.bin
 
 ESPEAK_DATA_DIR: eSpeak NG 1.52's espeak-ng-data, best compiled from phsource/phonemes cut down to the tables
 base1, en and en-us (phondata: 196 KB instead of 550). voice.bin goes on the synth, see docs/STATUS.md."""

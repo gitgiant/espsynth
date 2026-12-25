@@ -18,7 +18,7 @@ extern "C" {
 void *es_alloc(size_t n);
 void *es_realloc(void *p, size_t n);
 void es_free(void *p);
-// A file of the voice data (tools/voice_data.py), in memory; NULL if there is none.
+// A file of the voice data (tools/voice/pack.py), in memory; NULL if there is none.
 const char *es_file(const char *name, int *size);
 #ifdef __cplusplus
 }
