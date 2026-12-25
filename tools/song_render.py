@@ -17,6 +17,7 @@ args = [a for a in sys.argv[1:] if a != "--solo"]
 song, out, samples = json.loads(pathlib.Path(args[0]).read_text(encoding="utf-8")), pathlib.Path(args[1]), args[2:]
 params, presets = {p["name"]: p for p in read_params()}, read_presets()[1]
 TPQ, BAR = 96, 384
+FX_ON = ["", "drvOn", "eqOn", "cpOn", "choOn", "echoOn", "reverbOn", "fltOn", "phsOn", "flgOn", "crsOn", "limOn", "trmOn"]   # by the choices of fx1
 
 
 def position(name, text):
@@ -31,6 +32,10 @@ settings = []
 for c in song["channels"]:
     v = dict(presets[c["start"]][1]) if c["start"] in presets else {}
     v.update({s["name"]: position(s["name"], s["value"]) for s in c["settings"]})
+    for slot in range(1, 7):                              # as the page does (claude.js, clChain): an effect in a slot is switched on
+        n = round(v.get(f"fx{slot}", 0))
+        if n:
+            v[FX_ON[n]] = 1
     settings += [f"{c['channel']}.{k}={x:g}" for k, x in v.items()]
 exe = ROOT / "tools/out/song_render"
 exe.parent.mkdir(parents=True, exist_ok=True)
