@@ -27,34 +27,19 @@ Watched watched[] = {{&hHint[0], hint0}, {&hHint[1], hint1}, {&hHint[2], hint2},
   {&hKey[0], keyText<0>}, {&hKey[1], keyText<1>}, {&hKey[2], keyText<2>}, {&hKey[3], keyText<3>}, {&hKey[4], keyText<4>}, {&hKey[5], keyText<5>}, {&hKey[6], keyText<6>}, {&hKey[7], keyText<7>}, {&hKey[8], keyText<8>}};
 String barWas;
 
-// The visualizer (spectro.h) takes the place of the hints. While a chord mode shows its keys it is never more than a
-// strip. What helps to get the numpad going stays until there is a sound (from the page or a song, say).
-int visualWas;
+int pictureWas;
 int nSound, nShape;   // these two have a picture of the sound there
-bool visualHeard;
-bool wallpaperOn() { return panelVisual() >= VISUAL_WALL; }   // always there: how to get the numpad going stands over it
-bool visualOn() { return panelVisual() && (visualHeard || wallpaperOn()); }
-void sendVisual() {
-  static int helpWas = -1;
-  const int help = blepadHelp();
-  if (help == HELP_NO_NUMPAD && help != helpWas) visualHeard = false;
-  helpWas = help;
-  if ((help != HELP_NO_NUMPAD && help != HELP_SILENT) || !engine.quiet()) visualHeard = true;
-  const int now = tall && chordHome() ? 5 : !visualOn() ? 0 : wallpaperOn() ? 4 : chordHome() ? 1 : panelVisual() == VISUAL_WHOLE ? 2 : 3;
-  static const int TOP[] = {0, 146, 0, 96, 0};   // the foot's text stays free, but the wallpapers go under all of it
-  if (now == visualWas) return;
-  visualWas = now;
-  if (tall) {
-    static const int Y[] = {0, 0, 120, 480, 0, 0}, END[] = {0, 0, 750, 750, 792, 792};
-    say("{\"t\":\"pic\",\"id\":" + String(home) + ",\"n\":" + String(now == 5) + ",\"y\":" + String(Y[now]) + ",\"h\":" + String(END[now] - Y[now]) + "}");
-    return;
-  }
-  say("{\"t\":\"pic\",\"id\":" + String(home) + ",\"y\":" + String(TOP[now]) + ",\"h\":" + String(!now ? 0 : (panelVisual() >= VISUAL_WALL ? 272 : 240) - TOP[now]) + "}");
+bool wallpaperOn() { return panelWallpaper() > 0; }   // it takes the place of the hints, but for how to get the numpad going
+void sendPicture() {   // the home screen's: none, the wallpaper, or upright the chords
+  const int now = tall && chordHome() ? 2 : wallpaperOn() ? 1 : 0;
+  if (now == pictureWas) return;
+  pictureWas = now;
+  say("{\"t\":\"pic\",\"id\":" + String(home) + ",\"n\":" + String(now == 2) + ",\"y\":0,\"h\":" + String(!now ? 0 : tall ? 792 : 272) + "}");
 }
 
 String asSet(const char *lines);   // help.inc: what the keys are set to
 const char *hintTall() {   // one text, each line a control
-  if (visualOn() && !(wallpaperOn() && blepadHelp() == HELP_NO_NUMPAD)) return "";
+  if (wallpaperOn() && blepadHelp() != HELP_NO_NUMPAD) return "";
   switch (blepadHelp()) {
     case HELP_NO_NUMPAD: return "Switch the numpad on, with its side switch on BT.\nNot paired yet? Hold [M5] and [○] for 4 seconds.\nPaired, but no sound? Press [M5] and [-] together.";
     case HELP_SLICES: return "[1-9] and around them: slices\n[Num] the next 16\n{M}\n[○] [✕] together: help";
@@ -72,7 +57,7 @@ const char *hintLine(int line) {
   static const char *const SLICES[] = {CONTROLS, "[1-9] and the keys around them play the slices     [Num] the next 16", "Sound, Voice, Slices: how the sample is cut     [○] [✕] together: help", TABS};
   static const char *const NOTES[] = {CONTROLS, "[1-9] notes of the scale     [0] the note below, [Knob] moves it", "hold [.] chords     Setup, Buttons: what each key does     [○] [✕] together: help", TABS};
   if (tall) return line ? "" : hintTall();
-  if (visualOn() && !(chordHome() && line < 2) && !(wallpaperOn() && blepadHelp() == HELP_NO_NUMPAD)) return "";
+  if (wallpaperOn() && !(chordHome() && line < 2) && blepadHelp() != HELP_NO_NUMPAD) return "";
   switch (blepadHelp()) {
     case HELP_NO_NUMPAD: return NONE[line];
     case HELP_CHORDS: return CHORDS[line];
@@ -228,7 +213,7 @@ void tabsLoop() {
   for (int k = 0; k < M_KEYS; k++) if (const String t = mKeyLine(k, tall ? 24 : 46, false); t != buttonWas[k]) b.line(nButton[k], buttonWas[k] = t);
   for (int i = 0; i < extraCount(); i++) if (const int v = extraGet(i); v != extraWas[i]) b.add(nExtra[i], extraWas[i] = v, extraText(i, v));   // set on the page, or the partner of another scale
   b.flush();
-  sendVisual();
+  sendPicture();
   chordShow();
   soundShow();
   showMode();
@@ -420,7 +405,7 @@ nFavs = -1;   // no Favourites here
   const int display = menuAbout(setup, "Display", "key lights, wallpaper, dark mode");
   const int keyLights = menuAbout(display, "Key lights", "notes, chords, modifiers");
   for (int i = EXTRA_LIGHTS; i < extraCount(); i++) extraNode(keyLights, i);
-  for (int i : {EXTRA_VISUAL, EXTRA_TIMING, EXTRA_DARK, EXTRA_TRAILS, EXTRA_FLIP, EXTRA_TALL}) extraNode(display, i);
+  for (int i : {EXTRA_WALLPAPER, EXTRA_TIMING, EXTRA_DARK, EXTRA_FLIP, EXTRA_TALL}) extraNode(display, i);
   const int fx = menuAbout(setup, "Live FX", "on the beat, filter, build-up");
   for (int i = EXTRA_FX; i < EXTRA_MKEYS; i++) extraNode(fx, i);
   const int buttons = menuAbout(setup, "Buttons", "what each key does");
@@ -467,8 +452,8 @@ nFavs = -1;   // no Favourites here
   for (String &w : buttonWas) w = "\n";
   for (Watched &w : watched) w.was = "\n";   // all of them again
   for (int ch = 0; ch < CHANNELS; ch++) if (!soundNames[ch].length()) soundSeen(ch);
-  visualWas = 0;
-  sendVisual();
+  pictureWas = 0;
+  sendPicture();
   showMode();
   sendStatus();
   sendFavCells();

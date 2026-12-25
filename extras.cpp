@@ -6,7 +6,7 @@
 #include "panel_here.h"
 
 static String onOff(int v) { return v ? "On" : "Off"; }
-static String visualText(int v) { static const char *const T[] = {"Off", "Spectrogram strip", "Spectrogram", "Moon", "Sunset", "Sound ridges", "Planets", "Beach", "Space flight"}; return T[constrain(v, 0, VISUALS - 1)]; }
+static String wallpaperText(int v) { static const char *const T[] = {"Off", "Moon", "Sunset", "Sound ridges", "Planets", "Beach", "Space flight"}; return T[constrain(v, 0, WALLPAPERS - 1)]; }
 static_assert(EXTRA_MKEYS - EXTRA_FX == FX_SETTINGS && EXTRA_LIGHTS - EXTRA_MKEYS == M_SETTINGS, "extras.h counts them too");
 template <int S> static int fxGet() { return fxSettingGet(S); }
 template <int S> static void fxSet(int v) { fxSettingSet(S, v); }
@@ -20,10 +20,9 @@ static const struct Row { const char *group, *name; int most; int (*get)(); void
   {"Chords", "Morph", 1, morphGet, morphSet, onOff},
   {"Chords", "Morph keys", 3, morphKeysGet, morphKeysSet, morphKeysText},
   {"Chords", "Bass slide", SLIDE_MOST, slideGet, slideSet, slideText},
-  {"Screen", "Wallpaper", VISUALS - 1, panelVisual, panelSetVisual, visualText},
+  {"Screen", "Wallpaper", WALLPAPERS - 1, panelWallpaper, panelSetWallpaper, wallpaperText},
   {"Screen", "Picture timing", TIMING_MOST, panelTiming, panelSetTiming, panelTimingText},
   {"Screen", "Dark mode", 1, [] { return (int)panelDark(); }, [](int v) { panelSetDark(v); }, onOff},
-  {"Screen", "Trails", 1, [] { return (int)panelTrails(); }, [](int v) { panelSetTrails(v); }, onOff},
   {"Screen", "Flip screen", 1, [] { return (int)panelFlipped(); }, [](int v) { panelFlip(v); }, onOff},
   {"Screen", "Upright", 1, [] { return (int)panelTall(); }, [](int v) { panelSetTall(v); }, onOff},
   FX_ROW(FXS_QUANTIZE, 5), FX_ROW(FXS_GLIDE, 5), FX_ROW(FXS_BUILD, 3), FX_ROW(FXS_TAPE, 3), FX_ROW(FXS_FRESH, 1),

@@ -26,7 +26,7 @@ SimSerial Serial;
 Engine engine;
 
 // ---- the rest of the synth, as far as the screens ask ----
-static bool playing_, recording_, flipped_ = true, trails_;
+static bool playing_, recording_, flipped_ = true;
 static std::string sent;   // notes sent, and what else was asked for
 void midiInject(uint8_t a, uint8_t b, uint8_t c) { char t[24]; snprintf(t, sizeof t, "%02x:%d:%d ", a, b, c); sent += t; }
 void midiDrop(uint8_t ch, uint8_t note) { char t[24]; snprintf(t, sizeof t, "~%x:%d ", ch, note); sent += t; }
@@ -35,10 +35,10 @@ bool panelFlipped() { return flipped_; }
 void panelFlip(bool on) { flipped_ = on; }
 bool panelTall();
 void panelSetTall(bool on);
-static int visual_;
+static int wall_;
 String matrixLinkState() { return "Host: the matrix synth is connected"; }
 String ensembleLinkState() { return "Second synth plays 1, 2"; }
-int panelVisual() { return visual_; }
+int panelWallpaper() { return wall_; }
 static int timing_ = TIMING_MOST / 2;
 int panelTiming() { return timing_; }
 void panelSetTiming(int v) { timing_ = v; }
@@ -48,8 +48,6 @@ static uint32_t dropouts_ = 0;
 void panelLoad(int &cpu, uint32_t &dropouts) { cpu = cpu_; dropouts = dropouts_; }
 bool panelDark();
 void panelSetDark(bool on);
-bool panelTrails() { return trails_; }
-void panelSetTrails(bool on) { trails_ = on; }
 void webTerminalOpen(bool) {}
 uint8_t webRecFlags() { return recording_; }
 static uint32_t playTick_;
@@ -128,12 +126,11 @@ bool panelTall() { return panel.isTall(); }
 void panelSetTall(bool on) { panel.tall(on); }
 void panelSlices(const SliceLook *look) { songView.show(look); }
 void panelTouched() { wallpaper.touch(); }
-void panelSetVisual(int v) {
-  visual_ = v;
+void panelSetWallpaper(int v) {
+  wall_ = v;
   wallpaper.begin();
   wallpaper.threaded();
-  if (v >= VISUAL_WALL) wallpaper.scene((Wallpaper::Scene)(v - VISUAL_WALL));
-  ui.picture(v >= VISUAL_WALL ? (eink::Picture *)&wallpaper : &spectro);
+  if (v) wallpaper.scene((Wallpaper::Scene)(v - 1));
 }
 static std::string foot_;   // the right of the foot, as last sent
 static int feet_;
@@ -190,7 +187,7 @@ static void shot(const char *name) {
   for (int i = 0; i < eink::Panel::BYTES; i++) fputc((uint8_t)(panel.isDark() ? 0 : 0xFF) ^ panel.canvas.getBuffer()[i], f);
   fclose(f);
 }
-// Sound for the visualizer, by the engine itself: plays `keys` on the channel for `on` slices of `len`.
+// Sound for the wallpapers, by the engine itself: plays `keys` on the channel for `on` slices of `len`.
 static int16_t mix_[Spectro::HEARD];
 static void play(std::initializer_list<int> keys, int on, int len) {
   static int16_t part[2 * 64];
@@ -203,7 +200,7 @@ static void play(std::initializer_list<int> keys, int on, int len) {
       for (int j = 0; j < 64; j++) mix_[Spectro::HEARD - 64 + j] = (part[2 * j] + part[2 * j + 1]) >> 1;
     }
     spectro.slice(mix_, 44100);
-    if (visual_ >= VISUAL_WALL && wallpaper.hears()) wallpaper.sound(spectro.newest());
+    if (wall_ && wallpaper.hears()) wallpaper.sound(spectro.newest());
     run(100);
   }
 }
@@ -234,7 +231,7 @@ int main() {
   link_.begin(term, onFrame);
   ui.begin(panel, link_, keys_);
   if (getenv("UPRIGHT")) panel.tall(true);   // the same keys on the upright panel
-  ui.picture(&spectro);
+  ui.picture(&wallpaper);
   ui.picture(&songView, 1);
   spectro.begin();
   run(3000);
@@ -506,7 +503,7 @@ int main() {
   tap(CROSS); knob(-20); knob(UP ? 12 : 4); knobPress(); shot("40b-synth-link"); knob(2); knobPress(); knob(1); knobPress(); is(par(0, P_ensOn) == 1, "ensemble on");
   knob(2); knobPress(); shot("40c-second-synth"); knob(1); knobPress(); knob(1); knobPress(); is(par(1, P_ensCh) == 1 && par(0, P_ensCh) == 0, "channel 2 to the second synth"); shot("40d-picked");
   engine.setParam(1, P_ensCh, 0); engine.setParam(0, P_ensOn, 0); while (!terminalHome()) { run(500); tap(CROSS); }
-  tap(CROSS); knob(-20); shot("40-setup"); tap(M1); shot("41-display"); tap(M3); knob(2); is(timing_ == TIMING_MOST / 2 + 2, "picture timing"); knob(-2); knobPress(); knob(3); knobPress(); knob(-1); is(!flipped_, "flip screen"); shot("41-screen"); knobPress(); knob(-5);
+  tap(CROSS); knob(-20); shot("40-setup"); tap(M1); shot("41-display"); tap(M3); knob(2); is(timing_ == TIMING_MOST / 2 + 2, "picture timing"); knob(-2); knobPress(); knob(2); knobPress(); knob(-1); is(!flipped_, "flip screen"); shot("41-screen"); knobPress(); knob(-4);
   tap(M4); knob(1); is(panelDark(), "dark mode"); shot("41b-dark"); knobPress(); tap(CROSS); tap(CROSS); shot("41c-dark-home"); tap(CROSS); tap(M1); tap(M4); knob(-1); is(!panelDark(), "and light again"); knobPress();
   tap(M1); shot("41d-key-lights"); is(lightGet(0) == 2, "notes ripple"); tap(M3); is(lightGet(2) == 14 && lightGet(8) == 15, "0 and - have their own"); knob(-3); is(lightGet(2) == 11, "0 has another effect"); is(lightGet(0) == 2 && lightGet(1) == 9, "and nothing else"); knob(9); is(lightGet(2) == 15, "up, to the last"); knob(-1); knobPress(); knob(7); shot("41e-key-lights-end"); tap(CROSS);
   { // A save from before 0 and - had effects of their own: the old defaults go, other choices stay.
@@ -531,39 +528,25 @@ int main() {
     fxPut(0, LiveFx::ECHO, 1); is(lightNext(what, value) && what == 19 + LiveFx::ECHO && value == 1, "an effect turned"); fxPut(0, LiveFx::ECHO, 4); while (lightNext(what, value)) {}
     fxKey(FX_PAGE, LiveFx::HALF, true); is(lightNext(what, value) && what == 43 && value == 8, "held on a page: the numpad can't know"); fxKey(FX_PAGE, LiveFx::HALF, false); while (lightNext(what, value)) {}
     }
-  knob(UP ? -30 : -6); knob(UP ? 14 : 4); knobPress(); knob(1); is(trails_, "trails"); knob(-1); is(!trails_, "and off"); knobPress(); knob(UP ? -30 : -6);
-  tap(M2); knob(1); is(visual_ == VISUAL_STRIP, "the visualizer"); shot("42b-visualizer"); knobPress(); tap(CROSS); knob(-20); knob(UP ? 12 : 4); knobPress(); shot("42c-link"); tap(CROSS); knob(UP ? 3 : 1); knobPress(); shot("42-system"); tap(CROSS);
+  knob(UP ? -30 : -6);
+  tap(M2); knob(1); is(wall_ == 1, "the wallpaper"); shot("42b-wallpaper"); knob(-1); is(!wall_, "and off"); knobPress(); tap(CROSS); knob(-20); knob(UP ? 12 : 4); knobPress(); shot("42c-link"); tap(CROSS); knob(UP ? 3 : 1); knobPress(); shot("42-system"); tap(CROSS);
   knob(-20); knob(UP ? 6 : 2); knobPress(); shot("43a-buttons"); knobPress(); shot("43b-button"); knobPress(); knob(1); is(mKeyGet(M_TAP) == MK_UNDO + 1, "what a tap does, in the menu"); knob(-1); knobPress(); tap(CROSS); tap(CROSS); is(!terminalHome(), "back in Setup");
   knob(-20); knob(UP ? 9 : 3); knobPress(); shot("43-numpad"); tap(M2); shot("44-keys"); knob(30); shot("45-keys-end"); tap(CROSS); tap(CROSS);
   tap(CROSS); is(terminalHome(), "home from Setup"); press(M4); report({K1}, 200); shot("50-playing"); report({}, 100);
-  // The visualizer: a strip on the home screen, then all of it.
   { const bool chords = blepadHelp() == HELP_CHORDS;
     auto single = [&](bool on) { if ((blepadHelp() == HELP_CHORDS) == on) { report({DOT}, 700); report({}, 400); } };
     single(true);
-    is(visual_ == VISUAL_STRIP && ink(BAND, BAND_END) == 0, "no sound yet: an empty strip, no hints");
     static const int TUNE[] = {48, 60, 64, 67, 72, 67, 76, 72, 53, 65, 69, 72, 77, 72, 81, 77};
-    twice(CIRCLE); digits("5"); tap(ENTER); sent = "";
-    for (int k : TUNE) play({k}, 3, 5);
-    play({48, 60, 64, 67, 72}, 12, 20); play({53, 60, 65, 69, 77}, 12, 20);
-    is(ink(BAND, BAND_END) > 2000, "the sound is drawn"); shot("70-visual-strip");
-    for (int i = 0; i < 80; i++) play({}, 0, 1);
-    const int still = ink(BAND, BAND_END); play({}, 0, 10); is(ink(BAND, BAND_END) == still, "silence: it stands still");
-    single(false);
-    report({K1, STAR}, 300); play({48, 60, 64, 67, 71}, 8, 12); shot("71-visual-chords"); report({}, 100);
-    single(true);
-    visual_ = VISUAL_WHOLE; run(700);
-    twice(CIRCLE); digits("17"); tap(ENTER);
-    for (int k : TUNE) play({k, k + 12}, 5, 7);
-    play({36, 48, 55, 64}, 20, 26); play({41, 48, 57, 65}, 20, 26); shot("72-visual-whole");
-    panel.dark(true); shot("73-visual-dark"); panel.dark(false);
-    tap(CROSS); shot("74-setup-over"); is(!terminalHome(), "a tab opens over it"); while (!terminalHome()) { run(500); tap(CROSS); }
-    linked = false; run(700); shot("75-visual-no-numpad"); is(ink(0, 236) > 500, "without the numpad: how to get it going");
-    play({48, 60}, 4, 8); is(blepadHelp() == HELP_NO_NUMPAD && ink(BAND, BAND_END) > 6000, "until there is a sound: the visualizer"); shot("75b-visual-no-numpad"); linked = true; run(700); panelSetVisual(VISUAL_WALL); linked = false; run(700); shot("75c-moon-no-numpad"); is(ink(UP ? 300 : 100, BAND_END) > 6000, "without the numpad: the wallpaper all the same"); linked = true; battery = 14; songName_ = "Jazzy Chords"; songChanged_ = true; run(700); shot("75d-low-unsaved"); report({DOT}, 600); report({}, 700); shot("75e-low-chords"); report({DOT}, 600); report({}, 100); battery = 87; songName_ = ""; songChanged_ = false; panelSetVisual(VISUAL_WHOLE); run(700);
+    twice(CIRCLE); digits("17"); tap(ENTER); sent = "";
+    panelSetWallpaper(1); run(700); tap(CROSS); shot("74-setup-over"); is(!terminalHome(), "a tab opens over a wallpaper"); while (!terminalHome()) { run(500); tap(CROSS); }
+    panelSetWallpaper(0);
+    linked = false; run(700); shot("75-no-numpad"); is(ink(0, 236) > 500, "without the numpad: how to get it going");
+    linked = true; run(700); panelSetWallpaper(1); linked = false; run(700); shot("75c-moon-no-numpad"); is(ink(UP ? 300 : 100, BAND_END) > 6000, "without the numpad: the wallpaper all the same"); linked = true; battery = 14; songName_ = "Jazzy Chords"; songChanged_ = true; run(700); shot("75d-low-unsaved"); report({DOT}, 600); report({}, 700); shot("75e-low-chords"); report({DOT}, 600); report({}, 100); battery = 87; songName_ = ""; songChanged_ = false; run(700);
     // The wallpapers, with the texts over them.
     panel.dark(true);
     static const char *const NAMES[] = {"moon", "sunset", "ridges", "planets", "beach", "flight"};
     for (int s = 0; s < 6; s++) {
-      panelSetVisual(VISUAL_WALL + s); single(true); run(300);
+      panelSetWallpaper(1 + s); single(true); run(300);
       const std::string name = std::string("77-") + NAMES[s];
       if (wallpaper.hears()) { for (int k : TUNE) play({k - 12, k, k + 7}, 5, 7); play({36, 48, 60, 64, 67, 72}, 20, 24); }
       shot((name + "-notes").c_str());
@@ -576,7 +559,7 @@ int main() {
       single(false); report({K1, STAR}, 300); shot((name + "-chords").c_str()); report({}, 100);
     }
     panel.dark(false); shot("77-beach-light");
-    panelSetVisual(VISUAL_OFF); run(700); shot("76-visual-off"); single(!chords); sent = ""; }
+    panelSetWallpaper(0); run(700); shot("76-wallpaper-off"); single(!chords); sent = ""; }
   // Every setting of the synth is somewhere in the tabs, but for the displays this board does not have.
   sent = "";
   srand(1);

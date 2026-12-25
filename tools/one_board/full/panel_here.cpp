@@ -47,7 +47,6 @@ static eink::Keys keys;
 static eink::Link &link_ = *new (engineBigAlloc(sizeof(eink::Link))) eink::Link();   // its buffers: internal RAM is for Wi-Fi
 static eink::Ui ui;
 static eink::Files files;
-static volatile uint32_t sliceTop, slices;   // the visualizer: the longest time a slice took (us), how many there were
 
 static void onFrame(uint8_t channel, const uint8_t *data, int len) {
   if (channel == eink::CH_FILES) files.onMessage(link_, data, len);
@@ -62,7 +61,7 @@ void panelChords(const ChordLook &look) { songView.show(look); }
 void panelSound(const SoundLook &look) { songView.show(look); }
 void panelSlices(const SliceLook *look) { songView.show(look); }
 void panelTouched() { wallpaper.touch(); }
-static volatile int visual;
+static volatile int wall;              // 0: no wallpaper, or 1 + its scene
 static volatile bool beats;            // from the synth's meter, 10 times a second: does it play, how far it has come and when
 static volatile uint32_t beatTicks, beatAt;
 static const int TIMING_STEP = 25, OUTPUT_MS = 12;   // the sound is heard this much after the engine makes it (audio.cpp's buffers)
@@ -88,23 +87,21 @@ static void offBeatLoop() {
   if (past < 0) past += half;
   offBeat = lroundf((past > half / 2 ? past - half : past) * tick);
 }
-static void visualLoop() {           // also while the panel refreshes, so that no sound is missed
+static void wallpaperLoop() {          // also while the panel refreshes, so that no sound is missed
   static uint32_t last;
   static int16_t *samples;
-  if (visual >= VISUAL_WALL) beatLoop();
-  if (!visual || (visual >= VISUAL_WALL && !wallpaper.hears()) || !ui.pictureShown() || millis() - last < Spectro::SLICE_MS) return;
+  if (!wall) return;
+  beatLoop();
+  if (!wallpaper.hears() || !ui.pictureShown() || millis() - last < Spectro::SLICE_MS) return;
   last = millis();
   if (!samples && !(samples = (int16_t *)engineBigAlloc(2 * Spectro::HEARD))) return;
   audioTapRead(-1, samples, Spectro::HEARD);
-  const int64_t t = esp_timer_get_time();
   spectro.slice(samples, AUDIO_SAMPLE_RATE);
-  if (visual >= VISUAL_WALL) wallpaper.sound(spectro.newest());
-  slices = slices + 1;
-  sliceTop = max((uint32_t)sliceTop, (uint32_t)(esp_timer_get_time() - t));
+  wallpaper.sound(spectro.newest());
 }
 static void pump() {
   link_.poll();
-  visualLoop();
+  wallpaperLoop();
   eink::KeyEvent e;
   while (keys.poll(e)) ui.onKey(e);
   vTaskDelay(1);   // called again and again while the panel refreshes: must give the core away
@@ -115,17 +112,17 @@ static void panelTask(void *) {
   files.begin();
   link_.begin(term, onFrame);
   ui.begin(panel, link_, keys);
+  ui.picture(&wallpaper);
   ui.picture(&songView, 1);
   panel.begin(pump);
   for (;;) { pump(); ui.tick(); offBeatLoop(); files.tick(); }
 }
 
-// ---- how it looks ("Flip screen", "Dark mode", "Trails" and "Visualizer" in the menu) ----
+// ---- how it looks ("Flip screen", "Dark mode", "Upright" and "Wallpaper" in the menu) ----
 static bool flipSaved = true;   // turned unless the user says otherwise: the case has the USB-C at the top
 static bool darkSaved = true;   // white on black unless the user says otherwise
-static bool trailsSaved;
 static bool tallSaved;          // sideways, until the upright case is there
-static int visualSaved, timingSaved = TIMING_MOST / 2;
+static int wallSaved, timingSaved = TIMING_MOST / 2;
 static uint32_t lookAt, soundAt;
 static void setFlip(bool on) { panel.flip(on); keys.flip(on); }
 bool panelFlipped() { return panel.flipped(); }
@@ -134,17 +131,15 @@ bool panelTall() { return panel.isTall(); }
 void panelSetTall(bool on) { panel.tall(on); lookAt = millis(); }
 bool panelDark() { return panel.isDark(); }
 void panelSetDark(bool on) { panel.dark(on); lookAt = millis(); }
-bool panelTrails() { return ui.trails(); }
-void panelSetTrails(bool on) { ui.trails(on); lookAt = millis(); }
-int panelVisual() { return visual; }
-static void setVisual(int v) {
-  if (v && (!spectro.begin() || !wallpaper.begin())) v = VISUAL_OFF;
-  if (v >= VISUAL_WALL) wallpaper.scene((Wallpaper::Scene)(v - VISUAL_WALL));
-  ui.picture(v >= VISUAL_WALL ? (eink::Picture *)&wallpaper : &spectro);
-  audioTap(v && (v < VISUAL_WALL || wallpaper.hears()));
-  visual = v;
+int panelWallpaper() { return wall; }
+const int WALL_SKIPS = 2;   // as it is saved, 1 and 2 are the spectrogram there was once: off now
+static void setWallpaper(int v) {
+  if (v && (!spectro.begin() || !wallpaper.begin())) v = 0;
+  if (v) wallpaper.scene((Wallpaper::Scene)(v - 1));
+  audioTap(v && wallpaper.hears());
+  wall = v;
 }
-void panelSetVisual(int v) { setVisual(v); lookAt = millis(); }
+void panelSetWallpaper(int v) { setWallpaper(v); lookAt = millis(); }
 int panelTiming() { return timing; }
 void panelSetTiming(int v) { timing = v; lookAt = millis(); }
 String panelTimingText(int v) {
@@ -154,24 +149,22 @@ String panelTimingText(int v) {
 static void lookLoop() {   // written as store.cpp writes: 3 s after the change, and only after 3 s of silence
   const uint32_t now = millis();
   if (!engine.quiet() || engine.playing()) soundAt = now;
-  const bool flip = panel.flipped(), dark = panel.isDark(), trails = ui.trails(), tall = panel.isTall();
-  const int vis = visual, early = timing;
-  if ((flip == flipSaved && dark == darkSaved && trails == trailsSaved && tall == tallSaved && vis == visualSaved && early == timingSaved) || now - lookAt < 3000 || now - soundAt < 3000) return;
+  const bool flip = panel.flipped(), dark = panel.isDark(), tall = panel.isTall();
+  const int shows = wall, early = timing;
+  if ((flip == flipSaved && dark == darkSaved && tall == tallSaved && shows == wallSaved && early == timingSaved) || now - lookAt < 3000 || now - soundAt < 3000) return;
   Preferences p;
   if (p.begin("panel", false)) {
     if (flip != flipSaved) p.putBool("flip", flip);
     if (dark != darkSaved) p.putBool("dark", dark);
-    if (trails != trailsSaved) p.putBool("trails", trails);
     if (tall != tallSaved) p.putBool("tall", tall);
-    if (vis != visualSaved) p.putUChar("visual", vis);
+    if (shows != wallSaved) p.putUChar("visual", shows ? shows + WALL_SKIPS : 0);
     if (early != timingSaved) p.putUChar("timing", early);
   }
   p.end();
   flipSaved = flip;
   darkSaved = dark;
-  trailsSaved = trails;
   tallSaved = tall;
-  visualSaved = vis;
+  wallSaved = shows;
   timingSaved = early;
 }
 
@@ -180,17 +173,16 @@ Stream &panelHereStart() {
   if (p.begin("panel", true)) {
     flipSaved = p.getBool("flip", true);
     darkSaved = p.getBool("dark", true);
-    trailsSaved = p.getBool("trails", false);
     tallSaved = p.getBool("tall", false);
-    visualSaved = p.getUChar("visual", VISUAL_OFF) % VISUALS;
+    const int kept = p.getUChar("visual", 0) - WALL_SKIPS;
+    wallSaved = kept > 0 && kept < WALLPAPERS ? kept : 0;
     timing = timingSaved = min((int)p.getUChar("timing", TIMING_MOST / 2), TIMING_MOST);
   }
   p.end();
   setFlip(flipSaved);
   panel.dark(darkSaved);
   panel.tall(tallSaved);
-  ui.trails(trailsSaved);
-  setVisual(visualSaved);
+  setWallpaper(wallSaved);
   host.in = term.out = xStreamBufferCreateWithCaps(8192, 1, MALLOC_CAP_SPIRAM);
   host.out = term.in = xStreamBufferCreateWithCaps(32768, 1, MALLOC_CAP_SPIRAM);   // the whole menu tree comes at once
   xTaskCreatePinnedToCore(panelTask, "panel", 8192, nullptr, 1, &panelTask_, 0);
@@ -240,20 +232,18 @@ void ledLoop() {                    // called from loop()
   const uint32_t a = ulTaskGetIdleRunTimeCounterForCore(0), b = ulTaskGetIdleRunTimeCounterForCore(1);
   const int64_t now = esp_timer_get_time();
   const float span = now - from;
-  if (from) Serial.printf("FIG voices %d audio %.0f helper %.0f block %.0f core0 %.0f core1 %.0f late %lu ram %u low %u block %u psram %u slice %lu us lost %lu/%lu\n",
+  if (from) Serial.printf("FIG voices %d audio %.0f helper %.0f block %.0f core0 %.0f core1 %.0f late %lu ram %u low %u block %u psram %u lost %lu/%lu\n",
                 meter.stats.voices, cpuTop * 100, secondTop * 100, peakTop * 100, 100 - (uint32_t)(a - i0) / span * 100, 100 - (uint32_t)(b - i1) / span * 100,
                 (unsigned long)meter.dropouts, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
                 (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
-                (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned long)sliceTop, (unsigned long)host.lost, (unsigned long)term.lost);
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned long)host.lost, (unsigned long)term.lost);
   from = now; i0 = a; i1 = b;
   cpuTop = secondTop = peakTop = 0;
-  sliceTop = 0;
 }
 
-String panelVisualJson() {          // /visual on the web
-  return "{\"visual\":" + String(visual) + ",\"slices\":" + String((uint32_t)slices) + ",\"slice_us\":" + String((uint32_t)sliceTop) +
-         ",\"refresh_ms\":" + String(ui.refreshMs()) + ",\"draw_ms\":" + String(ui.drawMs()) + ",\"send_ms\":" + String(panel.sendMs()) + ",\"wave_ms\":" + String(panel.waveMs()) + ",\"art_ms\":" + String(wallpaper.artMs()) + ",\"steps\":" + String(wallpaper.steps()) + ",\"stack_left\":" + String(panelTask_ ? (int)uxTaskGetStackHighWaterMark(panelTask_) : 0) + ",\"off_beat_ms\":" + String((int)offBeat) + ",\"refreshes\":" + String(panel.partials()) + ",\"dropouts\":" + String((uint32_t)meter.dropouts) + ",\"cpu\":" + String(lroundf(cpuNow * 100)) + "}";
+String panelWallpaperJson() {       // /visual on the web
+  return "{\"visual\":" + String(wall) + ",\"refresh_ms\":" + String(ui.refreshMs()) + ",\"draw_ms\":" + String(ui.drawMs()) + ",\"send_ms\":" + String(panel.sendMs()) + ",\"wave_ms\":" + String(panel.waveMs()) + ",\"art_ms\":" + String(wallpaper.artMs()) + ",\"steps\":" + String(wallpaper.steps()) + ",\"stack_left\":" + String(panelTask_ ? (int)uxTaskGetStackHighWaterMark(panelTask_) : 0) + ",\"off_beat_ms\":" + String((int)offBeat) + ",\"refreshes\":" + String(panel.partials()) + ",\"dropouts\":" + String((uint32_t)meter.dropouts) + ",\"cpu\":" + String(lroundf(cpuNow * 100)) + "}";
 }
 
 void displayStart() {}

@@ -6,14 +6,14 @@ bool panelFlipped();         // the picture is turned by 180 degrees, for a pane
 void panelFlip(bool on);     // kept over a restart
 bool panelTall();             // the panel is mounted upright: 272 wide, 792 high
 void panelSetTall(bool on);   // kept over a restart; terminal.cpp then sends its screens anew
-int panelVisual();           // the visualizer on the home screen (spectro.h): VISUAL_...
-void panelSetVisual(int v);  // kept over a restart
+const int WALLPAPERS = 7;     // Off, and wallpaper.h's scenes
+int panelWallpaper();         // the one on the home screen, 0: none
+void panelSetWallpaper(int v);   // kept over a restart
 const int TIMING_MOST = 24;     // when a wallpaper steps: 12 is on the beat as measured, each one more is 25 ms earlier
 int panelTiming();
 void panelSetTiming(int v);
 String panelTimingText(int v);
-String panelVisualJson();     // what it shows, and its cost
-enum { VISUAL_OFF, VISUAL_STRIP, VISUAL_WHOLE, VISUAL_WALL /* and on: wallpaper.h's scenes */, VISUALS = VISUAL_WALL + 6 };
+String panelWallpaperJson();  // which it is, and its cost
 struct SongLook;
 struct SliceLook;
 struct FxLook;
@@ -28,5 +28,3 @@ void panelTouched();         // a key of the numpad: a wallpaper may move
 void panelLoad(int &cpu, uint32_t &dropouts);   // the audio core's load in % over about a second; buffers that came late since the start
 bool panelDark();            // white on black
 void panelSetDark(bool on);  // kept over a restart
-bool panelTrails();          // old pictures shine through: full refreshes are rare
-void panelSetTrails(bool on);   // kept over a restart; off wipes the screen

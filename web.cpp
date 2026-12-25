@@ -766,8 +766,8 @@ void webTerminalMessage(uint8_t *p, size_t len) { onWs(TERMINAL, WStype_BIN, p, 
 static uint8_t recFlags();
 #if BOARD_PANEL
 void panelMeter(const Meter &m);   // panel_here.cpp
-String panelVisualJson();
-void panelSetVisual(int v);
+String panelWallpaperJson();
+void panelSetWallpaper(int v);
 #endif
 static void sendMeter() {
   Meter m;
@@ -958,11 +958,11 @@ void webStart() {
               ",\"playing\":" + (engine.playing() || !engine.quiet() ? "true" : "false") + "}");
   });
 #if BOARD_PANEL
-  // The visualizer on the panel: /visual tells what it costs, /visual?show=0 to 8 sets it (panel_here.h).
+  // The wallpaper on the panel: /visual tells what it costs, /visual?show=0 to 6 sets it (panel_here.h).
   http.on("/visual", [] {
-    if (http.hasArg("show")) panelSetVisual(constrain(http.arg("show").toInt(), 0, VISUALS - 1));
+    if (http.hasArg("show")) panelSetWallpaper(constrain(http.arg("show").toInt(), 0, WALLPAPERS - 1));
     http.sendHeader("Cache-Control", "no-cache");
-    http.send(200, "application/json", panelVisualJson());
+    http.send(200, "application/json", panelWallpaperJson());
   });
 #endif
   // Why it last started (esp_reset_reason_t: 1 power, 3 the board itself, 4 a crash, 5 to 7 a watchdog, 9 too little power) and

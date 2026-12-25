@@ -1,7 +1,7 @@
 // Wallpapers for the panel's home screen, with its texts on top. Moon and planets are pictures in which a small part
 // moves, once a bar (2 s at 120 bpm), for a minute after the last key: each refresh wears the panel a little. The beach
 // goes from day to night and back in 60 bars, the flight past the Sun and its planets takes 81: once round after the last key. In the sunset the ground and in
-// the ridges everything is the sound, by the spectrogram's slices (spectro.h): one more every half bar, none in silence.
+// the ridges everything is the sound, by the slices of spectro.h: one more every half bar, none in silence.
 #pragma once
 #include <ui/ui.h>
 #include "spectro.h"
