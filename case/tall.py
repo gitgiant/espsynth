@@ -301,6 +301,8 @@ def main():
     P.save(q, "tall_speaker")
     P.save_3mf([("speaker_pocket", at(q, 128), 0, 0)], "tall_speaker", support=False)
     P.save_3mf([("front", at(O.front_down(f), 128), 0, 0)], "tall_front", support=False)
+    clamp = O.clamp_down(_DAC)
+    P.save_3mf([("back", at(O.back_down(b), 110), 0, 0), ("dac_clamp", at(clamp, 222), 0, 0)], "tall_back", support=False)
     P.save_3mf([("snap_box", at(box, 111), 0, 0), ("snap_lid", at(lid, 145), 0, 0)], "tall_test_snap", support=False)
     return f, b, printed
 
