@@ -18,7 +18,7 @@ _Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present st
 - **Sample loops, slicer:** `PLAN.md`.
 - **Numpad keys, seven gestures each** (Setup > Buttons): `mkeys.h`. Not loaded.
 - **Morph** (M2 again): chords, 7-9 follow the last. Not loaded; `docs/STATUS.md`.
-- **Live FX** (M3; the page's window): `livefx.cpp` sound, `fxpad.cpp` keys. Not heard. Next: record them into the song.
+- **Live FX** (M3, page): `livefx.cpp` sound, `fxpad.cpp` keys. Not heard.
 - **Takes on the beat, undo (□ + ✕), Keep (□ + M4):** `rec.cpp`, `history.cpp`; `docs/STATUS.md`, top. Not heard.
 - **Web page**: windows (`web/windows.js`). Settings only the e-ink board has: one list, `extras.cpp`, feeds its menus and the page.
 - **Case:** `case/tall.py`, e-ink upright. Try `tall_numpad`, `tall_test_snap`.
