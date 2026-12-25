@@ -151,7 +151,7 @@ void SongView::song(GFXcanvas1 &c, int y, const SongLook &l) {
 
 // What the pattern's and the automation's screens share: bars and beats along the top, the row keys at the foot.
 struct Place { int x, y, h, right; };
-static Place gridPlace(GFXcanvas1 &c) { return c.width() > c.height() ? Place{50, 20, 146, W - 4} : Place{32, 26, 574, c.width() - 2}; }
+static Place gridPlace(GFXcanvas1 &c) { return c.width() > c.height() ? Place{50, 20, 146, W - 4} : Place{37, 26, 574, c.width() - 7}; }
 static void keyStrip(GFXcanvas1 &c, int y, const char (*name)[20], const char (*is)[20]);
 static float grid(GFXcanvas1 &c, int y, const SongLook &l, uint32_t len) {
   const auto [GX, GY, GH, right] = gridPlace(c);
@@ -200,7 +200,7 @@ void SongView::notes(GFXcanvas1 &c, int y, const SongLook &l) {
     for (int i = 0; i < count && !used; i++) used = p.notes[i].ch == l.ch && p.notes[i].key == k && p.notes[i].start < p.len;
     if (!used || named - ty < 17) continue;
     named = ty;
-    write(c, &FreeSans9pt7b, 4, ty, (String(NAMES[k % 12]) + String(k / 12 - 1)).c_str());
+    write(c, &FreeSans9pt7b, 7, ty, (String(NAMES[k % 12]) + String(k / 12 - 1)).c_str());
   }
   const uint32_t last = l.first + l.bars * Song::BAR;
   for (int i = 0; i < count; i++) {
@@ -219,8 +219,8 @@ void SongView::line(GFXcanvas1 &c, int y, const SongLook &l) {
   const auto [GX, GY, GH, right] = gridPlace(c);
   const Song::Auto &a = engine.song.getAuto(l.index % Song::AUTOS);
   const float px = grid(c, y, l, a.len);
-  write(c, &FreeSans9pt7b, 4, y + GY + 13, "max");
-  write(c, &FreeSans9pt7b, 4, y + GY + GH, "min");
+  write(c, &FreeSans9pt7b, 7, y + GY + 13, "max");
+  write(c, &FreeSans9pt7b, 7, y + GY + GH, "min");
   if (a.count && a.len > l.first) curve(c, a, l.first, 1 / px, GX, GX + (int)((min((uint32_t)a.len, l.first + l.bars * Song::BAR) - l.first) * px), y + GY, GH);
   for (int i = 0; i < min((int)a.count, (int)Song::MAX_POINTS); i++) {
     if (a.pts[i].tick < l.first || a.pts[i].tick > l.first + l.bars * Song::BAR) continue;
@@ -241,7 +241,7 @@ static const int CAPS = 17;
 
 void SongView::slices(GFXcanvas1 &c, int y, const SliceLook &l) {
   const bool up = c.width() < c.height();
-  const int X = up ? 3 : 10, WIDE = up ? 266 : 430, TOP = up ? 10 : 14, TALL = up ? 130 : 90;
+  const int X = up ? 6 : 10, WIDE = up ? 260 : 430, TOP = up ? 10 : 14, TALL = up ? 130 : 90;
   auto column = [&](int32_t at) { return X + (int)((int64_t)at * WIDE / max(l.len, (uint32_t)1)); };
   // The most the sound does between two places in it.
   auto most = [&](uint32_t from, uint32_t to) {
@@ -277,7 +277,7 @@ void SongView::slices(GFXcanvas1 &c, int y, const SliceLook &l) {
   }
   for (int i = 0; i < CAPS; i++) {
     const SliceKey &k = SLICE_CAPS[i];
-    const int kw = up ? 68 : 81, kh = up ? 94 : 40, x = (up ? 1 : 462) + k.x * kw, ky = y + (up ? 210 : 3) + k.y * kh, w = kw * k.w - (up ? 2 : 5), h = kh * k.h - 4, n = l.page + i;
+    const int kw = up ? 65 : 81, kh = up ? 94 : 40, x = (up ? 6 : 462) + k.x * kw, ky = y + (up ? 210 : 3) + k.y * kh, w = kw * k.w - (up ? 1 : 5), h = kh * k.h - 4, n = l.page + i;
     if (i >= CAPS - 4) continue;   // on this screen these keys do what the boxes say
     const bool on = n == l.lit && lit;
     const uint16_t ink = on ? WHITE : BLACK;

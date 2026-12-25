@@ -62,7 +62,7 @@ void helpToggle() {
 }
 void sendHelp() {
   nHelp = node(0, ",\"k\":\"p\",\"n\":\"Help\"");
-  for (int i = 0; i < 14; i++) nHelpLine[i] = node(nHelp, ",\"k\":\"t\",\"keys\":1,\"px\":" + String(tall ? 5 : i < 7 ? 12 : 404) + ",\"py\":" + String((tall ? 94 : 57) + 28 * (i % 7)));
+  for (int i = 0; i < 14; i++) nHelpLine[i] = node(nHelp, ",\"k\":\"t\",\"keys\":1,\"px\":" + String(tall ? 8 : i < 7 ? 12 : 404) + ",\"py\":" + String((tall ? 94 : 57) + 28 * (i % 7)));
   nHelpClose = node(nHelp, ",\"k\":\"a\"");
   say("{\"t\":\"page\",\"id\":" + String(nHelp) + ",\"dial\":-1,\"ok\":" + String(nHelpClose) + "}");
 }

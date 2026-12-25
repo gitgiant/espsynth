@@ -4,7 +4,8 @@
 #include <ui/ink.h>
 #include <Fonts/FreeSansBold24pt7b.h>
 
-static const int ACROSS = eink::H, FOOT = 753;
+// The case covers up to 5 pixels at each side: text and thin lines from EDGE, INNER wide.
+static const int ACROSS = eink::H, FOOT = 753, EDGE = 6, INNER = ACROSS - 2 * EDGE;
 static int rowAt(int row) { return 321 + row * 217 / 2; }   // 0-3: beside M1-M4, 4: the foot
 
 static void right(GFXcanvas1 &c, const GFXfont *f, int x, int y, const char *s, uint16_t ink = BLACK) { c.setFont(f); write(c, f, x - widthOf(c, s), y, s, ink); }
@@ -26,21 +27,21 @@ static void keyStrip(GFXcanvas1 &c, int y, const char (*name)[20], const char (*
   c.drawFastHLine(0, y, ACROSS, BLACK);
   c.drawFastHLine(0, y + 69, ACROSS, BLACK);
   for (int i = 0; i < 4; i++) {
-    const int x = i * 68;
+    const int x = EDGE + i * 65;
     if (i) c.drawFastVLine(x, y, 69, BLACK);
     if (!name[i][0]) continue;
     c.setFont(&FreeSansBold9pt7b);
-    const bool fits = widthOf(c, name[i]) <= 65;
+    const bool fits = widthOf(c, name[i]) <= 62;
     const char *space = strchr(name[i], ' ');
     if (!fits && (!is || !is[i][0]) && space) {   // two words, one above the other
       char first[20];
       strlcpy(first, name[i], min((int)sizeof first, (int)(space - name[i]) + 1));
       write(c, &FreeSansBold9pt7b, x + 3, y + 18, first);
-      write(c, &FreeSansBold9pt7b, x + 3, y + 40, space + 1, BLACK, 64);
-    } else write(c, fits ? &FreeSansBold9pt7b : &FreeSans9pt7b, x + 2, y + 18, name[i], BLACK, 67);
-    if (is) write(c, &FreeSans9pt7b, x + 3, y + 40, is[i], BLACK, 63);
+      write(c, &FreeSansBold9pt7b, x + 3, y + 40, space + 1, BLACK, 61);
+    } else { c.setFont(fits ? &FreeSansBold9pt7b : &FreeSans9pt7b); eink::printTight(c, name[i], x + 2, y + 18, 62, BLACK); }
+    if (is) write(c, &FreeSans9pt7b, x + 3, y + 40, is[i], BLACK, 60);
     c.setFont(&FreeSans9pt7b);
-    keyCap(c, x + (68 - max(widthOf(c, ROW_KEYS[i]) + 10, 21)) / 2, y + 62, ROW_KEYS[i]);
+    keyCap(c, x + (65 - max(widthOf(c, ROW_KEYS[i]) + 10, 21)) / 2, y + 62, ROW_KEYS[i]);
   }
 }
 static void footer(GFXcanvas1 &c, const char *left, const char *rightText) {
@@ -76,13 +77,13 @@ void SongView::uprightSong(GFXcanvas1 &c, int y, const SongLook &l) {
   const uint32_t last = l.first + BARS * bar, end = max(max(list.end, last), (uint32_t)(16 * bar));
   int tracks = 8;
   for (int i = 0; i < count; i++) tracks = max(tracks, list.clips[i].track + 1);
-  static const int MX = 15, MH = 216;
+  static const int MX = 19, MH = 216;
   const int top = y + 2, high = MH / tracks;
-  const float mx = (float)(ACROSS - 1 - MX) / end;
+  const float mx = (float)(ACROSS - EDGE - MX) / end;
   for (int t = 0; t < tracks; t++) {
     const bool shown = t >= l.top && t < l.top + 4;
-    if (high >= 18) write(c, shown ? &FreeSansBold9pt7b : &FreeSans9pt7b, 2, top + t * high + (high + 12) / 2, String(t + 1).c_str());
-    else if (shown) c.fillRect(6, top + t * high, 5, high - 1, BLACK);
+    if (high >= 18) write(c, shown ? &FreeSansBold9pt7b : &FreeSans9pt7b, EDGE, top + t * high + (high + 12) / 2, String(t + 1).c_str());
+    else if (shown) c.fillRect(EDGE + 4, top + t * high, 5, high - 1, BLACK);
   }
   for (int i = 0; i < count; i++) {
     const Clip k = list.clips[i];
@@ -103,35 +104,35 @@ void SongView::uprightSong(GFXcanvas1 &c, int y, const SongLook &l) {
     c.setFont(&FreeSans9pt7b);
     if (bh >= 18 && widthOf(c, t.c_str()) + 4 < x1 - x0) write(c, &FreeSans9pt7b, x0 + 3, by + (bh + 12) / 2, t.c_str(), WHITE);
   }
-  frame(c, MX + (int)(l.first * mx) - 1, top - 1, min(MX + (int)(last * mx) + 1, ACROSS), top + tracks * high + 1);
+  frame(c, MX + (int)(l.first * mx) - 1, top - 1, min(MX + (int)(last * mx) + 1, ACROSS - EDGE + 1), top + tracks * high + 1);
   if (l.play >= 0) { const int x = MX + (int)(l.play * mx); c.fillRect(x - 1, top, 4, tracks * high, WHITE); c.fillRect(x, top, 2, tracks * high, BLACK); }
 
-  const float px = (float)ACROSS / (BARS * bar);
+  const float px = (float)INNER / (BARS * bar);
   const int y0 = rowAt(0);
   for (int b = 0; b < BARS; b += 4) {
-    write(c, &FreeSans9pt7b, b * ACROSS / BARS + 2, y0 - 6, String(l.first / bar + b + 1).c_str());
-    if (b) dotted(c, b * ACROSS / BARS, y0, FOOT, 4);
+    write(c, &FreeSans9pt7b, EDGE + b * INNER / BARS + 2, y0 - 6, String(l.first / bar + b + 1).c_str());
+    if (b) dotted(c, EDGE + b * INNER / BARS, y0, FOOT, 4);
   }
   for (int r = 0; r < 4; r++) {
     const int ry = rowAt(r), by = ry + 25, bh = rowAt(r + 1) - by - 2;
     c.drawFastHLine(0, ry, ACROSS, BLACK);
     for (int i = 0; i < count; i++) {
       const Clip k = list.clips[i];
-      if (k.track == l.top + r && k.start < last && k.start + k.len > l.first) clip(c, l, k, 0, px, by, bh, last, 28);
+      if (k.track == l.top + r && k.start < last && k.start + k.len > l.first) clip(c, l, k, EDGE, px, by, bh, last, 28);
     }
   }
-  if (l.play >= (int32_t)l.first && l.play < (int32_t)last) playLine(c, (int)((l.play - l.first) * px), y0 + 5, FOOT);
-  if (l.at >= l.first && l.at < last) frame(c, (int)((l.at - l.first) * px), y0 + 1, (int)((min(l.at + l.width, last) - l.first) * px), FOOT - 1);
+  if (l.play >= (int32_t)l.first && l.play < (int32_t)last) playLine(c, EDGE + (int)((l.play - l.first) * px), y0 + 5, FOOT);
+  if (l.at >= l.first && l.at < last) frame(c, EDGE + (int)((l.at - l.first) * px), y0 + 1, EDGE + (int)((min(l.at + l.width, last) - l.first) * px), FOOT - 1);
   for (int r = 0; r < 4; r++) {   // the names over the frame
     const int ry = rowAt(r);
     const String name = String(l.top + r + 1) + " " + l.name[r];
     c.setFont(&FreeSansBold9pt7b);
-    c.fillRect(0, ry + 2, min(widthOf(c, name.c_str()) + 8, 170), 21, WHITE);
-    write(c, &FreeSansBold9pt7b, 3, ry + 18, name.c_str(), BLACK, 166);
+    c.fillRect(0, ry + 2, min(widthOf(c, name.c_str()) + 11, 173), 21, WHITE);
+    write(c, &FreeSansBold9pt7b, EDGE, ry + 18, name.c_str(), BLACK, 166);
     c.setFont(&FreeSans9pt7b);
     const bool channel = !strncmp(l.about[r], "Channel ", 8);
     const String word = channel ? String("ch ") + (l.about[r] + 8) : String(l.about[r]);
-    const int w = widthOf(c, word.c_str()), to = ACROSS - tag(c, ACROSS, ry + 3, r);
+    const int w = widthOf(c, word.c_str()), to = ACROSS - EDGE - tag(c, ACROSS - EDGE, ry + 3, r);
     c.setFont(&FreeSans9pt7b);
     c.fillRect(to - 9 - w, ry + 2, w + 6, 21, WHITE);
     write(c, &FreeSans9pt7b, to - 6 - w, ry + 18, word.c_str());
@@ -141,37 +142,38 @@ void SongView::uprightSong(GFXcanvas1 &c, int y, const SongLook &l) {
 // The numpad as it lies beside the screen, an effect on each key; on top the one that the knob works.
 void SongView::uprightFx(GFXcanvas1 &c, const FxLook &l) {
   for (const FxKey &k : FX_KEYS) {
-    const int x = k.x * 68 + 1, y = rowAt(k.y) + 1, w = k.w * 68 - 2, h = (k.y + k.h > 4 ? eink::W : rowAt(k.y + k.h)) - y - 2;
+    const int x = EDGE + k.x * 65, y = rowAt(k.y) + 1, w = k.w * 65 - 1, h = (k.y + k.h > 4 ? eink::W - 4 : rowAt(k.y + k.h)) - y - 2;
     const bool on = k.fx < 0 ? l.kept != 0 : l.active >> k.fx & 1;
     const uint16_t ink = on ? WHITE : BLACK;
     if (on) c.fillRoundRect(x, y, w, h, 5, BLACK); else c.drawRoundRect(x, y, w, h, 5, BLACK);
     char name[16];
     strlcpy(name, k.fx < 0 ? "Keep on" : LiveFx::INFO[k.fx].name, sizeof name);
     const bool flat = k.y == 4;
-    const int cw = keyCap(c, x + 5, y + (flat ? 24 : 25), k.cap, ink);
-    if (flat) write(c, &FreeSans9pt7b, x + 10 + cw, y + 24, name, ink, w - cw - 12);
+    const int cw = keyCap(c, x + 5, y + (flat ? 21 : 25), k.cap, ink);
+    c.setFont(&FreeSans9pt7b);
+    char *rest = strpbrk(name, " -");
+    if (rest) *rest++ = 0;
+    if (flat) eink::printTight(c, name, x + 8 + cw, y + 21, w - cw - 10, ink);   // one line: the first word
     else {
-      char *rest = strpbrk(name, " -");
-      if (rest) *rest++ = 0;
-      write(c, &FreeSans9pt7b, x + 1, y + 60, name, ink, w + 1);
-      if (rest) write(c, &FreeSans9pt7b, x + 4, y + 82, rest, ink, w - 5);
+      eink::printTight(c, name, x + 3, y + 60, w - 5, ink);
+      if (rest) write(c, &FreeSans9pt7b, x + 3, y + 82, rest, ink, w - 5);
     }
     if (k.fx >= 0 && l.kept >> k.fx & 1) c.fillCircle(x + w - 9, y + 9, 4, WHITE);
   }
   const bool any = l.focus >= 0;
-  write(c, &FreeSansBold18pt7b, 5, 40, any ? l.name : "Live FX");
+  write(c, &FreeSansBold18pt7b, 7, 40, any ? l.name : "Live FX");
   c.setFont(&FreeSansBold18pt7b);
-  const int end = 5 + widthOf(c, any ? l.name : "Live FX");
+  const int end = 7 + widthOf(c, any ? l.name : "Live FX");
   c.setFont(&FreeSansBold12pt7b);
   const char *is = any ? l.is : "Hold a key";
-  if (end + 10 + widthOf(c, is) <= ACROSS - 5) right(c, &FreeSansBold12pt7b, ACROSS - 5, 39, is);
-  else right(c, &FreeSans9pt7b, ACROSS - 5, 39, is);
+  if (end + 10 + widthOf(c, is) <= ACROSS - 8) right(c, &FreeSansBold12pt7b, ACROSS - 8, 39, is);
+  else right(c, &FreeSans9pt7b, ACROSS - 8, 39, is);
   auto bar = [&](const char *name, int at, int low, int high, int by) {
     char t[8];
     snprintf(t, sizeof t, "%d%%", at);
-    write(c, &FreeSans9pt7b, 5, by, name);
-    right(c, &FreeSans9pt7b, ACROSS - 5, by, t);
-    static const int X = 5, WIDE = ACROSS - 10;
+    write(c, &FreeSans9pt7b, 8, by, name);
+    right(c, &FreeSans9pt7b, ACROSS - 8, by, t);
+    static const int X = 8, WIDE = ACROSS - 16;
     c.drawRect(X, by + 7, WIDE, 14, BLACK);
     const int zero = X + WIDE * (0 - low) / (high - low), to = X + WIDE * (at - low) / (high - low);
     c.fillRect(min(zero, to), by + 7, abs(to - zero), 14, BLACK);
@@ -180,7 +182,7 @@ void SongView::uprightFx(GFXcanvas1 &c, const FxLook &l) {
   if (any) bar("Amount", l.amount, 0, 100, 76); else bar("Resonance", l.djRes, 0, 100, 76);
   bar("DJ filter", l.dj, -100, 100, 130);
   for (int i = 0; i < 3; i++) if (l.keys >> i & 1) {   // the combos: a frame if it is empty, solid while it plays
-    const int x = 5 + 50 * i, y = 172;
+    const int x = 8 + 50 * i, y = 172;
     const bool on = l.comboDown >> i & 1, has = l.combos >> i & 1;
     const char t[] = {'M', (char)('1' + i), 0};
     if (on) c.fillRoundRect(x, y, 45, 28, 5, BLACK); else c.drawRoundRect(x, y, 45, 28, 5, BLACK);
@@ -190,34 +192,34 @@ void SongView::uprightFx(GFXcanvas1 &c, const FxLook &l) {
   write(c, &FreeSans9pt7b, 158, 192, "combos");
   c.setFont(&FreeSansBold9pt7b);
   c.setTextColor(BLACK);
-  eink::printText(c, eink::cutTo(c, l.foot[0], ACROSS - 10, 12), 5, 236, 12, BLACK);
+  eink::printText(c, eink::cutTo(c, l.foot[0], ACROSS - 16, 12), 8, 236, 12, BLACK);
   c.setFont(&FreeSans9pt7b);
-  eink::wrapKeys(c, "[Knob] sound, pressed: amount", 5, 266, ACROSS, 0, 24, BLACK);
+  eink::wrapKeys(c, "[Knob] sound, pressed: amount", 8, 266, ACROSS - EDGE, 0, 24, BLACK);
   c.setFont(&FreeSansBold9pt7b);
   c.setTextColor(BLACK);
-  eink::printText(c, eink::cutTo(c, l.foot[1], ACROSS - 10, 12), 5, 308, 12, BLACK);
+  eink::printText(c, eink::cutTo(c, l.foot[1], ACROSS - 16, 12), 8, 308, 12, BLACK);
 }
 
 // Chords: the one struck last, and the pad with the chord on each key; the row above it shapes them.
 void SongView::uprightChords(GFXcanvas1 &c, const ChordLook &l) {
   c.setFont(&FreeSansBold24pt7b);
   const bool fits = widthOf(c, l.name) <= ACROSS - 12;
-  write(c, fits ? &FreeSansBold24pt7b : &FreeSansBold18pt7b, 7, 52, l.name, BLACK, ACROSS - 8);
+  write(c, fits ? &FreeSansBold24pt7b : &FreeSansBold18pt7b, 7, 52, l.name, BLACK, ACROSS - 15);
   c.setFont(&FreeSansBold12pt7b);
-  write(c, widthOf(c, l.notes) <= ACROSS - 12 ? &FreeSansBold12pt7b : &FreeSansBold9pt7b, 7, 88, l.notes, BLACK, ACROSS - 10);
-  write(c, &FreeSans9pt7b, 7, 116, l.sound, BLACK, ACROSS - 10);
-  eink::wrapKeys(c, "[Knob] rotates, pressed: color\n[0] bass, [Knob] walks it\n[+] partner scale\n[Enter] major / minor\n[M1] with [Knob]: chord type", 5, 158, ACROSS - 3, 0, 33, BLACK);
+  write(c, widthOf(c, l.notes) <= ACROSS - 12 ? &FreeSansBold12pt7b : &FreeSansBold9pt7b, 7, 88, l.notes, BLACK, ACROSS - 14);
+  write(c, &FreeSans9pt7b, 7, 116, l.sound, BLACK, ACROSS - 14);
+  eink::wrapKeys(c, "[Knob] rotates, pressed: color\n[0] bass, [Knob] walks it\n[+] partner scale\n[Enter] major / minor\n[M1] with [Knob]: chord type", 8, 158, ACROSS - EDGE, 0, 33, BLACK);
   static const char *const CAPS[] = {"Num", "/", "*", "-"}, *const DO[] = {"dom 7", "sus", "7th", "lead"};
   const bool morph = *l.key[9];
   for (int i = morph ? 3 : 0; i < 4; i++) {
-    const int x = i * 68 + 1, y = rowAt(0) + 1;
-    c.drawRoundRect(x, y, 66, 105, 5, BLACK);
+    const int x = EDGE + i * 65, y = rowAt(0) + 1;
+    c.drawRoundRect(x, y, 64, 105, 5, BLACK);
     keyCap(c, x + 6, y + 27, CAPS[i]);
     write(c, &FreeSans9pt7b, x + 6, y + 66, DO[i], BLACK, 58);
   }
   for (int k = 0; k < (morph ? 12 : 9); k++) {
     const bool above = k > 8;
-    const int x = k % 3 * (above ? 68 : 91) + 1, y = rowAt(3 - k / 3) + 1, w = above ? 66 : 88, h = 105;
+    const int x = EDGE + k % 3 * (above ? 65 : 87), y = rowAt(3 - k / 3) + 1, w = above ? 64 : 86, h = 105;
     const bool on = k == l.struck;
     const uint16_t ink = on ? WHITE : BLACK;
     if (on) c.fillRoundRect(x, y, w, h, 5, BLACK); else c.drawRoundRect(x, y, w, h, 5, BLACK);
@@ -265,9 +267,9 @@ void SongView::uprightSound(GFXcanvas1 &c, int y, int h, const SoundLook &l) {
     c.drawFastHLine(x0, low + 2, x1 - x0, BLACK);
   };
   const int mode = l.v[S::MODE];
-  if (l.filter) { filter(3, 133); envelope(140, 269); return; }
-  filter(140, 269);
-  if (mode != 0 && mode != 1) { envelope(3, 133); return; }
+  if (l.filter) { filter(7, 133); envelope(139, 265); return; }
+  filter(139, 265);
+  if (mode != 0 && mode != 1) { envelope(7, 133); return; }
   float most = 0.01f, wave[130];
   for (int i = 0; i < 130; i++) {
     const float t = i / 65.0f;                   // two rounds of the first one
@@ -281,5 +283,5 @@ void SongView::uprightSound(GFXcanvas1 &c, int y, int h, const SoundLook &l) {
     wave[i] = v;
     most = max(most, fabsf(v));
   }
-  joined(3, 133, [&](int x) { return 0.5f + 0.48f * wave[x - 3] / most; });
+  joined(7, 133, [&](int x) { return 0.5f + 0.48f * wave[x - 7] / most; });
 }
