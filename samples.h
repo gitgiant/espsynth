@@ -27,6 +27,8 @@ size_t samplesList(uint8_t *msg, size_t cap);    // MSG_SAMPLE_LIST (see protoco
 size_t tablesList(uint8_t *msg, size_t cap);     // MSG_TABLE_LIST
 
 // For the e-ink terminal's SD card (card.h):
+void samplesUploadChunk();                       // the chunk handler of a form upload, and the file it got:
+uint8_t *samplesTakeUpload(size_t &len);         // now the caller's (heap_caps_free); nullptr if none, or too big
 size_t samplesFileRoom();                        // the biggest WAV file there is memory for now
 String sampleName(int slot);                     // "" for an empty slot (0-15)
 // A WAV file in PSRAM (heap_caps_malloc) into a slot (0-15) and flash, as an upload; every page is

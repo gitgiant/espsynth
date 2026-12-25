@@ -1,9 +1,11 @@
-"""Copies WAV files off the synth's SD card, read-only, over HTTP (card.cpp), for tests such as tools/loop_find.cpp.
+"""Copies WAV files off the synth's SD card, or onto it, over HTTP (card.cpp).
 
     python3 tools/card_get.py HOST list OUT           every folder's names into OUT/files.txt
     python3 tools/card_get.py HOST get OUT < PATHS    those files into OUT, their folders kept; what is there already is skipped
+    python3 tools/card_get.py HOST put DIR            DIR's folders of WAV files into the card's /samples; what is there already is
+                                                      skipped, nothing is replaced
 
-Reads one file at a time and waits while the synth plays. OUT must lie outside the repository: the samples are not ours to share."""
+One file at a time, waiting while the synth plays. OUT and DIR must lie outside the repository: the samples are not ours to share."""
 import json
 import pathlib
 import sys
@@ -15,8 +17,9 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 host, what, out = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3]).resolve()
 if ROOT in out.parents or out == ROOT:
-    sys.exit("OUT must lie outside the repository")
-out.mkdir(parents=True, exist_ok=True)
+    sys.exit("OUT and DIR must lie outside the repository")
+if what != "put":
+    out.mkdir(parents=True, exist_ok=True)
 
 
 def ask(path, /, **args):
@@ -46,7 +49,60 @@ def wait_for_silence():
         time.sleep(20)
 
 
-if what == "list":
+def put(path, data):
+    """A file onto the card. Returns why not, or None."""
+    edge = "card-put-7f3a91"
+    body = (f'--{edge}\r\nContent-Disposition: form-data; name="file"; filename="a.wav"\r\nContent-Type: audio/wav\r\n\r\n').encode() + data + f"\r\n--{edge}--\r\n".encode()
+    url = f"http://{host}/card.put?" + urllib.parse.urlencode({"path": path})
+    start = urllib.request.Request(url, body, {"Content-Type": f"multipart/form-data; boundary={edge}"})
+    since = time.time()
+    while time.time() - since < 120:
+        try:
+            with urllib.request.urlopen(start or url, timeout=30) as r:
+                if r.status == 200:
+                    return None
+            start = None                         # taken: from now on, ask whether it is written
+        except urllib.error.HTTPError as e:
+            if e.code != 503:
+                return e.read(200).decode("utf-8", "replace")
+        except OSError as e:
+            return str(e)                        # maybe written: the next run looks at the card again
+        time.sleep(0.05)
+    return "took too long"
+
+
+if what == "put":
+    total, used = map(int, ask("/card.room").split())
+    files = sorted(p for p in out.rglob("*") if p.suffix.lower() == ".wav")
+    need = sum(p.stat().st_size for p in files) >> 10
+    print(f"{len(files)} files, {need >> 10} MB; the card has {(total - used) >> 10} MB free of {total >> 10}", flush=True)
+    if need * 1.1 > total - used:
+        sys.exit("Not enough room")
+    there, done, size, bad, start = {}, 0, 0, 0, time.time()
+    for n, p in enumerate(files):
+        folder = "/samples/" + p.parent.relative_to(out).as_posix()
+        if folder not in there:
+            up = folder.rsplit("/", 1)[0]
+            if up not in there:
+                there[up] = set((ask("/card", dir=up) or b"").decode("utf-8", "replace").lower().split("\n"))
+            new = folder.rsplit("/", 1)[1].lower() + "/" not in there[up]
+            there[folder] = set() if new else set((ask("/card", dir=folder) or b"").decode("utf-8", "replace").lower().split("\n"))
+        if p.name.lower() in there[folder]:
+            continue
+        wait_for_silence()
+        data = p.read_bytes()
+        why = put(f"{folder}/{p.name}", data)
+        if why:
+            bad += 1
+            print(p.relative_to(out), why, file=sys.stderr, flush=True)
+            if bad > 10:
+                sys.exit("Too many failures")
+            continue
+        done, size = done + 1, size + len(data)
+        if done % 50 == 0:
+            print(f"{done} written, {n + 1} of {len(files)} looked at, {size / 1024 / (time.time() - start):.0f} KB/s", flush=True)
+    print(f"{done} written, {bad} failed, {size >> 20} MB")
+elif what == "list":
     todo, files = ["/samples"], []
     while todo:
         folder = todo.pop()

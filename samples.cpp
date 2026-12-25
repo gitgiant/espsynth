@@ -262,6 +262,14 @@ static void onUpload() {
   answer(true, "");
 }
 
+void samplesUploadChunk() { onChunk(); }
+uint8_t *samplesTakeUpload(size_t &len) {
+  uint8_t *f = upTooBig ? nullptr : up;
+  len = upLen;
+  up = nullptr;
+  upLen = upCap = 0;
+  return f;
+}
 size_t samplesFileRoom() { return psramRoom(); }
 String sampleName(int slot) { return slot >= 0 && slot < SLOTS && engine.sample(slot) ? names[slot] : String(); }
 
