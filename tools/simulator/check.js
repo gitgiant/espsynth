@@ -60,7 +60,7 @@ const param = name => { const i = names.indexOf(name); assert(i >= 0, "no parame
 
   // Playlists: near its end a song is followed by the next one of the chosen playlist.
   let last = {};
-  s.M.onWs = (client, bytes) => { if (bytes[0] === 0x86) last.song = Buffer.from(bytes.slice(1)).toString().split("\n")[0]; if (bytes[0] === 0x31) last.lists = Buffer.from(bytes.slice(1)).toString(); };
+  s.M.onWs = (client, bytes) => { if (bytes[0] === 0x92) { last.playing = bytes[1]; last.plays = bytes[19]; } if (bytes[0] === 0x86) last.song = Buffer.from(bytes.slice(1)).toString().split("\n")[0]; if (bytes[0] === 0x31) last.lists = Buffer.from(bytes.slice(1)).toString(); };
   const ws = (what, bytes = []) => { const b = s.M._malloc(bytes.length + 1); s.M.HEAPU8.set(bytes, b); s.M._simWs(0, what, b, bytes.length); s.M._free(b); s.run(50); };
   const lists = text => ws(0, [0x31, 0, ...Buffer.from(text)]);
   const setting = (name, v) => ws(0, [3, 0, param(name), ...new Uint8Array(new Float32Array([v]).buffer)]);
@@ -75,7 +75,9 @@ const param = name => { const i = names.indexOf(name); assert(i >= 0, "no parame
   };
   const playEnd = () => { const t = end - 96; ws(0, [0x22, 3, 0, t & 255, t >> 8 & 255, t >> 16 & 255, 0]); s.run(6000); };
   ws(1); s.run(200);
-  ws(0, [0x14, 0, ...Buffer.from("Morning Mist")]); playEnd();
+  ws(0, [0x14, 0, ...Buffer.from("Morning Mist")]); s.tap("M4"); s.run(500);
+  is("play plays the song that was opened, not a pattern", last.playing && last.plays);
+  playEnd();
   is("a song opened by hand goes round", last.song === "Morning Mist" && s.M._simPlaying(), last.song);
   lists("P"); setting("volume", 0.2);
   playEnd();

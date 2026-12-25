@@ -548,6 +548,7 @@ bool webLoadSong(const String &name, int &clips) {
   SongInfo info;
   if (!storeSongLoad(name, info)) return false;
   clips = info.clips;
+  terminalSongOpened(clips > 0);
   sendStateAll();
   sendSongList(-1);
   sendNotice(-1, "Loaded the song \"" + name + "\": " + String(info.notes) + " notes, " +
@@ -577,6 +578,7 @@ static void onSongMessage(uint8_t client, uint8_t *p, size_t len) {
     engine.seqStop();
     engine.allNotesOff();
     storeSongNew();
+    terminalSongOpened(false);
     sendStateAll();
     sendSongList(-1);
     sendNotice(-1, "New song");

@@ -681,6 +681,7 @@ void terminalFromSynth(const uint8_t *m, size_t len) {
       break;
     case MSG_SONG_LIST:
       sendLists();
+      { static bool begun; if (!begun) songMode = engine.song.list().count > 0; begun = true; }   // the song that was open at power-off
       sendStatus();
       break;
     case MSG_PLAYHEAD: {
@@ -788,6 +789,7 @@ void terminalTake(int number) {
 }
 void terminalUndone(bool undone) { sayTake(undone ? "Undone" : "Done again", undone ? "□ + ✕ again: back" : "□ + ✕ undo"); }
 bool terminalSongModeOn() { return songMode; }
+void terminalSongOpened(bool song) { songMode = song; sendStatus(); }
 bool terminalRecordOn() { return webRecFlags() & 1; }
 
 void terminalPreset(int by) {

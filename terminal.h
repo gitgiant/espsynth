@@ -27,6 +27,7 @@ void terminalHistory(uint8_t what);      // MSG_HISTORY's: 0 undo or do again, 1
 void terminalTake(int number);           // a take has its first note
 void terminalUndone(bool undone);        // or done again: said on the panel
 bool terminalSongModeOn();
+void terminalSongOpened(bool song);       // play now plays its timeline, or the pattern where that is empty
 bool terminalRecordOn();
 void terminalPreset(int by);              // the next (1) or previous (-1) preset, then saved patches
 #else
@@ -34,6 +35,7 @@ inline void terminalStart() {}
 inline void terminalLoop() {}
 inline void terminalFromSynth(const uint8_t *, size_t) {}
 inline void terminalNote(const String &) {}
+inline void terminalSongOpened(bool) {}
 inline void terminalTake(int) {}
 inline void terminalUndone(bool) {}
 #endif
