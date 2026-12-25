@@ -1,6 +1,6 @@
 # espsynth: Handoff
 
-_Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present state only. Detail: `docs/STATUS.md`. Designs (sample loops, slicer): `PLAN.md`. Parts: `docs/PRD.md`._
+_Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present state only. Detail: `docs/STATUS.md`. Designs: `PLAN.md`. Parts: `docs/PRD.md`._
 
 ## Rules from the user
 - Commit and push straight to main, submodules (`eink/`, `keychron/`) first. Pull first, commit your own files by path. `secrets.h` stays out of git.
@@ -21,11 +21,11 @@ _Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present st
 - **Takes on the beat, undo (□ + ✕), Keep (□ + M4):** `rec.cpp`, `history.cpp`; `docs/STATUS.md`. Not heard.
 - **Web page**: `web/windows.js`. E-ink-only settings: `extras.cpp`, for its menus and the page.
 - **Playlists** (□ twice > Playlists; page: Load, save): saved songs one after another (In order, Shuffle, Repeat). `playlists.cpp`. Not loaded.
+- **Songs on card samples:** five, in sample slots 2-14 of the e-ink (devvm `~/loop-samples/small`); flash nearly full.
 - **Taken out:** number displays, cabled e-ink menus, Control mode, Favourites. Not loaded.
 - **Case:** `case/tall.py`, e-ink upright. Print `tall_front`, then `tall_back`.
 - **Upright screens** (Setup > Display > Upright, off): `docs/STATUS.md`.
-- **Ensemble** (two synths, one song): on both boards, off, not heard: waits for the speaker. `docs/MATRIX.md`.
-- **Matrix synth** (older board): e-ink's visuals; link works. Case next. `docs/MATRIX.md`.
+- **Ensemble** (two synths, one song; off, not heard) and **Matrix synth** (older board, e-ink's visuals; case next): `docs/MATRIX.md`.
 
 ## Build and check
 - E-ink board: `SPEAKER=1 sh tools/one_board/full/build.sh 192.168.0.61` builds and sends over Wi-Fi (`ota.py`: waits for 10 s of silence, refuses the older board, checks the new build started). If a build does not start: `/dev/ttyUSB0` in place of the address. `/board`: the build it runs. After menu changes: `screens.sh`.
