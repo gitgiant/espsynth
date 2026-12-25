@@ -98,7 +98,7 @@ const show = lines => console.log(lines.join("\n"));
     while (heard.length < 2) {
       await wait(200);
       const now = page("songName");
-      if (Date.now() - since > 3000 && page("play.on") && page("play.song") && now !== heard.at(-1)) { heard.push(now); console.log(`${Math.round((Date.now() - since) / 1000)} s: playing "${now}"`); }
+      if (Date.now() - since > 3000 && page("play.on") && page("play.song") && now !== heard.at(-1)) { heard.push(now); console.log(`${Math.round((Date.now() - since) / 1000)} s: playing "${now}", volume ${page("clText(ID.volume, state[0][ID.volume])")}`); }
       if (Date.now() - since > (heard.length ? 900000 : 20000)) fail(heard.length ? "Still on the first song after 15 minutes." : "The synth did not start it.");
     }
     process.exit(0);
