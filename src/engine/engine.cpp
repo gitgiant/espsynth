@@ -624,7 +624,7 @@ void Engine::updateChannel(int ch, bool steps) {
   else if (c.mode == MODE_SAMPLER || c.mode == MODE_KIT) cost = c.mode == MODE_SAMPLER && c.smpFit == 1 ? 4 : 3;
   else if (c.mode == MODE_FORMANT) cost += 6;
   else if (c.mode == MODE_MODAL) cost = 6;
-  else if (c.mode == MODE_VOICE) cost = 8;
+  else if (c.mode == MODE_VOICE) cost = 12;
   else if (c.mode == MODE_GRANULAR) cost = 3 + (int)(c.grDensity * 2.0f);
   c.smpScale = c.ratio[0] / (c.smpRoot * sr);
   c.cost = (uint8_t)cost;
