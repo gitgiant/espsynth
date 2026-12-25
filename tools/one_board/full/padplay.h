@@ -18,7 +18,14 @@ enum : uint8_t { PAD_SCALE, PAD_ROOT, PAD_OCTAVE, PAD_CHORD, PAD_CHORDS /* 0 not
                  PAD_DOWN /* 0 the same scale, or 1 + the scale played when a key is lower than the one before */,
                  PAD_SMOOTH /* 1: a chord is turned to lie close to the one before it */,
                  PAD_KEY_CHANGE /* padKeyStep(): by fifths, semitones, major thirds, or to the relative scale */,
+                 PAD_MORPH /* 1: chords, and what some keys play goes with the chord played last */, PAD_MORPH_KEYS /* which, and how: MORPH_ */,
                  PAD_PARTNER = 32 /* + a scale: the one + held swaps it for, as 1 + scale; 0 none */ };
+// Morph, a mode of its own beside notes and chords, with all that chords have. Top row (after INK Synth's chord grid, whose
+// plain chords stay while the richer ones move): 1-6 stay, 7-9 are a step up, a fifth down and a third down from the last
+// chord, each a step richer than the chord type (7ths). The others: 5 is the last one again, and the keys around it lie so
+// many steps of the scale from it. They move when all of them are let go, so that keys held together keep their places,
+// and stay in the octave set. A new way is one row of MORPHS (padplay.cpp).
+enum : uint8_t { MORPH_TOP, MORPH_STEPS /* the scale, up and down */, MORPH_THIRDS, MORPH_FIFTHS /* 4 and 6 a step, 2 and 8 a fifth */, MORPH_WAYS };
 const int PAD_COUNT = 9;          // chords: 1-9
 // With * held it steps from its 7th to the 9th, 11th and 13th, then through them an octave higher; back, an octave lower.
 // The knob, `by` clicks clockwise, with `pressed` if it is held down: bends the chord that is held (turned: its

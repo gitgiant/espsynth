@@ -242,19 +242,37 @@ int main() {
   keys({STAR, K5}); named("G7"); keys({STAR, K7}); named("Bm7b5"); padSet(PAD_9, 1); keys({K4}); named("Fadd9"); padSet(PAD_9, 0); keys({SLASH, STAR, K5}); named("G7sus4"); keys({}); got = "";
   padSet(PAD_CHORD, 4); keys({K1}); named("C5"); keys({}); padSet(PAD_CHORD, 0); got = "";
   padSet(PAD_CHORDS, 0); padSet(PAD_SCALE, 9);
-  for (int w = PAD_SCALE; w <= PAD_SMOOTH; w++) for (int pass = 0; pass < 2; pass++) for (int v = 0; v < 22; v++) {
-    const int was = padGet(w), most[] = {20, 11, 9, 13, 1, 5, 1, 1, 1, 1, 1, 1, 21, 1};
+  for (int w = PAD_SCALE; w <= PAD_MORPH_KEYS; w++) for (int pass = 0; pass < 2; pass++) for (int v = 0; v < 22; v++) {
+    const int was = padGet(w), most[] = {20, 11, 9, 13, 1, 5, 1, 1, 1, 1, 1, 1, 21, 1, 3, 1, 3};
     padSet(w, pass ? v : 21 - v); checks++;
     const int asked = pass ? v : 21 - v;
     if (padGet(w) != (asked <= most[w] ? asked : was)) { failed++; printf("FAIL setting %d: %d gave %d\n", w, asked, padGet(w)); }
   }
+  // Morph
+  auto names = [](const char *want) { got = padName(0); for (int i = 1; i < 9; i++) got += std::string(" ") + padName(i); is("on the keys", want); };
+  auto tap = [&](std::initializer_list<uint8_t> k) { for (uint8_t x : k) { keys({x}); keys({}); } };
+  padRelease(); padBegin(); keys({}); padSet(PAD_MORPH, 1); checks++; if (!padGet(PAD_CHORDS) || !padGet(PAD_MORPH)) { failed++; printf("FAIL Morph is on\n"); } got = "";
+  tap({K1}); is("I", "+48 +52 +55 -48 -52 -55 "); names("C Dm Em F G Am Dm7 Fmaj7 Am7"); tap({K5}); names("C Dm Em F G Am Am7 Cmaj7 Em7"); text("C Major | Triad Morph | G3 B3 D4");
+  tap({K8}); is("V to I, with its 7th", "+48 +52 +55 +59 -48 -52 -55 -59 "); tap({K1}); is("the lower ones stay plain", "+48 +52 +55 -48 -52 -55 ");
+  padSet(PAD_CHORD, 1); names("Cmaj7 Dm7 Em7 Fmaj7 G7 Am7 Dm9 Fmaj9 Am9"); padSet(PAD_CHORD, 0); keys({K8}); padBend(-1, true, t); got = padChord(); is("the knob takes it back", "F"); keys({K8, K1}); keys({K1}); keys({}); silent("top row"); got = "";
+  tap({K2}); keys({K8}); keys({K8, STAR}); got = padChord(); is("* takes its 7th out", "G"); keys({}); silent("top row, *");
+  padSet(PAD_MORPH_KEYS, MORPH_STEPS); names("F G Am Bdim C Dm Em F G"); tap({K6}); keys({K6}); checks++; if (strcmp(padName(4), "Dm")) { failed++; printf("FAIL the names move under a held key\n"); }
+  got = ""; keys({K6, K7}); is("they stay while one is held", "+53 +57 +60 "); keys({}); names("Bdim C Dm Em F G Am Bdim C"); keys({K6}); got = ""; keys({K5}); is("one straight after the other: moved", "-55 -59 -62 +55 +59 +62 "); keys({}); silent("steps");
+  padSet(PAD_MORPH_KEYS, MORPH_THIRDS); names("Bdim Dm F Am C Em G Bdim Dm");
+  padSet(PAD_MORPH_KEYS, MORPH_FIFTHS); names("Em F G Bdim C Dm F G Am"); got = ""; tap({K8}); is("V", "+55 +59 +62 -55 -59 -62 "); names("Bdim C Dm F G Am C Dm Em");
+  tap({K2}); is("and home", "+48 +52 +55 -48 -52 -55 ");
+  keys({K7}); keys({K7, K2}); got = ""; keys({K2}); is("one chord on two keys", ""); keys({K2, K0}); is("the bass under it", "+41 "); keys({}); silent("two keys");
+  keys({K5}); padSet(PAD_ROOT, 2); keys({}); silent("another key under a chord"); padSet(PAD_ROOT, 0);
+  for (int s = 0; s < 21; s++) for (int way = 0; way < MORPH_WAYS; way++) { padSet(PAD_SCALE, s); padSet(PAD_MORPH_KEYS, way); for (int i = 0; i < 60; i++) tap({(uint8_t)(K1 + rand() % 9)}); silent("every scale"); }
+  padSet(PAD_SCALE, 0); keys({K5}); padSet(PAD_CHORDS, 1); keys({}); silent("out of it under a chord"); names("C Dm Em F G Am Bdim C Dm"); checks++; if (padGet(PAD_MORPH)) { failed++; printf("FAIL chords end Morph\n"); }
+  padSet(PAD_MORPH, 1); padSet(PAD_CHORDS, 0); got = ""; tap({K1, K3, K0}); is("notes as before", "+60 -60 +64 -64 +59 -59 ");
   uint8_t all[] = {ESC, BKSP, TAB, DEL, NUM, SLASH, STAR, MINUS, PLUS, ENTER, K1, K2, K3, K4, K5, K6, K7, K8, K9, K0, DOT};
   srand(1);
   for (int i = 0; i < 200000; i++) {   // anything, in any order: none left
     uint8_t r[6] = {}; int n = rand() % 7;
     for (int j = 0; j < n; j++) { uint8_t k = all[rand() % sizeof all]; bool dup = false; for (int q = 0; q < j; q++) dup |= r[q] == k; r[j] = dup ? 0 : k; }
     channel = rand() % 8;
-    if (i % 7 == 0) padSet(rand() % 14, rand() % 3 ? rand() % 2 : rand() % 22);
+    if (i % 7 == 0) padSet(rand() % (PAD_MORPH_KEYS + 1), rand() % 3 ? rand() % 2 : rand() % 22);
     padKeys(r, channel, t); padTick(t += rand() % 300);
     if (rand() % 2) padBend(rand() % 2 ? 1 : -1, rand() % 2, t);
     if (rand() % 2) padWalk(rand() % 9 - 4, rand() % 2, t);

@@ -2,6 +2,7 @@
 #include "k0_names.h"
 #include <initializer_list>
 #include <stdio.h>
+#include <stdlib.h>
 #include <math.h>
 #include <string.h>
 extern "C" {
@@ -81,7 +82,33 @@ static const Relative RELATIVES[K0_SCALES] = {
     [SC_HUNGARIAN_MINOR] = {SC_DOUBLE_HARMONIC, 7}, [SC_CHROMATIC] = {},
 };
 static uint8_t keyChange;
+
+// Morph: which of the scale's chords 1-9 are. For each way and key: whether it stays, how far it is from the chord played
+// last, in steps of the scale and in fifths (as near as the scale has one), and whether it is a step richer.
+static bool morph;
+static uint8_t morphKeys;                                       // PAD_MORPH_KEYS
+static int centre, struck;                                      // what they go by; the one played last, which they go by next
+static const struct Move { int8_t steps, fifths; bool moves, rich; } MORPHS[MORPH_WAYS][PAD_COUNT] = {
+    {{0}, {1}, {2}, {3}, {4}, {5}, {1, 0, true, true}, {0, -1, true, true}, {-2, 0, true, true}},
+    {{-4, 0, true}, {-3, 0, true}, {-2, 0, true}, {-1, 0, true}, {0, 0, true}, {1, 0, true}, {2, 0, true}, {3, 0, true}, {4, 0, true}},
+    {{-8, 0, true}, {-6, 0, true}, {-4, 0, true}, {-2, 0, true}, {0, 0, true}, {2, 0, true}, {4, 0, true}, {6, 0, true}, {8, 0, true}},
+    {{-1, -1, true}, {0, -1, true}, {1, -1, true}, {-1, 0, true}, {0, 0, true}, {1, 0, true}, {-1, 1, true}, {0, 1, true}, {1, 1, true}},
+};
+static bool richAt(int key) { return morph && MORPHS[morphKeys][key].rich; }
+static uint8_t chordAt(int key) {   // the engine's pad
+  if (!morph) return key;
+  const Move &m = MORPHS[morphKeys][key];
+  if (!m.moves) return m.steps;
+  int n = 0, fifth = 0, nearest = 12;
+  for (int s = 0; s < 12; s++) if (k0_scale_masks[k0_profile()->scale] >> s & 1) {
+    if (abs(s - 7) < nearest) { nearest = abs(s - 7); fifth = n; }
+    n++;
+  }
+  return ((centre + m.steps + m.fifths * fifth) % n + n) % n;
+}
+static void goHome() { centre = struck = 0; }
 static void direction(int key) {
+  if (morph) return;
   if (key != lastKey) goingDown = key < lastKey;
   lastKey = key;
   useScale();
@@ -354,7 +381,7 @@ static void shape() {
 // major or minor key is pressed for it when a pad is.
 static bool enterDown, flipBent;   // by Enter, by the knob
 static bool flipping() { return (enterDown || flipBent) && !numDown; }
-static uint8_t flipSlot = K0_NO_SLOT, flipBase, lastPad = 0xFF;   // flipBase: the quality set in the menu
+static uint8_t flipSlot = K0_NO_SLOT, flipBase, lastPad = 0xFF, lastPadKey;   // flipBase: the quality set in the menu
 static void flipOff(uint32_t ms) { if (flipSlot != K0_NO_SLOT) engineKey(flipSlot, false, ms); flipSlot = K0_NO_SLOT; }
 static bool majorThird(uint8_t pad) {
   if (flipBase == 1 || flipBase == 2 || flipBase == 5) return flipBase == 1;
@@ -426,6 +453,8 @@ static void setBend(int to, uint32_t ms) {
   for (int i = 0; i < 3; i++) if (was[i] && now[i] != was[i]) engineKey(was[i], false, ms);
   if (to != -2 && flipBent) { flipBent = false; flipHeld(ms); }
 }
+
+static void enrich(uint32_t ms) { if (!bend) setBend(has7() ? 2 : 1, ms); }   // as the knob would, until it is let go
 
 // Num makes any chord a dominant 7th: the engine's own, with no quality set in the menu or by Enter over it.
 // (The engine's major quality with a 7th is a major 7th.)
@@ -511,10 +540,12 @@ static void namePads() {
   if (bend || enterDown || numDown || susDown || seventhDown || padHeld()) return;
   flipBase = padGet(PAD_QUALITY);
   for (int i = 0; i < PAD_COUNT; i++) {
+    if (richAt(i)) enrich(now_ms);
     uint8_t notes[K0_KEY_NOTES];
-    const int count = k0_pad_notes(i, notes), first = count > 1 ? k0_chord_mods() >> CM_SUB & 1 : 0;
+    const int count = k0_pad_notes(chordAt(i), notes), first = count > 1 ? k0_chord_mods() >> CM_SUB & 1 : 0;
     nameOf(notes + first, count - first, padNames[i], sizeof padNames[i]);
   }
+  setBend(0, now_ms);
 }
 const char *padName(int i) { return i >= 0 && i < PAD_COUNT ? padNames[i] : ""; }
 
@@ -680,7 +711,7 @@ static void press(uint8_t k, uint8_t channel, uint32_t ms) {
   if (k == KEY_0 || k == KEY_LEAD) {
     latest = k == KEY_LEAD;
     Walker &w = walkers[latest];
-    for (uint8_t held : down) if (lastPad == 0xFF && isPad(held)) lastPad = held - KEY_1;
+    for (uint8_t held : down) if (lastPad == 0xFF && isPad(held)) { lastPad = k0_profile()->slots[slotOf(held)].tap.a; lastPadKey = held; }
     w.wanted = w.struck = true;
     w.steps = 0;
     if (lastPad == 0xFF && walkers[!latest].on) walkTo(w, chordRoot + (latest ? 12 : -12));   // no chord, but the other one still sounds
@@ -700,12 +731,14 @@ static void press(uint8_t k, uint8_t channel, uint32_t ms) {
   const bool pad = isPad(k);
   if (pad) {
     direction(k - KEY_1);
-    lastPad = k - KEY_1;
+    k0_profile()->slots[slot].tap.a = lastPad = struck = chordAt(k - KEY_1);
+    lastPadKey = k;
+    if (richAt(k - KEY_1)) enrich(ms);
     for (Walker &w : walkers) { w.struck = true; w.steps = 0; }
     if (flipping()) flip(lastPad, ms);
   }
   k0_profile()->channel = channel + 1;
-  if (pad) { planChord(k - KEY_1); subKey = !planCount; }   // a lone bass note is not moved either
+  if (pad) { planChord(lastPad); subKey = !planCount; }   // a lone bass note is not moved either
   engineKey(slot, true, ms);
   planCount = 0;
 }
@@ -717,7 +750,7 @@ static void release(uint8_t k, uint32_t ms) {
   if (k == KEY_ENTER) { enterDown = false; flipHeld(ms); return; }
   if (k == KEY_NUM) { setDominant(false, ms); return; }
   if (bool *key = shaper(k)) { *key = false; const bool moved = key == &seventhDown && stackAt >> 2; if (key == &seventhDown) stackAt = 0; shape(); if (moved) revoice(k0_profile()->channel - 1); return; }
-  if (k == KEY_1 + lastPad) lastPad = 0xFF;
+  if (k == lastPadKey) lastPad = 0xFF;
   if (k >= KEY_1 && k <= KEY_0) singleOff(k - KEY_1);
   if (k == KEY_0 || k == KEY_LEAD) { Walker &w = walkers[k == KEY_LEAD]; w.wanted = false; walkTo(w, -1); }
   if (const uint8_t slot = slotOf(k); slot != K0_NO_SLOT && holding[slot]) { holding[slot] = false; engineKey(slot, false, ms); }
@@ -741,6 +774,9 @@ void padBegin() {
   beforeCount = 0;
   goingDown = false;
   lastKey = -1;
+  morph = false;
+  morphKeys = MORPH_TOP;
+  goHome();
   namePads();
 }
 
@@ -752,6 +788,9 @@ void padKeys(const uint8_t *now, uint8_t channel, uint32_t ms) {
   memcpy(down, now, KEYS);
   for (int pads = 1; pads >= 0; pads--)   // a chord goes before what shapes it: let go together, it must not change first
     for (int i = 0; i < KEYS; i++) if (was[i] && !in(now, was[i]) && isPad(was[i]) == (pads == 1)) release(was[i], ms);
+  bool still = false;   // a number key that goes on: the keys stay where they are
+  for (uint8_t k : was) still |= isPad(k) && in(now, k);
+  if (!still) centre = struck;
   for (int pads = 0; pads < 2; pads++)   // what shapes a chord goes before the chord
     for (int i = 0; i < KEYS; i++)
       if (now[i] && !in(was, now[i]) && isPad(now[i]) == (pads == 1)) press(now[i], channel, ms);
@@ -802,6 +841,8 @@ int padGet(int what) {
     case PAD_DOWN: return downScale;
     case PAD_SMOOTH: return smooth;
     case PAD_KEY_CHANGE: return keyChange;
+    case PAD_MORPH: return morph;
+    case PAD_MORPH_KEYS: return morphKeys;
     case PAD_ROOT: return p->root;
     case PAD_OCTAVE: return p->octave + 1;
     case PAD_CHORD: return type;
@@ -814,22 +855,29 @@ int padGet(int what) {
 }
 
 static void set(int what, int value) {
-  static const uint8_t most[] = {K0_SCALES - 1, 11, 9, K0_CHORDS - 1, 1, 5, 1, 1, 1, 1, 1, 1, K0_SCALES, 1, 3};
+  static const uint8_t most[] = {K0_SCALES - 1, 11, 9, K0_CHORDS - 1, 1, 5, 1, 1, 1, 1, 1, 1, K0_SCALES, 1, 3, 1, MORPH_WAYS - 1};
   if (what >= PAD_PARTNER && what < PAD_PARTNER + K0_SCALES && value >= 0 && value <= K0_SCALES) { partners[what - PAD_PARTNER] = value ? value - 1 : K0_SCALES; return; }
-  if (what < 0 || what > PAD_KEY_CHANGE || value < 0 || value > most[what]) return;
+  if (what < 0 || what > PAD_MORPH_KEYS || value < 0 || value > most[what]) return;
   k0_profile_t *p = k0_profile();
   if (what == PAD_QUALITY && numDown) { baseQuality = value; return; }
   switch (what) {
-    case PAD_SCALE: upScale = value; useScale(); return;
+    case PAD_SCALE: upScale = value; useScale(); goHome(); return;
     case PAD_DOWN: downScale = value; useScale(); return;
     case PAD_KEY_CHANGE: keyChange = value; return;
+    case PAD_MORPH:
+      if (morph == (value == 1)) return;
+      if (value && !chords) set(PAD_CHORDS, 1);
+      padSilence();
+      morph = value; goingDown = false; useScale(); goHome();
+      return;
+    case PAD_MORPH_KEYS: morphKeys = value; goHome(); return;
     case PAD_SMOOTH: smooth = value; beforeCount = 0; return;
-    case PAD_ROOT: p->root = value; return;
+    case PAD_ROOT: p->root = value; goHome(); return;
     case PAD_OCTAVE: p->octave = value - 1; return;
     case PAD_CHORD: type = value; shape(); return;
     case PAD_7: set7 = value; shape(); return;
     case PAD_9: set9 = value; shape(); return;
-    case PAD_CHORDS: if (chords != (value == 1)) { padSilence(); chords = value; lastCount = beforeCount = 0; *name = 0; } return;
+    case PAD_CHORDS: set(PAD_MORPH, 0); if (chords != (value == 1)) { padSilence(); chords = value; lastCount = beforeCount = 0; *name = 0; } return;
   }
   // The engine only knows taps of the shaping keys (sus: sus4, sus2, off). A key held down wins: give up then.
   static const uint8_t keys[] = {0, CM_MAJOR, CM_MINOR, CM_SUS, CM_SUS, CM_DIM};
@@ -846,6 +894,7 @@ void padText(char *to, int size) {
   if (slices.count) { snprintf(to, size, "Slices %d-%d of %d", slices.page + 1, slices.page + SLICE_KEYS < slices.count ? slices.page + SLICE_KEYS : slices.count, slices.count); return; }
   const uint8_t t = typeNow();
   int n = snprintf(to, size, "%s %s | %s", NAMES[k0_profile()->root], SCALES[k0_profile()->scale], chords ? CHORDS[t] : "Notes");
+  if (morph && n < size) n += snprintf(to + n, size - n, " Morph");
   if (!chords) return;
   auto add = [&](const char *what) { if (n < size) n += snprintf(to + n, size - n, " %s", what); };
   static const char *const mods[K0_CHORD_MODS] = {"major", "minor", "sus4", "dim", "", "", "+11", "+13", "sub", "bass"};

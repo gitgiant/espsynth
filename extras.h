@@ -4,7 +4,7 @@
 #pragma once
 #include <Arduino.h>
 
-enum : uint8_t { EXTRA_PARTNER, EXTRA_KEY_CHANGE, EXTRA_DOWN, EXTRA_SMOOTH, EXTRA_SLIDE, EXTRA_VISUAL, EXTRA_TIMING, EXTRA_DARK, EXTRA_TRAILS, EXTRA_FLIP, EXTRA_TALL,
+enum : uint8_t { EXTRA_PARTNER, EXTRA_KEY_CHANGE, EXTRA_DOWN, EXTRA_SMOOTH, EXTRA_MORPH, EXTRA_MORPH_KEYS, EXTRA_SLIDE, EXTRA_VISUAL, EXTRA_TIMING, EXTRA_DARK, EXTRA_TRAILS, EXTRA_FLIP, EXTRA_TALL,
                  EXTRA_FX /* Live FX: one for each FxSetting (fxpad.h) */,
                  EXTRA_MKEYS = EXTRA_FX + 5 /* what the keys do (mkeys.h): 15 of them, seven gestures each */,
                  EXTRA_LIGHTS = EXTRA_MKEYS + 105 /* and one for each row of lights */ };

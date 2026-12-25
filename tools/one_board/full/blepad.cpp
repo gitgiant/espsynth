@@ -145,6 +145,7 @@ static MKeys mkeys;
 static SemaphoreHandle_t mLock;
 static volatile uint8_t toDo[16], toDoIn, toDoOut;   // for loop(): MK_..., and HELD, ENDS
 enum : uint8_t { HELD = 0x40, ENDS = 0x80 };
+static bool types(uint8_t what) { return what >= MK_NUMBER && what < MK_NUMBER + 4; }   // a number is typed: not for loop()
 static volatile int turned[MT_TURNS];
 int mKeyGet(int i) { return mkeys.set[i / M_GESTURES][i % M_GESTURES]; }
 void mKeySet(int i, int v) {
@@ -206,14 +207,14 @@ static void mDo() {
   const int n = mkeys.count;
   memcpy(now, mkeys.out, sizeof now);
   mkeys.count = 0;
-  for (int i = 0; i < n; i++) if (now[i].what != MK_FX && now[i].what < MK_NUMBER && (uint8_t)(toDoIn - toDoOut) < sizeof toDo) {
+  for (int i = 0; i < n; i++) if (now[i].what != MK_FX && !types(now[i].what) && (uint8_t)(toDoIn - toDoOut) < sizeof toDo) {
     toDo[toDoIn % sizeof toDo] = now[i].what | (now[i].held ? HELD : 0) | (now[i].down ? 0 : ENDS);
     toDoIn = toDoIn + 1;
   }
   xSemaphoreGive(mLock);
   for (int i = 0; i < n; i++) {
     if (now[i].what == MK_FX) { if (now[i].down) fxBegin(); else fxEnd(); }
-    if (now[i].what >= MK_NUMBER && now[i].down && !typing) { letGo = false; type(now[i].what - MK_NUMBER + 1); typing = true; }   // in this order: loop() ends typing when nothing waits
+    if (types(now[i].what) && now[i].down && !typing) { letGo = false; type(now[i].what - MK_NUMBER + 1); typing = true; }   // in this order: loop() ends typing when nothing waits
   }
 }
 // The numpad's report as the rest here takes it: without M1-M4, with Num / * - as the row keys on the screens that have
@@ -597,6 +598,10 @@ static void mAct(uint8_t what) {
     case MK_TEMPO: tapTempo(); break;
     case MK_SILENCE: k0Panic(); terminalNote("All notes off"); break;
     case MK_HELP: terminalHelp(); break;
+    case MK_MODE:
+      if (morphGet()) k0Set(K0_LAYOUT, 0); else if (blepadHelp() == HELP_CHORDS) morphSet(1); else k0Set(K0_LAYOUT, 3);
+      terminalNote(morphGet() ? "Morph" : blepadHelp() == HELP_CHORDS ? "Chords" : "Notes");
+      break;
   }
 }
 static void mTurned(int what, int by) {

@@ -17,6 +17,11 @@ String downText(int v);
 int partnerGet();        // the partner of the scale set (PAD_PARTNER): 0 none, or 1 + scale; up to downMax()
 void partnerSet(int v);
 String partnerText(int v);
+int morphGet();          // Morph is on (PAD_MORPH)
+void morphSet(int v);
+int morphKeysGet();      // which keys move, and how (PAD_MORPH_KEYS), 0-3
+void morphKeysSet(int v);
+String morphKeysText(int v);
 int keyChangeGet();      // how + and the knob pressed change the key (PAD_KEY_CHANGE), 0-3
 void keyChangeSet(int v);
 String keyChangeText(int v);

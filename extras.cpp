@@ -18,6 +18,8 @@ static const struct Row { const char *group, *name; int most; int (*get)(); void
   {"Scale", "Key change by", 3, keyChangeGet, keyChangeSet, keyChangeText},
   {"Scale", "Going down", -1, downGet, downSet, downText},
   {"Chords", "Smooth chords", 1, [] { return (int)smoothGet(); }, [](int v) { smoothSet(v); }, onOff},
+  {"Chords", "Morph", 1, morphGet, morphSet, onOff},
+  {"Chords", "Morph keys", 3, morphKeysGet, morphKeysSet, morphKeysText},
   {"Chords", "Bass slide", SLIDE_MOST, slideGet, slideSet, slideText},
   {"Screen", "Wallpaper", VISUALS - 1, panelVisual, panelSetVisual, visualText},
   {"Screen", "Picture timing", TIMING_MOST, panelTiming, panelSetTiming, panelTimingText},

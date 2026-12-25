@@ -12,7 +12,7 @@ bool chordHome() { return blepadHelp() == HELP_CHORDS; }   // the home screen sh
 template <int I> String keyText() {   // the chords on 1-9
   return chordHome() ? "[" + String(I + 1) + "] " + blepadChord(I) : String();
 }
-String chordText() { const String c = blepadChord(-1); return !chordHome() ? String() : c.length() ? c : String("Chords"); }
+String chordText() { const String c = blepadChord(-1); return !chordHome() ? String() : c.length() ? c : String(morphGet() ? "Morph" : "Chords"); }
 String chordNotes() {
   return chordHome() ? blepadNotes() : String();
 }
@@ -409,9 +409,9 @@ nFavs = -1;   // no Favourites here
   for (uint8_t what : {K0_ROOT, K0_SCALE}) k0Node(nK0Menu, what);
   for (int i : {EXTRA_PARTNER, EXTRA_KEY_CHANGE, EXTRA_DOWN}) extraNode(nK0Menu, i);
   k0Node(nK0Menu, K0_OCTAVE);
-  nK0Chords = menuAbout(song, "Chords", "type, smooth, 7th, bass");
+  nK0Chords = menuAbout(song, "Chords", "type, morph, smooth, bass");
   k0Node(nK0Chords, K0_CHORD);
-  for (int i : {EXTRA_SMOOTH, EXTRA_SLIDE}) extraNode(nK0Chords, i);
+  for (int i : {EXTRA_MORPH, EXTRA_MORPH_KEYS, EXTRA_SMOOTH, EXTRA_SLIDE}) extraNode(nK0Chords, i);
   for (uint8_t what : {K0_QUALITY, K0_SEVENTH, K0_NINTH, K0_ELEVENTH, K0_THIRTEENTH, K0_SUB, K0_BASS}) k0Node(nK0Chords, what);
   nSongs = otherNode(song, 'l', "Load song");
   nAutomate = node(song, ",\"k\":\"a\",\"n\":\"Automate\"");
@@ -430,7 +430,7 @@ nFavs = -1;   // no Favourites here
   }
   const int numpad = menuAbout(setup, "Numpad", "battery, what the buttons do");
   nBattery = node(numpad, ",\"k\":\"t\",\"n\":\"Battery\"");
-  explain(numpad, "Keys", "[1-9]|Notes of the scale.  Chords: 8 and 9 are 1 and 2, higher\n[0]|The note below, or a sub bass with chords\n[0] and [Knob]|Hold and turn: the bass walks the scale.  Pressed: slides\n[-]|With a chord held: a lead note above it.  [Knob] walks it\n[-] and [Knob]|Pressed and turned: the lead jumps along the chord\n[0] and [-]|Both: [Knob] walks the last one, pressed the other\n[+]|While held: the partner scale.  Song, Scale sets it\n[+] and [Knob]|Hold and turn: right to brighter scales, left to darker\n[+] and [Knob]|Pressed and turned: another key, by Song, Scale, Key change\n[.]|Hold: notes or chords\n"
+  explain(numpad, "Keys", "[1-9]|Notes of the scale.  Chords: 8 and 9 are 1 and 2, higher\n[1-9]|Morph: some go with the last chord.  Song, Chords, Morph keys\n[0]|The note below, or a sub bass with chords\n[0] and [Knob]|Hold and turn: the bass walks the scale.  Pressed: slides\n[-]|With a chord held: a lead note above it.  [Knob] walks it\n[-] and [Knob]|Pressed and turned: the lead jumps along the chord\n[0] and [-]|Both: [Knob] walks the last one, pressed the other\n[+]|While held: the partner scale.  Song, Scale sets it\n[+] and [Knob]|Hold and turn: right to brighter scales, left to darker\n[+] and [Knob]|Pressed and turned: another key, by Song, Scale, Key change\n[.]|Hold: notes or chords\n"
           "[Enter]|While held: major becomes minor, minor major\n[Num]|While held: a dominant 7th\n[/]|While held: sus4\n[*]|While held: add the 7th.  [Knob]: 9th, 11th, 13th, octaves\n"
           "[□] and [✕]|Undo.  Again: do it again.  With [Knob]: further back, forward\n[Knob]|With a chord held: rotates it, its notes lower or higher\n[Knob]|Pressed and turned: right 7th, 9th, 13th; left sus, minor, dim\n"
           "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[○] and [Knob]|Hold and turn: presets, then my patches\n[△] and [Knob]|Hold and turn: channels\n[□] and [Knob]|Hold and turn: patterns\n[✕] and [Knob]|Hold and turn: volume.  Pressed and turned: tempo\n[○] [△] [□] [✕]|Tap twice quickly: type the number, then [Enter]\n[Num] [/] [*] [-]|In Mix, Song, notes, slices: the four boxes\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n[Knob]|In a tab, held down: back\n"

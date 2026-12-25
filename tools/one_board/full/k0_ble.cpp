@@ -12,7 +12,7 @@ static K0State st;
 static uint32_t version = 1;
 const int KEEP_PADS = 7, KEEP_KEY = KEEP_PADS + sizeof SCALES / sizeof *SCALES,   // and each scale's partner, the key change,
   KEEP_LIGHTS = KEEP_KEY + 1, KEEP_FROM = KEEP_LIGHTS + LIGHT_ROWS,   // and the key lights, which light defaults they are from,
-  KEEP_SLIDE = KEEP_FROM + 1, KEEP_MKEYS = KEEP_SLIDE + 1, KEEP = KEEP_MKEYS + M_SETTINGS;   // how long the bass slides, and what the keys do
+  KEEP_SLIDE = KEEP_FROM + 1, KEEP_MKEYS = KEEP_SLIDE + 1, KEEP_MORPH = KEEP_MKEYS + M_SETTINGS, KEEP = KEEP_MORPH + 2;   // how long the bass slides, what the keys do, and Morph, on and its keys
 static uint8_t saved[KEEP];
 static uint32_t changedAt, soundAt;
 static const uint8_t KEPT[KEEP_PADS] = {PAD_SCALE, PAD_ROOT, PAD_OCTAVE, PAD_CHORD, PAD_CHORDS, PAD_DOWN, PAD_SMOOTH};   // new ones last: an older save is shorter
@@ -92,6 +92,11 @@ String downText(int v) { return v ? String(SCALES[v - 1]) : String("Same scale")
 int partnerGet() { blepadLock(true); const int v = padGet(PAD_PARTNER + padGet(PAD_SCALE)); blepadLock(false); return v; }
 void partnerSet(int v) { blepadLock(true); padSet(PAD_PARTNER + padGet(PAD_SCALE), v); blepadLock(false); }
 String partnerText(int v) { return v ? String(SCALES[v - 1]) : String("None"); }
+int morphGet() { blepadLock(true); const int v = padGet(PAD_MORPH); blepadLock(false); return v; }
+void morphSet(int v) { blepadLock(true); padSet(PAD_MORPH, v); blepadLock(false); }
+int morphKeysGet() { blepadLock(true); const int v = padGet(PAD_MORPH_KEYS); blepadLock(false); return v; }
+void morphKeysSet(int v) { blepadLock(true); padSet(PAD_MORPH_KEYS, v); blepadLock(false); }
+String morphKeysText(int v) { static const char *const how[MORPH_WAYS] = {"7 to 9", "All, steps", "All, thirds", "All, fifths"}; return how[constrain(v, 0, MORPH_WAYS - 1)]; }
 int keyChangeGet() { blepadLock(true); const int v = padGet(PAD_KEY_CHANGE); blepadLock(false); return v; }
 void keyChangeSet(int v) { blepadLock(true); padSet(PAD_KEY_CHANGE, v); blepadLock(false); }
 String keyChangeText(int v) { static const char *const by[] = {"Fifths", "Semitones", "Thirds", "Relative"}; return by[constrain(v, 0, 3)]; }
@@ -111,8 +116,9 @@ void k0Panic() {
 bool k0Hosting() { return false; }
 bool k0Light(uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t) { return true; }
 
-static int mKept(int i) { return i % M_GESTURES * M_KEYS + i / M_GESTURES; }   // gesture by gesture, so that a new one goes at the end
+static int mKept(int i) { return i % M_GESTURES * M_KEYS + i / M_GESTURES; }   // gesture by gesture, so that a new one goes at the end: after KEEP_MORPH, which must stay where it is (two bytes)
 static void kept(uint8_t *v) {
+  v[KEEP_MORPH] = morphGet(); v[KEEP_MORPH + 1] = morphKeysGet();
   for (int i = 0; i < M_SETTINGS; i++) v[KEEP_MKEYS + mKept(i)] = mKeyGet(i);
   blepadLock(true); for (int i = 0; i < KEEP_LIGHTS; i++) v[i] = padGet(keptWhat(i)); blepadLock(false); for (int i = 0; i < LIGHT_ROWS; i++) v[KEEP_LIGHTS + i] = lightGet(i); v[KEEP_FROM] = 2; v[KEEP_SLIDE] = slideAt; }
 
@@ -125,6 +131,7 @@ void k0Restore() {   // from blepadStart()
     blepadLock(true); for (int i = 0; i < KEEP_LIGHTS; i++) padSet(keptWhat(i), v[i]); blepadLock(false);
     for (int i = 0; i < LIGHT_ROWS; i++) lightSet(i, v[KEEP_LIGHTS + i]);
     slideSet(v[KEEP_SLIDE]);
+    morphKeysSet(v[KEEP_MORPH + 1]); morphSet(v[KEEP_MORPH]);
     for (int i = 0; i < M_SETTINGS; i++) mKeySet(i, v[KEEP_MKEYS + mKept(i)]);
     // Defaults that have changed since: the bass (row 2) and the lead (8), then the chords (1). What was chosen stays.
     const int from = had <= KEEP_FROM ? 0 : v[KEEP_FROM];

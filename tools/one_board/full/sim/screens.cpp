@@ -7,6 +7,7 @@
 #include "ui/ui.h"
 #include "audio.h"
 #include "card.h"
+#include "extras.h"
 #include "control.h"
 #include "protocol.h"
 #include "samples.h"
@@ -241,6 +242,11 @@ int main() {
   linked = true; battery = 87;
   run(); shot("01-silent");
   tap(K1); is(sent.find("90:60:100") == 0, "1 plays a note"); shot("02-home-notes");
+  { // Morph: M2 goes round notes, chords, Morph
+    press(M2); run(400); is(blepadHelp() == HELP_CHORDS && !morphGet(), "M2: chords"); press(M2); run(400); is(morphGet() && blepadHelp() == HELP_CHORDS, "and Morph"); shot("02b-morph");
+    tap(K5); run(400); is(blepadChord(4) == "G" && blepadChord(7) == "Cmaj7", "after V the top row goes home"); shot("02c-morph-moved");
+    morphKeysSet(3); tap(K8); run(400); is(blepadChord(4) == "G", "all of them, by fifths"); shot("02d-morph-fifths"); morphKeysSet(0);
+    press(M2); run(400); is(blepadHelp() == HELP_NOTES && !morphGet(), "and notes"); sent = ""; }
   report({DOT}, 600); report({}, 100); sent = "";
   report({K1, STAR}, 300); is(sent.find("90:59") != std::string::npos, "7th with a chord"); shot("03-home-chords"); report({}, 100);
   report({K1}, 100); sent = ""; report({K1, ENTER}, 100); is(sent.find("90:51") != std::string::npos, "Enter: C becomes minor"); shot("03d-enter-flip"); sent = ""; report({K1}, 100); is(sent.find("90:52") != std::string::npos, "and back");
@@ -254,7 +260,7 @@ int main() {
   report({K1}, 100); sent = ""; report({K1, K0}, 100); is(sent.find("90:36") != std::string::npos, "0: the sub bass"); sent = ""; knob(2); run(400); is(k0State().v[K0_CHORD] == 0 && blepadChord(-1) == "C/E" && sent.find("90:60") == std::string::npos, "and the knob moves it, not the chord"); shot("03j-bass"); report({K1, K0, PLUS}, 100); knob(1); is(blepadChord(-1) == "Cm/F", "+ too: 0 has the knob"); report({}, 100); sent = "";
   report({K4, 0x6E}, 100); knob(1); shot("03b-chord-bent"); sent = ""; report({K4}, 100); knob(1); is(sent.find("80:53") == 0 && sent.find("90:65") != std::string::npos, "the knob turned: voicing"); report({K4}, 100); report({}, 100);
   sent = ""; knob(1); is(sent == "b0:1:4 ", "no chord held: the mod wheel"); knob(-1); report({K9, STAR}, 100); shot("03c-chord-9"); report({}, 100); sent = "";
-  { const String was = blepadText(); press(M2); run(200); is(blepadText() != was, "M2 tapped: notes"); press(M2); run(200); is(blepadText() == was, "and chords again"); sent = ""; }
+  { const String was = blepadText(); press(M2); press(M2); run(200); is(blepadText() != was, "M2 tapped twice from chords: notes"); press(M2); run(200); is(blepadText() == was, "and chords again"); sent = ""; }
   const int octave = k0State().v[K0_OCTAVE];
   report({M2}, 100); report({M2, 0x6E}, 600); knob(1); is(k0State().v[K0_OCTAVE] == octave + 1, "M2, the knob pressed and turned: octave up"); shot("04-octave"); knob(-1); report({M2}, 60); knobPress(); report({}, 100); is(k0State().v[K0_OCTAVE] == octave && terminalHome(), "and down"); sent = "";
   tap(M4); is(sent == "play ", "M4 tapped: play"); tap(DOT); is(sent == "", ". tapped: nothing"); tap(M4); is(sent == "stop ", "M4 again: stop");
@@ -496,7 +502,7 @@ int main() {
     for (int ch = 0; ch < 8; ch++) for (int i = 0; i < PARAM_COUNT; i++) engine.setParam(ch, i, was[ch][i]); terminalSetChannel(0); terminalSetPattern(0); run(7000); }
   tap(SQUARE); tap(SQUARE); shot("30-song"); tap(M1); shot("31-pattern"); tap(M2); knob(1); is(terminalSongModeOn(), "plays the song"); tap(SQUARE); shot("32-song-mode");
   tap(M2); shot("34-scale"); tap(M1); knob(2); is(k0State().v[K0_ROOT] == 2, "the root in the menu"); 
-  is(partnerGet() == 2, "major's partner is minor"); tap(M3); knob(3); is(partnerGet() == 5, "now Dorian"); shot("34c-partner"); knobPress(); tap(M2); knob(1); run(400); is(partnerGet() == 1, "minor's own is still major"); shot("34d-partner-minor"); knob(-1); knobPress(); is(partnerGet() == 5, "major's is kept"); tap(M3); knob(-3); knobPress(); tap(M4); knob(3); is(keyChangeGet() == 3, "the key change"); shot("34e-key-change"); knob(-3); knobPress(); knob(1); knobPress(); knob(2); is(downGet() == 2, "a scale for going down"); shot("34b-going-down"); knobPress(); tap(SQUARE); tap(M3); tap(M2); knob(1); is(smoothGet(), "smooth chords on"); shot("35-chord-shape"); knobPress(); tap(M3); is(slideText(slideGet()) == "0.12 s", "the bass slides in an eighth of a second"); knob(2); is(slideText(slideGet()) == "0.30 s", "or slower"); shot("35b-bass-slide"); knobPress(); tap(SQUARE); shot("36-song-root"); tap(M4); shot("37-load-song");
+  is(partnerGet() == 2, "major's partner is minor"); tap(M3); knob(3); is(partnerGet() == 5, "now Dorian"); shot("34c-partner"); knobPress(); tap(M2); knob(1); run(400); is(partnerGet() == 1, "minor's own is still major"); shot("34d-partner-minor"); knob(-1); knobPress(); is(partnerGet() == 5, "major's is kept"); tap(M3); knob(-3); knobPress(); tap(M4); knob(3); is(keyChangeGet() == 3, "the key change"); shot("34e-key-change"); knob(-3); knobPress(); knob(1); knobPress(); knob(2); is(downGet() == 2, "a scale for going down"); shot("34b-going-down"); knobPress(); tap(SQUARE); tap(M3); tap(M2); knob(1); is(morphGet(), "Morph in the menu"); knob(-1); is(!morphGet(), "and off"); knobPress(); tap(M4); knob(1); is(smoothGet(), "smooth chords on"); shot("35-chord-shape"); knobPress(); knob(1); knobPress(); is(slideText(slideGet()) == "0.12 s", "the bass slides in an eighth of a second"); knob(2); is(slideText(slideGet()) == "0.30 s", "or slower"); shot("35b-bass-slide"); knobPress(); tap(SQUARE); shot("36-song-root"); tap(M4); shot("37-load-song");
   tap(CROSS); knob(-20); knob(UP ? 12 : 4); knobPress(); shot("40b-synth-link"); knob(2); knobPress(); knob(1); knobPress(); is(par(0, P_ensOn) == 1, "ensemble on");
   knob(2); knobPress(); shot("40c-second-synth"); knob(1); knobPress(); knob(1); knobPress(); is(par(1, P_ensCh) == 1 && par(0, P_ensCh) == 0, "channel 2 to the second synth"); shot("40d-picked");
   engine.setParam(1, P_ensCh, 0); engine.setParam(0, P_ensOn, 0); while (!terminalHome()) { run(500); tap(CROSS); }
@@ -504,9 +510,9 @@ int main() {
   tap(M4); knob(1); is(panelDark(), "dark mode"); shot("41b-dark"); knobPress(); tap(CROSS); tap(CROSS); shot("41c-dark-home"); tap(CROSS); tap(M1); tap(M4); knob(-1); is(!panelDark(), "and light again"); knobPress();
   tap(M1); shot("41d-key-lights"); is(lightGet(0) == 2, "notes ripple"); tap(M3); is(lightGet(2) == 14 && lightGet(8) == 15, "0 and - have their own"); knob(-3); is(lightGet(2) == 11, "0 has another effect"); is(lightGet(0) == 2 && lightGet(1) == 9, "and nothing else"); knob(9); is(lightGet(2) == 15, "up, to the last"); knob(-1); knobPress(); knob(7); shot("41e-key-lights-end"); tap(CROSS);
   { // A save from before 0 and - had effects of their own: the old defaults go, other choices stay.
-    run(7000); std::string &save = Preferences::all()["set"]; const std::string now = save; const int row = now.size() - 12 - M_SETTINGS;
+    run(7000); std::string &save = Preferences::all()["set"]; const std::string now = save; const int row = now.size() - 14 - M_SETTINGS;   // the last two: Morph
     is(now.size() > 12 && now[row + 2] == 14, "saved");
-    save = now.substr(0, now.size() - 2 - M_SETTINGS); save[row + 2] = 11; save[row + 8] = 8; save[row + 1] = 11; k0Restore(); is(lightGet(2) == 14 && lightGet(8) == 15 && lightGet(1) == 11, "an old save");
+    save = now.substr(0, now.size() - 4 - M_SETTINGS); save[row + 2] = 11; save[row + 8] = 8; save[row + 1] = 11; k0Restore(); is(lightGet(2) == 14 && lightGet(8) == 15 && lightGet(1) == 11, "an old save");
     save = now; save[row + 2] = 11; k0Restore(); is(lightGet(2) == 11, "a new one is as it was set"); save[row + 11 - 1] = 1; save[row + 1] = 3; k0Restore(); is(lightGet(2) == 11 && lightGet(1) == 9, "one in between: the chords ripple"); save = now; save[row + 1] = 3; k0Restore(); is(lightGet(1) == 3, "Bloom, chosen since"); save = now; slideSet(0); k0Restore(); is(lightGet(2) == 14 && lightGet(1) == 9 && slideGet() == 4, "back, the slide too"); slideSet(2);
     mKeySet(M_TAP, MK_HELP); mKeySet(M_SETTINGS - 1, MK_PLAY); run(7000); const std::string set = save; save = now; k0Restore(); is(mKeyGet(M_TAP) == MK_UNDO && mKeyGet(M_SETTINGS - 1) == 0, "a key's tap as it was"); save = set; k0Restore(); is(mKeyGet(M_TAP) == MK_HELP && mKeyGet(M_SETTINGS - 1) == MK_PLAY, "what the keys do is kept"); save = now; k0Restore(); run(7000); }
   { // What the numpad is told, put together again as its firmware does it (lights.c, k0_lights_link).
