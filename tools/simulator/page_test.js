@@ -50,7 +50,7 @@ const is = (what, ok, saw = "") => { checks++; if (!ok) { failed++; console.log(
     await f.click('[data-key="1"]', {button: "right"}); await f.waitForTimeout(800); await loudest(f); await f.waitForTimeout(300);
     is("a right-clicked key stays down", await loudest(f) > 300);
     await f.click('[data-key="1"]', {button: "right"});
-    const cutoff = () => f.evaluate(() => Array.from({length: 40}, (_, i) => simulator.synth._simParam(0, i)).join());
+    const cutoff = () => f.evaluate(() => Array.from({length: 40}, (_, i) => simulator.synth._simParam(simulator.synth._simChannel(), i)).join());
     const was = await cutoff();
     await f.click('[data-key="circle"]', {button: "right"});
     await f.hover("#pad"); await p.mouse.wheel(0, 120); await f.waitForTimeout(400);
