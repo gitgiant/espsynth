@@ -21,7 +21,7 @@ _Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present st
 - **Live FX** (M3, page): `livefx.cpp` sound, `fxpad.cpp` keys. Not heard.
 - **Takes on the beat, undo (□ + ✕), Keep (□ + M4):** `rec.cpp`, `history.cpp`; `docs/STATUS.md`, top. Not heard.
 - **Web page**: windows (`web/windows.js`). Settings only the e-ink board has: one list, `extras.cpp`, feeds its menus and the page.
-- **Case:** `case/tall.py`, e-ink upright. Numpad fits; print `tall_front`, `tall_test_snap`.
+- **Case:** `case/tall.py`, e-ink upright. Print `tall_front`, `tall_test_snap`.
 - **Upright screens** (Setup > Display > Upright, off): built, not loaded. `docs/STATUS.md`.
 - **Ensemble** (two synths, one song): on both boards, off, not heard: waits for the speaker. `docs/MATRIX.md`.
 - **Matrix synth** (the older board): e-ink's visuals; link works. Case: print next. `docs/MATRIX.md`.
