@@ -22,10 +22,7 @@ static bool modeDown, modeDone;
 static uint8_t last[K0_KEY_NOTES], lastCount;                   // the notes last struck
 static uint32_t now_ms;                                         // as last told
 
-// Going up and coming down: a second scale for a key lower than the one before it (as melodic minor is played).
-static uint8_t upScale, downScale;                              // downScale: as PAD_DOWN
-static int lastKey = -1;                                        // 0-8 for 1-9, -1 for 0
-static bool goingDown;
+static uint8_t ownScale;                                        // the scale set; the one played can be its partner
 // + held: the scale's partner on the same root, until + is let go. PAD_PARTNER changes them. Each differs in a note or two, mostly
 // the third, and has as many notes where one does, so a key keeps its place in the scale. K0_SCALES: it has none.
 static const uint8_t PARTNERS[K0_SCALES] = {
@@ -41,10 +38,8 @@ static uint8_t partners[K0_SCALES];   // as set
 static bool partner;
 static bool slicing();                         // the keys play a sample's slices
 static uint8_t stepped = K0_SCALES;    // with + held, the knob: the scale it has gone to
-static uint8_t ownScale() { return goingDown && downScale ? downScale - 1 : upScale; }
 static void useScale() {
-  const uint8_t scale = ownScale();
-  k0_profile()->scale = partner && stepped < K0_SCALES ? stepped : partner && partners[scale] < K0_SCALES ? partners[scale] : scale;
+  k0_profile()->scale = partner && stepped < K0_SCALES ? stepped : partner && partners[ownScale] < K0_SCALES ? partners[ownScale] : ownScale;
 }
 // The families the knob steps through, each from bright to dark: the sum of a scale's notes counted in fifths from the root.
 static const uint8_t FAMILIES[][8] = {
@@ -60,7 +55,7 @@ static int rung(const uint8_t *family, uint8_t scale) {
 // From where + has gone, if that is in the family of the scale set, else from the scale set. False at an end, or with no family.
 static bool stepScale(int by) {
   for (const uint8_t *family : FAMILIES) {
-    const int own = rung(family, ownScale()), now = rung(family, k0_profile()->scale), at = now < 0 ? own : now;
+    const int own = rung(family, ownScale), now = rung(family, k0_profile()->scale), at = now < 0 ? own : now;
     if (own < 0) continue;
     const int to = at - by;   // clockwise: brighter
     if (to < 0 || family[to] >= K0_SCALES) return false;
@@ -107,12 +102,6 @@ static uint8_t chordAt(int key) {   // the engine's pad
   return ((centre + m.steps + m.fifths * fifth) % n + n) % n;
 }
 static void goHome() { centre = struck = 0; }
-static void direction(int key) {
-  if (morph) return;
-  if (key != lastKey) goingDown = key < lastKey;
-  lastKey = key;
-  useScale();
-}
 
 // What each of the engine's notes sounds as. Smooth chords (an inversion close to the chord before) and the voicing
 // move it by octaves. Kept until the note ends, so all of it can change under a chord.
@@ -428,12 +417,11 @@ bool padKeyStep(int by, uint32_t ms) {
   now_ms = ms;
   k0_profile_t *p = k0_profile();
   static const uint8_t semitones[] = {7, 1, 4};   // fifths, semitones, thirds
-  goingDown = false;
   if (keyChange < sizeof semitones) by *= semitones[keyChange];
-  else if (const Relative to = RELATIVES[upScale]; by % 2 && to.up) { upScale = to.scale; by = to.up; }   // there, or back again
+  else if (const Relative to = RELATIVES[ownScale]; by % 2 && to.up) { ownScale = to.scale; by = to.up; }   // there, or back again
   else by = 0;
   p->root = ((p->root + by) % 12 + 12) % 12;   // within the octave set: the pitch does not wander off
-  stepped = upScale;                           // heard in the scale that stays, not in its partner
+  stepped = ownScale;                          // heard in the scale that stays, not in its partner
   useScale();
   follow();
   flipHeld(ms);
@@ -704,7 +692,7 @@ static void press(uint8_t k, uint8_t channel, uint32_t ms) {
   if (k == KEY_MODE) { modeDown = true; modeDone = false; modeAt = ms; return; }
   if (k == KEY_PLUS) { setPartner(true, ms); return; }
   if (!chords) {
-    if (k >= KEY_1 && k <= KEY_0) { direction(k == KEY_0 ? -1 : k - KEY_1); singleOn(k - KEY_1, channel); }
+    if (k >= KEY_1 && k <= KEY_0) singleOn(k - KEY_1, channel);
     return;
   }
   if (k == KEY_ENTER) { enterDown = true; flipHeld(ms); return; }
@@ -730,7 +718,6 @@ static void press(uint8_t k, uint8_t channel, uint32_t ms) {
   holding[slot] = true;
   const bool pad = isPad(k);
   if (pad) {
-    direction(k - KEY_1);
     k0_profile()->slots[slot].tap.a = lastPad = struck = chordAt(k - KEY_1);
     lastPadKey = k;
     if (richAt(k - KEY_1)) enrich(ms);
@@ -767,13 +754,10 @@ void padBegin() {
   type = k0_profile()->chord;
   set7 = set9 = false;
   shape();
-  upScale = k0_profile()->scale;
-  downScale = 0;
+  ownScale = k0_profile()->scale;
   smooth = false;
   keyChange = 0;
   beforeCount = 0;
-  goingDown = false;
-  lastKey = -1;
   morph = false;
   morphKeys = MORPH_TOP;
   goHome();
@@ -837,8 +821,7 @@ int padGet(int what) {
   const k0_profile_t *p = k0_profile();
   const uint16_t on = k0_chord_mods();
   switch (what) {
-    case PAD_SCALE: return upScale;
-    case PAD_DOWN: return downScale;
+    case PAD_SCALE: return ownScale;
     case PAD_SMOOTH: return smooth;
     case PAD_KEY_CHANGE: return keyChange;
     case PAD_MORPH: return morph;
@@ -855,20 +838,19 @@ int padGet(int what) {
 }
 
 static void set(int what, int value) {
-  static const uint8_t most[] = {K0_SCALES - 1, 11, 9, K0_CHORDS - 1, 1, 5, 1, 1, 1, 1, 1, 1, K0_SCALES, 1, 3, 1, MORPH_WAYS - 1};
+  static const uint8_t most[] = {K0_SCALES - 1, 11, 9, K0_CHORDS - 1, 1, 5, 1, 1, 1, 1, 1, 1, 1, 3, 1, MORPH_WAYS - 1};
   if (what >= PAD_PARTNER && what < PAD_PARTNER + K0_SCALES && value >= 0 && value <= K0_SCALES) { partners[what - PAD_PARTNER] = value ? value - 1 : K0_SCALES; return; }
   if (what < 0 || what > PAD_MORPH_KEYS || value < 0 || value > most[what]) return;
   k0_profile_t *p = k0_profile();
   if (what == PAD_QUALITY && numDown) { baseQuality = value; return; }
   switch (what) {
-    case PAD_SCALE: upScale = value; useScale(); goHome(); return;
-    case PAD_DOWN: downScale = value; useScale(); return;
+    case PAD_SCALE: ownScale = value; useScale(); goHome(); return;
     case PAD_KEY_CHANGE: keyChange = value; return;
     case PAD_MORPH:
       if (morph == (value == 1)) return;
       if (value && !chords) set(PAD_CHORDS, 1);
       padSilence();
-      morph = value; goingDown = false; useScale(); goHome();
+      morph = value; goHome();
       return;
     case PAD_MORPH_KEYS: morphKeys = value; goHome(); return;
     case PAD_SMOOTH: smooth = value; beforeCount = 0; return;

@@ -10,11 +10,8 @@ enum : int { HELP_NOTES, HELP_CHORDS, HELP_NO_NUMPAD, HELP_SILENT /* joined, but
 void blepadSlices(int first, int count);   // the channel's sample is sliced (padSlices); count 0: it is not
 int blepadSlicePage();
 int blepadSliceLast();
-int downGet();           // the scale coming down (padplay.h, PAD_DOWN), from k0_ble.cpp
-void downSet(int v);
-int downMax();
-String downText(int v);
-int partnerGet();        // the partner of the scale set (PAD_PARTNER): 0 none, or 1 + scale; up to downMax()
+int partnerGet();        // the partner of the scale set (PAD_PARTNER): 0 none, or 1 + scale; up to partnerMax(); from k0_ble.cpp
+int partnerMax();
 void partnerSet(int v);
 String partnerText(int v);
 int morphGet();          // Morph is on (PAD_MORPH)

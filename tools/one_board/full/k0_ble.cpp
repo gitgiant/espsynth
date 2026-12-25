@@ -15,7 +15,8 @@ const int KEEP_PADS = 7, KEEP_KEY = KEEP_PADS + sizeof SCALES / sizeof *SCALES, 
   KEEP_SLIDE = KEEP_FROM + 1, KEEP_MKEYS = KEEP_SLIDE + 1, KEEP_MORPH = KEEP_MKEYS + M_SETTINGS, KEEP = KEEP_MORPH + 2;   // how long the bass slides, what the keys do, and Morph, on and its keys
 static uint8_t saved[KEEP];
 static uint32_t changedAt, soundAt;
-static const uint8_t KEPT[KEEP_PADS] = {PAD_SCALE, PAD_ROOT, PAD_OCTAVE, PAD_CHORD, PAD_CHORDS, PAD_DOWN, PAD_SMOOTH};   // new ones last: an older save is shorter
+const uint8_t GONE = 255;   // the place of a setting there was once (Going down): padplay.cpp knows no such one
+static const uint8_t KEPT[KEEP_PADS] = {PAD_SCALE, PAD_ROOT, PAD_OCTAVE, PAD_CHORD, PAD_CHORDS, GONE, PAD_SMOOTH};   // new ones last: an older save is shorter
 static int keptWhat(int i) { return i < KEEP_PADS ? KEPT[i] : i == KEEP_KEY ? PAD_KEY_CHANGE : PAD_PARTNER + i - KEEP_PADS; }
 enum : uint8_t { LAYOUT_NOTES = 0, LAYOUT_CHORDS = 3 };   // as the numpad counts its layouts
 
@@ -81,14 +82,11 @@ void k0Set(uint8_t what, uint8_t value) {
   }
   look();
 }
-// "Going down" and "Smooth chords" are not the numpad's own settings, so they have no place in K0State.
+// "Smooth chords" is not one of the numpad's own settings, so it has no place in K0State.
 bool smoothGet() { blepadLock(true); const bool v = padGet(PAD_SMOOTH); blepadLock(false); return v; }
 void smoothSet(bool on) { blepadLock(true); padSet(PAD_SMOOTH, on); blepadLock(false); }
-int downGet() { blepadLock(true); const int v = padGet(PAD_DOWN); blepadLock(false); return v; }
-void downSet(int v) { blepadLock(true); padSet(PAD_DOWN, v); blepadLock(false); }
-int downMax() { return MOST[K0_SCALE] + 1; }
-String downText(int v) { return v ? String(SCALES[v - 1]) : String("Same scale"); }
 // The scale set has a partner that + held swaps it for: 0 none, or 1 + scale.
+int partnerMax() { return MOST[K0_SCALE] + 1; }
 int partnerGet() { blepadLock(true); const int v = padGet(PAD_PARTNER + padGet(PAD_SCALE)); blepadLock(false); return v; }
 void partnerSet(int v) { blepadLock(true); padSet(PAD_PARTNER + padGet(PAD_SCALE), v); blepadLock(false); }
 String partnerText(int v) { return v ? String(SCALES[v - 1]) : String("None"); }

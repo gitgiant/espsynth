@@ -407,7 +407,7 @@ nFavs = -1;   // no Favourites here
   nK0Menu = nScale = menuNode(song, "Scale");
   k0Nodes = 0;
   for (uint8_t what : {K0_ROOT, K0_SCALE}) k0Node(nK0Menu, what);
-  for (int i : {EXTRA_PARTNER, EXTRA_KEY_CHANGE, EXTRA_DOWN}) extraNode(nK0Menu, i);
+  for (int i : {EXTRA_PARTNER, EXTRA_KEY_CHANGE}) extraNode(nK0Menu, i);
   k0Node(nK0Menu, K0_OCTAVE);
   nK0Chords = menuAbout(song, "Chords", "type, morph, smooth, bass");
   k0Node(nK0Chords, K0_CHORD);

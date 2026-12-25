@@ -16,7 +16,6 @@ template <int S> static String fxSays(int v) { return fxSettingText(S, v); }
 static const struct Row { const char *group, *name; int most; int (*get)(); void (*set)(int); String (*text)(int); } ROWS[EXTRA_MKEYS] = {
   {"Scale", "Partner for +", -1, partnerGet, partnerSet, partnerText},   // -1: a scale
   {"Scale", "Key change by", 3, keyChangeGet, keyChangeSet, keyChangeText},
-  {"Scale", "Going down", -1, downGet, downSet, downText},
   {"Chords", "Smooth chords", 1, [] { return (int)smoothGet(); }, [](int v) { smoothSet(v); }, onOff},
   {"Chords", "Morph", 1, morphGet, morphSet, onOff},
   {"Chords", "Morph keys", 3, morphKeysGet, morphKeysSet, morphKeysText},
@@ -34,7 +33,7 @@ static bool isM(int i) { return i >= EXTRA_MKEYS && i < EXTRA_LIGHTS; }
 const char *extraGroup(int i) { return isM(i) ? "Buttons" : i < EXTRA_LIGHTS ? ROWS[i].group : "Key lights"; }
 static String howName(int i) { const String how = mHow(i % M_GESTURES); return mKeyName(i / M_GESTURES) + "  " + how; }
 String extraName(int i) { return isM(i) ? howName(i - EXTRA_MKEYS) : i >= EXTRA_FX && i < EXTRA_MKEYS ? fxSettingName(i - EXTRA_FX) : i < EXTRA_LIGHTS ? ROWS[i].name : lightName(i - EXTRA_LIGHTS); }
-int extraMost(int i) { return isM(i) ? mKeyMost(i - EXTRA_MKEYS) : i >= EXTRA_LIGHTS ? LIGHT_EFFECTS - 1 : ROWS[i].most < 0 ? downMax() : ROWS[i].most; }
+int extraMost(int i) { return isM(i) ? mKeyMost(i - EXTRA_MKEYS) : i >= EXTRA_LIGHTS ? LIGHT_EFFECTS - 1 : ROWS[i].most < 0 ? partnerMax() : ROWS[i].most; }
 int extraGet(int i) { return isM(i) ? mKeyGet(i - EXTRA_MKEYS) : i < EXTRA_LIGHTS ? ROWS[i].get() : lightGet(i - EXTRA_LIGHTS); }
 void extraSet(int i, int v) {
   v = constrain(v, 0, extraMost(i));

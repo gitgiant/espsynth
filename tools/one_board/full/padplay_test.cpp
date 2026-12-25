@@ -182,13 +182,6 @@ int main() {
   padSet(PAD_OCTAVE, 4); padSet(PAD_SCALE, 9); padSet(PAD_CHORDS, 0);
   for (uint8_t k : {K1, K5, K6, K9, K0}) { keys({k}); keys({}); }
   is("major pentatonic as notes", "+60 -60 +69 -69 +72 -72 +79 -79 +57 -57 ");
-  padSet(PAD_SCALE, 3); padSet(PAD_DOWN, 2); got = "";   // melodic minor up, minor down
-  for (uint8_t k : {K5, K6, K7, K8, K7, K6, K5, K6}) { keys({k}); keys({}); }
-  is("another scale coming down", "+67 -67 +69 -69 +71 -71 +72 -72 +70 -70 +68 -68 +67 -67 +69 -69 ");
-  padSet(PAD_CHORDS, 1); keys({K7}); keys({}); got = ""; keys({K4}); is("iv down: minor", "+53 +56 +60 "); text("C Minor | Triad | F3 G#3 C4"); keys({K4, ENTER}, 300); is("flipped", "-56 +57 "); keys({}); got = "";
-  keys({K3}); keys({}); got = ""; keys({K4}); is("IV up: major", "+53 +57 +60 "); keys({}); got = "";
-  checks++; if (padGet(PAD_SCALE) != 3) { failed++; printf("FAIL the scale set is still the one going up\n"); }
-  padSet(PAD_DOWN, 0); padSet(PAD_CHORDS, 0); padSet(PAD_SCALE, 9);
   padSet(PAD_SCALE, 0); padSet(PAD_CHORDS, 1); padSet(PAD_SMOOTH, 1); got = "";
   keys({K1}); is("smooth: I", "+48 +52 +55 "); keys({}); got = "";
   keys({K4}); is("IV keeps the C", "+53 +57 +48 "); text("C Major | Triad | C3 F3 A3"); keys({}); is("IV off", "-53 -57 -48 ");
@@ -243,7 +236,7 @@ int main() {
   padSet(PAD_CHORD, 4); keys({K1}); named("C5"); keys({}); padSet(PAD_CHORD, 0); got = "";
   padSet(PAD_CHORDS, 0); padSet(PAD_SCALE, 9);
   for (int w = PAD_SCALE; w <= PAD_MORPH_KEYS; w++) for (int pass = 0; pass < 2; pass++) for (int v = 0; v < 22; v++) {
-    const int was = padGet(w), most[] = {20, 11, 9, 13, 1, 5, 1, 1, 1, 1, 1, 1, 21, 1, 3, 1, 3};
+    const int was = padGet(w), most[] = {20, 11, 9, 13, 1, 5, 1, 1, 1, 1, 1, 1, 1, 3, 1, 3};
     padSet(w, pass ? v : 21 - v); checks++;
     const int asked = pass ? v : 21 - v;
     if (padGet(w) != (asked <= most[w] ? asked : was)) { failed++; printf("FAIL setting %d: %d gave %d\n", w, asked, padGet(w)); }
