@@ -38,7 +38,7 @@ SPK_AT = (78.0, 151.0)
 DAC_X = 131.6                    # right end of the DAC's holder
 AMP_AT = (168.4, 133.2)          # lying down since the knob came: its board's right end (terminal), middle y; speaker plug to the left
 # WH148 pots: x, y, where their pins point (quarter turns from down). Two in a row, or one level with the speaker.
-KNOBS = {2: [(115.8, 134.2, 3), (149.2, 134.2, 2)], 1: [(150.0, 151.0, 0)], 0: []}[2]
+KNOBS = {2: [(115.8, 134.2, 3), (149.2, 134.2, 2)], 1: [(150.0, 151.0, 0)], 0: []}[1]
 POSTS = [(65.2, 10.5), (65.2, 121.0), (137.0, H - 6.7), (W - 6.7, H - 6.7)]
 HOOKS, HOOK_Z = (22.0, 100.0), 17.2
 SNAPS = (20.0, 88.0, 157.0)      # y, on the left wall
