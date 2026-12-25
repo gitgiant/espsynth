@@ -54,7 +54,11 @@ DIAL_ROOM = 18.0           # half height kept free at the e-ink's left end for i
 # low-profile Milk POM switch). The switches stand 3.1 in from the edge, the knob 2.7: the lip must stay short of both. t: thickness. top, side: how far it reaches over the
 # opening's edge (sides kept small, the user: 2.4 by 12 left no play for the tilt). down: how far down the sides; there its back slopes away by ramp, or the tilted numpad would hit it.
 LIP = dict(t=1.2, gap=0.3, top=2.6, side=1.6, down=8.0, ramp=0.6)
-NORMAL = dict(support_type="normal(auto)")     # under the platform: 2 h 35 against 4 h 25 with tree supports
+# Supports under the platform, the only place that needs any: tree ones (the user, 2026-12-25; normal ones filled the
+# pocket and could not be taken off), only from the bed, so none in the holes, and loose: a larger gap above and beside
+# them, one thin interface layer.
+TREE = dict(support_type="tree(auto)", support_on_build_plate_only="1", support_top_z_distance="0.3",
+            support_interface_top_layers="1", support_interface_spacing="1", support_object_xy_distance="0.8")
 SINK = LIP["t"] + LIP["gap"]
 # The numpad by Keychron's model (K0-Max-US-Full-Model-20251031.stp), square to its top face: thickness at its lower and
 # upper edge without the feet, the feet's height and places (x and y from the edges, from and to), corner radius, the
@@ -491,7 +495,9 @@ def test_pieces(lay, sh):
     dac = sh ^ box3(w / 2 + side - 1.5, w + 1, -1, 68.0, -1, 40)
     jack = sh ^ box3(154.4 + w - 194.0, w - WALL, -1, 33.5, FACE, 17.0)     # only the holder, without the face and the side wall
     ring = shell(lay, dac=False, screws=False, spk=False) ^ box3(w / 2 - side - 0.8, w / 2 + side + 0.8, -1, WALL + PARTS["k0"]["win"][1] + PARTS["k0"]["wall"] + 2.0, -1, 19.5)
-    return dict(eink=eink, numpad=pad, dac_knob=dac, dac=jack, pocket=ring)
+    ky = WALL + PARTS["k0"]["win"][1]
+    strip = ring ^ box3(0, w, ky - 26.0, H, -1, 40.0)          # its upper end: lip, depth, the two holes, the supports
+    return dict(eink=eink, numpad=pad, dac_knob=dac, dac=jack, pocket=ring, lip=strip)
 
 # ---------------------------------------------------------------- the mock-up
 MONO = "font-family=\"'DejaVu Sans Mono', monospace\""
@@ -638,14 +644,15 @@ def main():
         P.save(back_down(bk), "onebox_back")
         P.save(k, "onebox_dac_clamp")
         P.save_3mf([("onebox_case", at(front_down(sh), 128, 128), 0, 0),
-                    ("dac_clamp", at(k, 128, 128 - H / 2 + EY), 0, 0)], "onebox_case", support=NORMAL)        # the DAC's clamp in the screen's window
+                    ("dac_clamp", at(k, 128, 128 - H / 2 + EY), 0, 0)], "onebox_case", support=TREE)        # the DAC's clamp in the screen's window
         P.save_3mf([("onebox_back", at(back_down(bk), 128, 128), 0, 0)], "onebox_back", support=False)
         t = {n: front_down(b) for n, b in test_pieces(lay, sh).items()}
         for n, b in t.items():
             P.save(b, f"onebox_test_{n}")
         P.save_3mf([("dac_knob", at(t["dac_knob"], 118, 128), 0, 0), ("dac_clamp", at(k, 160, 128), 0, 0)], "onebox_test_1_dac_knob")
         P.save_3mf([("dac", at(t["dac"], 118, 128), 0, 0), ("dac_clamp", at(k, 165, 128), 0, 0)], "onebox_test_dac")
-        P.save_3mf([("numpad_pocket", at(t["pocket"], 128, 128), 0, 0)], "onebox_test_pocket", support=NORMAL)
+        P.save_3mf([("numpad_lip_strip", at(t["lip"], 128, 128), 0, 0)], "onebox_test_lip", support=TREE)
+        P.save_3mf([("numpad_pocket", at(t["pocket"], 128, 128), 0, 0)], "onebox_test_pocket", support=TREE)
         P.save_3mf([("eink", at(t["eink"], 128, 128), 0, 0)], "onebox_test_2_eink")
         P.save_3mf([("numpad", at(t["numpad"], 128, 128), 0, 0)], "onebox_test_3_numpad")
         fl, top = test_top()

@@ -11,6 +11,7 @@ Everything is in mm, seen from the FRONT (x right, y up). A part is printed fron
 the solids are mirrored left-right on the way out: load the STL as it is, do not flip it.
 """
 from pathlib import Path
+import json
 import math
 import re
 import zipfile
@@ -248,6 +249,16 @@ SUPPORT = dict(enable_support="1", support_type="tree(auto)")   # every 3MF open
 BAMBU_PROJECT = Path(__file__).parent / "bambu_a1.json"
 BAMBU_APP = "BambuStudio-02.08.02.61"
 
+def project_settings(support):
+    """The print settings, with this file's own support settings in them too: the user sees these ones first."""
+    if not isinstance(support, dict):
+        return BAMBU_PROJECT.read_text()
+    conf = json.loads(BAMBU_PROJECT.read_text())
+    conf.update(support)
+    changed = conf["different_settings_to_system"]
+    changed[0] = ";".join(sorted({*changed[0].split(";"), *support}))
+    return json.dumps(conf, indent=4)
+
 def save_3mf(placed, name, support=True):
     """One 3MF holding several parts: placed is a list of (name, body, x, y) on the bed. Laid out as
     Bambu Studio lays out its own (each part an object whose mesh is in 3D/Objects), so that the
@@ -301,7 +312,7 @@ def save_3mf(placed, name, support=True):
                       f'<metadata key="instance_id" value="0"/><metadata key="identify_id" value="{100 + i}"/>'
                       '</model_instance>' for i in range(len(placed)))
             + '</plate></config>',
-        "Metadata/project_settings.config": BAMBU_PROJECT.read_text(),
+        "Metadata/project_settings.config": project_settings(support),
     }
     for path, obj in meshes:
         files[path] = (head + f'<model unit="millimeter" xml:lang="en-US" {ns}>'
