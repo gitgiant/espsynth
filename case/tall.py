@@ -221,6 +221,11 @@ def numpad_test(f, b):
     c = box3(59.6, W + 1, -1, 127.0, -1, 40)
     return f ^ c, (b ^ c) - box3(CX - 33.0, CX + 33.0, 14.0, 106.0, -1, 40)
 
+def speaker_test(f):
+    """The speaker's part of the real front."""
+    x, y = SPK_AT
+    return f ^ box3(x - 18.4, x + 17.0, y - 24.4, y + 24.4, -1, 40)
+
 def key_rows():
     """Middles of the numpad's six rows, down from the visible screen's upper edge, and the screen's height."""
     upper = EC[1] - P.EINK_CLIP["win_x"] + 69.5
@@ -277,6 +282,10 @@ def main():
     P.save(q, "tall_numpad_front")
     P.save(r, "tall_numpad_back")
     P.save_3mf([("numpad_front", at(q, 68), 0, 0), ("numpad_back", at(r, 188), 0, 0)], "tall_numpad", support=False)
+    q = O.front_down(speaker_test(f))
+    print("  speaker test:", len(q.decompose()))
+    P.save(q, "tall_speaker")
+    P.save_3mf([("speaker_pocket", at(q, 128), 0, 0)], "tall_speaker", support=False)
     P.save_3mf([("front", at(O.front_down(f), 128), 0, 0)], "tall_front", support=False)
     P.save_3mf([("snap_box", at(box, 111), 0, 0), ("snap_lid", at(lid, 145), 0, 0)], "tall_test_snap", support=False)
     return f, b, printed
