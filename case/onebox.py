@@ -276,8 +276,8 @@ SLIDE = dict(t=1.5, left=1.6, right=2.4, top=2.4, deep=3.5, wall=2.4, flare=(0.8
 
 # Printed (the user, 2026-12-25): no key touches either lip, but 100.2 wide leaves the numpad (99) too much play. slim.py's
 # opening is SLIDE_W wide; slide_test() tries a tighter and a
-# looser one: the upper end only, the same lip on both sides, stiffer arms. Settle SLIDE_W by it.
-SLIDE_W = 99.6
+# looser one: the upper end only, the same lip on both sides, stiffer arms.
+SLIDE_W = 99.4       # one notch: "feels better, tighter" than 99.7 (the user, 2026-12-25)
 
 def slide_frame(pw=None, ph=None):
     """Lip and walls round the numpad's left, upper and right edge; x from the middle, y from the opening's lower end."""
