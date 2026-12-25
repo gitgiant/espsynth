@@ -18,6 +18,7 @@
 #include "web.h"
 #include <WebSocketsServer.h>
 #include <emscripten.h>
+#include <malloc.h>
 
 int64_t simMicros = 1000000;
 uint32_t simNow = 1000, simWrites, simOpens;
@@ -206,6 +207,7 @@ EMSCRIPTEN_KEEPALIVE int simTall() { return panel.isTall(); }                   
 EMSCRIPTEN_KEEPALIVE void simInstant(int on) { eink::instant = on; if (on) eink::doneBy = millis(); }
 EMSCRIPTEN_KEEPALIVE uint32_t simMillis() { return simNow; }
 EMSCRIPTEN_KEEPALIVE uint32_t simChanges() { return simWrites; }                  // goes up when a file in data/ changes
+EMSCRIPTEN_KEEPALIVE uint32_t simHeap() { return mallinfo().uordblks; }   // bytes in use: a leak shows here
 EMSCRIPTEN_KEEPALIVE uint32_t simOpened() { return simOpens; }
 EMSCRIPTEN_KEEPALIVE int simPlaying() { return engine.playing(); }
 EMSCRIPTEN_KEEPALIVE int simRecord() { return terminalRecordOn(); }

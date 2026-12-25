@@ -125,6 +125,11 @@ static bool unsaved() {
   return false;
 }
 
+static void heard(const String &song) {   // for Shuffle alone, each once: in order it would only grow
+  if (order() != SHUFFLE) played.clear();
+  else if (song.length() && std::find(played.begin(), played.end(), song) == played.end()) played.push_back(song);
+}
+
 static String after(const std::vector<String> &all, const String &now) {
   if (order() != SHUFFLE) {
     const auto at = std::find(all.begin(), all.end(), now);
@@ -143,10 +148,10 @@ static String after(const std::vector<String> &all, const String &now) {
 // Loads and plays the song after `now`; one that is gone, or has nothing on its timeline, is passed over.
 static void playAfter(String now) {
   const std::vector<String> all = songsNow();
-  if (now.length()) played.push_back(now);
+  heard(now);
   for (size_t i = 0; i < all.size(); i++) {
     now = after(all, now);
-    played.push_back(now);
+    heard(now);
     int clips = engine.song.list().count;
     if (now != storeSongName() || unsaved()) {
       if (!webLoadSong(now, clips)) continue;
