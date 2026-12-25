@@ -7,7 +7,7 @@ Built from slim.py's and onebox.py's parts; coordinates as there: mm, from the F
 z into the case. The e-ink is turned a quarter to the left: its ports come out of the left side, its dial end is at the
 bottom, its 2x10 header faces the numpad. Speaker, DAC (jack out of the top) and amp share the strip above the numpad.
 
-The numpad slides in from below, high enough that M1 to M5 stand beside the visible screen; about 11 stay open under it.
+The numpad slides in from below and ends at the case's lower edge (the user's pick, over M1 to M5 beside the screen).
 Lips on both faces hold it, and clips at the pocket's lower end (CLIP, REAR), so there is no end cap. The back: rigid hooks into the right wall go in first, snaps hold the left edge (no room for screws there),
 five M3 x 8 the rest. Nothing needs supports.
 """
@@ -21,16 +21,17 @@ from slim import BACK_IN, BACK_T, HEAD, KT, PAD_T, POST_R, PW, REACH, poly_x, po
 
 W, H = 174.0, 177.0
 LEFT = 2.0                       # the left wall, by the ports: they sit 2.5 behind the outside
-KY = 127.0                       # the numpad's opening ends here
-UP = KY - PARTS["k0"]["win"][1] - WALL           # how much higher than in slim.py, where the cap is only WALL tall
+KY = 118.1                       # the numpad's opening ends here: its lower edge is 2 from the case's (the user, 2026-12-25)
+UP = KY - PARTS["k0"]["win"][1] - WALL           # from onebox.py's place, where a wall is below it
 CX = W - WALL - PW / 2
 X0, X1 = CX - PW / 2, W - WALL
 EC = (LEFT + 0.2 + O.CASE_H / 2, 4.0 + O.CASE_W / 2)      # the e-ink's middle
 SPK_AT = (78.0, 151.0)
 DAC_X = 131.6                    # right end of the DAC's holder
 AMP_AT = (145.5, 129.1)          # board's middle x, lower edge of its plugs
-POSTS = [(65.0, 4.4), (65.2, 121.0), (99.9, 134.3), (W - 6.7, H - 6.7), (W - 6.7, 134.3)]
-HOOKS, HOOK_Z = (66.0, 108.0), 17.2
+SLIM = (63.15, 8.0)              # between the e-ink's bay and the left finger's slit: a thinner post
+POSTS = [SLIM, (65.2, 121.0), (99.9, 134.3), (W - 6.7, H - 6.7), (W - 6.7, 134.3)]
+HOOKS, HOOK_Z = (60.0, 104.0), 17.2
 SNAPS = (20.0, 88.0, 157.0)      # y, on the left wall
 SNAP = dict(t=1.2, low=11.0, nub=0.5, half=6.0)      # bends 0.5 over 7.4: about 1.6 %, across the layers
 NFC_AT = (30.0, 52.0)
@@ -65,12 +66,14 @@ def spk(b):
 
 def post(x, y):
     top, d = BACK_IN - PAD_T, P.INSERT_DEEP
-    p = Manifold.cylinder(top - FACE + 0.1, POST_R, POST_R, 48).translate([x, y, FACE - 0.1])
+    r = 3.5 if (x, y) == SLIM else POST_R
+    p = Manifold.cylinder(top - FACE + 0.1, r, r, 48).translate([x, y, FACE - 0.1])
     hole = Manifold.cylinder(d + 0.1, P.INSERT[0] / 2, P.INSERT[0] / 2, 32).translate([x, y, top - d])
     return p, hole + pad(x, y, O.PAD_FIT).translate([0, 0, top])
 
 def pad(x, y, grow=0.0):
-    return Manifold.cylinder(PAD_T + 0.1, O.PAD_R + grow, O.PAD_R + grow, 48).translate([x, y, 0])
+    r = grow + (3.9 if (x, y) == SLIM else O.PAD_R)  # 0.8 or more stays round the screw head's hole
+    return Manifold.cylinder(PAD_T + 0.1, r, r, 48).translate([x, y, 0])
 
 def hook_nubs(grow=0.0):
     n, out = 1.0 + grow, Manifold()
@@ -104,7 +107,7 @@ def bump(out, high):
 
 OY = UP + WALL                   # where CLIP's y starts in the case
 RIGHT = 45.0                     # the right finger is the case's own wall, 3.2 thick: longer, to bend as easily
-SLIT = 2.0                       # beside the left finger, through the face: it bends 1.8 outwards
+SLIT = 2.3                       # beside the left finger, through the face: it bends 1.8 outwards
 
 def grip(free, high):
     """On a wall at x 0, into the pocket (+x), y from the opening's lower end: bump and rear lip of the finger; above it
@@ -171,7 +174,7 @@ def front():
         lips -= box3(X1 - 2.9, X1, y - 5.5, y + 5.5, FACE, BACK_IN + 1)
     for dx, wide in K0_HOLES:
         lips -= box3(CX + dx - wide / 2, CX + dx + wide / 2, KY - 2.0, KY + 0.2, FACE, BACK_IN + 1)
-    b = clips_in(b) + lips
+    b = clips_in(b) + (lips ^ outline.extrude(BACK_IN))
     return b - hook_nubs(0.25) - snap_nubs(0.2)
 
 def amp(z0=0.0):
