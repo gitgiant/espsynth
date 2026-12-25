@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The slim case with the e-ink upright (the user's pick, 2026-12-25): e-ink left, numpad right, no knobs.
+"""The slim case with the e-ink upright (the user's pick, 2026-12-25): e-ink left, numpad right; one knob above the
+numpad (the user, later that day: "we have some room for a knob").
 
     /tmp/cadvenv/bin/python case/tall.py          # writes case/out/tall_*
 
@@ -11,7 +12,7 @@ The numpad drops in from the front (the user, 2026-12-25): its upper edge under 
 circle, triangle, square and X keys, then its lower end. Behind, its lower edges rest on a lip along both side walls,
 sloped as it is and 45 degrees underneath: printed as a slice (`tall_numpad`), "fits great" (the user, 2026-12-25). So the
 back panel only closes the case. Before: slid in from below, put in from behind, rails on the back panel.
-The back: rigid hooks into the right wall go in first, snaps hold the left edge (no room for screws there), five M3 x 8
+The back: rigid hooks into the right wall go in first, snaps hold the left edge (no room for screws there), four M3 x 8
 the rest. Nothing needs supports.
 """
 import onebox as O
@@ -32,8 +33,10 @@ X0, X1 = CX - PW / 2, W - WALL
 EC = (LEFT + 0.2 + O.CASE_H / 2, 4.0 + O.CASE_W / 2)      # the e-ink's middle
 SPK_AT = (78.0, 151.0)
 DAC_X = 131.6                    # right end of the DAC's holder
-AMP_AT = (145.5, 129.1)          # board's middle x, lower edge of its plugs
-POSTS = [(65.2, 10.5), (65.2, 121.0), (99.9, 134.3), (W - 6.7, H - 6.7), (W - 6.7, 134.3)]
+AMP_AT = (168.4, 133.2)          # lying down since the knob came: its board's right end (terminal), middle y; speaker plug to the left
+# WH148 pots: x, y, where their pins point (quarter turns from down). Two in a row, or one level with the speaker.
+KNOBS = {2: [(115.8, 134.2, 3), (149.2, 134.2, 2)], 1: [(150.0, 151.0, 0)], 0: []}[2]
+POSTS = [(65.2, 10.5), (65.2, 121.0), (137.0, H - 6.7), (W - 6.7, H - 6.7)]
 HOOKS, HOOK_Z = (22.0, 100.0), 17.2
 SNAPS = (20.0, 88.0, 157.0)      # y, on the left wall
 SNAP = dict(t=1.2, low=11.0, nub=0.5, half=6.0)      # bends 0.5 over 7.4: about 1.6 %, across the layers
@@ -138,15 +141,31 @@ def front():
         p, hole = post(x, y)
         b = b + (p ^ outline.extrude(BACK_IN)) - hole
     b -= box3(X0, X1, LOW, KY, FACE, BACK_IN + 1)    # nothing of a post in the numpad's way
-    return b + back_lips() - hook_nubs(0.25) - snap_nubs(0.2)
+    return b + back_lips() - knob_cuts() - hook_nubs(0.25) - snap_nubs(0.2)
 
-def amp(z0=0.0):
-    return O.amp().translate([AMP_AT[0] - O.AMP_AT[0], AMP_AT[1] - O.amp().bounding_box()[1], BACK_IN - S.AMP_STAND - O.BACK_IN + O.AMP_STAND])
+def amp_place(b):
+    """From onebox.py's place to here: a quarter turn, its speaker plug to the left."""
+    dz = BACK_IN - S.AMP_STAND - O.BACK_IN + O.AMP_STAND
+    return b.translate([-O.AMP_AT[0], -O.AMP_AT[1], dz]).rotate([0, 0, 90]).translate([*AMP_AT, 0])
 
 def amp_holes():
-    pitch, end = P.AMP["holes"]
-    y = AMP_AT[1] + O.AMP_AT[1] - O.amp().bounding_box()[1]                 # the board's own lower edge
-    return y, [(AMP_AT[0] + d * pitch / 2, y + P.AMP["pcb"][1] - end) for d in (-1, 1)]
+    (pitch, end), length = P.AMP["holes"], P.AMP["pcb"][1]
+    return [(AMP_AT[0] - length + end, AMP_AT[1] + d * pitch / 2) for d in (-1, 1)]
+
+def knob_cuts():
+    """The shafts' holes and the slots for the pots' locating tabs, either side."""
+    (along, across), out = P.TAB_SLOT, Manifold()
+    for x, y, turn in KNOBS:
+        b = Manifold.cylinder(FACE + 1, P.POT_HOLE / 2, P.POT_HOLE / 2, 64).translate([0, 0, -0.5])
+        for s in (-1, 1):
+            b += box3(s * P.TAB_R - along / 2, s * P.TAB_R + along / 2, -across / 2, across / 2, FACE - P.TAB_DEPTH, FACE + 0.5)
+        out += b.rotate([0, 0, 90 * turn]).translate([x, y, 0])
+    return out
+
+def pots():
+    """The pots behind the face, with their pins."""
+    b = Manifold.cylinder(10.0, P.POT_BODY / 2, P.POT_BODY / 2, 64) + box3(-7.0, 7.0, -21.0, -7.0, 6.0, 8.0)
+    return {f"knob {n + 1}": b.rotate([0, 0, 90 * turn]).translate([x, y, FACE + 0.01]) for n, (x, y, turn) in enumerate(KNOBS)}
 
 def back():
     z1 = BACK_IN + BACK_T
@@ -157,11 +176,10 @@ def back():
             solid.append(Manifold.cylinder(BACK_IN - top + 0.1, 4.0, 5.0, 32).translate([EC[0] + sx * 17.0, EC[1] + sy * 70.0, top]))
     for x in (EC[0] - 17.0, EC[0] + 17.0):          # stiffens the wide free part behind the e-ink
         solid.append(box3(x - 0.8, x + 0.8, EC[1] - 70.0, EC[1] + 70.0, BACK_IN - 4.0, BACK_IN + 0.1))
-    ay, holes = amp_holes()
-    for x, y in holes:
+    for x, y in amp_holes():
         solid.append(Manifold.cylinder(S.AMP_STAND + 0.1, 4.0, 4.0, 48).translate([x, y, BACK_IN - S.AMP_STAND]))
         cut.append(Manifold.cylinder(O.AMP_INSERT + 0.1, P.INSERT[0] / 2, P.INSERT[0] / 2, 32).translate([x, y, BACK_IN - S.AMP_STAND - 0.1]))
-    solid.append(box3(AMP_AT[0] - 3.0, AMP_AT[0] - 0.5, ay + 9.0, ay + 13.0, BACK_IN - S.AMP_STAND, BACK_IN + 0.1))
+    solid.append(box3(AMP_AT[0] - 13.0, AMP_AT[0] - 9.0, AMP_AT[1] - 3.0, AMP_AT[1] - 0.5, BACK_IN - S.AMP_STAND, BACK_IN + 0.1))
     cut.append(Manifold.cylinder(NFC[3] + 1.0, NFC[2] / 2, NFC[2] / 2, 96).translate([*NFC_AT, BACK_IN - 1.0]))
     for y in HOOKS:
         solid.append(box3(X1 - 2.5, X1 - 0.3, y - 5.0, y + 5.0, HOOK_Z - 1.7, BACK_IN + 0.1))
@@ -183,7 +201,8 @@ def stand_ins():
     (bw, bh), e2 = sp["opening"], sp["ears"] / 2
     out["speaker"] = spk(box3(-bw / 2, bw / 2, -bh / 2, bh / 2, z, z + sp["deep"])
                          + box3(-e2, e2, -4, 4, z + sp["ear_z"], z + sp["ear_z"] + sp["ear_t"]))
-    out["amp"] = amp()
+    out["amp"] = amp_place(O.amp())
+    out.update(pots())
     return out
 
 def snap_test(f, b):
