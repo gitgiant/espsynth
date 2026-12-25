@@ -97,7 +97,9 @@ void keepWifiUp() {
 void setup() {
   Serial.begin(115200);
 #if BOARD_PANEL
-  heap_caps_malloc_extmem_enable(256);   // Bluetooth takes about 65 KB of internal RAM: mallocs over 256 bytes go to PSRAM
+  // Bluetooth takes about 65 KB of internal RAM: mallocs over 16 bytes go to PSRAM. The menus' texts and lists are some 330
+  // pieces of 17 to 256 bytes, 13 KB in all, and grow with every feature. Drivers ask for internal RAM by name.
+  heap_caps_malloc_extmem_enable(16);
 #endif
   fxpadStart();
   audioStart();
