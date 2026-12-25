@@ -13,11 +13,11 @@ _Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present st
 
 ## Now
 - **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. `synth.local`: the older DevKit board, same sources.
-- **Claude tab** (`web/claude.js`): asks the Claude API from the browser (key kept there); `tools/ask.js`: from the VM, no key. Checks: `node tools/claude_check.js`, `windows_check.js`.
+- **Claude tab** (`web/claude.js`): asks the Claude API from the browser (key kept there); `tools/ask.js`: from the VM, no key.
 - **Simulator** (`tools/simulator/`): the e-ink firmware as a web page; rerun `build.sh web`.
-- **Numpad keys, seven gestures each** (Setup > Buttons): `mkeys.h`. Loaded.
+- **Numpad keys, seven gestures each**: `mkeys.h`.
 - **Morph** (M2 again): 7-9 follow the last chord. **Live FX** (M3, page): `livefx.cpp`, `fxpad.cpp`. Not heard.
-- **Takes on the beat, undo (□ + ✕), Keep (□ + M4):** `rec.cpp`, `history.cpp`; `docs/STATUS.md`. Not heard.
+- **Takes on the beat, undo (□ + ✕), Keep (□ + M4):** `rec.cpp`, `history.cpp`. Not heard.
 - **Web page**: `web/windows.js`. E-ink-only settings: `extras.cpp`, for its menus and the page.
 - **Playlists** (□ twice > Playlists; page: Load, save): saved songs one after another (In order, Shuffle, Repeat). `playlists.cpp`. On the e-ink.
 - **Songs on card samples:** five, in sample slots 2-14 of the e-ink (devvm `~/loop-samples/small`); flash nearly full.
