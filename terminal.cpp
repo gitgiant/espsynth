@@ -1013,6 +1013,7 @@ void terminalNudge(int param, int clicks) {
 
 void terminalPlayStop() { playStop(); }
 void terminalRecord() { toSynth({MSG_RECORD, 0, (uint8_t)(webRecFlags() & 1 ? 0 : 1)}); }
+void terminalRecordHeld(bool down) { toSynth({MSG_RECORD, 0, (uint8_t)(down ? 2 : 3)}); }
 void terminalHistory(uint8_t what) { toSynth({MSG_HISTORY, 0, what}); }
 // On the Song tab's screens with the keys that go with it, elsewhere as a note.
 static void sayTake(const String &text, const char *key) {

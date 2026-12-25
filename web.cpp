@@ -81,6 +81,7 @@ static void setSilent(int client, bool on) {
 }
 
 static uint32_t fxOpenBy;                  // the pages with their Live FX window open, a bit each
+static int recordBy = -1;                  // whose Record button is held down
 static void releaseClient(int client) {
   if (fxOpenBy >> client & 1) { fxRelease(FX_PAGE); fxOpen(fxOpenBy &= ~(1u << client)); }
   const int64_t now = audioHeardSample(esp_timer_get_time());
@@ -88,6 +89,7 @@ static void releaseClient(int client) {
     for (int n = 0; n < 128; n++) if (heldBy[client][ch][n >> 3] & (1 << (n & 7))) { engine.noteOff(ch, n); recorder.noteOff(ch, n, now); }
     if (bentBy[client] & (1 << ch)) engine.setBend(ch, 0);
   }
+  if (recordBy == client) { recordBy = -1; recorder.letGo(now); }
   memset(heldBy[client], 0, sizeof(heldBy[client]));
   bentBy[client] = 0;
   setSilent(client, false);
@@ -675,7 +677,11 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
       onAuto(client, p, len);
       break;
     case MSG_RECORD:
-      if (len >= 3) { recorder.arm(p[2] != 0); sendPlayhead(); }
+      if (len < 3) break;
+      if (p[2] == 2) { recordBy = client; recorder.press(audioHeardSample(esp_timer_get_time())); }
+      else if (p[2] == 3) { recordBy = -1; recorder.letGo(audioHeardSample(esp_timer_get_time())); }
+      else recorder.arm(p[2] != 0);
+      sendPlayhead();
       break;
     case MSG_PING:
       if (len >= 6) {

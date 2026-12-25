@@ -470,6 +470,90 @@ static void keep() {
   run(now() + 256);
 }
 
+// Record held down: only what is played until it is let go.
+static void heldDown() {
+  printf("Record held down\n");
+  auto start = [](bool song) {
+    reset();
+    eng.setParam(0, P_recGrid, 4);             // 1/16: 24 ticks
+    run(now() + 44100);
+    const Song::ClipOp clip{1, {0, (uint16_t)(6 * Song::BAR), 0, 0, CLIP_PATTERN, 5, 0}};   // a song to play
+    if (song) eng.song.editList(&clip, 1);
+    history.clear();
+    song ? eng.seqPlaySong(0) : eng.seqPlay(0);
+    run(now() + Engine::BLOCK);
+    return now() - Engine::BLOCK;
+  };
+  int64_t t0 = start(false);
+  auto at = [&](double tick) { return t0 + (int64_t)llround(tick * SPT); };
+  auto press = [&](double tick) { run(at(tick)); rec.press(at(tick)); };
+  auto letGo = [&](double tick) { run(at(tick)); rec.letGo(at(tick)); run(now() + Engine::BLOCK); };
+  play(1, 50, at(10), at(30));
+  press(90);
+  check("on while it is held", rec.armed() && rec.recording());
+  play(1, 60, at(98), at(110)); play(1, 61, at(140), at(160));
+  letGo(170);
+  check("off when it is let go", !rec.armed() && !rec.recording());
+  play(1, 62, at(200), at(220));
+  run(at(300));
+  auto n = notesOf(0);
+  check("the notes in between, on the grid", n.size() == 2 && n[0].key == 60 && n[0].start == 96 && n[1].key == 61 && n[1].start == 144, "%d", (int)n.size());
+  check("one undo takes them out", history.toggle() == 1 && notesOf(0).empty());
+
+  t0 = start(false);                           // round the loop's end: still one step
+  press(330);
+  play(1, 60, at(336), at(350)); play(1, 61, at(384 + 48), at(384 + 60));
+  letGo(384 + 70);
+  run(at(384 + 200));
+  check("round the loop's end: both notes, one undo", notesOf(0).size() == 2 && history.toggle() == 1 && notesOf(0).empty());
+
+  t0 = start(false);
+  press(90);
+  run(at(96)); rec.noteOn(1, 60, 100, at(96));
+  letGo(120);
+  check("a note still held: recording goes on for it", rec.recording());
+  play(1, 61, at(140), at(150));
+  run(at(192)); rec.noteOff(1, 60, at(192));
+  run(at(200));
+  n = notesOf(0);
+  check("to its end, and no new one", !rec.armed() && n.size() == 1 && n[0].key == 60 && abs(n[0].len - 96) <= 1, "%d", n.empty() ? 0 : n[0].len);
+
+  t0 = start(false);
+  run(at(60)); rec.noteOn(1, 59, 100, at(60));
+  run(at(96)); rec.noteOn(1, 60, 100, at(96));
+  press(98);                                   // struck together: the key's report came a moment later
+  run(at(110)); rec.noteOff(1, 60, at(110)); rec.noteOff(1, 59, at(110));
+  letGo(120);
+  run(at(200));
+  n = notesOf(0);
+  check("a note struck with it is in, one long before is not", n.size() == 1 && n[0].key == 60 && n[0].start == 96);
+
+  t0 = start(false);
+  press(90); letGo(120);
+  check("nothing played: it stays on, as a click", rec.armed());
+  press(150); play(1, 60, at(160), at(170)); letGo(180);
+  check("while on, it goes off", !rec.armed());
+  press(200); run(at(200) + 3 * 44100); rec.letGo(now());
+  check("held long with nothing played: off", !rec.armed());
+  eng.seqStop(); run(now() + 256);
+  rec.press(now());
+  check("stopped: not while it is down", !rec.armed());
+  rec.letGo(now() + 1000);
+  check("but when it is let go", rec.armed());
+  rec.arm(false);
+
+  t0 = start(true);
+  run(at(384 * 2 + 10));
+  press(384 * 2 + 40);
+  play(2, 60, at(384 * 2 + 96), at(384 * 2 + 120));
+  letGo(384 * 2 + 130);
+  const Song::List &l = eng.song.list();
+  const Clip c = l.clips[l.count - 1];
+  check("in Song mode: a clip of one bar where it was played", l.count == 2 && c.start == 384 * 2 && c.len == 384 && notesOf(c.index).size() == 1, "%d clips, at %d, %d", l.count, c.start, c.len);
+  check("one undo takes it out", history.toggle() == 1 && eng.song.list().count == 1);
+  eng.seqStop(); run(now() + 256);
+}
+
 int main() {
   eng.init(SR);
   rec.init(&eng, &logOut);
@@ -485,6 +569,7 @@ int main() {
   grid();
   undo();
   keep();
+  heldDown();
   printf(failures ? "\n%d recording checks FAILED\n" : "\nAll recording checks passed.\n", failures);
   return failures ? 1 : 0;
 }

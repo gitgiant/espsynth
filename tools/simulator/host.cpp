@@ -202,6 +202,7 @@ EMSCRIPTEN_KEEPALIVE void simInstant(int on) { eink::instant = on; if (on) eink:
 EMSCRIPTEN_KEEPALIVE uint32_t simMillis() { return simNow; }
 EMSCRIPTEN_KEEPALIVE uint32_t simChanges() { return simWrites; }                  // goes up when a file in data/ changes
 EMSCRIPTEN_KEEPALIVE int simPlaying() { return engine.playing(); }
+EMSCRIPTEN_KEEPALIVE int simRecord() { return terminalRecordOn(); }
 EMSCRIPTEN_KEEPALIVE int simChannel() { return terminalChannel(); }
 EMSCRIPTEN_KEEPALIVE float simParam(int ch, int id) { return engine.getParam(ch, id); }
 // A page connects (1), sends (0) or leaves (-1).

@@ -55,7 +55,8 @@ enum : uint8_t {
                             //   (the line to the next point: Song::bend()): replaces the whole automation (no points:
                             //   empty). Both ways: on connect the board sends every automation that has points;
                             //   a page's is passed on as it came (or, if refused, the board's goes back to it).
-  MSG_RECORD       = 0x26,  // 0, then 1 or 0: the Record button (see src/engine/rec.h). Play while it is on
+  MSG_RECORD       = 0x26,  // 0, then 1 or 0: the Record button (see src/engine/rec.h), or 2 held down and 3 let go:
+                            //   held while something plays, it records only until then. Play while it is on
                             //   counts in a bar first. Every page sees it in MSG_PLAYHEAD.
   MSG_PING         = 0x27,  // 0, then uint32 anything: answered at once with MSG_PONG (the page's clock sync)
   // MIDI mappings (midimap.h). A mapping on the wire is 16 bytes: uint8 source (0 CC, 1 note), number,

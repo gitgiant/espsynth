@@ -223,7 +223,17 @@ learnable($("play"), 1, [0]);
 // here, MIDI on the board, knob moves) goes into the pattern; in Song mode into a new pattern on the
 // playlist. The board does the recording (src/engine/rec.h).
 function recordToggle() { send(Uint8Array.of(MSG.RECORD, 0, play.rec & 1 ? 0 : 1)); }
-$("rec").onclick = recordToggle;
+// Held while something plays, Record is on only until it is let go; the board tells that from a click.
+let recordDown = false;
+function recordHold(on) {
+  if (on === recordDown) return;
+  recordDown = on;
+  send(Uint8Array.of(MSG.RECORD, 0, on ? 2 : 3));
+}
+$("rec").onpointerdown = e => { if (e.button) return; $("rec").setPointerCapture(e.pointerId); recordHold(true); };
+for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) $("rec").addEventListener(ev, () => recordHold(false));
+$("rec").onclick = e => { if (!e.detail) recordToggle(); };   // by keyboard
+addEventListener("blur", () => recordHold(false));
 learnable($("rec"), 1, [1]);
 $("keep").onclick = () => send(Uint8Array.of(MSG.HISTORY, 0, 3));   // the board remembers what was played
 // Pattern or Song: what Play plays.

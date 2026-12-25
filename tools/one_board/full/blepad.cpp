@@ -3,8 +3,8 @@
 // (padplay.cpp; . held switches). The top row (Esc, Del, Tab, Backspace) opens the screen's four tabs, again goes back;
 // held, the knob is the preset, the channel, the pattern or the volume; with ✕, pressed and turned, the tempo.
 // M1-M4 (F13-F16) choose a row of the open tab; at home they are octave down and up, the next channel and Live FX (fxpad.h). The knob scrolls or
-// turns a value, its press picks, held down it goes back; at home it is the mod wheel, its press puts it to 0; with M1 held, the chord type, pressed the scale (so M1 acts as it is let go). M5 (Fn) tapped sends F17, held
-// alone F18: play / stop and arm recording, as . does. Found by name, or by its address once paired (NVS).
+// turns a value, its press picks, held down it goes back; at home it is the mod wheel, its press puts it to 0; with M1 held, the chord type, pressed the scale (so M1 acts as it is let go). M5 (Fn) tapped sends F17:
+// play / stop. Held alone it is F18 for as long: Record, until then only if something is played (Recorder::press). Found by name, or by its address once paired (NVS).
 #include <Arduino.h>
 #include "audio.h"
 #include "blepad.h"
@@ -67,7 +67,7 @@ static const uint32_t HOLD_BACK = 400;
 static volatile uint32_t knobAt, knobUpAt;
 static volatile bool knobHeld, knobUsed;       // used: turned, or it has gone back
 enum : uint32_t { DO_TAB = 0x10 /* and the next three bits */, DO_OK = 0x100, DO_PLAY = 0x200, DO_RECORD = 0x400, DO_HELP = 0x800, DO_OPEN = 0x1000 /* and the next three */,
-                  DO_UNDO = 0x10000, DO_KEEP = 0x20000, DO_SAVED = 0x40000 /* and the next two */ };
+                  DO_UNDO = 0x10000, DO_KEEP = 0x20000, DO_SAVED = 0x40000 /* and the next two */, DO_RECORD_END = 0x200000 };
 // On the Song tab's screens M1-M4 act as they are let go, as held they are for the knob: turned rowClicks, pressed DO_OPEN.
 // The knob alone, pressed and turned: deepClicks.
 static volatile bool songKeys;
@@ -75,6 +75,8 @@ static volatile int rowClicks[4], deepClicks;
 static volatile int undoClicks;                 // the knob with □ and ✕ held: further back, or forward
 static uint8_t rowUsed;                         // a bit for each of M1-M4: nothing more as it is let go
 static void want(uint32_t what) { __atomic_fetch_or(&pressed, what, __ATOMIC_RELAXED); }
+static bool recordKey;                          // M5 is held for Record (not with □)
+static void recordUp() { if (recordKey) { recordKey = false; want(DO_RECORD_END); } }
 static unsigned ramBefore, ramAfter;
 
 static unsigned ram() { return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); }
@@ -159,6 +161,7 @@ static void fxKeys(const uint8_t *now) {
   if (m4 && !was) {
     if (fxOn) return fxEnd();
     if (!atHome) return;
+    if (in(now, KEY_M1)) { m1Used = true; return; }   // M1, M4 and Fn: the numpad's own shortcuts
     fxMode(true);
     fxOn = true; fxPlayed = false; fxAt = max(millis(), (uint32_t)1);
   }
@@ -228,8 +231,9 @@ static void onReport(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
       if (now[i] == KEY_M1) m1Used = in(now, 0x6E);
       if (!songKeys && !fxOn && now[i] > KEY_M1 && now[i] <= 0x6B && !(atHome && now[i] == KEY_M4)) want(1 << (now[i] - 0x68));
       if (now[i] == 0x6C) want(DO_PLAY);
-      if (now[i] == 0x6D) want(DO_RECORD);
+      if (now[i] == 0x6D) { recordKey = true; want(DO_RECORD); }
     }
+    if (!in(now, 0x6D)) recordUp();
     if (!songKeys && !fxOn && !in(now, KEY_M1) && in(held, KEY_M1) && !m1Used) want(1);
     memcpy(held, now, 6);
   } else if (n == 2) {
@@ -305,6 +309,7 @@ static class : public NimBLEClientCallbacks {
   void onDisconnect(NimBLEClient *, int why) override {
     linked = heard = knobHeld = knobUsed = false;
     letGo = true; drops = drops + 1;
+    recordUp();
     memset(held, 0, sizeof held);
     xSemaphoreTake(lock, portMAX_DELAY); padRelease(); xSemaphoreGive(lock);   // no hung notes
     fxRelease(FX_PAD);
@@ -511,7 +516,8 @@ void blepadLoop() {
   const uint32_t todo = __atomic_exchange_n(&pressed, 0, __ATOMIC_RELAXED);
   for (int k = 0; k < 3; k++) if (todo & DO_SAVED << k) terminalNote("Saved on M" + String(k + 1));
   if (todo & DO_PLAY) terminalPlayStop();
-  if (todo & DO_RECORD) terminalRecord();
+  if (todo & DO_RECORD) terminalRecordHeld(true);
+  if (todo & DO_RECORD_END) terminalRecordHeld(false);
   if (todo & DO_HELP) terminalHelp();
   if (todo & DO_KEEP) terminalHistory(3);
   if (todo & DO_UNDO) terminalHistory(0);

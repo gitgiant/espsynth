@@ -62,7 +62,7 @@ void webTerminalMessage(uint8_t *p, size_t n) {
     if (did) terminalUndone(did == 1); else terminalNote(p[2] == 3 ? "Kept 14 notes in pattern 3" : "Nothing to undo");
   }
   if (p[0] == MSG_PARAMS) for (size_t o = 2; o + 5 <= n; o += 5) { float v; memcpy(&v, p + o + 1, 4); engine.setParam(p[1], p[o], v); }
-  if (p[0] == MSG_RECORD) { recording_ = p[2]; sent += recording_ ? "arm " : "disarm "; playhead(); }
+  if (p[0] == MSG_RECORD) { if (p[2] == 2) sent += "hold "; else { recording_ = p[2] == 3 ? !recording_ : p[2]; sent += recording_ ? "arm " : "disarm "; } playhead(); }   // Recorder::press(), nothing playing
   if (p[0] == MSG_PL_EDIT) for (size_t o = 2; o + 13 <= n; o += 13) { Song::ClipOp op; op.add = p[o]; memcpy(&op.c, p + o + 1, 12); engine.song.editList(&op, 1); }
   if (p[0] == MSG_SEQ_EDIT) for (size_t o = 2; o + 11 <= n; o += 11) { Song::Op op; op.add = p[o]; memcpy(&op.n, p + o + 1, 10); engine.song.edit(p[1], &op, 1); }
   if (p[0] == MSG_SEQ_LENGTH) engine.song.setLength(p[1], p[2]);
@@ -244,7 +244,9 @@ int main() {
   const int octave = k0State().v[K0_OCTAVE];
   tap(M2); is(k0State().v[K0_OCTAVE] == octave + 1, "M2 at home: octave up"); shot("04-octave"); tap(M1); is(k0State().v[K0_OCTAVE] == octave, "M1: down");
   tap(M5_TAP); is(sent == "play ", "M5 tapped: play"); tap(DOT); is(sent == "", ". tapped: nothing"); tap(M5_TAP); is(sent == "stop ", "M5 again: stop");
-  tap(M5_HELD); is(sent == "arm ", "M5 held: arm"); tap(M5_HELD); is(sent == "disarm ", "M5 held: disarm");
+  tap(M5_HELD); is(sent == "hold arm ", "M5 held: arm"); tap(M5_HELD); is(sent == "hold disarm ", "M5 held: disarm");
+  report({M5_HELD}, 100); is(sent == "hold ", "M5 down: record is held"); report({M5_HELD, K1}, 60); report({M5_HELD}, 60); is(sent.find("90:") != std::string::npos && sent.find("arm") == std::string::npos && terminalHome(), "keys play meanwhile"); report({}, 200); is(sent.find("arm ") != std::string::npos, "let go"); tap(M5_HELD);
+  sent = ""; report({M1}, 60); report({M1, M4}, 400); report({}, 200); is(!fxState().mode && sent == "", "M1 and M4 together: nothing");
   // □ with ✕ and with M5: undo and keep.
   { Song::Op o{1, {0, 24, 0, 60, 100, 0, 0, 0}}; history_.tick(simNow); engine.song.edit(9, &o, 1); run(900); history_.tick(simNow); o.n.start = 96; engine.song.edit(9, &o, 1); run(900); sent = "";
     auto count = [] { return (int)engine.song.get(9).count; };

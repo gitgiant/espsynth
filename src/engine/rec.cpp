@@ -31,6 +31,47 @@ void Recorder::arm(bool on) {
   isArmed = on;
   eng->setMetronome(on);
   update();
+  momentary = closing = false;                 // after update(): the take that ended was still one step
+}
+
+void Recorder::press(int64_t now) {
+  if (closing) arm(false);                     // the last one's notes still ring: this is a new take
+  Engine::SeqClock c;
+  eng->seqClock(c);
+  pressed = true;
+  pressArmed = isArmed;
+  pressPlaying = c.on;
+  pressAt = now;
+  used = false;
+  if (isArmed || !c.on) return;
+  isArmed = momentary = true;                  // no metronome: it may be for a few notes only
+  update();
+  // A note struck together with it, or a moment before, and still held, belongs to it.
+  Where w;
+  if (!take || dead || !where(now, w) || w.counting) return;
+  const int64_t loop = (int64_t)(c.len - c.start), near = (int64_t)c.inc * TOGETHER / Engine::BLOCK;
+  for (uint32_t i = playedN > PLAYED ? playedN - PLAYED : 0; i < playedN && heldN < HELD; i++) {
+    Played &p = big->played[i % PLAYED];
+    if (p.len || !p.free || p.run != run || p.song != songTake || (!songTake && p.pat != pattern)) continue;
+    if ((songTake ? 0 : (w.pass - p.pass) * loop) + (int64_t)w.pos - (int64_t)p.pos > near) continue;
+    if (songTake && p.pos >> 32 < clipStart) continue;
+    p.free = false;
+    hold(p.ch, p.key, p.vel, p.pos, p.pass);
+  }
+}
+
+void Recorder::letGo(int64_t now) {
+  if (!pressed) return;
+  pressed = false;
+  const bool latch = now - pressAt < LATCH;
+  if (pressArmed) { if (isArmed) arm(false); return; }
+  if (!pressPlaying) { if (latch) arm(true); return; }
+  if (!momentary) return;                      // switched since by something else
+  Engine::SeqClock c;
+  eng->seqClock(c);
+  if (!used && latch && c.on) arm(true);
+  else if (heldN) { closing = true; closeAt = now; }
+  else arm(false);
 }
 
 // The position heard at `sample`, from the sequencer's clock: in the pattern (or the song) and
@@ -72,6 +113,7 @@ void Recorder::poll(int64_t now) {
   release(false);
   const bool on = take && where(now, w);
   if (on && !w.counting) { lastPos = w.pos; lastPass = w.pass; }
+  if (closing && (!heldN || now - closeAt > RING)) arm(false);
   update();
   if (!take) return;
   if (songTake && !dead && on && !w.counting) {
@@ -191,15 +233,20 @@ void Recorder::noteOn(int ch, int key, int vel, int64_t sample) {
   if (!w.counting) {
     Engine::SeqClock c;
     eng->seqClock(c);
-    big->played[playedN++ % PLAYED] = {w.pos, w.pass, 0, run, (uint8_t)ch, (uint8_t)key, (uint8_t)vel, c.pat, c.song, !take || dead};
+    big->played[playedN++ % PLAYED] = {w.pos, w.pass, 0, run, (uint8_t)ch, (uint8_t)key, (uint8_t)vel, c.pat, c.song, !take || dead || closing};
   }
-  if (!take || dead) return;
+  if (!take || dead || closing) return;
   if (w.counting && w.early > ((int64_t)EARLY << 32)) return;   // too early in the count-in: not recorded
   for (int h = 0; h < heldN; h++)
     if (held[h].ch == ch && held[h].key == key) { finish(h, w.pos, w.pass); break; }
   if (heldN == HELD) return;
-  if (w.pass != curPass) { curPass = w.pass; group++; }   // a new pass (or take): a new undo step
-  held[heldN++] = {(uint8_t)ch, (uint8_t)key, (uint8_t)vel, group, w.pos, w.pass};
+  hold(ch, key, vel, w.pos, w.pass);
+}
+
+void Recorder::hold(int ch, int key, int vel, uint64_t pos, int32_t pass) {
+  if (pass != curPass) { curPass = pass; group++; }   // a new pass (or take): a new undo step
+  used = true;
+  held[heldN++] = {(uint8_t)ch, (uint8_t)key, (uint8_t)vel, group, pos, pass};
 }
 
 // Ticks from one place to another, loops counted.
@@ -391,7 +438,7 @@ int Recorder::keep(int64_t sampleNow, int &into) {
 
 void Recorder::param(int ch, int id, float value, int64_t sample) {
   update();
-  if (!take || dead || id < 0 || id >= PARAM_COUNT || ch < 0 || ch >= Engine::STRIPS) return;
+  if (!take || dead || closing || id < 0 || id >= PARAM_COUNT || ch < 0 || ch >= Engine::STRIPS) return;
   Where w;
   if (!where(sample, w) || w.counting) return;
   const ParamInfo &p = PARAM_INFO[id];
@@ -400,6 +447,7 @@ void Recorder::param(int ch, int id, float value, int64_t sample) {
   int a = 0;
   while (a < autoN && !(autos[a].ch == ch && autos[a].id == id)) a++;
   if (a == autoN && (a = newAuto(ch, id)) < 0) return;
+  used = true;
   autoPoint(a, w.pos, w.pass, p.curve == PC_ENUM ? (p.hi > 0 ? value / p.hi : 0) : value);
 }
 

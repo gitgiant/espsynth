@@ -55,6 +55,10 @@ const param = name => { const i = names.indexOf(name); assert(i >= 0, "no parame
   s.tap("M5"); loud(); s.run(6000);
   is("M5 plays it", s.M._simPlaying() && loud() > 1000);
   s.shot(shots + "/3-playing.pbm");
+  s.press("M5held"); s.run(300);
+  const armed = s.M._simRecord();
+  s.press("M5held", "5"); s.run(200); s.press("M5held"); s.run(200); s.press(); s.run(500);
+  is("M5 held: record until it is let go", armed === 1 && s.M._simRecord() === 0);
   s.tap("M4"); s.run(500); s.press("0"); s.run(500); loud(); s.run(1000);
   is("live FX: 0 held drops it all", loud() < 40);
   s.shot(shots + "/3-live-fx.pbm");

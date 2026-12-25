@@ -11,10 +11,10 @@ const char *helpLines() {
       "[0] bass, + [Knob]: walks, pressed: slides\n[-] lead, + [Knob]: walks, pressed: jumps\n[M1] + [Knob] chord type, pressed: scale\n[M1] [M2] octave  [M3] channel  [M4] live effects\n[M5] play / stop, hold: record\n[□] + [✕] undo     [□] + [M5] keep last notes\n[○] [△] [□] [✕] tabs, + [Knob]: quick change";
   static const char *const SONG =
       "[Knob] moves the frame along the song\n[Knob] press: frame of 1, 2, 4 or 8 bars\n[Knob] pressed and turned: other tracks\n[Knob] held down: back\n[M1] to [M4] tap: block in or out\n[M1] to [M4] + [Knob]: which pattern\n[M1] to [M4] held, [Knob] pressed: open it\n"
-      "[M5] play from the frame, stop\n[M5] hold: record\n[1-9] play as always\n[□] again: tempo, scale, chords, load song,\nand Automate: a line for the last setting\nthat you turned\n[□] + [✕] undo     [□] + [M5] keep last notes";
+      "[M5] play from the frame, stop\n[M5] hold: record; play meanwhile: just that\n[1-9] play as always\n[□] again: tempo, scale, chords, load song,\nand Automate: a line for the last setting\nthat you turned\n[□] + [✕] undo     [□] + [M5] keep last notes";
   static const char *const PATTERN =
       "[Knob] moves the cursor\n[Knob] press: steps of 1/4 to 1/32\n[Knob] pressed and turned: note up, down\n[Knob] held down: back to the song\n[1-9] put their note or chord at the cursor\n[M1] deletes the notes at the cursor\n[M2] [M3] shorter, longer\n"
-      "[M4] how many bars, or hold + [Knob]\n[M5] play this pattern, stop\n[M5] hold: record into it\n[△] + [Knob] another channel's notes\n[□] + [✕] undo     [□] + [M5] keep last notes";
+      "[M4] how many bars, or hold + [Knob]\n[M5] play this pattern, stop\n[M5] hold: record; play meanwhile: just that\n[△] + [Knob] another channel's notes\n[□] + [✕] undo     [□] + [M5] keep last notes";
   static const char *const AUTOMATION =
       "[Knob] moves the cursor\n[Knob] press: steps of 1/4 to 1/32\n[Knob] pressed and turned: value up, down\n[Knob] held down: back to the song\n[M1] puts a point in or takes it out\n[M1] + [Knob] bends the line, pressed: its shape\n[M2] [M3] lower, higher\n[M4] how many bars, or hold + [Knob]\n[M5] play the song from the frame, stop\n[□] + [✕] undo";
   static const char *const MIXER =

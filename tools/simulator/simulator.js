@@ -12,7 +12,7 @@ const KEYS = [
   ["M4", 0x6B, "F16 F4", 5, 1], ["1", 0x59, "Numpad1 Digit1", 5, 2], ["2", 0x5A, "Numpad2 Digit2", 5, 3], ["3", 0x5B, "Numpad3 Digit3", 5, 4], ["Enter", 0x58, "NumpadEnter Enter", 5, 5, 2],
   ["M5", 0, "Space", 6, 1], ["0", 0x62, "Numpad0 Digit0", 6, 2, 1, 2], [".", 0x63, "NumpadDecimal Period", 6, 4],
 ];
-const M5_TAP = 0x6C, M5_HELD = 0x6D, M5_HOLD = 400, KNOB = 0x6E, KNOB_UP = 0xE9, KNOB_DOWN = 0xEA, KNOB_PRESS = 0xE2;
+const M5_TAP = 0x6C, M5_HELD = 0x6D, M5_HOLD = 300, KNOB = 0x6E, KNOB_UP = 0xE9, KNOB_DOWN = 0xEA, KNOB_PRESS = 0xE2;
 let sayUntil = 0;
 const say = text => { $("say").textContent = text; clearTimeout(sayUntil); if (text && synth) sayUntil = setTimeout(() => say(""), 8000); };
 const keep = (name, value) => { try { if (value === undefined) return localStorage.getItem("sim." + name); localStorage.setItem("sim." + name, value); } catch (e) { return null; } };
@@ -58,7 +58,9 @@ function hold(k, who, on) {
   wake();
   k.b.classList.toggle("down", on);
   if (k.name !== "M5") return code(k.c, on);
-  if (on) k.at = performance.now(); else pulse(performance.now() - k.at < M5_HOLD ? M5_TAP : M5_HELD);   // as the numpad's firmware does
+  if (on) k.timer = setTimeout(() => { k.timer = 0; code(M5_HELD, true); }, M5_HOLD);   // as the numpad's firmware does
+  else if (k.timer) { clearTimeout(k.timer); k.timer = 0; pulse(M5_TAP); }
+  else code(M5_HELD, false);
 }
 pad.addEventListener("mousedown", e => { e.preventDefault(); focus(); });   // the page has the keyboard, not the key that was clicked
 pad.addEventListener("contextmenu", e => e.preventDefault());

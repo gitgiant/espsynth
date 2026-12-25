@@ -20,6 +20,10 @@ await p.click('#tabSynth');await p.click('#tabRack');await p.click('#tabRack');o
 await p.reload();ok('kept',(await open())==='Synth,Roll,Playlist,Mixer',await open());ok('kept place',''+await at('Mixer')===''+c,await at('Mixer'));
 await p.selectOption('#arrange','tile');for(const n of ['Synth','Roll','Playlist','Mixer'])ok('tile '+n,(await at(n))[2]>530,await at(n));
 await p.selectOption('#arrange','write');
+// Record: down and up are told apart by the board
+{const r=await p.evaluate(()=>{sent.length=0;const r=document.getElementById('rec').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]});const recs=()=>p.evaluate(()=>sent.filter(m=>m[0]===MSG.RECORD).map(m=>m[2]).join());
+await p.mouse.move(...r);await p.mouse.down();ok('Rec down',await recs()==='2',await recs());await p.mouse.up();ok('Rec up',await recs()==='2,3',await recs());
+await p.evaluate(()=>document.activeElement?.blur());await p.keyboard.down('r');await p.keyboard.up('r');ok('R',await recs()==='2,3,2,3',await recs())}
 // steps
 const lane=await p.evaluate(()=>{const r=rackRows[2].lane.getBoundingClientRect();return [r.x,r.y+10,r.width/16]});
 const notes=()=>p.evaluate(()=>[...patterns[PAT].notes.values()].map(n=>[n.ch,n.key,n.start,n.len].join()).sort().join(' '));

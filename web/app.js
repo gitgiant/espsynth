@@ -1060,10 +1060,10 @@ addEventListener("keydown", e => {
   else if (key === "z") setOctave(octave - 1);
   else if (key === "x") setOctave(octave + 1);
   else if (key >= "1" && key <= "8") selectChannel(+key - 1);
-  else if (key === "r") recordToggle();
+  else if (key === "r") recordHold(true);
 });
 setInterval(ping, 1000);
-addEventListener("keyup", e => release("k" + e.key.toLowerCase()));
+addEventListener("keyup", e => { const key = e.key.toLowerCase(); release("k" + key); if (key === "r") recordHold(false); });
 // Space starts and stops the sequencer (not while a button has the focus: Space would press it too).
 addEventListener("keydown", e => {
   if (e.key !== " " || e.repeat || e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;

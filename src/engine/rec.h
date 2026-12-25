@@ -40,10 +40,18 @@ class Recorder {
   enum : int { NOTES = 16 };
   static const int TAKE_AUTOS = 8;            // knobs recorded in one take
   static const int OUT_CLIPS = 1 + TAKE_AUTOS; // the most that Out::clips gets at once
+  static const int LATCH = 110250;            // 2.5 s
+  static const int TOGETHER = 6615;           // 0.15 s: a note this long before press() is still in it
+  static const int RING = 8 * 44100;          // the longest that a note goes on being recorded after press() ... letGo()
   static const int EARLY = Song::TPQ / 4;     // a note this close before the count-in ends goes at the start
 
   void init(Engine *e, Out *o);
   void arm(bool on);                          // the Record button; the metronome follows it
+  // The same button as a key that can be held. Held while something plays, it records what is played until it is let
+  // go; a note still held then is recorded to its end. Let go within LATCH with nothing played, or pressed while
+  // nothing plays or while Record is on, it switches Record as a click does. Times: samples heard, as for the notes.
+  void press(int64_t sampleNow);
+  void letGo(int64_t sampleNow);
   bool armed() const { return isArmed; }
   bool recording() const { return take; }
   void noteOn(int ch, int key, int vel, int64_t sample);
@@ -70,9 +78,10 @@ class Recorder {
   void sendAutos();
   void startTake(const Engine::SeqClock &c);
   void endTake();
+  void hold(int ch, int key, int vel, uint64_t pos, int32_t pass);   // a note begins
   void finish(int h, uint64_t endPos, int32_t endPass);
-  // The undo step that changes belong to: in Song mode the take, in Pattern mode each time round the loop.
-  uint32_t tag(uint16_t g) const { return takes << 16 | (songTake ? 0 : g); }
+  // The undo step that changes belong to: in Song mode or with Record held the take, else each time round the loop.
+  uint32_t tag(uint16_t g) const { return takes << 16 | (songTake || momentary ? 0 : g); }
   uint32_t tag() const { return tag(group); }
   int64_t onGrid(uint64_t pos) const;         // the tick a note goes to
   void put(int pattern, uint16_t group, int32_t exact8, const SeqNote *n, int count);
@@ -86,6 +95,9 @@ class Recorder {
 
   Engine *eng = nullptr;
   Out *out = nullptr;
+  // press(): how it was then, and since then. `momentary`: on only while held; `closing`: let go, the last notes ring.
+  bool pressed = false, pressArmed = false, pressPlaying = false, momentary = false, closing = false, used = false;
+  int64_t pressAt = 0, closeAt = 0;
   bool isArmed = false, take = false, dead = false, songTake = false;
   int pattern = 0;
   uint32_t loopS = 0, loopE = 0;               // Pattern mode: the loop region where() last saw (loopE 0: none)
