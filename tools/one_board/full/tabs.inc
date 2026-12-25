@@ -81,7 +81,12 @@ String playText() { return !playing ? (rec & 1 ? "Record armed" : "Stopped") : r
 
 // Key, scale and chord type. The notes only where the home screen does not have them larger; not in the menus alone, as
 // they would pop in there.
+// First of all why nothing is heard, when the channel the numpad plays is muted or another one is on solo.
 String barText() {
+  bool solo = false;
+  for (int i = 0; i < CHANNELS; i++) solo |= engine.getParam(i, P_solo) >= 0.5f;
+  if (engine.getParam(cur, P_mute) >= 0.5f) return "Channel " + String(cur + 1) + " is muted";
+  if (solo && engine.getParam(cur, P_solo) < 0.5f) return "Ch " + String(cur + 1) + " is off: solo";
   const String notes = blepadHelp() == HELP_CHORDS ? String() : blepadNotes();
   return blepadText() + (notes.length() ? " | " + notes : notes);
 }

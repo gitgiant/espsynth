@@ -239,6 +239,8 @@ int main() {
   linked = true; battery = 87;
   run(); shot("01-silent");
   tap(K1); is(sent.find("90:60:100") == 0, "1 plays a note"); shot("02-home-notes");
+  const int unmuted = ink(UP ? 755 : 235, UP ? 792 : 272);
+  engine.setParam(0, P_mute, 1); run(400); is(ink(UP ? 755 : 235, UP ? 792 : 272) != unmuted, "home says that the channel is muted"); shot("02a-muted"); engine.setParam(0, P_mute, 0); run(400);
   { // Morph: M2 goes round notes, chords, Morph
     press(M2); run(400); is(blepadHelp() == HELP_CHORDS && !morphGet(), "M2: chords"); press(M2); run(400); is(morphGet() && blepadHelp() == HELP_CHORDS, "and Morph"); shot("02b-morph");
     tap(K5); run(400); is(blepadChord(4) == "G" && blepadChord(7) == "Cmaj7", "after V the top row goes home"); shot("02c-morph-moved");
