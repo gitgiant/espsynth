@@ -274,10 +274,16 @@ def pocket(lay, body):
 # reaches to compare, the longer one away from the knob. deep: the walls' height beside the numpad, short of the switch's slider.
 SLIDE = dict(t=1.5, left=1.6, right=2.4, top=2.4, deep=3.5, wall=2.4, flare=(0.8, 10.0))
 
-def slide_frame():
+# Printed (the user, 2026-12-25): no key touches either lip, but 100.2 wide leaves the numpad (99) too much play. slim.py's
+# opening is SLIDE_W wide; slide_frame(SLIDE_W, 30) tries it: the upper end only, the same lip on both sides, stiffer arms.
+SLIDE_W = 99.6
+
+def slide_frame(pw=None, ph=None):
     """Lip and walls round the numpad's left, upper and right edge; x from the middle, y from the opening's lower end."""
-    pw, ph = PARTS["k0"]["win"]
     c, (out, up) = SLIDE, SLIDE["flare"]
+    if ph:
+        c = dict(c, right=c["left"], wall=3.0)
+    pw, ph = pw or PARTS["k0"]["win"][0], ph or PARTS["k0"]["win"][1]
     a, b, k = -pw / 2, pw / 2, c["wall"]
     outer = rect(pw + 2 * k, ph + k, 0, (ph + k) / 2, 2.0)
     lip = outer - P.CrossSection([[(a + c["left"], -1), (b - c["right"], -1), (b - c["right"], ph - c["top"]), (a + c["left"], ph - c["top"])]])
@@ -671,6 +677,9 @@ def main():
         f = front_down(slide_frame())
         P.save(f, "onebox_test_slide")
         P.save_3mf([("numpad_slide_frame", at(f, 128, 128), 0, 0)], "onebox_test_slide", support=False)
+        f = front_down(slide_frame(SLIDE_W, 30.0))
+        P.save(f, "onebox_test_width")
+        P.save_3mf([("numpad_width_99_6", at(f, 128, 128), 0, 0)], "onebox_test_width", support=False)
         P.save_3mf([("numpad_lip_strip", at(t["lip"], 128, 128), 0, 0)], "onebox_test_lip", support=TREE)
         P.save_3mf([("numpad_pocket", at(t["pocket"], 128, 128), 0, 0)], "onebox_test_pocket", support=TREE)
         P.save_3mf([("eink", at(t["eink"], 128, 128), 0, 0)], "onebox_test_2_eink")

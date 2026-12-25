@@ -19,11 +19,11 @@ from panel import PARTS, box3, rect
 
 W = 181.0
 BACK_IN, BACK_T = 20.0, 2.0      # the back's inside; its thickness
-(PW, PH), KT = PARTS["k0"]["win"], PARTS["k0"]["wall"]
+(PW, PH), KT = (O.SLIDE_W, PARTS["k0"]["win"][1]), PARTS["k0"]["wall"]
 CX = W - WALL - PW / 2           # the numpad's middle; the case's right wall is its pocket's too
 X0, X1, KY = CX - PW / 2, W - WALL, WALL + PH
 COL = (WALL + X0 - KT) / 2       # the middle of the free column on the left
-REACH = dict(side=1.6, top=2.4)  # the lip over the opening's edges. Not settled: onebox_test_slide compares 1.6 and 2.4
+REACH = dict(side=1.6, top=2.4)  # the lip over the opening's edges; printed and tried, no key touches it
 EX = W / 2 + P.EINK_CLIP["win_x"]
 SPK_AT, SPK_INSERT = (COL, 65.0), 5.0            # upright in the column; M3 x 4 inserts, so that it sits 0.8 lower
 AMP_AT, AMP_STAND = (COL, 92.0), 3.0             # on the back above the speaker: board's middle x, lower edge
@@ -195,7 +195,7 @@ def check(f, b, c):
                 bad.append(f"{a} / {q}: {v.volume():.1f} at " + " ".join(f"{k:.1f}" for k in v.bounding_box()))
     pad_ = s["numpad"]
     for k in range(0, 125, 4):                      # sliding in, at both ends of its play
-        for dx in (-0.55, 0.55):
+        for dx in (0.05 - (PW - 99.0) / 2, (PW - 99.0) / 2 - 0.05):
             v = pad_.translate([dx, -k, 0.0])
             for q in ("front", "back"):
                 if (v ^ s[q]).volume() > 0.3:
