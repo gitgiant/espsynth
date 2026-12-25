@@ -214,12 +214,18 @@ def drop_in(b, low=0.0):
         out.append((a, round(best[0], 2), round(-best[1] * 0.2, 1), round(best[2] * 0.2, 1)))
     return out
 
-def numpad_test(f, b):
-    """The numpad's part of the real front and back (the user, 2026-12-25: tests are slices of the actual plates), with
-    two of the screws and the hooks. Only the window in the back is not in the case: less to print, and the numpad can be
-    pushed out through it."""
-    c = box3(59.6, W + 1, -1, 127.0, -1, 40)
-    return f ^ c, (b ^ c) - box3(CX - 33.0, CX + 33.0, 14.0, 106.0, -1, 40)
+def numpad_test(f):
+    """The numpad's part of the real front (the user, 2026-12-25: tests are slices of the actual plate). In place of the
+    back panel's rails a lip along the back of its side walls, sloped as the numpad is: 45 degrees underneath, so it needs
+    no supports; the numpad's lower edges rest on it, its feet (1.3 deep, 3 in) stay clear."""
+    b, tilt = f ^ box3(59.6, W + 1, -1, 127.0, -1, 40), (K0["thick"][1] - K0["thick"][0]) / K0["size"][1]
+    for wall, s in ((X0, 1), (X1, -1)):
+        pts = []
+        for y in (LOW - 0.1, KY + 0.1):
+            d = SINK + K0["thick"][0] + (y - NUM_Y) * tilt - (PW - K0["size"][0]) / 2          # at the wall
+            pts += [(wall + s * q, y, d + z) for q, z in ((-0.5, -0.5), (3.0, 3.0), (3.0, 4.2), (-0.5, 4.8))]
+        b += Manifold.hull_points(pts)
+    return b
 
 def speaker_test(f):
     """The speaker's part of the real front."""
@@ -276,12 +282,11 @@ def main():
     def at(q, x):
         a = q.bounding_box()
         return q.translate([x - (a[0] + a[3]) / 2, 128 - (a[1] + a[4]) / 2, -a[2]])
-    q, r = numpad_test(f, b)
-    print("  numpad test:", len(q.decompose()), len(r.decompose()), f"overlap {(q ^ r).volume():.2f}")
-    q, r = O.front_down(q), O.back_down(r)
-    P.save(q, "tall_numpad_front")
-    P.save(r, "tall_numpad_back")
-    P.save_3mf([("numpad_front", at(q, 68), 0, 0), ("numpad_back", at(r, 188), 0, 0)], "tall_numpad", support=False)
+    q = numpad_test(f)
+    print("  numpad test:", len(q.decompose()), *(f"tilted {a}: {v}" for a, v, _, _ in drop_in(q) if v > 0.3))
+    q = O.front_down(q)
+    P.save(q, "tall_numpad")
+    P.save_3mf([("numpad_slice", at(q, 128), 0, 0)], "tall_numpad", support=False)
     q = O.front_down(speaker_test(f))
     print("  speaker test:", len(q.decompose()))
     P.save(q, "tall_speaker")
