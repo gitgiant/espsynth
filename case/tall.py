@@ -8,9 +8,9 @@ z into the case. The e-ink is turned a quarter to the left: its ports come out o
 bottom, its 2x10 header faces the numpad. Speaker, DAC (jack out of the top) and amp share the strip above the numpad.
 
 The numpad drops in from the front (the user, 2026-12-25): its upper edge under a lip that ends up under the knob and the
-circle, triangle, square and X keys, then its lower end. The back panel holds it from behind with two rails sloped like
-its underside: printed facing up, so smooth and without supports. Before: slid in from below (clips, then a wedge: it
-would drop out, or needs extra parts) and put in from behind (five screws to take it out).
+circle, triangle, square and X keys, then its lower end. Behind, its lower edges rest on a lip along both side walls,
+sloped as it is and 45 degrees underneath: printed as a slice (`tall_numpad`), "fits great" (the user, 2026-12-25). So the
+back panel only closes the case. Before: slid in from below, put in from behind, rails on the back panel.
 The back: rigid hooks into the right wall go in first, snaps hold the left edge (no room for screws there), five M3 x 8
 the rest. Nothing needs supports.
 """
@@ -18,7 +18,7 @@ import onebox as O
 import panel as P
 import slim as S
 from manifold3d import Manifold
-from onebox import FACE, K0, K0_HOLES, LIP, NFC, SINK, SKIN, WALL, k0_under
+from onebox import FACE, K0, K0_HOLES, LIP, NFC, SINK, SKIN, WALL
 from panel import PARTS, box3, rect
 from slim import BACK_IN, BACK_T, HEAD, KT, PAD_T, POST_R, PW, poly_x
 
@@ -92,23 +92,19 @@ def snap_nubs(grow=0.0):
                                      for dx, dz in ((0.1, -1.1 - grow), (0.1, 1.1 + grow), (-n - 0.2, -0.2), (-n - 0.2, 0.2))])
     return out
 
-RAIL_X = 41.5                    # the back's rails under the feet, from the numpad's middle
-
-def under(y):
-    """Depth of the plane the numpad's feet stand on, at case y."""
-    return k0_under(y - NUM_Y + WALL + 0.6)
-
-def rails():
-    """On the back, under the numpad's feet, sloped as it is: two thin walls a side, tied together."""
-    a, c, out = LOW + 1.0, KY - 1.0, Manifold()
-    for s in (-1, 1):
-        for q in (-3.5, 3.5):
-            x = CX + s * RAIL_X + q
-            out += poly_x([(y, z) for y in (a, c) for z in (under(y), BACK_IN + 0.1)], x - 0.8, x + 0.8)
-        for y in (a, NUM_Y + 5.5, 40.0, 78.0, NUM_Y + 110.8, c - 1.6):
-            x0, x1 = CX + s * RAIL_X - 3.6, CX + s * RAIL_X + 3.6
-            out += Manifold.hull_points([(x, q, z) for x in (x0, x1) for q in (y, y + 1.6) for z in (under(q), BACK_IN + 0.1)])
-    return out
+def back_lips():
+    """What the numpad rests on: along its pocket's side walls, 3 wide; its feet (1.3 deep, 3 in) stay clear. The right one
+    makes room for the back panel's hooks."""
+    b, tilt = Manifold(), (K0["thick"][1] - K0["thick"][0]) / K0["size"][1]
+    for wall, s in ((X0, 1), (X1, -1)):
+        pts = []
+        for y in (LOW - 0.1, KY + 0.1):
+            d = SINK + K0["thick"][0] + (y - NUM_Y) * tilt - (PW - K0["size"][0]) / 2          # at the wall
+            pts += [(wall + s * q, y, d + z) for q, z in ((-0.5, -0.5), (3.0, 3.0), (3.0, 4.2), (-0.5, 4.8))]
+        b += Manifold.hull_points(pts)
+    for y in HOOKS:
+        b -= box3(X1 - 3.5, X1, y - 5.6, y + 5.6, HOOK_Z - 2.0, BACK_IN + 1)
+    return b
 
 def front():
     outline = rect(W, H, W / 2, H / 2, P.CORNER)
@@ -142,7 +138,7 @@ def front():
         p, hole = post(x, y)
         b = b + (p ^ outline.extrude(BACK_IN)) - hole
     b -= box3(X0, X1, LOW, KY, FACE, BACK_IN + 1)    # nothing of a post in the numpad's way
-    return b - hook_nubs(0.25) - snap_nubs(0.2)
+    return b + back_lips() - hook_nubs(0.25) - snap_nubs(0.2)
 
 def amp(z0=0.0):
     return O.amp().translate([AMP_AT[0] - O.AMP_AT[0], AMP_AT[1] - O.amp().bounding_box()[1], BACK_IN - S.AMP_STAND - O.BACK_IN + O.AMP_STAND])
@@ -154,7 +150,7 @@ def amp_holes():
 
 def back():
     z1 = BACK_IN + BACK_T
-    solid, cut = [rect(W, H, W / 2, H / 2, P.CORNER).extrude(BACK_T).translate([0, 0, BACK_IN]), rails()], []
+    solid, cut = [rect(W, H, W / 2, H / 2, P.CORNER).extrude(BACK_T).translate([0, 0, BACK_IN])], []
     top = SKIN + O.EINK_T + 1.0                     # 1 of foam between pillar and e-ink
     for sx in (-1, 1):
         for sy in (-1, 1):
@@ -182,7 +178,7 @@ def stand_ins():
     s = O.stand_ins(dict(_EINK, size=(181.0, O.H)))
     out = {n: eink(b) for n, b in s.items() if n in ("e-ink", "dial", "USB-C plug", "SD card", "battery plug", "header plugs")}
     out["DAC board"], out["DAC clamp"] = dac(O.dac_board(_DAC)), dac(O.dac_clamp(_DAC))
-    out["numpad"] = O.numpad(_NUM).translate([0, NUM_Y - WALL - 0.6, 0])      # on the rails
+    out["numpad"] = O.numpad(_NUM).translate([0, NUM_Y - WALL - 0.6, 0])      # on the back lips
     sp, z = P.SPK, P.spk_z(S.SPK_INSERT)[0]
     (bw, bh), e2 = sp["opening"], sp["ears"] / 2
     out["speaker"] = spk(box3(-bw / 2, bw / 2, -bh / 2, bh / 2, z, z + sp["deep"])
@@ -215,17 +211,8 @@ def drop_in(b, low=0.0):
     return out
 
 def numpad_test(f):
-    """The numpad's part of the real front (the user, 2026-12-25: tests are slices of the actual plate). In place of the
-    back panel's rails a lip along the back of its side walls, sloped as the numpad is: 45 degrees underneath, so it needs
-    no supports; the numpad's lower edges rest on it, its feet (1.3 deep, 3 in) stay clear."""
-    b, tilt = f ^ box3(59.6, W + 1, -1, 127.0, -1, 40), (K0["thick"][1] - K0["thick"][0]) / K0["size"][1]
-    for wall, s in ((X0, 1), (X1, -1)):
-        pts = []
-        for y in (LOW - 0.1, KY + 0.1):
-            d = SINK + K0["thick"][0] + (y - NUM_Y) * tilt - (PW - K0["size"][0]) / 2          # at the wall
-            pts += [(wall + s * q, y, d + z) for q, z in ((-0.5, -0.5), (3.0, 3.0), (3.0, 4.2), (-0.5, 4.8))]
-        b += Manifold.hull_points(pts)
-    return b
+    """The numpad's part of the real front (the user, 2026-12-25: tests are slices of the actual plate)."""
+    return f ^ box3(59.6, W + 1, -1, 127.0, -1, 40)
 
 def speaker_test(f):
     """The speaker's part of the real front."""
