@@ -29,9 +29,9 @@ EC = (LEFT + 0.2 + O.CASE_H / 2, 4.0 + O.CASE_W / 2)      # the e-ink's middle
 SPK_AT = (78.0, 151.0)
 DAC_X = 131.6                    # right end of the DAC's holder
 AMP_AT = (145.5, 129.1)          # board's middle x, lower edge of its plugs
-POSTS = [(63.9, 10.5), (65.2, 121.0), (99.9, 134.3), (W - 6.7, H - 6.7), (W - 6.7, 134.3)]
+POSTS = [(63.4, 10.5), (65.2, 121.0), (99.9, 134.3), (W - 6.7, H - 6.7), (W - 6.7, 134.3)]
 HOOKS, HOOK_Z = (38.0, 104.0), 17.2
-SLIM, SLIM_R = (63.9, 10.5), 3.7   # this post is thinner: the click's spring bends towards it
+SLIM, SLIM_R = (63.4, 10.5), 3.7   # this post is thinner: the click's spring bends towards it
 SNAPS = (20.0, 88.0, 157.0)      # y, on the left wall
 SNAP = dict(t=1.2, low=11.0, nub=0.5, half=6.0)      # bends 0.5 over 7.4: about 1.6 %, across the layers
 NFC_AT = (30.0, 52.0)
@@ -71,7 +71,7 @@ def post(x, y):
     return p, hole + pad(x, y, O.PAD_FIT).translate([0, 0, top])
 
 def pad(x, y, grow=0.0):
-    r = grow + (SLIM_R - 0.3 if (x, y) == SLIM else O.PAD_R)
+    r = grow + O.PAD_R                              # not less: 1.1 is left round the screw head's hole
     return Manifold.cylinder(PAD_T + 0.1, r, r, 48).translate([x, y, 0])
 
 # The user's idea (2026-12-25): the numpad clicks past two short bumps and stays. It does not give itself, so the left
@@ -241,7 +241,7 @@ def slot_test(f, b):
     """The numpad's slot in full size, cut from the front and the back (the user, 2026-12-25): does it slide in, click and
     stay? The back has windows, only to save time and filament."""
     box = box3(SLOT_X, W, 0, KY + KT, -1, BACK_IN + BACK_T + 1)
-    lid = b ^ box
+    lid = b ^ (box + box3(SLOT_X - 0.6, W, 0, KY + KT, BACK_IN - PAD_T - 1, BACK_IN + BACK_T + 1))      # the lower screw's pad whole
     for y0, y1 in ((16.0, 62.0), (70.0, 117.0)):
         lid -= box3(CX - S.RIB_X + 7.0, CX + S.RIB_X - 7.0, y0, y1, BACK_IN - 1, BACK_IN + BACK_T + 1)
     return f ^ box, lid
