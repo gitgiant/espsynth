@@ -1,6 +1,6 @@
 # espsynth: Handoff
 
-_Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present state only. Detail: `docs/STATUS.md`. Designs: `PLAN.md`. Parts: `docs/PRD.md`._
+_Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present state only. Detail: `docs/STATUS.md`. Designs (sample loops, slicer): `PLAN.md`. Parts: `docs/PRD.md`._
 
 ## Rules from the user
 - Commit and push straight to main, submodules (`eink/`, `keychron/`) first. Pull first, commit your own files by path. `secrets.h` stays out of git.
@@ -15,15 +15,15 @@ _Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present st
 - **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. `synth.local`: the older DevKit board, same sources.
 - **Claude tab** (`web/claude.js`): asks the Claude API from the browser (key kept there); `tools/ask.js`: from the VM, no key. Checks: `node tools/claude_check.js`, `windows_check.js`.
 - **Simulator** (`tools/simulator/`): the e-ink firmware as a web page; rerun `build.sh web`.
-- **Sample loops, slicer:** `PLAN.md`.
 - **Numpad keys, seven gestures each** (Setup > Buttons): `mkeys.h`. Loaded.
 - **Morph** (M2 again): 7-9 follow the last chord; Num / * too, not loaded.
 - **Live FX** (M3, page): `livefx.cpp` sound, `fxpad.cpp` keys. Not heard.
-- **Takes on the beat, undo (□ + ✕), Keep (□ + M4):** `rec.cpp`, `history.cpp`; `docs/STATUS.md`, top. Not heard.
-- **Web page**: windows (`web/windows.js`). Settings only the e-ink board has: one list, `extras.cpp`, feeds its menus and the page.
+- **Takes on the beat, undo (□ + ✕), Keep (□ + M4):** `rec.cpp`, `history.cpp`; `docs/STATUS.md`. Not heard.
+- **Web page**: windows (`web/windows.js`). E-ink-only settings: `extras.cpp`, for its menus and the page.
+- **Playlists** (Setup > Playlists; page: Load, save): when a song ends the next saved one plays (In order, Shuffle, Repeat). `playlists.cpp`. Not loaded.
 - **Taken out:** number displays, cabled e-ink menus, Control mode, Favourites. Not loaded.
 - **Case:** `case/tall.py`, e-ink upright. Print `tall_front`, then `tall_back`.
-- **Upright screens** (Setup > Display > Upright, off): built, not loaded. `docs/STATUS.md`.
+- **Upright screens** (Setup > Display > Upright, off): `docs/STATUS.md`.
 - **Ensemble** (two synths, one song): on both boards, off, not heard: waits for the speaker. `docs/MATRIX.md`.
 - **Matrix synth** (the older board): e-ink's visuals; link works. Case: print next. `docs/MATRIX.md`.
 
@@ -41,5 +41,5 @@ _Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present st
 ## Good to know
 - Read `/crash` before a load.
 - Internal RAM is the tight spot (lowest about 25 KB): big buffers go through `engineBig<T>()` (`platform.h`).
-- `ParamId` is one byte: 9 numbers left, and two Spare places; new ones go at the end of `param_list.h`.
+- `ParamId` is one byte: 9 numbers left, and one Spare place; new ones go at the end of `param_list.h`.
 - USB SysEx from the synth: at most 48 bytes, 16 queued. The K0 Max needs `chooseConfiguration` in `usb_midi_host.cpp`.

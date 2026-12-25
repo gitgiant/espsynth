@@ -15,6 +15,8 @@
 #include "protocol.h"
 #include "samples.h"
 #include "store.h"
+#include "playlists.h"
+#include <vector>
 #include "web.h"
 #include "src/engine/platform.h"
 
@@ -195,6 +197,7 @@ int nextId = 1;
 // is opened: a loaded song changes hundreds, and sending them all holds up the board's main loop.
 int openId = 0;
 int home, hSong, hChannel, homeChannel, menu, nPlay, nPlays, nPattern, nPatches, nSongs;
+int nLists, nListSongs, nListPlay, nListNew, nListDelete;   // the playlists (playlists.h)
 int nPresets[PRESET_GROUP_COUNT];           // a list for each group of presets
 // Samples: the SD card's /samples as a browser (a list that stays open; picking a folder goes
 // into it), the slot a picked file goes into (a list under the browser, so Back returns to it),
@@ -305,11 +308,54 @@ void sendList(int id, const String &lines, const String &selected) {
   say(s + "],\"sel\":" + String(sel) + "}");
 }
 
+void sendPlaylists() {
+  const String &chosen = playlistsChosen();
+  sendList(nLists, "All songs\n" + playlistsNames(), chosen.length() ? chosen : String("All songs"));
+  String all;   // every saved song, with its place in the playlist
+  for (int i = 0; ; i++) {
+    const String song = nth(songs, i);
+    if (!song.length()) break;
+    const int place = playlistsPlace(song);
+    all += (place ? String(place) : String("-")) + "  " + song + "\n";
+  }
+  sendList(nListSongs, all, "");
+}
+void playlistEdit(const String &command) {   // as a page would send it
+  std::vector<uint8_t> msg = {MSG_PLAYLISTS, 0};
+  msg.insert(msg.end(), command.c_str(), command.c_str() + command.length());
+  webTerminalMessage(msg.data(), msg.size());
+}
+void playlistTap(int i) {   // a song into the chosen playlist, at its end, or out of it
+  const String song = nth(songs, i), &chosen = playlistsChosen();
+  if (!song.length()) return;
+  if (!chosen.length()) return terminalNote("All songs has every song. Make a new playlist first");
+  String in = "S" + chosen + "\n";
+  if (!playlistsPlace(song)) in += playlistsSongs() + song;
+  else for (int k = 0; ; k++) { const String s = nth(playlistsSongs(), k); if (!s.length()) break; if (s != song) in += s + "\n"; }
+  playlistEdit(in);
+}
+void playlistNew() {   // the numpad has no letters: the page can rename it
+  const String names = "\n" + playlistsNames();
+  int n = 1;
+  while (names.indexOf(("\nPlaylist " + String(n) + "\n").c_str()) >= 0) n++;
+  playlistEdit("NPlaylist " + String(n));
+}
+void playlistDelete() {
+  static String asked;
+  static uint32_t at;
+  const String chosen = playlistsChosen();
+  if (!chosen.length()) return terminalNote("All songs can't be deleted");
+  if (asked != chosen || millis() - at > 5000) { asked = chosen; at = millis(); return terminalNote("Press again to delete " + chosen); }
+  asked = "";
+  playlistEdit("D" + chosen);
+}
+
 void sendLists() {
   patches = storeListPatches();
   songs = storeListSongs();
   sendList(nPatches, numbered(patches), "");   // with the number that a double tap of ○ takes: they come after the presets
   sendList(nSongs, songs, storeSongName());
+  sendPlaylists();
 }
 
 // The title bar: the channel and tempo, or for a while what the SD card is doing.
@@ -467,6 +513,7 @@ void setChannel(int ch) {
 
 void playStop() {
   if (engine.playing()) toSynth({MSG_TRANSPORT, 0, pattern, 0, 0});
+  else if (playlistsHold()) note("Stopped");   // between two songs
   else if (songPlays()) return;
   else if (songMode) toSynth({MSG_TRANSPORT, 3, pattern, 0, 0, 0, 0});
   else toSynth({MSG_TRANSPORT, 1, pattern, 0, 0});
@@ -540,6 +587,9 @@ void fromTerminal(const char *json) {
     }
   } else if (jsonIs(json, "t", "a")) {
     if (id == nPlay) playStop();
+    else if (id == nListPlay) playlistEdit("P");
+    else if (id == nListNew) playlistNew();
+    else if (id == nListDelete) playlistDelete();
     else if (id == nAutomate) songAutomate();
     else if (id == nLoopTempo) {
       const int slot = lroundf(engine.getParam(cur, P_smpSlot));
@@ -554,6 +604,8 @@ void fromTerminal(const char *json) {
   } else if (jsonIs(json, "t", "p")) {
     const int i = jsonInt(json, "i", -1);
     if (id == nAddFx) return mixAdd(i);
+    if (id == nLists) return playlistEdit("C" + (i > 0 ? nth(playlistsNames(), i - 1) : String()));
+    if (id == nListSongs) return playlistTap(i);
     if (id == nCard || id == nIntoSlot || id == nSaveCard) return cardPicked(id, i);
     for (int g = 0; g < PRESET_GROUP_COUNT; g++) {
       if (id != nPresets[g]) continue;
@@ -568,7 +620,7 @@ void fromTerminal(const char *json) {
     if (!name.length()) return;
     if (id == nPatches) soundAwaited[cur] = name;
     if (id == nPatches) toSynth({MSG_PATCH_LOAD, (uint8_t)cur}, name);
-    else if (id == nSongs) toSynth({MSG_SONG_LOAD, 0}, name);
+    else if (id == nSongs) { songMode = true; toSynth({MSG_SONG_LOAD, 0}, name); }   // play then plays the song, not a pattern
   }
 }
 
@@ -623,6 +675,9 @@ void terminalFromSynth(const uint8_t *m, size_t len) {
       break;
     case MSG_PATCH_LIST:
       sendLists();
+      break;
+    case MSG_PLAYLISTS:
+      sendPlaylists();
       break;
     case MSG_SONG_LIST:
       sendLists();

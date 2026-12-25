@@ -234,6 +234,7 @@ ENGINE_HOT void Engine::seqBlock() {
     seqSamples += BLOCK;
     return;
   }
+  const bool once = seqSong && songOnce.load(std::memory_order_relaxed) && !recSong.load(std::memory_order_relaxed);
   if (seqPos >= len) { seqRelease(seqHeld); seqPos = start + (seqPos - len) % (len - start); seqLoops++; }   // made shorter while playing
   uint64_t end = swingA ? seqStep(seqPos, seqInc) : seqPos + seqInc;
   if (end < len) {
@@ -242,6 +243,12 @@ ENGINE_HOT void Engine::seqBlock() {
   } else {                                     // the loop comes round inside this block
     seqRun(seqPos, len, false);
     if (metro) metroSpan(seqPos, len);
+    if (once) {
+      seqReleaseAll();
+      seqOn = false;
+      songEnded.store(true, std::memory_order_release);
+      return;
+    }
     seqRelease(seqHeld);                       // notes are cut at the loop's end
     end = start + (end - len) % (len - start);
     seqLoops++;

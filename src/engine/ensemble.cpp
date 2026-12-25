@@ -35,7 +35,7 @@ uint32_t tableMark() {
 
 bool shared(int id) {
   switch (id) {
-    case P_outSpeaker: case P_outPhones: case P_outBrowser: case P_clockIn: case P_clockOut: case P_linkOn: case P_ensOn: case P_ensCh:
+    case P_outSpeaker: case P_outPhones: case P_outBrowser: case P_clockIn: case P_clockOut: case P_linkOn: case P_ensOn: case P_ensCh: case P_songNext:
     case P_cpuLimit: case P_swing: case P_sigBeats: case P_sigUnit: return false;
   }
   return strncmp(PARAM_INFO[id].name, "dsp", 3) != 0;

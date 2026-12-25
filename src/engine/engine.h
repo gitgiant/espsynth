@@ -88,10 +88,13 @@ class Engine {
   // with the metronome, playing nothing, then starts. The metronome clicks on every beat while
   // playing (higher on each bar), straight into the master output; a count-in always clicks.
   // setSongRecording: in Song mode the song does not loop at its end (a recording makes it longer).
+  // setSongOnce: a song that ends stops, its last notes let go, and takeSongEnd says so once. Not while recording.
   // setAutoSkip: automations (a bit each) that play nothing (they are being recorded).
   void seqCountIn(int bars) { if (bars > 0 && bars < 256) push({EV_COUNT, (uint8_t)bars, 0, 0}); }
   void setMetronome(bool on) { metroOn.store(on, std::memory_order_relaxed); }
   void setSongRecording(bool on) { recSong.store(on, std::memory_order_relaxed); }
+  void setSongOnce(bool on) { songOnce.store(on, std::memory_order_relaxed); }
+  bool takeSongEnd() { return songEnded.exchange(false, std::memory_order_acq_rel); }
   void setAutoSkip(uint32_t mask) { autoSkip.store(mask, std::memory_order_relaxed); }
   // A loop region in one pattern (Pattern mode): play loops [from, to) of `pattern` instead of the
   // whole pattern (it plays on from wherever it is until it reaches `to`). to <= from clears it.
@@ -669,7 +672,7 @@ class Engine {
   uint32_t seqCount = 0;                       // blocks of count-in left
   uint8_t countNext = 0;                       // bars of count-in for the next play (EV_COUNT)
   uint64_t countEnd = 0;
-  std::atomic<bool> metroOn{false}, recSong{false};
+  std::atomic<bool> metroOn{false}, recSong{false}, songOnce{false}, songEnded{false};
   std::atomic<uint64_t> loopReg{0};            // setLoop
   void seqBounds(uint64_t &start, uint64_t &end) const;   // Pattern mode: where the loop runs (32.32)
   std::atomic<uint32_t> autoSkip{0};

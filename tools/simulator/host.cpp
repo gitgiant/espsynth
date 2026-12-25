@@ -12,6 +12,7 @@
 #include "pins.h"
 #include "samples.h"
 #include "store.h"
+#include "playlists.h"
 #include "usb_midi_host.h"
 #include "protocol.h"
 #include "web.h"
@@ -172,6 +173,7 @@ EMSCRIPTEN_KEEPALIVE void simStart() {
   audioStart();
   midiStart();
   storeStart();
+  playlistsStart();
   samplesLoad();
   webStart();
   blepadStart();

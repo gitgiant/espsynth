@@ -62,6 +62,11 @@ await p.evaluate(()=>{const b=new Uint8Array(12+5+32);b[0]=48;b[2]=0x81;b[4]=0x8
 ok('live: state',await p.evaluate(()=>liveButtons.filter(b=>b.classList.contains('sel')).length===3&&liveName.textContent==='Fx 7'&&liveCharacter.value==='2'&&liveAmount.value==='60'&&liveDj.value==='-40'&&liveTarget.value==='0'));
 if(process.argv[2])await p.screenshot({path:process.argv[2]});
 await p.evaluate(()=>{sent.length=0;closeWin('Live')});ok('live: closed said',await p.evaluate(()=>sent.some(m=>m.join()==='48,0,5,0')))}
+// playlists: the board says them, a button sends the new order
+await p.evaluate(()=>{openWin('Song');const b=new TextEncoder().encode('.Two\nOne\nTwo\tNeon Rain\tMorning Mist');listsOnMessage(new DataView(b.buffer));sent.length=0});
+ok('playlist shown',await p.evaluate(()=>$('plsPick').value==='Two'&&$('plsSongs').children.length===2&&$('plsCard').querySelectorAll('.field').length===1));
+if(process.argv[3])await (await p.$('#plsCard')).screenshot({path:process.argv[3]});
+await p.evaluate(()=>$('plsSongs').children[1].querySelector('button').click());ok('playlist order',await p.evaluate(()=>String.fromCharCode(...sent.at(-1).slice(2))==='STwo\nMorning Mist\nNeon Rain'),await p.evaluate(()=>sent));
 // phone
 await p.setViewportSize({width:390,height:844});await p.waitForTimeout(100);
 for(const n of ['Rack','Synth','Roll','Playlist','Mixer','Live','Scale','Song','Setup','Claude','Pins','Keys']){await p.evaluate(n=>openWin(n),n);await p.waitForTimeout(40);const o=await p.evaluate(n=>{const v=$('view'+n);const out=[...v.querySelectorAll('*'),v].filter(e=>e.offsetParent&&!e.closest('#strips,#rollBar,#plBar,#keys')&&e.getBoundingClientRect().right>innerWidth+1).map(e=>e.tagName+'#'+e.id+'.'+e.className).slice(0,5);return [Object.values(wins).filter(o=>!o.w.hidden).map(o=>o.name).join(),v.scrollWidth-v.clientWidth,document.documentElement.scrollWidth,out]},n);ok('phone '+n,o[1]<=0&&o[2]<=390&&!o[3].length&&o[0].startsWith(n),o)}

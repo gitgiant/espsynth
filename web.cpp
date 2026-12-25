@@ -20,6 +20,7 @@
 #include "simulator_gz.h"   // the same way, from web/simulator.html.gz (tools/simulator)
 #include "secrets.h"
 #include "store.h"
+#include "playlists.h"
 #include "samples.h"
 #include "card.h"
 #include "slices.h"
@@ -188,6 +189,12 @@ static void sendSongList(int client) {
   sendTo(client, (const uint8_t *)msg.c_str(), msg.length());
 }
 
+static void sendPlaylists(int client) {
+  const String msg = String((char)MSG_PLAYLISTS) + playlistsText();
+  sendTo(client, (const uint8_t *)msg.c_str(), msg.length());
+}
+void webPlaylistsChanged() { sendPlaylists(-1); }
+
 void webSendLists() { sendPatchList(-1); sendSongList(-1); }
 
 static void sendSampleList(int client) {
@@ -310,7 +317,7 @@ void webMidiAction(uint8_t action, uint8_t ch, uint8_t value) {
   // No page: play what was played last (the pattern, or the song), and Record.
   if (action == MidiMap::ACT_PLAY) {
     if (engine.playing()) engine.seqStop();
-    else {
+    else if (!playlistsHold()) {
       if (recorder.armed()) engine.seqCountIn(Recorder::COUNT_IN_BARS);
       if (lastStats.songMode) engine.seqPlaySong(0); else engine.seqPlay(lastStats.pattern, 0);
     }
@@ -443,6 +450,7 @@ static void sendState(uint8_t client) {
   for (int ch = 0; ch < Engine::STRIPS; ch++) sendChannel(client, ch);
   sendPatchList(client);
   sendSongList(client);
+  sendPlaylists(client);
   sendSampleList(client);
   for (int p = 0; p < Song::PATTERNS; p++) sendPattern(client, p);
   sendPlaylist(client);
@@ -533,6 +541,20 @@ static void sendStateAll() {
   for (int c = 0; c < CLIENTS; c++) if (pageOpen(c)) sendState(c);
 }
 
+// Stops, and loads a saved song: every page gets it as on connect.
+bool webLoadSong(const String &name, int &clips) {
+  engine.seqStop();
+  engine.allNotesOff();
+  SongInfo info;
+  if (!storeSongLoad(name, info)) return false;
+  clips = info.clips;
+  sendStateAll();
+  sendSongList(-1);
+  sendNotice(-1, "Loaded the song \"" + name + "\": " + String(info.notes) + " notes, " +
+             String(info.clips) + " clips, " + String(info.autos) + " automations");
+  return true;
+}
+
 static void onSongMessage(uint8_t client, uint8_t *p, size_t len) {
   String name;
   for (size_t i = 2; i < len && i < 40; i++) name += (char)p[i];
@@ -544,18 +566,20 @@ static void onSongMessage(uint8_t client, uint8_t *p, size_t len) {
     if (storeSongSave(name)) { sendSongList(-1); sendNotice(client, "Saved the song \"" + name + "\""); }
     else sendNotice(client, "Could not save the song \"" + name + "\"", true);
   } else if (p[0] == MSG_SONG_DELETE) {
-    if (storeSongDelete(name)) { sendSongList(-1); sendNotice(client, "Deleted the song \"" + name + "\""); }
+    if (storeSongDelete(name)) { playlistsSongGone(name); sendSongList(-1); sendNotice(client, "Deleted the song \"" + name + "\""); }
     else sendNotice(client, "Could not delete the song \"" + name + "\"", true);
+  } else if (p[0] == MSG_SONG_LOAD) {
+    playlistsHold();
+    int clips;
+    if (!webLoadSong(name, clips)) sendNotice(client, "Could not load the song \"" + name + "\"", true);
   } else {
+    playlistsHold();
     engine.seqStop();
     engine.allNotesOff();
-    SongInfo info;
-    if (p[0] == MSG_SONG_NEW) storeSongNew();
-    else if (!storeSongLoad(name, info)) { sendNotice(client, "Could not load the song \"" + name + "\"", true); return; }
+    storeSongNew();
     sendStateAll();
     sendSongList(-1);
-    sendNotice(-1, p[0] == MSG_SONG_NEW ? String("New song") : "Loaded the song \"" + name + "\": " + String(info.notes) + " notes, " +
-               String(info.clips) + " clips, " + String(info.autos) + " automations");
+    sendNotice(-1, "New song");
   }
 }
 
@@ -626,6 +650,7 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
       break;
     case MSG_TRANSPORT:
       if (len >= 3 && p[2] < Song::PATTERNS) {
+        if (p[1] != 2 && p[1] != 4) playlistsHold();
         // Play with Record on counts in a bar first (not when it is already playing).
         if ((p[1] == 1 || p[1] == 3) && recorder.armed() && !engine.playing()) engine.seqCountIn(Recorder::COUNT_IN_BARS);
         if (p[1] == 0) engine.seqStop();
@@ -689,6 +714,14 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
     case MSG_LIVEFX:
       if (len >= 3 && client < TERMINAL) onLive(client, p, len);
       break;
+    case MSG_PLAYLISTS: {
+      String text, say;
+      for (size_t i = 2; i < len; i++) text += (char)p[i];
+      if (!text.length()) break;
+      const bool ok = playlistsEdit(text, say);
+      if (say.length()) sendNotice(client, say, !ok);
+      break;
+    }
     case MSG_PL_MUTE:
       if (len >= 3) { engine.song.setTrackMute(p[1] | p[2] << 8); sendToOthers(p, 3, client); }
       break;
@@ -984,6 +1017,7 @@ void webLoop() {
   http.handleClient();
   ws.loop();
   history.tick(millis());
+  playlistsLoop();
   recorder.poll(audioHeardSample(esp_timer_get_time()));
   sendMeter();
   sendScope();

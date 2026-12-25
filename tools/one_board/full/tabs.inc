@@ -436,6 +436,13 @@ void sendTree() {
   for (int ch = 0; ch < 8; ch++) namedParam(second, P_ensCh, ("Channel " + String(ch + 1)).c_str(), ch);
   explain(link, "How to connect", "[1]|Both synths on the same Wi-Fi\n[2]|Link on, on both.  They find each other\n[3]|This synth is the host, the matrix synth the listener\n[4]|Away from home: the matrix synth joins this one's own Wi-Fi\n");
   explain(link, "What ensemble is", "[1]|Two synths play this song: some channels here, some there\n[2]|Ensemble on, on both, and the same Wi-Fi\n[3]|Pick the second synth's channels.  It takes their sounds from here\n[4]|Drum kits and samples stay on this synth\n");
+  const int playlists = menuAbout(setup, "Playlists", "saved songs one after another");
+  nListPlay = otherNode(playlists, 'a', "Play from its start");
+  nLists = otherNode(playlists, 'l', "Playlist");
+  paramNode(playlists, P_songNext, 0);
+  nListSongs = node(playlists, ",\"k\":\"l\",\"n\":\"Songs in it\",\"stay\":1");
+  nListNew = otherNode(playlists, 'a', "New playlist");
+  nListDelete = otherNode(playlists, 'a', "Delete playlist");
   const int system = menuAbout(setup, "System", "outputs, MIDI clock, CPU limit");
   for (int p : {P_outSpeaker, P_outPhones, P_outBrowser}) paramNode(system, p, 0);
   namedParam(system, P_clockIn, "Follow MIDI clock");

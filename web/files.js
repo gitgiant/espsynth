@@ -16,6 +16,7 @@ function filesOnSongList(d) {
   $("songNow").textContent = songName ? songName : "A new song";
   if (songName && !$("songName").value) $("songName").value = songName;
   songNames = names;
+  listsShow();
   browserDraw();
 }
 // MSG_HELLO: the board is about to send everything again (connect, or a song was loaded). Automations
@@ -35,6 +36,56 @@ function filesShowPatches(names) {
   for (const n of names) list.add(new Option(n, n));
   $("patchDown").disabled = !names.length;
 }
+
+// ---- playlists of saved songs (playlists.h): the synth has them and plays them ----
+let playlists = [], playlistNow = "";          // [{name, songs}]; "": all songs
+function listsOnMessage(d) {
+  const [now, ...rest] = textFrom(d, 1).split("\n");
+  playlistNow = now;
+  playlists = rest.filter(Boolean).map(l => { const [name, ...songs] = l.split("\t"); return {name, songs}; });
+  listsShow();
+}
+const listsSend = text => send(Uint8Array.of(MSG.PLAYLISTS, 0, ...new TextEncoder().encode(text)));
+function listsShow() {
+  const pick = $("plsPick"), add = $("plsAdd"), box = $("plsSongs"), l = playlists.find(p => p.name === playlistNow);
+  pick.innerHTML = add.innerHTML = box.innerHTML = "";
+  pick.add(new Option("All songs", ""));
+  for (const p of playlists) pick.add(new Option(p.name, p.name));
+  pick.value = l ? l.name : "";
+  $("plsRename").disabled = $("plsDelete").disabled = !l;
+  add.parentElement.hidden = !l;
+  const put = songs => listsSend(["S" + l.name, ...songs].join("\n"));
+  (l ? l.songs : songNames).forEach((song, i) => {
+    const row = box.appendChild(el("div", "row")), name = row.appendChild(el("span"));
+    name.textContent = `${i + 1}  ${song}`;
+    name.style.flex = "1";
+    if (song === songName) name.style.fontWeight = "bold";
+    if (!l) return;
+    const button = (sign, title, off, songs) => {
+      const b = row.appendChild(el("button", "", sign));
+      b.title = title; b.disabled = off; b.onclick = () => put(songs());
+    };
+    button("&#9650;", "Earlier", !i, () => l.songs.with(i, l.songs[i - 1]).with(i - 1, song));
+    button("&#9660;", "Later", i === l.songs.length - 1, () => l.songs.with(i, l.songs[i + 1]).with(i + 1, song));
+    button("&#10005;", "Take it out of the playlist (the song stays saved)", false, () => l.songs.filter(s => s !== song));
+  });
+  if (!l) return;
+  add.add(new Option("Add a song...", ""));
+  for (const s of songNames) if (!l.songs.includes(s)) add.add(new Option(s, s));
+  add.onchange = () => { if (add.value) put([...l.songs, add.value]); };
+}
+function listsName(was) {
+  const n = (prompt("Name of the playlist", was) || "").trim();
+  if (!n || n === was) return "";
+  if (NAME_OK.test(n)) return n;
+  notice("Names are 1 to 24 letters, digits, spaces, - or _", true);
+  return "";
+}
+$("plsPick").onchange = () => listsSend("C" + $("plsPick").value);
+$("plsPlay").onclick = () => { if (replaceOk("The playlist")) listsSend("P"); };
+$("plsNew").onclick = () => { const n = listsName(""); if (n) listsSend("N" + n); };
+$("plsRename").onclick = () => { const n = listsName(playlistNow); if (n) listsSend("R" + playlistNow + "\n" + n); };
+$("plsDelete").onclick = () => { if (confirm(`Delete the playlist "${playlistNow}"? Its songs stay saved.`)) listsSend("D" + playlistNow); };
 
 const NAME_OK = /^[A-Za-z0-9 _-]{1,24}$/;
 const songMsg = (type, name = "") => send(Uint8Array.of(type, 0, ...new TextEncoder().encode(name)));

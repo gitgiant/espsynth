@@ -54,11 +54,51 @@ const param = name => { const i = names.indexOf(name); assert(i >= 0, "no parame
   s.tap("M4"); s.run(1000);
   is("and stops it", !s.M._simPlaying());
 
+  // Playlists: near its end a song is followed by the next one of the chosen playlist.
+  let last = {};
+  s.M.onWs = (client, bytes) => { if (bytes[0] === 0x86) last.song = Buffer.from(bytes.slice(1)).toString().split("\n")[0]; if (bytes[0] === 0x31) last.lists = Buffer.from(bytes.slice(1)).toString(); };
+  const ws = (what, bytes = []) => { const b = s.M._malloc(bytes.length + 1); s.M.HEAPU8.set(bytes, b); s.M._simWs(0, what, b, bytes.length); s.M._free(b); s.run(50); };
+  const lists = text => ws(0, [0x31, 0, ...Buffer.from(text)]);
+  const setting = (name, v) => ws(0, [3, 0, param(name), ...new Uint8Array(new Float32Array([v]).buffer)]);
+  // The song's end from the playlist it sends on connect; then play its last bar.
+  let end = 0;
+  const hear = s.M.onWs;
+  s.M.onWs = (client, bytes) => {
+    hear(client, bytes);
+    if (bytes[0] !== 0x85) return;
+    if (bytes[1] & 1) end = 0;
+    for (let o = 4; o + 12 <= bytes.length; o += 12) { const v = new DataView(bytes.buffer, bytes.byteOffset + o); end = Math.max(end, v.getUint32(0, true) + v.getUint16(4, true)); }
+  };
+  const playEnd = () => { const t = end - 96; ws(0, [0x22, 3, 0, t & 255, t >> 8 & 255, t >> 16 & 255, 0]); s.run(6000); };
+  ws(1); s.run(200);
+  ws(0, [0x14, 0, ...Buffer.from("Morning Mist")]); setting("volume", 0.2);
+  playEnd();
+  is("a song ends: the next saved one plays", last.song === "Neon Rain" && s.M._simPlaying(), last.song);
+  is("as loud as it was set", Math.abs(s.M._simParam(0, param("volume")) - 0.2) < 1e-4);
+  lists("NTwo"); lists("STwo\nNeon Rain\nBasement Lights");
+  playEnd();
+  is("the playlist's next", last.song === "Basement Lights" && s.M._simPlaying(), last.song);
+  playEnd();
+  is("and round to its first", last.song === "Neon Rain" && s.M._simPlaying(), last.song);
+  setting("songNext", 1); lists("C"); lists("P");
+  const heard = new Set([last.song]);
+  for (let i = 0; i < 3; i++) { playEnd(); heard.add(last.song); }
+  is("Shuffle: each of the four once", heard.size === 4, [...heard]);
+  setting("songNext", 0); setting("reverbSize", 0.123);
+  const mine = last.song;
+  playEnd();
+  is("a song with unsaved changes repeats", last.song === mine && s.M._simPlaying(), last.song);
+  setting("songNext", 2); ws(0, [0x14, 0, ...Buffer.from("Neon Rain")]); playEnd();
+  is("Repeat plays it again", last.song === "Neon Rain" && s.M._simPlaying(), last.song);
+  ws(0, [0x22, 0, 0]); s.run(8000);   // its echoes fade: the synth writes once it is silent
+
   const kept = sound();
   s.run(9000);
   s.keep();
   s = await start({data});
   is("the sounds are there after a restart", sound() === kept, sound() + " / " + kept);
+  s.M.onWs = hear; last = {}; ws(1); s.run(200);
+  is("playlists are kept", last.lists === "\nTwo\tNeon Rain\tBasement Lights" && s.M._simParam(0, param("songNext")) === 2, last.lists);
   is("a restart is silent", s.M._simLoudest() < 40);
   s.shot(shots + "/4-restarted.pbm");
   console.log(failed ? `${failed} of ${checks} failed` : `all ${checks} passed`);

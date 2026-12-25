@@ -15,6 +15,7 @@
 #include "wallpaper.h"
 #include "songview.h"
 #include "store.h"
+#include "playlists.h"
 #include "src/engine/history.h"
 #include "web.h"
 #include <Preferences.h>
@@ -69,10 +70,16 @@ void webTerminalMessage(uint8_t *p, size_t n) {
   if (p[0] == MSG_AUTO) { static Song::Auto a; a.ch = p[2]; a.param = p[3]; a.len = p[4] | p[5] << 8; a.count = (n - 6) / sizeof(AutoPoint); memcpy(a.pts, p + 6, n - 6); engine.song.setAuto(p[1], a); }
   if (p[0] == MSG_TRANSPORT && p[1] != 2) { playSong_ = p[1] == 3; playTick_ = p[1] == 3 ? p[3] | p[4] << 8 | p[5] << 16 : 0; playing_ = !playing_; sent += playing_ ? "play " : "stop "; playhead(); }
   if (p[0] == MSG_K0) k0Set(p[1], p[2]);
+  if (p[0] == MSG_PLAYLISTS) { String t, say; for (size_t i = 2; i < n; i++) t += (char)p[i]; playlistsEdit(t, say); if (say.length()) terminalNote(say); }
 }
 bool storeInPatch(int id) { return PARAM_INFO[id].scope == PS_PATCH; }
 String storeListPatches() { return "Warm bass\nGlass keys\nRain pad\n"; }
 String storeListSongs() { return "First song\nNight drive\n"; }
+bool storeNameOk(const String &n) { return n.length() && n.length() <= 24; }
+bool storeReadText(const String &, String &) { return false; }
+bool storeWriteText(const char *, const char *, const String &) { return true; }
+bool webLoadSong(const String &, int &clips) { clips = 1; return true; }
+void webPlaylistsChanged() { const uint8_t m = MSG_PLAYLISTS; terminalFromSynth(&m, 1); }
 static String songName_;
 static bool songChanged_;
 const String &storeSongName() { return songName_; }
@@ -503,6 +510,9 @@ int main() {
   tap(CROSS); knob(-20); knob(UP ? 12 : 4); knobPress(); shot("40b-synth-link"); knob(2); knobPress(); knob(1); knobPress(); is(par(0, P_ensOn) == 1, "ensemble on");
   knob(2); knobPress(); shot("40c-second-synth"); knob(1); knobPress(); knob(1); knobPress(); is(par(1, P_ensCh) == 1 && par(0, P_ensCh) == 0, "channel 2 to the second synth"); shot("40d-picked");
   engine.setParam(1, P_ensCh, 0); engine.setParam(0, P_ensOn, 0); while (!terminalHome()) { run(500); tap(CROSS); }
+  tap(CROSS); knob(-20); knob(UP ? 14 : 5); knobPress(); shot("40e-playlists"); knob(3); knobPress(); knobPress(); shot("40f-all-songs"); is(playlistsPlace("Night drive") == 2, "all songs has them all"); knobHold(700); run(400);
+  knob(1); knobPress(); is(playlistsChosen() == "Playlist 1" && !playlistsSongs().length(), "a new playlist"); knob(-1); knobPress(); knob(1); knobPress(); knob(-1); knobPress(); is(playlistsSongs() == "Night drive\nFirst song\n", "its songs, in the order they were picked"); shot("40g-songs-in-it");
+  knobPress(); is(playlistsSongs() == "Night drive\n", "and out again"); knobHold(700); run(400); shot("40h-a-playlist"); knob(2); knobPress(); is(playlistsChosen() == "Playlist 1", "asks first"); knobPress(); is(!playlistsChosen().length(), "deleted"); while (!terminalHome()) { run(500); tap(CROSS); }
   tap(CROSS); knob(-20); shot("40-setup"); tap(M1); shot("41-display"); tap(M3); knob(2); is(timing_ == TIMING_MOST / 2 + 2, "picture timing"); knob(-2); knobPress(); knob(2); knobPress(); knob(-1); is(!flipped_, "flip screen"); shot("41-screen"); knobPress(); knob(-4);
   tap(M4); knob(1); is(panelDark(), "dark mode"); shot("41b-dark"); knobPress(); tap(CROSS); tap(CROSS); shot("41c-dark-home"); tap(CROSS); tap(M1); tap(M4); knob(-1); is(!panelDark(), "and light again"); knobPress();
   tap(M1); shot("41d-key-lights"); is(lightGet(0) == 2, "notes ripple"); tap(M3); is(lightGet(2) == 14 && lightGet(8) == 15, "0 and - have their own"); knob(-3); is(lightGet(2) == 11, "0 has another effect"); is(lightGet(0) == 2 && lightGet(1) == 9, "and nothing else"); knob(9); is(lightGet(2) == 15, "up, to the last"); knob(-1); knobPress(); knob(7); shot("41e-key-lights-end"); tap(CROSS);
@@ -529,7 +539,7 @@ int main() {
     fxKey(FX_PAGE, LiveFx::HALF, true); is(lightNext(what, value) && what == 43 && value == 8, "held on a page: the numpad can't know"); fxKey(FX_PAGE, LiveFx::HALF, false); while (lightNext(what, value)) {}
     }
   knob(UP ? -30 : -6);
-  tap(M2); knob(1); is(wall_ == 1, "the wallpaper"); shot("42b-wallpaper"); knob(-1); is(!wall_, "and off"); knobPress(); tap(CROSS); knob(-20); knob(UP ? 12 : 4); knobPress(); shot("42c-link"); tap(CROSS); knob(UP ? 3 : 1); knobPress(); shot("42-system"); tap(CROSS);
+  tap(M2); knob(1); is(wall_ == 1, "the wallpaper"); shot("42b-wallpaper"); knob(-1); is(!wall_, "and off"); knobPress(); tap(CROSS); knob(-20); knob(UP ? 12 : 4); knobPress(); shot("42c-link"); tap(CROSS); knob(UP ? 4 : 2); knobPress(); shot("42-system"); tap(CROSS);
   knob(-20); knob(UP ? 6 : 2); knobPress(); shot("43a-buttons"); knobPress(); shot("43b-button"); knobPress(); knob(1); is(mKeyGet(M_TAP) == MK_UNDO + 1, "what a tap does, in the menu"); knob(-1); knobPress(); tap(CROSS); tap(CROSS); is(!terminalHome(), "back in Setup");
   knob(-20); knob(UP ? 9 : 3); knobPress(); shot("43-numpad"); tap(M2); shot("44-keys"); knob(30); shot("45-keys-end"); tap(CROSS); tap(CROSS);
   tap(CROSS); is(terminalHome(), "home from Setup"); press(M4); report({K1}, 200); shot("50-playing"); report({}, 100);

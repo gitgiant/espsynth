@@ -27,6 +27,7 @@
 #include "knobs.h"
 #include "midi.h"
 #include "store.h"
+#include "playlists.h"
 #include "samples.h"
 #include "web.h"
 #include "led.h"
@@ -109,6 +110,7 @@ void setup() {
   Serial.printf("\nESP32 Synth. PSRAM: %u KB, flash: %u MB\n",
                 (unsigned)(ESP.getPsramSize() / 1024), (unsigned)(ESP.getFlashChipSize() >> 20));
   storeStart();   // loads the saved settings
+  playlistsStart();
   samplesLoad();  // and the Sampler's sounds
 
   WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {

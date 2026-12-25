@@ -129,6 +129,12 @@
     <div class="card"><h3>Saved songs</h3>
       <div class="row"><select id="songList" title="Songs saved on the synth"></select><button id="songLoad" title="Replace the song and every channel's sound with this one">Load</button><button id="songDelete">Delete</button>
         <button id="songDown" title="Download this saved song to the computer">Download</button></div></div>
+    <div class="card" id="plsCard"><h3>Playlists</h3>
+      <div class="row" id="plsNow"><select id="plsPick" title="Which saved songs play one after another"></select><button id="plsPlay" title="Play this playlist from its start">Play</button>
+        <button id="plsNew">New</button><button id="plsRename">Rename</button><button id="plsDelete">Delete</button></div>
+      <div id="plsSongs"></div>
+      <div class="row"><select id="plsAdd" title="Put a saved song at the end of this playlist"></select></div>
+      <div class="note">When a song ends, the next one plays. A song with changes that are not saved repeats.</div></div>
     <div class="card"><h3>Saved sounds</h3>
       <div class="row"><select id="patchFileList" title="Patches saved on the synth"></select><button id="patchDown">Download</button><button id="patchUp" title="Send a patch file (.txt) to the synth">Upload</button></div></div>
     <div class="card"><h3>MIDI files</h3>

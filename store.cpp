@@ -42,7 +42,7 @@ bool storeNameOk(const String &name) {
 // forSong leaves out what belongs to this board rather than to a song (the Output box).
 // The board's own settings, which a song does not carry: the outputs, the MIDI clock switches, the link to the other synth, and the displays ("dsp").
 static bool boardsOwn(int id) {
-  return id == P_outSpeaker || id == P_outPhones || id == P_outBrowser || id == P_clockIn || id == P_clockOut || id == P_linkOn || id == P_ensOn ||
+  return id == P_outSpeaker || id == P_outPhones || id == P_outBrowser || id == P_clockIn || id == P_clockOut || id == P_linkOn || id == P_ensOn || id == P_songNext ||
          strncmp(PARAM_INFO[id].name, "dsp", 3) == 0;
 }
 static void appendParams(String &text, int ch, ParamScope scope, bool changedOnly, bool forSong = false) {
