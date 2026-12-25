@@ -140,13 +140,7 @@ void SongView::uprightSong(GFXcanvas1 &c, int y, const SongLook &l) {
 
 // The numpad as it lies beside the screen, an effect on each key; on top the one that the knob works.
 void SongView::uprightFx(GFXcanvas1 &c, const FxLook &l) {
-  struct Key { const char *cap; int8_t fx; uint8_t x, y, w, h; };   // fx -1: Enter, which keeps
-  static const Key KEYS[] = {{"Num", LiveFx::PHASER, 0, 0, 1, 1}, {"/", LiveFx::FLANGER, 1, 0, 1, 1}, {"*", LiveFx::UP, 2, 0, 1, 1}, {"-", LiveFx::DOWN, 3, 0, 1, 1},
-    {"7", LiveFx::REVERB, 0, 1, 1, 1}, {"8", LiveFx::ECHO, 1, 1, 1, 1}, {"9", LiveFx::TAPE, 2, 1, 1, 1}, {"+", LiveFx::BUILD, 3, 1, 1, 2},
-    {"4", LiveFx::FILTER, 0, 2, 1, 1}, {"5", LiveFx::TREMOLO, 1, 2, 1, 1}, {"6", LiveFx::CRUSH, 2, 2, 1, 1},
-    {"1", LiveFx::CHOP, 0, 3, 1, 1}, {"2", LiveFx::REPEAT, 1, 3, 1, 1}, {"3", LiveFx::REVERSE, 2, 3, 1, 1}, {"Enter", -1, 3, 3, 1, 2},
-    {"0", LiveFx::DROP, 0, 4, 2, 1}, {".", LiveFx::HALF, 2, 4, 1, 1}};
-  for (const Key &k : KEYS) {
+  for (const FxKey &k : FX_KEYS) {
     const int x = k.x * 68 + 1, y = rowAt(k.y) + 1, w = k.w * 68 - 2, h = (k.y + k.h > 4 ? eink::W : rowAt(k.y + k.h)) - y - 2;
     const bool on = k.fx < 0 ? l.kept != 0 : l.active >> k.fx & 1;
     const uint16_t ink = on ? WHITE : BLACK;

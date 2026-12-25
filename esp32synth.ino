@@ -35,7 +35,7 @@
 #include "ensemblelink.h"
 #include "secrets.h"
 #include "board.h"
-#if BOARD_NUMPAD
+#if BOARD_PANEL
 #include "blepad.h"
 #endif
 
@@ -75,7 +75,7 @@ void keepWifiUp() {
     if (WiFi.getMode() == WIFI_AP_STA) {
       WiFi.softAPdisconnect(true);
       WiFi.mode(WIFI_STA);
-      WiFi.setSleep(BOARD_NUMPAD);
+      WiFi.setSleep(BOARD_PANEL);
       WiFi.setAutoReconnect(true);
       Serial.printf("Wi-Fi back. Open http://" BOARD_NAME ".local or http://%s\n", WiFi.localIP().toString().c_str());
     }
@@ -96,7 +96,7 @@ void keepWifiUp() {
 
 void setup() {
   Serial.begin(115200);
-#if BOARD_NUMPAD
+#if BOARD_PANEL
   heap_caps_malloc_extmem_enable(256);   // Bluetooth takes about 65 KB of internal RAM: mallocs over 256 bytes go to PSRAM
 #endif
   fxpadStart();
@@ -130,7 +130,7 @@ void setup() {
     if (WiFi.status() != WL_CONNECTED) WiFi.disconnect();
   }
   if (WiFi.status() == WL_CONNECTED) {
-    WiFi.setSleep(BOARD_NUMPAD);  // Wi-Fi power saving adds 100+ ms of lag to key presses; with Bluetooth on it has to be on
+    WiFi.setSleep(BOARD_PANEL);  // Wi-Fi power saving adds 100+ ms of lag to key presses; with Bluetooth on it has to be on
 #if BOARD_PANEL
     WiFi.setAutoReconnect(true);
 #endif
@@ -152,7 +152,7 @@ void setup() {
   MDNS.addService("http", "tcp", 80);
   webStart();
   matrixLinkStart();
-#if BOARD_NUMPAD
+#if BOARD_PANEL
   blepadStart();
 #endif
 

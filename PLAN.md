@@ -591,7 +591,7 @@ Board facts are from Elecrow's schematic V1.2 (their GitHub, `Eagle_SCH&PCB`; th
 - **Numpad pocket:** open to the front already; add finger scoops at both sides.
 
 ## One board: the synth on the CrowPanel's own ESP32-S3 (2026-12-23)
-Question: can the e-ink panel's chip (N8R8, MAC 7c:4f:ad:28:b8:b4) replace the separate synth board? Measured with `tools/one_board/` (`build.sh PORT`, then `b`, `B`, `s` over serial); % of one core; "core 0" is everything on it (the helper, the screen, Wi-Fi). 0 late buffers in every row; a forced 40 ms stall counted 11, so the counter works.
+Question: can the e-ink panel's chip (N8R8, MAC 7c:4f:ad:28:b8:b4) replace the separate synth board? Measured with a test program (since removed: `tools/one_board/one_board.ino` in git, up to e6cb74c); % of one core; "core 0" is everything on it (the helper, the screen, Wi-Fi). 0 late buffers in every row; a forced 40 ms stall counted 11, so the counter works.
 
 | 24 notes asked | Sounding | Audio core | Core 0: screen idle / partial / full | Same, Wi-Fi on |
 |---|---|---|---|---|

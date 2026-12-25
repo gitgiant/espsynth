@@ -7,7 +7,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 [ -z "$EMSDK" ] || export PATH="$EMSDK/upstream/emscripten:$PATH"
-SPEAKER=1 BLEPAD=1 PATCH_ONLY=1 sh tools/one_board/full/build.sh >/dev/null
+SPEAKER=1 PATCH_ONLY=1 sh tools/one_board/full/build.sh >/dev/null
 [ -f eink/src/eink.h ] || git submodule update --init eink
 H=tools/simulator O=tools/out/simulator S=tools/out/simulator/src L=${LIBS:-$HOME/Arduino/libraries}
 GFX=$(dirname "$(ls "$L"/Adafruit[_-]GFX*/Adafruit_GFX.cpp "$L"/Adafruit[_-]GFX*/src/Adafruit_GFX.cpp 2>/dev/null | head -1)")

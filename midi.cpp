@@ -165,7 +165,7 @@ static void midiTask(void *) {
 }
 
 void midiStart() {
-#if BOARD_NUMPAD   // 4 KB of messages and the task's stack in PSRAM: internal RAM is for
+#if BOARD_PANEL   // 4 KB of messages and the task's stack in PSRAM: internal RAM is for
                    // Wi-Fi and Bluetooth. No USB host either: nothing is on the USB pins there
   static StaticQueue_t queue;
   uint8_t *room = (uint8_t *)heap_caps_malloc(256 * sizeof(MidiIn), MALLOC_CAP_SPIRAM);
@@ -191,7 +191,7 @@ void midiLoop() {
   clockLoop();
 }
 
-#if BOARD_NUMPAD
+#if BOARD_PANEL
 void midiInject(uint8_t a, uint8_t b, uint8_t c) { queueMidi(a, b, c); }   // blepad.cpp, padplay.cpp
 // One held note glides to another; the channel's other notes stay. In the same queue, so it keeps its place.
 void midiSlide(uint8_t ch, uint8_t from, uint8_t to) {

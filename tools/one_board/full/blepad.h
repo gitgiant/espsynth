@@ -1,4 +1,4 @@
-// The numpad over Bluetooth Low Energy (blepad.cpp), in builds made with BLEPAD=1.
+// The numpad over Bluetooth Low Energy (blepad.cpp).
 #pragma once
 #include <Arduino.h>
 void blepadStart();

@@ -3,7 +3,7 @@
 # Python's Pillow). Needs g++, and the libraries Adafruit GFX and ArduinoJson (LIBS, or where arduino-cli puts them).
 set -e
 cd "$(dirname "$0")/../../.."
-SPEAKER=1 BLEPAD=1 PATCH_ONLY=1 sh tools/one_board/full/build.sh
+SPEAKER=1 PATCH_ONLY=1 sh tools/one_board/full/build.sh
 S=tools/out/one_board_full O=tools/out/screens SIM=tools/one_board/full/sim L=${LIBS:-$HOME/Arduino/libraries}
 GFX=$(dirname "$(ls "$L"/Adafruit[_-]GFX*/Adafruit_GFX.cpp "$L"/Adafruit[_-]GFX*/src/Adafruit_GFX.cpp 2>/dev/null | head -1)")
 rm -rf $O && mkdir -p $O/beach

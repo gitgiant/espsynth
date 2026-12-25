@@ -1,6 +1,6 @@
 #include "extras.h"
 #include "board.h"
-#if BOARD_PANEL && BOARD_NUMPAD
+#if BOARD_PANEL
 #include "blepad.h"
 #include "fxpad.h"
 #include "panel_here.h"

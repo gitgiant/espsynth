@@ -616,9 +616,8 @@ class Engine {
   std::atomic<Sample *> smp[SAMPLE_SLOTS] = {};   // the Sampler's sounds (setSample)
 
   // The reverb (reverbBlock). Its delay lines live in PSRAM (internal RAM is for Wi-Fi); the
-  // type scales their lengths, up to REV_SCALE_MAX times the Freeverb lengths.
-  static constexpr float REV_SCALE_MAX = 2.3f;
-  static const int COMB_MAX = 3720, AP_MAX = 1280;          // 1617 and 556 times REV_SCALE_MAX, rounded up
+  // type scales their lengths, up to 2.3 times the Freeverb lengths.
+  static const int COMB_MAX = 3720, AP_MAX = 1280;          // 1617 and 556 times 2.3, rounded up
   static const int PRE_MAX = 4096, SHIM_LEN = 4096, SHIM_GRAIN = 1764;   // pre-delay up to 90 ms; shimmer grains 40 ms
   float *combBuf[8] = {}, *apBuf[4] = {}, *preBuf = nullptr, *shimBuf = nullptr;
   float combStore[8];

@@ -1,6 +1,6 @@
 # espsynth: Handoff
 
-_Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present state only. Detail: `docs/STATUS.md` (search it, don't read it whole). Designs: `PLAN.md`. Parts: `docs/PRD.md`._
+_Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present state only. Detail: `docs/STATUS.md`. Designs: `PLAN.md`. Parts: `docs/PRD.md`._
 
 ## Rules from the user
 - Commit and push straight to main, submodules (`eink/`, `keychron/`) first. Pull first, commit your own files by path. `secrets.h` stays out of git.
@@ -21,15 +21,16 @@ _Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present st
 - **Live FX** (M3, page): `livefx.cpp` sound, `fxpad.cpp` keys. Not heard.
 - **Takes on the beat, undo (□ + ✕), Keep (□ + M4):** `rec.cpp`, `history.cpp`; `docs/STATUS.md`, top. Not heard.
 - **Web page**: windows (`web/windows.js`). Settings only the e-ink board has: one list, `extras.cpp`, feeds its menus and the page.
+- **Dead code pruned**; cabled menus, knobs, number displays stay until the user picks.
 - **Case:** `case/tall.py`, e-ink upright. Print `tall_front`, `tall_test_snap`.
 - **Upright screens** (Setup > Display > Upright, off): built, not loaded. `docs/STATUS.md`.
 - **Ensemble** (two synths, one song): on both boards, off, not heard: waits for the speaker. `docs/MATRIX.md`.
 - **Matrix synth** (the older board): e-ink's visuals; link works. Case: print next. `docs/MATRIX.md`.
 
 ## Build and check
-- E-ink board: `SPEAKER=1 BLEPAD=1 sh tools/one_board/full/build.sh 192.168.0.61` builds and sends over Wi-Fi (`ota.py`: waits for 10 s of silence, refuses the older board, checks the new build started). If a build does not start: `/dev/ttyUSB0` in place of the address. `http://192.168.0.61/board`: the build it runs. Run `screens.sh` after touching `terminal.cpp` or the `.inc` files.
+- E-ink board: `SPEAKER=1 sh tools/one_board/full/build.sh 192.168.0.61` builds and sends over Wi-Fi (`ota.py`: waits for 10 s of silence, refuses the older board, checks the new build started). If a build does not start: `/dev/ttyUSB0` in place of the address. `http://192.168.0.61/board`: the build it runs. Run `screens.sh` after touching `terminal.cpp` or the `.inc` files.
 - Older board: `python3 tools/build.py compile | usb | ota --host IP`.
-- No board needed: `node tools/simulator/check.js`; `tools/one_board/full/screens.sh` (screens and keys), `padplay_test.sh`, `tools/engine_check.py [section]` (runs reccheck and synccheck too), `tools/build.py linkcheck | enscheck | fxcheck`.
+- No board needed: `node tools/simulator/check.js`; `tools/one_board/full/screens.sh` (screens and keys), `padplay_test.sh`, `tools/engine_check.py [section]`, `tools/build.py linkcheck | enscheck | fxcheck`.
 - On a board: `tools/one_board/full/watch.py` (restarts it), `tools/fx_cost.py`, `livefx_cost.py`, `mode_cost.py`, `tools/device_test.py HOST`, `tools/page_check.py HOST`. `/crash`: the last restarts and crash.
 
 ## Where things are

@@ -2,8 +2,6 @@
 #include "board.h"
 #if BOARD_PANEL
 #include "panel_here.h"
-#endif
-#if BOARD_NUMPAD
 #include "blepad.h"
 #include "fxpad.h"
 #include "extras.h"
@@ -129,7 +127,7 @@ bool jsonIs(const char *json, const char *key, const char *word) {
 
 const int CHANNELS = Engine::NUM_CHANNELS;
 const int8_t CUR = -1;          // "the channel the terminal is on"
-#if BOARD_NUMPAD   // the numpad's screens (tabs.inc, mixer.inc, entry.inc), as far as this file asks for them
+#if BOARD_PANEL   // the numpad's screens (tabs.inc, mixer.inc, entry.inc), as far as this file asks for them
 const int8_t AT_STRIP = -2;     // "the strip picked in the Mix tab"
 int mixStrip();
 int mixRow();                   // the strip whose settings show: the Mix tab's, or the terminal's channel
@@ -225,12 +223,9 @@ String takeNote;               // a take, or undo: at the left of the foot on th
 uint32_t takeNoteAt = 0;
 // The number pad on the USB port (k0.h): its menu, and Chords inside it. A node for each setting
 // shown (the layout is in both menus).
-#if BOARD_NUMPAD
+#if BOARD_PANEL
 const int EXTRA_NODES = 144;
 int nExtra[EXTRA_NODES], extraWas[EXTRA_NODES];   // a node for each of extras.h's settings, and what it shows
-#endif
-#if BOARD_PANEL
-int nFlip;   // without the numpad's screens
 #endif
 int nK0Menu, nK0Chords, nK0Save, nK0Panic, k0Nodes;
 struct { int id; uint8_t what; } nK0[K0_SETTINGS + 1];
@@ -263,12 +258,12 @@ String browseName;                          // what the browsing loaded, for the
 // The channel a node's value is read from.
 int rowOf(const Ref &r) {
   if (PARAM_INFO[r.param].scope == PS_GLOBAL) return 0;
-#if BOARD_NUMPAD
+#if BOARD_PANEL
   if (r.ch == AT_STRIP) return mixStrip();
 #endif
   return r.ch == CUR ? cur : r.ch;
 }
-#if !BOARD_NUMPAD
+#if !BOARD_PANEL
 int mixRow() { return cur; }
 int mixTurning() { return -1; }
 #endif
@@ -367,7 +362,7 @@ void sendList(int id, const String &lines, const String &selected) {
 void sendLists() {
   patches = storeListPatches();
   songs = storeListSongs();
-#if BOARD_NUMPAD
+#if BOARD_PANEL
   sendList(nPatches, numbered(patches), "");   // with the number that a double tap of ○ takes: they come after the presets
 #else
   sendList(nPatches, patches, "");
@@ -376,7 +371,7 @@ void sendLists() {
 }
 
 // The title bar: the channel and tempo, or for a while what the SD card is doing.
-#if BOARD_NUMPAD
+#if BOARD_PANEL
 void sendBar();
 #else
 void sendBar() {
@@ -476,7 +471,7 @@ void cardPicked(int id, int i) {
 }
 
 // The home page and the other things that are not parameters.
-#if BOARD_NUMPAD
+#if BOARD_PANEL
 void sendStatus();
 #else
 void sendStatus() {
@@ -538,7 +533,7 @@ void sendFavCells() {
   }
 }
 
-#if BOARD_NUMPAD
+#if BOARD_PANEL
 #include "tabs.inc"   // a home screen and four tabs in place of the one menu: sendBar, sendStatus, sendTree
 #else
 void sendTree() {
@@ -583,9 +578,6 @@ void sendTree() {
   }
   // The displays' settings (ids starting "dsp") get their own menu, as on the page's Display tab.
   const int display = menuNode(menu, "Display");
-#if BOARD_PANEL
-  nFlip = node(display, String(",\"k\":\"v\",\"n\":\"Flip screen\",\"max\":1,") + (panelFlipped() ? "\"v\":1,\"x\":\"On\"" : "\"v\":0,\"x\":\"Off\""));
-#endif
   groupMenus(display, 0, [](const ParamInfo &p) { return p.scope == PS_GLOBAL && !strncmp(p.name, "dsp", 3); });
   nK0Menu = menuNode(menu, "Number pad");
   k0Nodes = 0;
@@ -649,7 +641,7 @@ template <typename F> void sendSound(int ch, F value) {   // value(id): what eac
 }
 void loadPreset(const PresetInfo &preset) {
   sendSound(cur, [&](int id) { return presetValue(preset, id); });
-#if BOARD_NUMPAD
+#if BOARD_PANEL
   soundNames[cur] = preset.name;
 #endif
   favClear(cur);   // a preset brings no favourites: the engine's
@@ -666,7 +658,7 @@ void setChannel(int ch) {
 
 void playStop() {
   if (engine.playing()) toSynth({MSG_TRANSPORT, 0, pattern, 0, 0});
-#if BOARD_NUMPAD
+#if BOARD_PANEL
   else if (songPlays()) return;
 #endif
   else if (songMode) toSynth({MSG_TRANSPORT, 3, pattern, 0, 0, 0, 0});
@@ -685,7 +677,7 @@ void fromTerminal(Line &from, const char *json) {
   // make it ask again.
   if (out != &from) { from.send(CH_UI, (const uint8_t *)"{\"t\":\"reset\"}", 13); return; }
   const int id = jsonInt(json, "id", -1);
-#if BOARD_NUMPAD
+#if BOARD_PANEL
   if (jsonIs(json, "t", "d")) return id == nMix ? mixKey(json) : id == nSlices ? sliceKey(json) : songKey(json);
 #endif
   if (jsonIs(json, "t", "at")) {
@@ -697,7 +689,7 @@ void fromTerminal(Line &from, const char *json) {
       say("{\"t\":\"go\",\"id\":" + String(nFavs) + "}");
       return;
     }
-#if BOARD_NUMPAD
+#if BOARD_PANEL
     mixOpened(id);
     songOpened(id);
     sliceOpened(id);
@@ -711,7 +703,7 @@ void fromTerminal(Line &from, const char *json) {
     for (int i = 1; i < nodes(); i++) if (refs[i].param != NO_PARAM && shown(i)) b.param(i);
     b.flush();
     if (id == nK0Menu || id == nK0Chords) sendK0();
-#if BOARD_NUMPAD
+#if BOARD_PANEL
     if (tall && id == nSongMenu) sendK0();   // it shows some of theirs
 #endif
     if (id == nCard) cardList(cardDir);   // fresh, unless a load is running
@@ -724,7 +716,7 @@ void fromTerminal(Line &from, const char *json) {
       uint8_t msg[7] = {MSG_PARAMS, (uint8_t)rowOf(r), r.param};
       memcpy(msg + 3, &value, 4);
       webTerminalMessage(msg, sizeof msg);
-#if BOARD_NUMPAD
+#if BOARD_PANEL
       songTurned(rowOf(r), r.param);
 #endif
       Batch b;
@@ -737,12 +729,6 @@ void fromTerminal(Line &from, const char *json) {
     } else if (id == nFavs) {
       controlFavPicked(placeOf(constrain(v, 0, FAVS - 1)));
 #if BOARD_PANEL
-    } else if (id == nFlip) {
-      panelFlip(v != 0);
-      Batch b;
-      b.line(id, v ? "On" : "Off");
-#endif
-#if BOARD_NUMPAD
     } else if (const int x = extraOf(id); x >= 0) {
       extraSet(x, v);
       extraWas[x] = extraGet(x);
@@ -768,7 +754,7 @@ void fromTerminal(Line &from, const char *json) {
     if (id == nPlay) playStop();
     else if (id == nRecord) toSynth({MSG_RECORD, 0, (uint8_t)(rec & 1 ? 0 : 1)});
     else if (id == nK0Save) toSynth({MSG_K0, K0_SAVE, 0});
-#if BOARD_NUMPAD
+#if BOARD_PANEL
     else if (id == nAutomate) songAutomate();
     else if (id == nLoopTempo) {
       const int slot = lroundf(engine.getParam(cur, P_smpSlot));
@@ -783,7 +769,7 @@ void fromTerminal(Line &from, const char *json) {
     else if (id == nK0Panic) toSynth({MSG_K0, K0_PANIC, 0});
   } else if (jsonIs(json, "t", "p")) {
     const int i = jsonInt(json, "i", -1);
-#if BOARD_NUMPAD
+#if BOARD_PANEL
     if (id == nAddFx) return mixAdd(i);
 #endif
     if (id == nCard || id == nIntoSlot || id == nSaveCard) return cardPicked(id, i);
@@ -792,7 +778,7 @@ void fromTerminal(Line &from, const char *json) {
       for (int k = 0, at = 0; k < PRESET_COUNT; k++)
         if (PRESETS[k].group == g && at++ == i) {
           loadPreset(PRESETS[k]);
-#if BOARD_NUMPAD
+#if BOARD_PANEL
           browse.at = k;   // ○ and the knob browse on from here
 #endif
         }
@@ -800,7 +786,7 @@ void fromTerminal(Line &from, const char *json) {
     }
     const String name = i < 0 ? String() : nth(id == nPatches ? patches : songs, i);
     if (!name.length()) return;
-#if BOARD_NUMPAD
+#if BOARD_PANEL
     if (id == nPatches) soundAwaited[cur] = name;
 #endif
     if (id == nPatches) toSynth({MSG_PATCH_LOAD, (uint8_t)cur}, name);
@@ -827,7 +813,7 @@ void terminalFromSynth(const uint8_t *m, size_t len) {
   switch (m[0]) {
     case MSG_STATE: {   // a channel's settings (a patch or a song was loaded)
       if (len < 2) break;
-#if BOARD_NUMPAD
+#if BOARD_PANEL
       soundSeen(m[1]);
 #endif
       Batch b;
@@ -839,7 +825,7 @@ void terminalFromSynth(const uint8_t *m, size_t len) {
     }
     case MSG_PARAMS: {  // changed on a page or by a MIDI controller
       bool status = false;
-#if BOARD_NUMPAD
+#if BOARD_PANEL
       if (len == 7 && !engine.playing()) songTurned(m[1], m[2]);   // while it plays, an automation may have moved it
       if (len > 200) { status = true; soundSeen(m[1]); }   // a preset picked on a page
 #endif
@@ -874,7 +860,7 @@ void terminalFromSynth(const uint8_t *m, size_t len) {
       const uint8_t wasRec = rec, wasPattern = pattern;
       playing = m[1];
       rec = m[20];
-#if BOARD_NUMPAD
+#if BOARD_PANEL
       uint32_t pos8;
       memcpy(&pos8, m + 3, 4);
       ed.play = pos8 >> 8;
@@ -920,7 +906,7 @@ void terminalLoop() {
   pollLine(cable);
   pollLine(dev);
   if (out && favsShown != favsKey()) sendFavCells();
-#if BOARD_NUMPAD
+#if BOARD_PANEL
   blepadLoop();
   if (out) songHeard();
   tabsLoop();
@@ -1008,7 +994,7 @@ void terminalNudge(int param, int clicks) {
   uint8_t msg[7] = {MSG_PARAMS, (uint8_t)row, (uint8_t)param};
   memcpy(msg + 3, &value, 4);
   webTerminalMessage(msg, sizeof msg);   // the pages follow; the terminal is the sender, so:
-#if BOARD_NUMPAD
+#if BOARD_PANEL
   songTurned(row, param);
 #endif
   Batch b;
@@ -1023,7 +1009,7 @@ void terminalRecordHeld(bool down) { toSynth({MSG_RECORD, 0, (uint8_t)(down ? 2 
 void terminalHistory(uint8_t what) { toSynth({MSG_HISTORY, 0, what}); }
 // On the Song tab's screens with the keys that go with it, elsewhere as a note.
 static void sayTake(const String &text, const char *key) {
-#if BOARD_NUMPAD
+#if BOARD_PANEL
   takeNote = text + "   " + key;
   takeNoteAt = millis();
   cardNote = "";                 // what was said before is out of date
@@ -1066,12 +1052,12 @@ void terminalPreset(int by) {
     browseName = PRESETS[browse.at].name;
   } else {
     browseName = nth(patches, browse.at - PRESET_COUNT);
-#if BOARD_NUMPAD
+#if BOARD_PANEL
     soundAwaited[cur] = browseName;
 #endif
     toSynth({MSG_PATCH_LOAD, (uint8_t)cur}, browseName);
   }
-  note(String(browse.at + 1) + "/" + String(total) + "  " + browseName + (BOARD_NUMPAD ? "" : "   (Esc: back)"));
+  note(String(browse.at + 1) + "/" + String(total) + "  " + browseName + (BOARD_PANEL ? "" : "   (Esc: back)"));
   sendStatus();
 }
 
@@ -1099,7 +1085,7 @@ void terminalBrowseEnd() {
   sendStatus();
 }
 
-#if BOARD_NUMPAD   // for blepad.cpp and entry.inc: what the numpad does in place of the panel's own dial and buttons
+#if BOARD_PANEL   // for blepad.cpp and entry.inc: what the numpad does in place of the panel's own dial and buttons
 bool terminalHome() { return openId == home; }
 void terminalFx(bool open) { say("{\"t\":\"go\",\"id\":" + String(open ? nLiveFx : home) + "}"); }
 bool terminalFxOpen() { return nLiveFx && openId == nLiveFx; }
