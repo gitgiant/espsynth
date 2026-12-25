@@ -223,9 +223,9 @@ void SongView::uprightChords(GFXcanvas1 &c, const ChordLook &l) {
     const bool on = k == l.struck;
     const uint16_t ink = on ? WHITE : BLACK;
     if (on) c.fillRoundRect(x, y, w, h, 5, BLACK); else c.drawRoundRect(x, y, w, h, 5, BLACK);
-    char top[12], under[12] = "";   // the narrow ones: Em7sus4 in two lines
+    char top[12], under[12] = "";   // the narrow ones: Em7sus4, Bm7b5 in two lines
     strlcpy(top, l.key[k], sizeof top);
-    if (char *sus = above ? strstr(top, "sus") : nullptr) { strlcpy(under, sus, sizeof under); *sus = 0; }
+    for (const char *end : {"sus", "b5"}) if (char *at = above ? strstr(top, end) : nullptr) { strlcpy(under, at, sizeof under); *at = 0; }
     const GFXfont *f = &FreeSansBold18pt7b;
     for (const GFXfont *g : {&FreeSansBold18pt7b, &FreeSansBold12pt7b, &FreeSansBold9pt7b}) { c.setFont(f = g); if (widthOf(c, top) <= w - 8) break; }
     const int wide = min(widthOf(c, top), w - 6);
