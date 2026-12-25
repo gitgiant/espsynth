@@ -201,7 +201,12 @@ def snap_test(f, b):
 # The numpad's hold (the user, 2026-12-25): it slides in past "some very short notches" at the opening's lower end, which
 # keep it from sliding back out. No separate spring, "wrong idea". So the pocket's two side walls end in free fingers, a
 # bump on each, which end up at the numpad's round lower corners. First only this enclosure, one piece; not in the case yet.
-CLIP = dict(out=1.2, free=24.0, t=1.6, y=-0.7, high=17.5, flange=12.0)
+# Printed: "test fitting is good but its only bottom lip need top lip": a lip on the rear face too. The numpad's lower end
+# is 5 thinner than its upper one, which goes in first, so a stiff lip there can't be close to it: the fingers carry it
+# (REAR) and spring in behind the numpad with the click. For that they are longer, and thicker to click as firmly
+# (24 by 1.6 as printed). Both lips slope underneath, so they need no supports.
+CLIP = dict(out=1.2, free=34.0, t=2.4, y=-0.7, high=17.5, flange=12.0)
+REAR = dict(out=2.0, y=(3.2, 8.6), z=9.85, rise=0.58)       # z: its underside at the wall; rise: per mm out, 30 degrees
 
 def bump(out, high):
     """On a wall at x 0, into the opening (+x); y 0 to 5: a long slope on the way in, a steeper one against falling out."""
@@ -214,13 +219,18 @@ def enclosure():
     high, free, t, lt = c["high"], c["free"], c["t"], LIP["t"]
     side = box3(-t, 0, c["y"], h + t, 0, high) + box3(-c["flange"], 0.1, free, h + t, 0, 3.0)
     side += box3(-0.1, REACH["side"], free, h + 0.1, 0, lt)                                # none on the finger: it has to bend
-    side += poly_y([(-0.1, 15.0), (1.4, 16.5), (1.4, high), (-0.1, high)], free, h + 0.1)
+    side += poly_y([(-0.1, 14.9), (1.4, 16.4), (1.4, high), (-0.1, high)], free, h + 0.1)
+    r, (y0, y1) = REAR, REAR["y"]
+    tilt = (K0["thick"][1] - K0["thick"][0]) / K0["size"][1]                               # follows the numpad's rear face
+    side += Manifold.hull_points([(x, y, z) for x, y in ((-0.1, y0 - 3.4), (r["out"], y0), (r["out"], y1), (-0.1, y1 + 2.0))
+                                  for z in (r["z"] + r["rise"] * max(x, 0) + tilt * y, high)])
     side += bump(c["out"], high).translate([0, c["y"], 0])
     b = side + side.mirror([1, 0, 0]).translate([w, 0, 0])
     b += box3(-c["flange"], w + c["flange"], h, h + 6.0, 0, 3.0) + box3(-t, w + t, h, h + t, 0, high)
     b += box3(-0.1, w + 0.1, h - REACH["top"], h + 0.1, 0, lt)
+    b += Manifold.hull_points([(x, h + 0.1 - q, z) for x in (0.0, w) for q, z in ((0, 14.9), (1.5, 16.4), (1.5, high), (0, high))])
     for dx, wide in K0_HOLES:
-        b -= box3(w / 2 + dx - wide / 2, w / 2 + dx + wide / 2, h - 0.01, h + t + 0.1, 3.0, high + 1)
+        b -= box3(w / 2 + dx - wide / 2, w / 2 + dx + wide / 2, h - 2.0, h + t + 0.1, 3.0, high + 1)
     return b
 
 def enclosure_check():
@@ -234,6 +244,10 @@ def enclosure_check():
             print(f"  ! enclosure, numpad {k} out: {(v - fingers).volume():.1f}")
     for up in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.4):
         print(f"    {up} below the upper wall: overlap with the bumps {(pad.translate([0, h - kd - up, 0]) ^ b).volume():.2f}")
+    seat, part = pad.translate([0, h - kd - 0.1, 0]), lambda y0, y1: box3(-9, PW + 9, y0, y1, 5.0, 30)
+    for n, y0, y1 in (("lower", 0.0, 12.0), ("upper", h - 30.0, h + 3.0)):                # how far back until a lip holds it
+        k = next(k for k in range(60) if ((seat.translate([0, 0, k * 0.05]) ^ part(y0, y1)) ^ b).volume() > 0.02)
+        print(f"    {n} end: {k * 0.05:.2f} of play front to back, and {LIP['gap']} at the front lip")
     return b
 
 def key_rows():
@@ -294,8 +308,8 @@ def main():
     q = enclosure_check()
     q = q.mirror([1, 0, 0])
     print("  enclosure:", len(q.decompose()))
-    P.save(q, "tall_enclosure")
-    P.save_3mf([("numpad_enclosure", at(q, 128), 0, 0)], "tall_enclosure", support=False)
+    P.save(q, "tall_enclosure_lips")
+    P.save_3mf([("numpad_enclosure", at(q, 128), 0, 0)], "tall_enclosure_lips", support=False)
     P.save_3mf([("snap_box", at(box, 111), 0, 0), ("snap_lid", at(lid, 145), 0, 0)], "tall_test_snap", support=False)
     return f, b, c, printed
 
