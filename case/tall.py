@@ -23,7 +23,10 @@ from onebox import FACE, K0, K0_HOLES, LIP, NFC, SINK, SKIN, WALL
 from panel import PARTS, box3, rect
 from slim import BACK_IN, BACK_T, HEAD, KT, PAD_T, POST_R, PW, poly_x
 
-W, H = 174.0, 177.0
+# More room beside the e-ink's header than the first front had (10.4, the plugs take 8): "there needs to be more room for the
+# eink wires, probably at least 5mm more" (the user, 2026-12-25, from the print).
+WIRES = 6.0
+W, H = 174.0 + WIRES, 177.0
 LEFT = 2.0                       # the left wall, by the ports: they sit 2.5 behind the outside
 LOW, LONG = 2.0, 116.8            # the wall below the numpad, at the case's lower edge (the user's pick); its pocket's length
 KY = LOW + LONG
@@ -34,12 +37,12 @@ EC = (LEFT + 0.2 + O.CASE_H / 2, 4.0 + O.CASE_W / 2)      # the e-ink's middle
 # The screen's opening: 0.5 (3 pixels) over the picture's edge (139.00 x 47.74) on each side. panel.py's leaves 1.5 round it,
 # which showed as a white border in dark mode ("more front plate cover", the user, 2026-12-25).
 WINDOW = (138.0, 46.74)
-SPK_AT = (78.0, 151.0)
-DAC_X = 131.6                    # right end of the DAC's holder
-AMP_AT = (168.4, 133.2)          # lying down since the knob came: its board's right end (terminal), middle y; speaker plug to the left
+SPK_AT = (78.0 + WIRES, 151.0)
+DAC_X = 131.6 + WIRES                    # right end of the DAC's holder
+AMP_AT = (168.4 + WIRES, 133.2)          # lying down since the knob came: its board's right end (terminal), middle y; speaker plug to the left
 # WH148 pots: x, y, where their pins point (quarter turns from down). Two in a row, or one level with the speaker.
-KNOBS = {2: [(115.8, 134.2, 3), (149.2, 134.2, 2)], 1: [(150.0, 151.0, 0)], 0: []}[1]
-POSTS = [(65.2, 10.5), (65.2, 121.0), (137.0, H - 6.7), (W - 6.7, H - 6.7)]
+KNOBS = {2: [(115.8 + WIRES, 134.2, 3), (149.2 + WIRES, 134.2, 2)], 1: [(150.0 + WIRES, 151.0, 0)], 0: []}[1]
+POSTS = [(65.2 + WIRES, 10.5), (65.2 + WIRES, 121.0), (137.0 + WIRES, H - 6.7), (W - 6.7, H - 6.7)]
 HOOKS, HOOK_Z = (22.0, 100.0), 17.2
 SNAPS = (20.0, 88.0, 157.0)      # y, on the left wall
 SNAP = dict(t=1.2, low=11.0, nub=0.5, half=6.0)      # bends 0.5 over 7.4: about 1.6 %, across the layers
@@ -238,12 +241,16 @@ def drop_in(b, low=0.0):
 
 def numpad_test(f):
     """The numpad's part of the real front (the user, 2026-12-25: tests are slices of the actual plate)."""
-    return f ^ box3(59.6, W + 1, -1, 127.0, -1, 40)
+    return f ^ box3(59.6 + WIRES, W + 1, -1, 127.0, -1, 40)
 
 def speaker_test(f):
     """The speaker's part of the real front."""
     x, y = SPK_AT
     return f ^ box3(x - 18.4, x + 17.0, y - 24.4, y + 24.4, -1, 40)
+
+def wires_test(f):
+    """The room beside the e-ink's header, from the real front: half the e-ink's bay, up to the case's upper left corner."""
+    return f ^ box3(-1, X0 + 10.0, 68.0, H + 1, -1, 40)
 
 def key_rows():
     """Middles of the numpad's six rows, down from the visible screen's upper edge, and the screen's height."""
@@ -304,6 +311,10 @@ def main():
     print("  speaker test:", len(q.decompose()))
     P.save(q, "tall_speaker")
     P.save_3mf([("speaker_pocket", at(q, 128), 0, 0)], "tall_speaker", support=False)
+    q = wires_test(f)
+    print("  wires test:", len(q.decompose()))
+    P.save(O.front_down(q), "tall_wires")
+    P.save_3mf([("wires_slice", at(O.front_down(q), 128), 0, 0)], "tall_wires", support=False)
     P.save_3mf([("front", at(O.front_down(f), 128), 0, 0)], "tall_front", support=False)
     clamp = O.clamp_down(_DAC)
     P.save_3mf([("back", at(O.back_down(b), 110), 0, 0), ("dac_clamp", at(clamp, 222), 0, 0)], "tall_back", support=False)
