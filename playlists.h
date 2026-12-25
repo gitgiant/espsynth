@@ -1,4 +1,5 @@
-// Saved songs one after another: when a song ends in Song mode, the next one is loaded and played. The parameter
+// Saved songs one after another, once a playlist was started (Song setup > Playlists): when a song ends in Song mode, the next
+// one is loaded and played. A song opened by hand ends the playlist, and goes round as ever. The parameter
 // songNext says which: in order, a random one (each once before any comes again), or the same again.
 // "All songs" (no name) is every saved song by name; the other playlists are kept in /playlists.txt. A song with
 // changes that are not saved repeats, so that nothing is lost. For loop() only.
@@ -8,6 +9,7 @@
 void playlistsStart();                                      // after storeStart()
 void playlistsLoop();
 bool playlistsHold();                                       // the user plays or stops: no next song now. True: one was due
+void playlistsEnd();                                        // a song was opened by hand
 void playlistsPlay();                                       // the chosen playlist, from its first song (Shuffle: from any)
 bool playlistsEdit(const String &command, String &say);     // MSG_PLAYLISTS from a page; say: what to tell the user
 String playlistsText();                                     // MSG_PLAYLISTS to a page

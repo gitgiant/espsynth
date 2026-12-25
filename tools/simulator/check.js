@@ -71,11 +71,13 @@ const param = name => { const i = names.indexOf(name); assert(i >= 0, "no parame
   };
   const playEnd = () => { const t = end - 96; ws(0, [0x22, 3, 0, t & 255, t >> 8 & 255, t >> 16 & 255, 0]); s.run(6000); };
   ws(1); s.run(200);
-  ws(0, [0x14, 0, ...Buffer.from("Morning Mist")]); setting("volume", 0.2);
+  ws(0, [0x14, 0, ...Buffer.from("Morning Mist")]); playEnd();
+  is("a song opened by hand goes round", last.song === "Morning Mist" && s.M._simPlaying(), last.song);
+  lists("P"); setting("volume", 0.2);
   playEnd();
-  is("a song ends: the next saved one plays", last.song === "Neon Rain" && s.M._simPlaying(), last.song);
+  is("in a playlist the next one plays", last.song === "Counting Sheep" && s.M._simPlaying(), last.song);
   is("as loud as it was set", Math.abs(s.M._simParam(0, param("volume")) - 0.2) < 1e-4);
-  lists("NTwo"); lists("STwo\nNeon Rain\nBasement Lights");
+  lists("NTwo"); lists("STwo\nNeon Rain\nBasement Lights"); lists("P");
   playEnd();
   is("the playlist's next", last.song === "Basement Lights" && s.M._simPlaying(), last.song);
   playEnd();
@@ -88,7 +90,7 @@ const param = name => { const i = names.indexOf(name); assert(i >= 0, "no parame
   const mine = last.song;
   playEnd();
   is("a song with unsaved changes repeats", last.song === mine && s.M._simPlaying(), last.song);
-  setting("songNext", 2); ws(0, [0x14, 0, ...Buffer.from("Neon Rain")]); playEnd();
+  setting("songNext", 2); lists("CTwo"); lists("P"); playEnd();
   is("Repeat plays it again", last.song === "Neon Rain" && s.M._simPlaying(), last.song);
   ws(0, [0x22, 0, 0]); s.run(8000);   // its echoes fade: the synth writes once it is silent
 
@@ -98,7 +100,7 @@ const param = name => { const i = names.indexOf(name); assert(i >= 0, "no parame
   s = await start({data});
   is("the sounds are there after a restart", sound() === kept, sound() + " / " + kept);
   s.M.onWs = hear; last = {}; ws(1); s.run(200);
-  is("playlists are kept", last.lists === "\nTwo\tNeon Rain\tBasement Lights" && s.M._simParam(0, param("songNext")) === 2, last.lists);
+  is("playlists are kept", last.lists === "Two\nTwo\tNeon Rain\tBasement Lights" && s.M._simParam(0, param("songNext")) === 2, last.lists);
   is("a restart is silent", s.M._simLoudest() < 40);
   s.shot(shots + "/4-restarted.pbm");
   console.log(failed ? `${failed} of ${checks} failed` : `all ${checks} passed`);

@@ -25,7 +25,7 @@ const char *helpLines() {
       "[0] bass, + [Knob]: walks, pressed: slides\n[-] lead, + [Knob]: walks, pressed: jumps\n{M}";
   static const char *const SONG =
       "[Knob] moves the frame along the song\n[Knob] press: frame of 1, 2, 4 or 8 bars\n[Knob] pressed and turned: other tracks\n[Knob] held down: back\n[Num] [/] [*] [-] the four tracks\ntap: block in or out     + [Knob]: which pattern\nheld, [Knob] pressed: open it\n"
-      "[PLAY] play from the frame, stop\n[1-9] play as always\n[□] again: tempo, scale, chords, load song,\nand Automate: a line for the last setting\nthat you turned\n[□] + [✕] undo     [□] + [PLAY] keep last notes";
+      "[PLAY] play from the frame, stop\n[1-9] play as always\n[□] again: tempo, scale, chords, load song,\nplaylists, Automate: a line for the last setting\nthat you turned\n[□] + [✕] undo     [□] + [PLAY] keep last notes";
   static const char *const PATTERN =
       "[Knob] moves the cursor\n[Knob] press: steps of 1/4 to 1/32\n[Knob] pressed and turned: note up, down\n[Knob] held down: back to the song\n[1-9] put their note or chord at the cursor\n[Num] deletes the notes at the cursor\n[/] [*] shorter, longer\n"
       "[-] how many bars, or hold + [Knob]\n[PLAY] play this pattern, stop\n[△] + [Knob] another channel's notes\n[□] + [✕] undo     [□] + [PLAY] keep last notes";
