@@ -57,6 +57,7 @@ const show = lines => console.log(lines.join("\n"));
   const script = html.slice(html.lastIndexOf("<script>") + 8, html.lastIndexOf("</script>")).replace(/(winsStart\(\);\s*)?connect\(\);\s*$/, "");
   page(script);
   globalThis.notice = text => console.log(text);
+  page("listenSet = () => {}");                // Browser output may be on: no sound is wanted here
   if (command === "guide") { show([page("clSystem()"), "\nThe answer is one JSON object with this schema:", page("JSON.stringify(CL_SCHEMA)")]); process.exit(0); }
   await read();
   page(`$("songName").value = songName`);
