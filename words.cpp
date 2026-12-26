@@ -11,6 +11,7 @@
 
 static const char *const VOICE_FILE = "/voice.bin", *const NO_WORDS = "la";
 static const size_t VOICE_MAX = 1024 * 1024;
+static const size_t ROOM = 448 * 1024;           // free in one piece before the voice is read, or words are worked out (they take 270 KB for a moment)
 static const uint32_t STACK = 32 * 1024, LOOK_EVERY = 20000;
 
 static String texts[Engine::NUM_CHANNELS];
@@ -75,6 +76,19 @@ static bool begin() {
 static bool begin() { work(); return true; }
 #endif
 
+// Checked first: a list that finds no memory would stop the synth.
+static bool room() {
+#ifdef ESP_PLATFORM
+  static uint32_t at;
+  static bool ok;
+  if (!ok && at && millis() - at < 2000) return false;   // looking takes a moment
+  at = millis() | 1;
+  return ok = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) >= ROOM;
+#else
+  return true;
+#endif
+}
+
 static bool haveVoice() {
   if (!voice.empty()) return true;
   if (lookedAt && millis() - lookedAt < LOOK_EVERY) return false;
@@ -110,7 +124,7 @@ void wordsLoop() {
     }
     if (!stale[ch] && engine.syllables(ch)) continue;
     if (!stale[ch] && states[ch] == WORDS_FAILED) continue;
-    if (diedAt) { put(ch, WORDS_FAILED); continue; }
+    if (diedAt || !room()) { put(ch, WORDS_FAILED); continue; }
     if (!haveVoice()) { put(ch, WORDS_NO_VOICE); continue; }
     job.text = texts[ch].length() ? texts[ch] : String(NO_WORDS);
     job.done.store(false, std::memory_order_relaxed);

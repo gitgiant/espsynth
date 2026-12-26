@@ -53,7 +53,7 @@ inline size_t xStreamBufferReceive(StreamBufferHandle_t b, uint8_t *p, size_t n,
   return n;
 }
 
-enum esp_reset_reason_t { ESP_RST_POWERON = 1, ESP_RST_SW = 3 };
+enum esp_reset_reason_t { ESP_RST_POWERON = 1, ESP_RST_SW = 3, ESP_RST_PANIC = 4, ESP_RST_WDT = 7 };
 inline esp_reset_reason_t esp_reset_reason() { return ESP_RST_POWERON; }
 struct esp_partition_t { char label[8]; };
 inline const esp_partition_t *esp_ota_get_running_partition() { static const esp_partition_t p{"sim"}; return &p; }
