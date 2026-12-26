@@ -48,7 +48,11 @@ MARKS = dict(n=11, turn=300.0, r=(11.5, 14.5, 16.0), wide=1.0, deep=0.6)      # 
 POSTS = [(65.2 + WIRES, 10.5), (65.2 + WIRES, 121.0), (137.0 + WIRES, H - 6.7), (W - 6.7, H - 6.7)]
 HOOKS, HOOK_Z = (22.0, 100.0), 17.2
 SNAPS = (20.0, 88.0, 157.0)      # y, on the left wall
-SNAP = dict(t=1.2, low=11.0, nub=0.5, half=6.0)      # bends 0.5 over 7.4: about 1.6 %, across the layers
+# The first ones were 1.2 thick and bent themselves, across their layers: one broke (the user, 2026-12-26, "thinner than the
+# other clips"). Now 3 thick with two braces each: they stay stiff, and the front's long side wall gives instead (under 1 %).
+# The nubs' sockets in the front are as printed (SOCKET), so only the back is new.
+SNAP = dict(t=3.0, low=11.0, nub=0.3, half=6.0, brace=(1.6, 4.0))
+SOCKET = 0.5
 NFC_AT = (30.0, 52.0)
 DIAL = (7.0, 16.8)               # half widths kept free for the dial and for its two buttons
 
@@ -99,9 +103,9 @@ def hook_nubs(grow=0.0):
                                      for dx, dz in ((0, -1.3 - grow), (0, 1.3 + grow), (n + 0.3, -0.2), (n + 0.3, 0.2))])
     return out
 
-def snap_nubs(grow=0.0):
+def snap_nubs(grow=0.0, nub=SNAP["nub"]):
     """45 degrees both ways, so that the back's left edge clicks in and pulls out again."""
-    n, z, out = SNAP["nub"] + grow, SNAP["low"] + 1.6, Manifold()
+    n, z, out = nub + grow, SNAP["low"] + 1.6, Manifold()
     x, h = LEFT + 0.2, SNAP["half"] - 1.0 + grow
     for y in SNAPS:
         out += Manifold.hull_points([(x + dx, yy, z + dz) for yy in (y - h, y + h)
@@ -154,7 +158,7 @@ def front():
         p, hole = post(x, y)
         b = b + (p ^ outline.extrude(BACK_IN)) - hole
     b -= box3(X0, X1, LOW, KY, FACE, BACK_IN + 1)    # nothing of a post in the numpad's way
-    return b + back_lips() - knob_cuts() - hook_nubs(0.25) - snap_nubs(0.2)
+    return b + back_lips() - knob_cuts() - hook_nubs(0.25) - snap_nubs(0.2, SOCKET)
 
 def amp_place(b):
     """From onebox.py's place to here: a quarter turn, its speaker plug to the left."""
@@ -211,6 +215,10 @@ def back(skin=HEAD_SKIN):
         solid.append(box3(X1 - 2.5, X1 - 0.3, y - 5.0, y + 5.0, HOOK_Z - 1.7, BACK_IN + 0.1))
     for y in SNAPS:
         solid.append(box3(LEFT + 0.2, LEFT + 0.2 + SNAP["t"], y - SNAP["half"], y + SNAP["half"], SNAP["low"], BACK_IN + 0.1))
+        x, (wide, deep) = LEFT + 0.2 + SNAP["t"], SNAP["brace"]
+        for a in (y - SNAP["half"], y + SNAP["half"] - wide):
+            solid.append(Manifold.hull_points([(xx, yy, z) for yy in (a, a + wide) for xx, z in
+                                               ((x - 0.1, SNAP["low"] + 0.6), (x - 0.1, BACK_IN + 0.1), (x + deep, BACK_IN + 0.1))]))
     solid += [hook_nubs(), snap_nubs()]
     for x, y in POSTS:
         solid.append(pad(x, y).translate([0, 0, BACK_IN - PAD_T]))
@@ -267,6 +275,10 @@ def speaker_test(f):
 def wires_test(f):
     """The room beside the e-ink's header, from the real front: half the e-ink's bay, up to the case's upper left corner."""
     return f ^ box3(-1, X0 + 10.0, 68.0, H + 1, -1, 40)
+
+def clip_strip(b):
+    """A strip across the real back with one snap and one hook, to try on the printed front."""
+    return b ^ box3(-1, W + 1, SNAPS[1] - 9.0, HOOKS[1] + 7.0, -1, 40)
 
 def key_rows():
     """Middles of the numpad's six rows, down from the visible screen's upper edge, and the screen's height."""
@@ -331,6 +343,10 @@ def main():
     print("  wires test:", len(q.decompose()))
     P.save(O.front_down(q), "tall_wires")
     P.save_3mf([("wires_slice", at(O.front_down(q), 128), 0, 0)], "tall_wires", support=False)
+    q = O.back_down(clip_strip(b))
+    print("  clip strip:", len(q.decompose()))
+    P.save(q, "tall_clip_strip")
+    P.save_3mf([("clip_strip", at(q, 128), 0, 0)], "tall_clip_strip", support=False)
     P.save(O.front_down(dial()), "tall_dial")
     P.save_3mf([("dial", at(O.front_down(dial()), 128), 0, 0)], "tall_dial", support=False)
     P.save_3mf([("front", at(O.front_down(f), 128), 0, 0)], "tall_front", support=False)
