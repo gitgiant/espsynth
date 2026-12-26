@@ -219,6 +219,7 @@ def main():
         return q.translate([x - (a[0] + a[3]) / 2, 128 - (a[1] + a[4]) / 2, -a[2]])
     P.save_3mf([("corner_front", at(printed["corner_front"], 104), 0, 0), ("corner_back", at(printed["corner_back"], 152), 0, 0)],
                "thumb_corner", support=False)
+    P.save_3mf([("front", at(printed["front"], 128), 0, 0)], "thumb_front", support=False)
     return f, b, printed
 
 if __name__ == "__main__":
