@@ -10,6 +10,7 @@ const CL_PRICE = {input_tokens: 4, output_tokens: 20, cache_creation_input_token
 // Besides the sound (PATCH_IDS): the channel's place in the mix. A new sound leaves it alone.
 const CL_EXTRA = ["level", "pan", "send1", "send2"].map(n => ID[n]);
 const clSettings = [...PATCH_IDS, ...CL_EXTRA], clAllowed = new Set(clSettings);
+const KIT_MODE = PARAMS[ID.mode].choices.indexOf("Drum kit");
 const clObject = properties => ({type: "object", additionalProperties: false, required: Object.keys(properties), properties});
 const clList = properties => ({type: "array", items: clObject(properties)});
 const clInt = {type: "integer"}, clString = {type: "string"};
@@ -20,7 +21,8 @@ const CL_SCHEMA = clObject({
   tempo: {type: "number", description: "bpm; 0 leaves it as it is"},
   channels: clList({channel: clInt, name: clString, start: {type: "string", description: "current, defaults, or the name of a built-in sound"},
                     settings: clList({name: clString, value: clString}),
-                    words: {type: "string", description: "What the channel sings when its mode is Voice, a phrase a line; empty leaves its words as they are"}}),
+                    words: {type: "string", description: "What the channel sings when its mode is Voice, a phrase a line; empty leaves its words as they are"},
+                    kit: {type: "string", description: "The pads when its mode is Drum kit; empty leaves those of start"}}),
   patterns: clList({pattern: clInt, bars: clInt, parts: clList({channel: clInt, loop_bars: clInt, notes: clString})}),
   playlist: clObject({write: {type: "boolean", description: "true: clips replaces the pattern clips of the playlist"},
                       clips: clList({track: clInt, pattern: clInt, bar: clInt, bars: clInt})})});
@@ -80,11 +82,11 @@ function clNotes(part, bars, wrong) {
   return notes;
 }
 // What an answer makes of the synth as it is now: {changes: [{ch, id, from, to}], sounds: {ch: name},
-// sung: [{ch, from, to}] (words), patterns: [{p, bars, notes (every channel's)}], clips: all of the playlist, or null, wrong: [texts]}.
+// sung: [{ch, from, to}] (words), drums: [{ch, from, to}] (a kit's pads), patterns: [{p, bars, notes (every channel's)}], clips: all of the playlist, or null, wrong: [texts]}.
 function clBuild(answer) {
-  const wrong = [], changes = [], sounds = {}, sung = [], fresh = answer.new_song;
+  const wrong = [], changes = [], sounds = {}, sung = [], drums = [], fresh = answer.new_song;
   const change = (ch, id, to) => { const from = state[rowOf(ch, id)][id]; if (Math.abs(to - from) > 1e-4) changes.push({ch, id, from, to}); };
-  for (const {channel, name, start, settings, words: lyrics} of answer.channels) {
+  for (const {channel, name, start, settings, words: lyrics, kit} of answer.channels) {
     const ch = channel - 1, preset = PRESETS[start], bad = text => wrong.push(`channel ${channel}: ${text}`);
     if (!(ch >= 0 && ch < CHANNELS)) { wrong.push(`there is no channel ${channel}`); continue; }
     if (ch in sounds) { bad("given twice"); continue; }
@@ -103,6 +105,11 @@ function clBuild(answer) {
     if (start !== "current" || settings.length) clChain(values, quiet);
     sounds[ch] = name;
     if (lyrics && lyrics.trim() !== words[ch].text) sung.push({ch, from: words[ch].text, to: lyrics.trim()});
+    try {
+      let pads = preset?.kit ? kitRead(preset.kit, kitDefaults()) : start === "current" ? kits[ch] : kitDefaults();
+      if (kit) pads = kitRead(kit, pads);
+      if (values.get(ID.mode) === KIT_MODE && !kitSame(pads, kits[ch])) drums.push({ch, from: kits[ch], to: pads});
+    } catch (e) { bad(String(e)); }
     for (const id of clSettings) change(ch, id, values.get(id));
   }
   if (answer.tempo) change(0, ID.tempo, clPosition(ID.tempo, answer.tempo));
@@ -136,7 +143,7 @@ function clBuild(answer) {
     }
     if (list.length > MAX_CLIPS) wrong.push(`the playlist holds ${MAX_CLIPS} clips, not ${list.length}`);
   }
-  return {changes, sounds, sung, patterns: [...made.values()], clips: list, wrong};
+  return {changes, sounds, sung, drums, patterns: [...made.values()], clips: list, wrong};
 }
 
 // The same text every time, so that the API keeps it cached and it costs a twentieth.
@@ -151,9 +158,9 @@ function clSystem() {
     if (!like) told.set(range, p.name);
     lines.push(`${p.name} (${p.label}): ${like ? "as " + like : range}; default ${clText(id, p.def)}`);
   }
-  // The Showcase sounds are told by their hints alone, to keep the request small.
+  // The Showcase sounds and the kits are told by their hints alone, to keep the request small.
   const sounds = Object.entries(PRESETS).map(([name, preset]) =>
-    `${name} (${preset.group}): ` + (preset.group === "Showcase" ? preset.hint : clDescribed(new Map(PATCH_IDS.map(id => [id, PARAMS[id].name in preset ? preset[PARAMS[id].name] : PARAMS[id].def])))));
+    `${name} (${preset.group}): ` + (preset.group === "Showcase" || preset.kit ? preset.hint : clDescribed(new Map(PATCH_IDS.map(id => [id, PARAMS[id].name in preset ? preset[PARAMS[id].name] : PARAMS[id].def])))));
   return `You make sounds, notes and whole songs on a small hardware synthesizer. The player says what they want in their own words, often dictated, so allow for misheard words. Your answer is shown to them, and goes onto the synth when they press Apply.
 
 The synth has ${CHANNELS} channels, each with one sound; ${PATTERNS} patterns, each holding notes for any of the channels; and a playlist that arranges patterns into a song. Give only what changes and leave the lists empty otherwise. A sound, a change to it, or notes without a channel named are for the selected channel and the open pattern. If they ask for something you cannot set here (the firmware, the screens, automation), change nothing and say in "about" that this tab cannot do it yet.
@@ -162,7 +169,8 @@ channels: start is what the settings are put on top of: current (the channel as 
 
 A value is a number in the unit shown, without the unit, or one of the listed choices word for word.
 
-- mode picks the kind of voice. Oscillator, Mix and Unison settings act in Analog, Formant (the oscillators through a mouth: voVowel runs A E I O U, for choirs and wordless singing) and Wavetable, which uses its table instead of the oscillators' waves; FM uses the four operators (an algorithm such as 4>3>2>1 reads: 4 modulates 3, and so on; the last ones are heard); Pluck is a plucked string; Modal is something struck (moHard: soft to hard mallet). Osc 1's octave, semitone and fine tune Pluck, Modal, Sampler and Granular. Sampler, Drum kit and Granular (a sample as a cloud of grains, to stretch or freeze it) need a sample: use them only with one that is listed as loaded. A loop in the Sampler plays in time by itself (smpLoop Auto, smpFit Stretch): one note at key 60 as long as it should play, attack at its shortest, filter Off or wide open; another key moves its pitch, not its time. smpSlice cuts it up instead: the root key plays the first slice, each key above it the next, so 1/8 on a loop of 16 beats gives 32 slices on keys 60 to 91 to put in a new order. Use the User tables only if the channel already does.
+- mode picks the kind of voice. Oscillator, Mix and Unison settings act in Analog, Formant (the oscillators through a mouth: voVowel runs A E I O U, for choirs and wordless singing) and Wavetable, which uses its table instead of the oscillators' waves; FM uses the four operators (an algorithm such as 4>3>2>1 reads: 4 modulates 3, and so on; the last ones are heard); Pluck is a plucked string; Modal is something struck (moHard: soft to hard mallet). Osc 1's octave, semitone and fine tune Pluck, Modal, Sampler and Granular. Sampler and Granular (a sample as a cloud of grains, to stretch or freeze it) need a sample: use them only with one that is listed as loaded. A loop in the Sampler plays in time by itself (smpLoop Auto, smpFit Stretch): one note at key 60 as long as it should play, attack at its shortest, filter Off or wide open; another key moves its pitch, not its time. smpSlice cuts it up instead: the root key plays the first slice, each key above it the next, so 1/8 on a loop of 16 beats gives 32 slices on keys 60 to 91 to put in a new order. Use the User tables only if the channel already does.
+- Drum kit is all the drums on one channel: 16 pads on the keys from kitKey up. The built-in kits have kitKey 36 and the keys of General MIDI: 36 kick, 37 rim, 38 snare, 39 clap, 40 a second snare, 41 43 45 toms, 42 closed hat, 44 a shorter one, 46 open hat (the three cut each other off), 47 clave, 48 shaker, 49 crash, 50 cowbell, 51 ride. A pad plays to its end whatever the note's length. Start from the kit that fits the style and give kit only for pads to change: "1 Kick -2 100 0.6 0 40 50 20, 7 Hat 3 80 0.05 1", each pad's number (1 to 16), what it plays (${DRUMS.map(d => d[0]).join(", ")}, #3 for the sample in slot 3, - for nothing), then as many as needed of: tune (-24 to 24 semitones), level (0 to 100), decay (seconds, 0.01 to 4; 0 its usual), choke group (0 to 4), and for a drum two settings of its kind (0 to 100, usually 50) and drive (0 to 100, usually 0). Those two are ${DRUMS.map(d => `${d[0]}: ${d[1]}, ${d[2]}`).join("; ")}. Velocity makes a hit softer. Effects act on the whole kit, and so does a Compressor that follows it: give the kick a channel of its own when a bass should duck under it.
 - Voice sings real English words: the channel's words field holds them, a phrase a line, and each note sings the next syllable (notes that start together share one). Start from Singer. Give the part exactly one note for each syllable of the words, counted as they are spoken, over all the patterns in the order they play; the words start again when they run out and when the song repeats. Notes of half a beat or longer, at a tempo that leaves each at least 0.25 seconds, in the keys 45 to 69 and mostly by step, are understood best. filter Off, attack at its shortest. Keep words simple, one singer clearly louder than the rest; a choir is chords on that channel.
 - fold bends the oscillators' sum back on itself (West Coast): best on one Sine or Triangle, moved by an envelope or velocity through the matrix. The matrix's Position is the table position, the vowel, or the place in the sample; FM amount moves o1Bend too. Key counts three octaves either way of C4 as the whole amount; Random is one number for each note, so notes differ a little. l1Fade lets LFO 1's vibrato come in after a note has started. o1Bend: oscillator 2 bends oscillator 1's phase (o2Level can be 0), for glassy to harsh tones.
 - An effect is heard when it stands in a slot (fx1 to fx6, in order).
@@ -192,6 +200,7 @@ function clRequest(text, ch, pat) {
   parts.push(`Selected: channel ${ch + 1}, pattern ${pat + 1}. Tempo ${clText(ID.tempo, state[0][ID.tempo])} bpm. A bar has ${BAR / TPQ} quarter notes. Samples loaded: ${samples.map((s, i) => `${i + 1} ${s.name}${s.bpm ? ` (a loop, ${s.beats} beats at ${Math.round(s.bpm)} bpm)` : ""}`).filter(Boolean).join(", ") || "none"}.`);
   for (let c = 0; c < CHANNELS; c++) {
     const now = clNow(c);
+    if (now.get(ID.mode) === KIT_MODE) parts.push(`Channel ${c + 1}'s kit: ${kitText(kits[c])}`);
     if (words[c].text) parts.push(`Channel ${c + 1}'s words, ${words[c].syllables || "?"} syllables:\n${words[c].text}`);
     parts.push(`Channel ${c + 1}'s sound: ${clDescribed(now)}; ${CL_EXTRA.map(id => PARAMS[id].name + "=" + clText(id, now.get(id))).join(", ")}`);
   }
@@ -290,16 +299,17 @@ function clShow() {
   const answer = clShown, on = clOn();
   let empty = false;
   if (!on) {
-    const {changes, sounds, sung, patterns: made, clips: list} = clBuild(answer), box = $("clChanges");
+    const {changes, sounds, sung, drums, patterns: made, clips: list} = clBuild(answer), box = $("clChanges");
     const line = text => { box.appendChild(el("div")).textContent = text; };
     const full = made.filter(m => m.notes.length || !answer.new_song);
-    empty = !changes.length && !sung.length && !made.length && !list;
+    empty = !changes.length && !sung.length && !drums.length && !made.length && !list;
     box.textContent = "";
     if (list) line(`Playlist: ${clMany(list.length, "clip")}, ${clMany(Math.ceil(Math.max(0, ...list.map(c => c.start + c.len)) / BAR), "bar")}`);
     for (const m of full) line(`Pattern ${m.p + 1}: ${clMany(m.bars, "bar")}, ${clMany(m.notes.length, "note")}, channels ${[...new Set(m.notes.map(n => n.ch + 1))].sort().join(", ") || "none"}`);
+    for (const {ch, from, to} of drums) line(`Channel ${ch + 1}'s drums: ${kitText(to).split(", ").filter((_, i) => KIT_PUT.some(f => to[i][f] !== from[i][f])).join(", ")}`);
     for (const {ch, to} of sung) line(`Channel ${ch + 1} sings: ${to.replace(/\n/g, " / ")}`);
     for (const {ch, id, from, to} of changes) line(`${PARAMS[id].scope === "G" ? "" : `Channel ${ch + 1}${sounds[ch] ? ` (${sounds[ch]})` : ""}, `}${PARAMS[id].group}, ${PARAMS[id].label}: ${clValue(id, from)} \u2192 ${clValue(id, to)}`);
-    $("clCount").textContent = empty ? "No changes" : [list && "the playlist", full.length && clMany(full.length, "pattern"), changes.length && clMany(changes.length, "setting"), sung.length && "words"].filter(Boolean).join(", ");
+    $("clCount").textContent = empty ? "No changes" : [list && "the playlist", full.length && clMany(full.length, "pattern"), changes.length && clMany(changes.length, "setting"), sung.length && "words", drums.length && "drums"].filter(Boolean).join(", ");
   }
   const only = answer.channels.length === 1 && !answer.patterns.length && !answer.playlist.write ? ` to channel ${answer.channels[0].channel}` : "";
   $("clName").textContent = answer.name;
@@ -342,9 +352,9 @@ function clPut({values, patterns: made, clips: list, mute}) {
 const clReady = () => ws && ws.readyState === 1 && !outdated || (notice("The synth is not connected", true), false);
 $("clApply").onclick = () => {
   if (!clReady()) return;
-  const answer = clShown, {changes, sounds, sung, patterns: made, clips: list, wrong} = clBuild(answer), fresh = answer.new_song;
+  const answer = clShown, {changes, sounds, sung, drums, patterns: made, clips: list, wrong} = clBuild(answer), fresh = answer.new_song;
   if (wrong.length) return notice("The synth has changed since. Ask again.", true);
-  const before = {words: sung.map(s => [s.ch, s.from]), values: clNamed(changes.map(c => [c.ch, c.id, c.from])), patterns: made.map(({p}) => ({p, bars: patterns[p].len / BAR, notes: [...patterns[p].notes.values()]})),
+  const before = {kits: drums.map(d => [d.ch, d.from]), words: sung.map(s => [s.ch, s.from]), values: clNamed(changes.map(c => [c.ch, c.id, c.from])), patterns: made.map(({p}) => ({p, bars: patterns[p].len / BAR, notes: [...patterns[p].notes.values()]})),
                     clips: list && [...clips.values()], mute: fresh ? trackMute : null, sources: Object.keys(sounds).map(ch => [ch, source[ch]]),
                     saveAs: $("songName").value, songName, songMode};
   clDone.push({answer, before});
@@ -352,6 +362,7 @@ $("clApply").onclick = () => {
   clKeep();
   if (fresh && play.on) transport(0);
   for (const {ch, to} of sung) wordsPut(ch, to);
+  for (const {ch, to} of drums) kitPut(ch, to);
   clPut({values: changes.map(c => [c.ch, c.id, c.to]), patterns: made, clips: list, mute: fresh ? 0 : null});
   const clean = name => name.replace(/[^A-Za-z0-9 _-]+/g, " ").trim().slice(0, 24).trim() || "Claude";
   for (const ch in sounds) if (changes.some(c => c.ch === +ch && inPatch.has(c.id))) source[ch] = {name: clean(sounds[ch]), made: true, snap: snapshot(ch)};
@@ -366,6 +377,7 @@ $("clUndo").onclick = () => {
   if (before.songName !== songName && !confirm(`The open song is another one than when "${answer.name}" was applied, or has a new name. Undo it all the same?`)) return;
   if (answer.new_song && play.on) transport(0);
   for (const [ch, text] of before.words || []) wordsPut(ch, text);
+  for (const [ch, pads] of before.kits || []) kitPut(ch, pads);
   clPut({...before, values: clNumbered(before.values)});
   for (const [ch, was] of before.sources) source[ch] = was;
   showPicker();

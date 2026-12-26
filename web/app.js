@@ -4,7 +4,7 @@
 // and the side list), the piano roll (roll*.js), the playlist (playlist*.js, auto.js), files, sampler, drum kit, MIDI mappings,
 // browser output, pins, k0.js and extras.js (the numpad, scales, chords, the e-ink board), rack.js (the channels and the
 // sound browser), claude.js, then start.js. Function declarations are shared by all of them from the start; consts are not.
-const PROTOCOL = 28;
+const PROTOCOL = 29;
 const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, LISTEN:8, AUDIO:0x97, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12, SONG_SAVE:0x13, SONG_LOAD:0x14, SONG_DELETE:0x15, SONG_NEW:0x16, AUTO:0x25, EXTRAS:0x2D, UNDONE:0x2E, HISTORY:0x2F, LIVEFX:0x30, PLAYLISTS:0x31, LIVEFX_NAMES:0x8A, EXTRA_NAMES:0x89,
              SEQ_EDIT:0x20, SEQ_LENGTH:0x21, TRANSPORT:0x22, PL_EDIT:0x23, PL_MUTE:0x24, RECORD:0x26, PING:0x27, PONG:0x93, REC_NOTES:0x94, MIDI_MAP:0x28, MIDI_LEARN:0x29, MIDI_HEARD:0x95, MIDI_ACTION:0x96, K0:0x2A,
              HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, PATTERN:0x84, PLAYLIST:0x85, SONG_LIST:0x86, SAMPLE_LIST:0x87, KIT:0x2B, WORDS:0x32, TABLE_LIST:0x88, METER:0x90, SCOPE_DATA:0x91, PLAYHEAD:0x92};
@@ -29,7 +29,7 @@ const rowOf = (ch, id) => PARAMS[id].scope === "G" ? 0 : ch;
 // Drums are tuned for the page's keys (C4 and up) and use a matrix slot for velocity to volume to
 // be as loud as the rest. FM Ratio counts choices (0 is a half, then 1, 2, 3 ...); wavetable Table
 // counts choices too. tools/preset_check.py renders and measures them all.
-const PRESET_GROUPS = ["Showcase", "Keys", "Pads", "Strings & Brass", "Bass", "Leads", "Plucks", "Bells & Mallets", "Drums & Perc", "FX"];
+const PRESET_GROUPS = ["Showcase", "Keys", "Pads", "Strings & Brass", "Bass", "Leads", "Plucks", "Bells & Mallets", "Drums & Perc", "Drum Kits", "FX"];
 const PRESETS = {
   // ---- Showcase ----
   // One tour of the synth: every kind of synthesis at its best, each with an effect or a movement of
@@ -293,6 +293,43 @@ const PRESETS = {
             mode:3, wtTable:12, wtPos:.2, o2Level:.7, o2Oct:1, o2Fine:.5, o3Level:.5, o3Semi:19/24, attack:.85, decay:.7, sustain:1, release:.7,
             cutoff:.7, resonance:.1, l2Wave:1, l2Rate:.1, m2Src:2, m2Dst:13, m2Amt:.8, l1Wave:4, l1Rate:.3, m3Src:1, m3Dst:3, m3Amt:.53,
             reverbSend:.6, reverbOn:1, fx1:6},
+  // ---- Drum Kits ----
+  // Mode Drum kit with drums of its own (drums.h), no samples needed. kit: its pads, as kitRead in kit.js takes them. All of
+  // them have the keys of General MIDI: 36 kick, 37 rim, 38 snare, 39 clap, 40 second snare, 41 43 45 toms, 42 44 46 hats
+  // (closed, shorter, open), then 47 clave, 48 shaker, 49 crash, 50 cowbell, 51 ride (Brush and Latin have a few others).
+  "Boom Kit": {group:"Drum Kits", hint:"Drum kit: the deep one: a long round kick, a thin snare, ringing cowbell.",
+            mode:5, kitKey:36/112, filterType:4,
+            kit:"1 Kick 0 100 1.4 0 12 25 12, 2 Rim 0 75, 3 Snare 0 88 .2 0 45 40, 4 Clap 0 90 .32 0 45 45, 5 Snare -3 85 .3 0 65 30, 6 Tom -5 90 .5 0 25 5, 7 Hat 0 78 .07 1 45 0, 8 Tom 0 90 .45 0 25 5, 9 Hat 2 66 .04 1 55 0, 10 Tom 6 90 .4 0 25 5, 11 Hat 0 74 .5 1 45 0, 12 Clave 3 78 .08 0 70 20, 13 Shaker 0 80 .08 0 60 40, 14 Cymbal 0 72 1.6 0 45 10, 15 Cowbell 0 76 .4 0 45 40, 16 Cymbal 5 60 .9 0 65 5"},
+  "House Kit": {group:"Drum Kits", hint:"Drum kit: a punchy kick with a click, a big clap, sizzling hats.",
+            mode:5, kitKey:36/112, filterType:4,
+            kit:"1 Kick 1 100 .45 0 62 55 18, 2 Rim 2 80 .05 0 60 80, 3 Snare 1 92 .22 0 55 65 10, 4 Clap 0 96 .3 0 55 55 10, 5 Snare 4 84 .16 0 70 70, 6 Tom -4 90 .35 0 55 25, 7 Hat 0 82 .08 1 60 40, 8 Tom 1 90 .3 0 55 25, 9 Hat 1 70 .05 1 70 45, 10 Tom 6 88 .28 0 55 25, 11 Hat -1 80 .42 1 58 45, 12 Clave 0 72, 13 Shaker 0 84 .09 0 65 45, 14 Cymbal 0 78 1.8 0 55 45, 15 Cowbell 2 70 .22 0 55 60, 16 Cymbal 4 66 1.1 0 70 25"},
+  "Techno Kit": {group:"Drum Kits", hint:"Drum kit: driven hard: a rumbling kick, noisy clap, metal on top.",
+            mode:5, kitKey:36/112, filterType:4,
+            kit:"1 Kick 0 100 .55 0 75 50 62, 2 Rim -4 86 .05 0 40 90 45, 3 Snare -2 86 .2 0 75 60 45, 4 Clap -3 92 .26 0 40 35 45, 5 Snare 5 80 .1 0 90 80 50, 6 Tom -9 88 .4 0 70 30 50, 7 Hat -2 80 .06 1 55 25 25, 8 Tom -4 88 .35 0 70 30 50, 9 Hat 3 70 .035 1 75 60 25, 10 Tom 1 86 .3 0 70 30 50, 11 Hat -3 80 .34 1 50 30 25, 12 Clave -5 76 .07 0 30 60 40, 13 Shaker -2 82 .07 0 50 20 30, 14 Cymbal -4 76 1.8 0 50 35 25, 15 Cowbell -7 72 .16 0 30 70 45, 16 Cymbal 0 70 .8 0 60 10 25"},
+  "Trap Kit": {group:"Drum Kits", hint:"Drum kit: a sliding-low kick, a cracking snare, tiny fast hats.",
+            mode:5, kitKey:36/112, filterType:4,
+            kit:"1 Kick -3 100 .9 0 45 65 35, 2 Rim 5 82 .04 0 75 90, 3 Snare 3 94 .17 0 60 95 25, 4 Clap 2 94 .22 0 65 70 15, 5 Snare 8 86 .12 0 70 90 20, 6 Tom -8 90 .7 0 40 10 25, 7 Hat 4 76 .035 1 72 35, 8 Tom -3 90 .6 0 40 10 25, 9 Hat 7 68 .025 1 85 50, 10 Tom 3 90 .5 0 40 10 25, 11 Hat 3 74 .28 1 70 40, 12 Clave 4 76 .06 0 80 50, 13 Shaker 5 80 .05 0 80 20, 14 Cymbal 2 78 2.2 0 70 60, 15 Cowbell 4 72 .3 0 65 50, 16 Cymbal 7 62 1 0 80 25"},
+  "Dusty Kit": {group:"Drum Kits", hint:"Drum kit: from an old record: short, dull and crushed a little.",
+            mode:5, kitKey:36/112, filterType:4, crsOn:1, crsBits:.62, crsRate:.74, crsMix:.55, fx1:10, fltOn:1, fltType:0, fltCut:.86, fltRes:.1, fx2:7,
+            kit:"1 Kick 2 100 .22 0 42 35 38, 2 Rim -3 84 .05 0 35 60 30, 3 Snare -3 96 .19 0 48 35 42, 4 Clap -4 90 .18 0 30 30 30, 5 Snare 0 74 .09 0 60 25 30, 6 Tom -3 90 .28 0 35 40 30, 7 Hat -5 84 .06 1 35 65 20, 8 Tom 2 90 .25 0 35 40 30, 9 Hat -4 72 .035 1 40 70 20, 10 Tom 7 88 .22 0 35 40 30, 11 Hat -6 80 .26 1 32 65 20, 12 Clave -4 78 .06 0 25 50, 13 Shaker -5 86 .08 0 35 60 20, 14 Cymbal -5 68 1.1 0 35 65 20, 15 Cowbell -4 72 .15 0 30 40 25, 16 Cymbal -2 68 .7 0 45 45 20"},
+  "Brush Kit": {group:"Drum Kits", hint:"Drum kit: soft and small, for jazz and ballads: a felt kick, brushes, a long ride.",
+            mode:5, kitKey:36/112, filterType:4, reverbOn:1, reverbSend:.16, fx1:6,
+            kit:"1 Kick 5 88 .25 0 14 12, 2 Rim 0 72 .06 0 30 40, 3 Snare 2 78 .24 0 82 12, 4 Shaker -7 84 .28 0 30 85, 5 Snare 5 72 .13 0 60 25, 6 Tom -2 84 .42 0 14 30, 7 Hat -3 70 .045 1 40 75, 8 Tom 3 84 .38 0 14 30, 9 Hat -2 62 .06 1 35 85, 10 Tom 8 82 .34 0 14 30, 11 Hat -3 66 .5 1 38 70, 12 Clave -7 66 .07 0 30 30, 13 Shaker 0 78 .1 0 45 70, 14 Cymbal -2 68 2.4 0 40 70, 15 Cowbell 7 58 .1 0 40 50, 16 Cymbal 3 66 1.5 0 62 30"},
+  "Break Kit": {group:"Drum Kits", hint:"Drum kit: a live-sounding set with room: open kick, ringing snare, loose hats.",
+            mode:5, kitKey:36/112, filterType:4, cpOn:1, cpThresh:.6, cpGain:.12, fx1:3, reverbOn:1, reverbSend:.1, fx2:6,
+            kit:"1 Kick 4 100 .3 0 50 70 24, 2 Rim -1 84 .07 0 45 70 15, 3 Snare 2 98 .26 0 42 72 26, 4 Clap -2 84 .24 0 50 80 10, 5 Snare 2 72 .12 0 55 45 15, 6 Tom -4 92 .48 0 35 60 15, 7 Hat -2 82 .07 1 48 72 10, 8 Tom 2 92 .42 0 35 60 15, 9 Hat -1 72 .05 1 42 80 10, 10 Tom 7 90 .36 0 35 60 15, 11 Hat -2 80 .6 1 46 72 10, 12 Clave 2 70, 13 Shaker 0 84 .1 0 50 55, 14 Cymbal -1 72 2.2 0 45 70 10, 15 Cowbell 6 72 .2 0 60 70 10, 16 Cymbal 2 74 1.4 0 58 45 5"},
+  "Electro Kit": {group:"Drum Kits", hint:"Drum kit: dry machine drums: a knocking kick, gated snare, zappy toms.",
+            mode:5, kitKey:36/112, filterType:4,
+            kit:"1 Kick 3 100 .3 0 90 30 20, 2 Rim 7 82 .04 0 90 50 10, 3 Snare -4 96 .28 0 35 85 20, 4 Clap 3 92 .2 0 75 20 15, 5 Snare 7 84 .2 0 30 60 20, 6 Tom -6 92 .4 0 100 0 15, 7 Hat 5 80 .05 1 62 0, 8 Tom 0 92 .36 0 100 0 15, 9 Hat 9 70 .03 1 75 0, 10 Tom 7 90 .32 0 100 0 15, 11 Hat 5 76 .3 1 60 0, 12 Clave 7 78 .05 0 90 10, 13 Shaker 3 82 .06 0 85 0, 14 Cymbal 3 76 1.2 0 65 0 10, 15 Cowbell 1 82 .28 0 50 75 10, 16 Cymbal 9 64 .5 0 80 0"},
+  "Garage Kit": {group:"Drum Kits", hint:"Drum kit: tight and swinging: a short bouncing kick, a woody snare, bright shuffling hats.",
+            mode:5, kitKey:36/112, filterType:4,
+            kit:"1 Kick 5 100 .2 0 68 48 15, 2 Rim 4 86 .045 0 70 75 10, 3 Snare 7 92 .11 0 38 78 15, 4 Clap 4 90 .15 0 70 35 5, 5 Snare 10 78 .07 0 50 80 10, 6 Tom -2 88 .22 0 50 20, 7 Hat 3 80 .04 1 70 50, 8 Tom 4 88 .2 0 50 20, 9 Hat 5 72 .025 1 78 60, 10 Tom 10 86 .18 0 50 20, 11 Hat 2 78 .2 1 66 55, 12 Clave 5 80 .05 0 75 60, 13 Shaker 3 84 .06 0 75 35, 14 Cymbal 3 74 1.4 0 65 55, 15 Cowbell 5 70 .12 0 65 60, 16 Cymbal 6 66 .8 0 75 35"},
+  "Latin Kit": {group:"Drum Kits", hint:"Drum kit: hand drums and wood: congas on the toms, clave, shakers, cowbell.",
+            mode:5, kitKey:36/112, filterType:4, reverbOn:1, reverbSend:.12, fx1:6,
+            kit:"1 Kick 3 96 .32 0 25 35 10, 2 Rim -5 86 .06 0 30 60, 3 Snare 5 84 .14 0 40 60, 4 Clap 2 84 .2 0 60 65, 5 Tom 14 88 .1 0 20 90 15, 6 Tom 4 92 .4 0 12 45, 7 Hat 2 74 .05 1 60 70, 8 Tom 8 92 .3 0 12 50, 9 Shaker 6 78 .04 1 85 10, 10 Tom 12 92 .22 0 12 65 10, 11 Shaker 2 82 .26 1 55 20, 12 Clave 2 92 .09 0 60 35, 13 Shaker 0 90 .1 0 60 50, 14 Cymbal 1 72 1.4 0 55 40, 15 Cowbell 3 86 .22 0 50 80 10, 16 Cowbell 8 78 .12 0 60 70"},
+  "Arcade Kit": {group:"Drum Kits", hint:"Drum kit: from a game console: zaps and noise, crushed hard.",
+            mode:5, kitKey:36/112, filterType:4, crsOn:1, crsBits:.32, crsRate:.68, crsMix:.8, fx1:10,
+            kit:"1 Kick 7 100 .16 0 100 0 30, 2 Rim 9 80 .04 0 100 0 20, 3 Snare 5 92 .14 0 95 40 30, 4 Clap 7 84 .1 0 90 0 20, 5 Snare 12 82 .06 0 100 90 20, 6 Tom -3 90 .24 0 100 0 40, 7 Hat 8 80 .03 1 55 100, 8 Tom 5 90 .2 0 100 0 40, 9 Hat 12 72 .02 1 70 100, 10 Tom 12 88 .16 0 100 0 40, 11 Hat 6 78 .18 1 50 100, 12 Clave 12 78 .05 0 100 0 30, 13 Shaker 8 82 .04 0 80 0, 14 Cymbal 5 66 .9 0 40 100 20, 15 Cowbell 12 76 .12 0 80 0 20, 16 Cymbal 12 70 .3 0 60 100"},
 };
 let octave = 4;
 const $ = id => document.getElementById(id);
@@ -657,7 +694,7 @@ for (const id of [...patchIds("Voice"), ...patchIds("FM")]) addField(voiceBar, i
 placed.add("Voice"); placed.add("FM");
 // The three modes that play a sample stand together at the end of the list. (Their numbers stay: songs keep them.)
 const modeList = voiceBar.querySelector('[data-param="mode"] select') || voiceBar.querySelector("select"), sampleModes = document.createElement("optgroup");
-sampleModes.label = "Samples";
+sampleModes.label = "Samples & drums";
 sampleModes.append(...[...modeList.options].filter(o => ["Sampler", "Drum kit", "Granular"].includes(o.text)));
 modeList.append(sampleModes);
 const oscTable = patchTable("Oscillators", OSC_BOXES, ["1", "2", "3"]);
@@ -915,7 +952,7 @@ function edited(ch) {
 }
 // The built-in preset that a channel's settings are, for a sound that was not picked on this page; null if none.
 function presetOf(ch) {
-  const same = ([, preset]) => PATCH_IDS.every(id => Math.abs(state[ch][id] - (PARAMS[id].name in preset ? preset[PARAMS[id].name] : PARAMS[id].def)) < 1e-4);
+  const same = ([, preset]) => (!preset.kit || kitSame(kitRead(preset.kit, kitDefaults()), kits[ch])) && PATCH_IDS.every(id => Math.abs(state[ch][id] - (PARAMS[id].name in preset ? preset[PARAMS[id].name] : PARAMS[id].def)) < 1e-4);
   const found = Object.entries(PRESETS).find(same);
   return found ? {name: found[0], saved: false, snap: snapshot(ch)} : null;
 }
@@ -959,6 +996,7 @@ function pick(value) {
     sendPatch(MSG.PATCH_LOAD, name);
   } else if (value.startsWith("p:")) {
     const preset = PRESETS[name];
+    if (preset.kit) kitPut(CH, kitRead(preset.kit, kitDefaults()));   // before the settings, so that all know the preset by them
     for (const id of PATCH_IDS) show(CH, id, PARAMS[id].name in preset ? preset[PARAMS[id].name] : PARAMS[id].def);
     sendParams(CH, PATCH_IDS);
     source[CH] = {name, saved: false, snap: snapshot(CH)};

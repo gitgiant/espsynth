@@ -20,6 +20,7 @@ import base64
 import gzip
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -77,12 +78,44 @@ def read_presets():
     return groups, out
 
 
+def read_drums():
+    """The Drum kit's own drums (DRUMS in src/engine/drums.h): name, what tone and snap are, usual decay."""
+    text = (ROOT / "src/engine/drums.h").read_text(encoding="utf-8")
+    return re.findall(r'\{"(\w+)", "(\w+)", "(\w+)", (\d+)\}', text)
+
+
+def read_kits():
+    """The kits of the page's presets, as text (kit_pads)."""
+    text = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    return dict(re.findall(r'^  "([^"]+)": \{group:"[^"]*", hint:"[^"]*",[^{}"]*?kit:"([^"]*)"', text, re.M))
+
+
+def kit_pads(text, pads=None):
+    """A kit as text (see kitRead in web/kit.js) as 16 pads of 8 numbers, those of Engine::KitPad."""
+    pads = [list(p) for p in pads or [[i, 0, 100, 0, 0, 50, 50, 0] for i in range(16)]]
+    names = [d[0].lower() for d in read_drums()]
+    for part in filter(None, map(str.strip, text.split(","))):
+        pad, sound, *rest = part.split()
+        slot = 255 if sound == "-" else int(sound[1:]) - 1 if sound[0] == "#" else 32 + names.index(sound.lower())
+        v = [float(x) for x in rest] + [0, 100, 0, 0, 50, 50, 0][len(rest):]
+        if v[2]:
+            v[2] = min(127, max(1, 1 + 126 * math.log(max(v[2], 0.01) / 0.01) / math.log(400)))
+        pads[int(pad) - 1] = [slot] + [math.floor(x + 0.5) for x in v]
+    return pads
+
+
+def kit_arg(channel, text, pads=None):
+    """The same for tools/render.cpp."""
+    return f"kit{channel}=" + ";".join(",".join(map(str, p)) for p in kit_pads(text, pads))
+
+
 def build_presets():
     """presets_gen.h: the page's presets as a table for the firmware (the e-ink terminal loads
     them), so that the page's list stays the only place they are written."""
     ids = {p["name"]: i for i, p in enumerate(read_params())}
     groups, presets = read_presets()
-    values, rows = [], []
+    values, rows, kits = [], [], read_kits()
+    kit_names = [n for n in presets if n in kits]
     for g, group in enumerate(groups):
         for name, (its_group, settings) in presets.items():
             if its_group != group:
@@ -90,7 +123,7 @@ def build_presets():
             unknown = [k for k in settings if k not in ids]
             if unknown:
                 sys.exit(f"preset {name}: unknown parameter {', '.join(unknown)}")
-            rows.append(f'  {{{json.dumps(name)}, {g}, {len(values)}, {len(settings)}}}')
+            rows.append(f'  {{{json.dumps(name)}, {g}, {len(values)}, {len(settings)}, {kit_names.index(name) if name in kits else -1}}}')
             values += [f"{{{ids[k]}, {float(v)!r}f}}" for k, v in settings.items()]
     missing = [n for n, (g, _) in presets.items() if g not in groups]
     if missing:
@@ -98,11 +131,13 @@ def build_presets():
     header = ("// Made by tools/build.py from PRESETS in web/app.js. Do not edit.\n"
               "#pragma once\n#include <stdint.h>\n"
               "struct PresetValue { uint8_t id; float v; };\n"
-              "struct PresetInfo { const char *name; uint8_t group; uint16_t from, count; };   // its settings: PRESET_VALUES[from .. from + count)\n"
+              "struct PresetInfo { const char *name; uint8_t group; uint16_t from, count; int8_t kit; };   // its settings: PRESET_VALUES[from .. from + count); PRESET_KITS, -1: none\n"
               f"static const int PRESET_GROUP_COUNT = {len(groups)}, PRESET_COUNT = {len(rows)};\n"
               "static const char *const PRESET_GROUPS[] = {" + ", ".join(json.dumps(g) for g in groups) + "};\n"
               "static const PresetValue PRESET_VALUES[] = {\n  " +
               ",\n  ".join(", ".join(values[i:i + 8]) for i in range(0, len(values), 8)) + "\n};\n"
+              "static const uint8_t PRESET_KITS[][16][8] = {   // Engine::KitPad\n  " +
+              ",\n  ".join("{" + ", ".join("{" + ", ".join(str(x & 255) for x in pad) + "}" for pad in kit_pads(kits[n])) + "}" for n in kit_names) + "\n};\n"
               "static const PresetInfo PRESETS[] = {\n" + ",\n".join(rows) + "\n};\n")
     out = ROOT / "presets_gen.h"
     if not out.exists() or out.read_text(encoding="utf-8") != header:
@@ -130,6 +165,7 @@ def check_mirrors(script):
         same("MSG." + name, int(value, 0), board.get(name))
     engine, song = read("src/engine/engine.h"), read("src/engine/song.h")
     same("CHANNELS", constant(script, "CHANNELS"), constant(engine, "NUM_CHANNELS"))
+    same("DRUMS", [d[:3] for d in read_drums()], re.findall(r'\["(\w+)", "(\w+)", "(\w+)"\]', re.search(r"const DRUMS = \[(.*?)\];", script, re.S)[1]))
     same("KIT_PADS", constant(script, "KIT_PADS"), constant(engine, "KIT_PADS"))
     for name in ("STRIPS", "TRACKS", "MAX_CLIPS", "MAX_NOTES", "AUTOS", "MAX_POINTS"):
         same(name, constant(script, name), constant(song, name))

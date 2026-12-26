@@ -4,6 +4,7 @@
 #pragma GCC optimize("O2")
 
 #include "engine_dsp.h"
+#include "drums.h"
 #include <algorithm>
 #include <initializer_list>
 
@@ -207,17 +208,18 @@ void Engine::setParam(int ch, int id, float value) {
   changeCount.fetch_add(1, std::memory_order_relaxed);
 }
 
-// A pad is five separate bytes, each read once when a note starts: the audio thread may see a
+// A pad is separate bytes, each read once when a note starts: the audio thread may see a
 // pad half changed for one note, which is harmless.
 void Engine::setKitPad(int ch, int pad, KitPad k) {
   if (!channelOk(ch) || pad < 0 || pad >= KIT_PADS) return;
-  if (k.slot >= SAMPLE_SLOTS) k.slot = 255;
+  if (k.slot >= SAMPLE_SLOTS && (k.slot < SYNTH_PAD || k.slot >= SYNTH_PAD + DRUM_KINDS)) k.slot = 255;
   k.tune = k.tune < -24 ? -24 : k.tune > 24 ? 24 : k.tune;
   if (k.level > 100) k.level = 100;
   if (k.decay > 127) k.decay = 127;
   if (k.choke > 4) k.choke = 0;
+  for (uint8_t *x : {&k.tone, &k.snap, &k.drive}) if (*x > 100) *x = 100;
   KitPad &now = kit[ch][pad];
-  if (now.slot == k.slot && now.tune == k.tune && now.level == k.level && now.decay == k.decay && now.choke == k.choke) return;
+  if (now == k) return;
   now = k;
   changeCount.fetch_add(1, std::memory_order_relaxed);
 }
@@ -348,18 +350,20 @@ void Engine::noteStart(int ch, uint8_t key, uint8_t velocity, float pitch) {
     if (pad < 0 || pad >= KIT_PADS) return;
     const KitPad k = kit[ch][pad];
     const Sample *s = k.slot < SAMPLE_SLOTS ? smp[k.slot].load(std::memory_order_acquire) : nullptr;
-    if (!s) return;
+    const bool own = k.slot >= SYNTH_PAD && k.slot != 255;
+    if (!s && !own) return;
     for (auto &x : voices)
       if (x.active && x.ch == ch && x.mode == MODE_KIT && (x.note == key || (k.choke && x.kitChoke == k.choke))) { x.stage = CHOKE; x.note = 255; }
     Voice *v = startNote(ch, key, velocity, 60.0f + k.tune);
     v->smpSlot = k.slot;
     v->smp = s;
-    sampleStart(*v, nullptr);
+    if (!own) sampleStart(*v, nullptr);
     v->kitChoke = k.choke;
     // Decay: 10 ms at 1 to 4 s at 127, the time to fall 60 dB.
-    v->kitDecay = k.decay ? expf(-6.9f * BLOCK / (0.01f * powf(400.0f, (k.decay - 1) * (1.0f / 126.0f)) * sr)) : 1.0f;
+    v->kitDecay = k.decay && !own ? expf(-6.9f * BLOCK / (kitSeconds(k.decay) * sr)) : 1.0f;
     const float lv = k.level * 0.01f;
     v->vel *= lv * lv;
+    if (own) drumStart(*v, k);
     return;
   }
   if (c.mode == MODE_SAMPLER && c.smpSlice) { sliceStart(ch, key, velocity, pitch - key); return; }

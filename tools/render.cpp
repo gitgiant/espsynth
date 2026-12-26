@@ -28,6 +28,7 @@
 // N [offset]" puts it on the playlist. watch=NAME (watch_ch=1) prints "watch pos8 target now" for that
 // parameter after every 64 samples.
 // The Sampler: sample=FILE.wav puts that WAV file in sample slot 1 (sample3=FILE in slot 3, and so on).
+// Drum kit: kit1=slot,tune,level,decay,choke,tone,snap,drive;... gives channel 1 its 16 pads (Engine::KitPad's numbers).
 // Voice mode: words1=FILE.txt gives channel 1 its words (to words8), a phrase a line (built with WORDS and src/espeak,
 // as song_render.py does); voice=FILE is the voice data.
 // Imported wavetables: table1=FILE.wav (to table4) makes User 1 from a WAV file (see loadTable).
@@ -46,6 +47,7 @@
 #include "../src/engine/song.cpp"
 #include "../src/engine/wavetables.cpp"
 #include "../src/engine/sampler.cpp"
+#include "../src/engine/drums.cpp"
 #include "../src/engine/loopfind.cpp"
 #include "../src/engine/modes.cpp"
 #include "../src/engine/sing.cpp"
@@ -208,6 +210,16 @@ int main(int argc, char **argv) {
     if (!strncmp(argv[i], "edit=", 5)) { editFile = argv[i] + 5; continue; }
     if (!strncmp(argv[i], "table", 5) && argv[i][5] >= '1' && argv[i][5] <= '4' && argv[i][6] == '=') {   // tableN=FILE
       if (!loadTable(argv[i][5] - '1', argv[i] + 7)) return 1;
+      continue;
+    }
+    if (int ch = 0, at = 0; sscanf(argv[i], "kit%d=%n", &ch, &at) == 1 && at) {   // kitN=slot,tune,level,decay,choke,tone,snap,drive;...
+      const char *p = argv[i] + at;
+      for (int pad = 0; pad < Engine::KIT_PADS; pad++) {
+        int v[8] = {255, 0, 100, 0, 0, 50, 50, 0};
+        if (*p) sscanf(p, "%d,%d,%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]);
+        engine.setKitPad(ch - 1, pad, {(uint8_t)v[0], (int8_t)v[1], (uint8_t)v[2], (uint8_t)v[3], (uint8_t)v[4], (uint8_t)v[5], (uint8_t)v[6], (uint8_t)v[7]});
+        p = strchr(p, ';') ? strchr(p, ';') + 1 : "";
+      }
       continue;
     }
     if (!strncmp(argv[i], "sample", 6) && strchr(argv[i], '=')) {     // sample=FILE or sampleN=FILE

@@ -694,7 +694,9 @@ static bool sliceRelease(uint8_t k) {
   }
   return false;
 }
-void padSlices(int first, int count) {
+static bool drumPads;
+void padSlices(int first, int count, bool drums) {
+  drumPads = drums;
   if (count && slices.count && first == slices.first) { slices.count = count; if (slices.page >= count) slices.page = 0; if (slices.last >= count) slices.last = -1; return; }
   if (!count && !slices.count) return;
   padSilence();
@@ -892,7 +894,7 @@ static void set(int what, int value) {
 void padSet(int what, int value) { set(what, value); if (padHeld()) look(); namePads(); }
 
 void padText(char *to, int size) {
-  if (slices.count) { snprintf(to, size, "Slices %d-%d of %d", slices.page + 1, slices.page + SLICE_KEYS < slices.count ? slices.page + SLICE_KEYS : slices.count, slices.count); return; }
+  if (slices.count) { snprintf(to, size, "%s %d-%d of %d", drumPads ? "Pads" : "Slices", slices.page + 1, slices.page + SLICE_KEYS < slices.count ? slices.page + SLICE_KEYS : slices.count, slices.count); return; }
   const uint8_t t = typeNow();
   int n = snprintf(to, size, "%s %s | %s", NAMES[k0_profile()->root], SCALES[k0_profile()->scale], chords ? CHORDS[t] : "Notes");
   if (morph && n < size) n += snprintf(to + n, size - n, " Morph");

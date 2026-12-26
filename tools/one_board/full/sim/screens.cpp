@@ -71,6 +71,7 @@ void webTerminalMessage(uint8_t *p, size_t n) {
   if (p[0] == MSG_RECORD) { if (p[2] == 2) sent += "hold "; else { recording_ = p[2] == 3 ? !recording_ : p[2]; sent += recording_ ? "arm " : "disarm "; } playhead(); }   // Recorder::press(), nothing playing
   if (p[0] == MSG_PL_EDIT) for (size_t o = 2; o + 13 <= n; o += 13) { Song::ClipOp op; op.add = p[o]; memcpy(&op.c, p + o + 1, 12); engine.song.editList(&op, 1); }
   if (p[0] == MSG_SEQ_EDIT) for (size_t o = 2; o + 11 <= n; o += 11) { Song::Op op; op.add = p[o]; memcpy(&op.n, p + o + 1, 10); engine.song.edit(p[1], &op, 1); }
+  if (p[0] == MSG_KIT) for (int i = 0; i < Engine::KIT_PADS; i++) { Engine::KitPad k; memcpy(&k, p + 2 + i * 8, 8); engine.setKitPad(p[1], i, k); }
   if (p[0] == MSG_SEQ_LENGTH) engine.song.setLength(p[1], p[2]);
   if (p[0] == MSG_AUTO) { static Song::Auto a; a.ch = p[2]; a.param = p[3]; a.len = p[4] | p[5] << 8; a.count = (n - 6) / sizeof(AutoPoint); memcpy(a.pts, p + 6, n - 6); engine.song.setAuto(p[1], a); }
   if (p[0] == MSG_TRANSPORT && p[1] != 2) { playSong_ = p[1] == 3; playTick_ = p[1] == 3 ? p[3] | p[4] << 8 | p[5] << 16 : 0; playing_ = !playing_; sent += playing_ ? "play " : "stop "; playhead(); }
@@ -404,6 +405,15 @@ int main() {
   std::string missing;
   for (int i = 0; i < PARAM_COUNT; i++) if (PARAM_INFO[i].scope == PS_PATCH && i != P_smpSlice && i != P_smpDetail && !terminalHas(i)) missing += std::string(PARAM_INFO[i].name) + " ";   // (those two: the Slices screen)
   is(missing.empty(), ("every setting of a sound is in the tabs, but for: " + missing).c_str()); missing = "";
+  { // Voice, a drum kit (kit.inc): the pad struck on the numpad is the one its rows show
+    const int type = value(P_mode);
+    terminalNudge(P_mode, 5 - type); run(700);
+    sent = ""; report({K3}, 200); report({}, 500); is(sent.find("90:50") != std::string::npos, "3 plays the third pad");
+    tap(CIRCLE); tap(M2); run(400); shot("18-kit");
+    tap(M4); is(terminalEditing(), "what it plays"); knob(-11); run(700); is(engine.kitPad(0, 2).slot == Engine::SYNTH_PAD + 1, "a snare of its own"); knobPress(); run(700); shot("18b-kit-snare");
+    engine.setKitPad(0, 2, Engine::kitDefault(2));
+    terminalNudge(P_mode, type - 5); while (!terminalHome()) { run(500); tap(CIRCLE); }
+  }
   { // Voice, Slices (slicer.inc): two bars at 126 bpm, a hit on every eighth
     const int step = 10500, n = 16 * step;
     int16_t *d = (int16_t *)ps_malloc(n * 2);

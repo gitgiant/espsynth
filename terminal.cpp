@@ -4,6 +4,7 @@
 #include "blepad.h"
 #include "fxpad.h"
 #include "extras.h"
+#include "src/engine/drums.h"
 #include "songview.h"
 #include "slices.h"
 #include "matrixlink.h"
@@ -131,6 +132,8 @@ void mixLoop();
 String numbered(const String &lines);
 String soundNames[CHANNELS], soundAwaited[CHANNELS];   // the sound's name for the home screen (soundSeen)
 void soundSeen(int ch);
+bool kitTurned(int id, int v);
+void sendKitPads(const Engine::KitPad *pads);
 const uint8_t NO_PARAM = 255;
 
 bool unitIs(const ParamInfo &p, const char *u) { return !strcmp(p.unit, u); }
@@ -186,7 +189,7 @@ String text(int id, float v) {
 }
 // The same on its own row in a menu: there the three types that play a sample are told as one family.
 bool playsSamples(int mode) { return mode == 4 || mode == 5 || mode == 8; }
-String rowText(int id, float v) { return (id == P_mode && playsSamples(lroundf(v)) ? "Samples: " : "") + text(id, v); }
+String rowText(int id, float v) { return (id == P_mode && playsSamples(lroundf(v)) ? (lroundf(v) == 5 ? "" : "Samples: ") : "") + text(id, v); }
 
 // ---------- the menus ----------
 
@@ -500,7 +503,13 @@ template <typename F> void sendSound(int ch, F value) {   // value(id): what eac
   webTerminalMessage(msg, n);
   free(msg);
 }
+void sendKitPads(const Engine::KitPad *pads) {   // all 16 of the channel's drum kit
+  uint8_t msg[2 + sizeof(Engine::KitPad) * Engine::KIT_PADS] = {MSG_KIT, (uint8_t)cur};
+  memcpy(msg + 2, pads, sizeof msg - 2);
+  webTerminalMessage(msg, sizeof msg);
+}
 void loadPreset(const PresetInfo &preset) {
+  if (preset.kit >= 0) sendKitPads((const Engine::KitPad *)PRESET_KITS[preset.kit]);
   sendSound(cur, [&](int id) { return presetValue(preset, id); });
   soundNames[cur] = preset.name;
   sendStatus();
@@ -572,6 +581,7 @@ void fromTerminal(const char *json) {
       extraWas[x] = extraGet(x);
       Batch b;
       b.line(id, extraText(x, extraWas[x]));
+    } else if (kitTurned(id, v)) {
     } else if (id == nPlays) {
       songMode = v != 0;
       sendStatus();

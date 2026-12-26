@@ -423,11 +423,11 @@ static void onLive(int client, const uint8_t *p, size_t len) {
 
 // A channel's drum kit, to one page, or (client < 0) to every page but `except`.
 static void sendKit(int client, int ch, int except = -1) {
-  uint8_t msg[2 + Engine::KIT_PADS * 5] = {MSG_KIT, (uint8_t)ch};
+  static_assert(sizeof(Engine::KitPad) == 8, "protocol.h, MSG_KIT");
+  uint8_t msg[2 + Engine::KIT_PADS * 8] = {MSG_KIT, (uint8_t)ch};
   for (int pad = 0; pad < Engine::KIT_PADS; pad++) {
     const Engine::KitPad k = engine.kitPad(ch, pad);
-    const uint8_t b[5] = {k.slot, (uint8_t)k.tune, k.level, k.decay, k.choke};
-    memcpy(msg + 2 + pad * 5, b, 5);
+    memcpy(msg + 2 + pad * 8, &k, 8);
   }
   if (client >= 0) toPage(client, msg, sizeof(msg)); else sendToOthers(msg, sizeof(msg), except);
 }
@@ -651,10 +651,11 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
       if (len >= 2) onSeqEdit(client, p, len);
       break;
     case MSG_KIT:
-      if (len >= 2 + Engine::KIT_PADS * 5 && ch < CHANNELS) {
+      if (len >= 2 + Engine::KIT_PADS * 8 && ch < CHANNELS) {
         for (int pad = 0; pad < Engine::KIT_PADS; pad++) {
-          const uint8_t *b = p + 2 + pad * 5;
-          engine.setKitPad(ch, pad, {b[0], (int8_t)b[1], b[2], b[3], b[4]});
+          Engine::KitPad k;
+          memcpy(&k, p + 2 + pad * 8, 8);
+          engine.setKitPad(ch, pad, k);
         }
         sendKit(-1, ch, client);              // as the engine took it
       }

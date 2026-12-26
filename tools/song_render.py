@@ -11,7 +11,7 @@ import wave
 import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from build import ROOT, espeak, read_params, read_presets
+from build import ROOT, espeak, kit_arg, kit_pads, read_kits, read_params, read_presets
 
 args = [a for a in sys.argv[1:] if a != "--solo"]
 song, out, samples = json.loads(pathlib.Path(args[0]).read_text(encoding="utf-8")), pathlib.Path(args[1]), args[2:]
@@ -28,7 +28,7 @@ def position(name, text):
     return math.log(max(x, p["lo"]) / p["lo"]) / math.log(p["hi"] / p["lo"]) if p["curve"] == "EXP" else (x - p["lo"]) / (p["hi"] - p["lo"])
 
 
-settings = []
+settings, kits = [], read_kits()
 for c in song["channels"]:
     v = dict(presets[c["start"]][1]) if c["start"] in presets else {}
     v.update({s["name"]: position(s["name"], s["value"]) for s in c["settings"]})
@@ -37,6 +37,9 @@ for c in song["channels"]:
         if n:
             v[FX_ON[n]] = 1
     settings += [f"{c['channel']}.{k}={x:g}" for k, x in v.items()]
+    kit = kits.get(c["start"])
+    if kit or c.get("kit"):
+        settings.append(kit_arg(c["channel"], c.get("kit", ""), kit_pads(kit) if kit else None))
 exe = ROOT / "tools/out/song_render"
 exe.parent.mkdir(parents=True, exist_ok=True)
 words = {c["channel"]: c["words"] for c in song["channels"] if c.get("words")}

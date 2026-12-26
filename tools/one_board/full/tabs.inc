@@ -45,6 +45,7 @@ const char *hintTall() {   // one text, each line a control
   switch (blepadHelp()) {
     case HELP_NO_NUMPAD: return "Switch the numpad on, with its side switch on BT.\nNot paired yet? Hold [M5] and [○] for 4 seconds.\nPaired, but no sound? Press [M5] and [-] together.";
     case HELP_SLICES: return "[1-9] and around them: slices\n[Num] the next 16\n{M}\n[○] [✕] together: help";
+    case HELP_DRUMS: return "[1-9] and around them: the drums\n{M}\n[○] [△] [□] [✕] tabs\n[○] [✕] together: help";
     case HELP_CHORDS: return "[1-9] chords of the scale\n[.] held: single notes\n[Knob] mod wheel\n{M}\n[○] [△] [□] [✕] tabs\n[○] [✕] together: help";
     default: return "[1-9] notes of the scale\n[0] the note below\n[.] held: chords\n[Knob] mod wheel\n{M}\n[○] [△] [□] [✕] tabs\n[○] [✕] together: help";
   }
@@ -58,6 +59,7 @@ const char *hintLine(int line) {
   static const char *const CHORDS[] = {"", "", "while held:  [Enter] major / minor   [+] partner scale   [Num] dom 7th   [/] sus   [*] 7th to 13th",
                                        "chord held:  [Knob] rotates, pressed: color     [0] bass  [-] lead: [Knob] moves it"};
   static const char *const SLICES[] = {CONTROLS, "[1-9] and the keys around them play the slices     [Num] the next 16", "Sound, Voice, Slices: how the sample is cut     [○] [✕] together: help", TABS};
+  static const char *const PADS[] = {CONTROLS, "[1] kick  [3] snare  [4] clap  [7] hat  [.] open hat     the keys around them: the other pads", "Sound, Voice: what each pad plays, the one struck last     [○] [✕] together: help", TABS};
   static const char *const NOTES[] = {CONTROLS, "[1-9] notes of the scale     [0] the note below, [Knob] moves it", "hold [.] chords     Setup, Buttons: what each key does     [○] [✕] together: help", TABS};
   static const char *const MORPH = "while held:  [Enter] major / minor   [+] partner scale     [1] to [6] stay, the rest morph";
   if (tall) return line ? "" : hintTall();
@@ -66,6 +68,7 @@ const char *hintLine(int line) {
     case HELP_NO_NUMPAD: return NONE[line];
     case HELP_CHORDS: return line < 2 && !chordHome() ? line ? "[1-9] chords of the scale     Setup, Display, Show keys: which ones" : CONTROLS : line == 2 && morphGet() ? morphKeysGet() ? "while held:  [Enter] major / minor   [+] partner scale     all chords morph" : MORPH : CHORDS[line];
     case HELP_SLICES: return SLICES[line];
+    case HELP_DRUMS: return PADS[line];
     case HELP_SILENT: return line == 2 ? SILENT : NOTES[line];
     default: return NOTES[line];
   }
@@ -132,6 +135,10 @@ void soundSeen(int ch) {
       if (!storeInPatch(id)) continue;
       same = fabsf(engine.getParam(ch, id) - presetValue(PRESETS[k], id)) < 1e-4f;
     }
+    for (int pad = 0; pad < Engine::KIT_PADS && same && PRESETS[k].kit >= 0; pad++) {
+      const Engine::KitPad now = engine.kitPad(ch, pad);
+      same = !memcmp(&now, PRESET_KITS[PRESETS[k].kit][pad], sizeof now);
+    }
     if (same) soundNames[ch] = PRESETS[k].name;
   }
 }
@@ -140,6 +147,7 @@ String soundName(int ch) { return soundNames[ch].length() ? soundNames[ch] : tex
 #include "mixer.inc"
 #include "songs.inc"
 #include "slicer.inc"
+#include "kit.inc"
 #include "fx.inc"
 #include "help.inc"
 // The foot where a tab has its own: its left, "" where the numpad's scale and chord stand; and its right.
@@ -229,6 +237,7 @@ void tabsLoop() {
   mixLoop();
   songShow();
   sliceLoop();
+  kitLoop();
   fxShow();
   if (footNow() != barWas) sendBar();
 }
@@ -321,6 +330,7 @@ void soundMenus(int sound) {
   for (int p : {P_smpFade, P_smpStart, P_smpEnd, P_smpLoopAt, P_smpPlay}) paramNode(voice, p, CUR);
   then(FOR_SAMPLER);
   group(voice, "Granular"); then(FOR_GRAINS);
+  sendKitRows(voice);
   group(voice, "Drum kit"); then(FOR_KIT);
   for (int p : {P_o1Oct, P_o1Semi, P_o1Fine}) paramNode(voice, p, CUR);   // these tune a string and a sample
   then(FOR_PLUCK | FOR_SAMPLER | FOR_MODAL | FOR_GRAINS | FOR_VOICE);

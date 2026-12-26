@@ -121,10 +121,11 @@ static volatile bool heard;                    // a key has come since the numpa
 static volatile bool sliced;
 static volatile int8_t chordKey = -1;
 int blepadChordKey() { return chordKey; }
-void blepadSlices(int first, int count) {
+static volatile bool drumKit;
+void blepadSlices(int first, int count, bool drums) {
   static int wasFirst, wasCount;
-  if (first == wasFirst && count == wasCount) return;
-  xSemaphoreTake(lock, portMAX_DELAY); padSlices(wasFirst = first, wasCount = count); xSemaphoreGive(lock);
+  if (first == wasFirst && count == wasCount && drums == drumKit) return;
+  xSemaphoreTake(lock, portMAX_DELAY); padSlices(wasFirst = first, wasCount = count, drumKit = drums); xSemaphoreGive(lock);
   sliced = count > 0;
 }
 int blepadSlicePage() { return padSlicePage(); }
@@ -133,7 +134,7 @@ int blepadHelp() {
   if (!linked) return HELP_NO_NUMPAD;
   if (!heard) return HELP_SILENT;
   xSemaphoreTake(lock, portMAX_DELAY); const bool chords = padGet(PAD_CHORDS); xSemaphoreGive(lock);
-  if (sliced) return HELP_SLICES;
+  if (sliced) return drumKit ? HELP_DRUMS : HELP_SLICES;
   return chords ? HELP_CHORDS : HELP_NOTES;
 }
 

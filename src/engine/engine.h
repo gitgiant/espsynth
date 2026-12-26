@@ -23,6 +23,7 @@
 #include <atomic>
 #include <math.h>
 #include <stdint.h>
+#include <string.h>
 #include "../espeak/es_words.h"
 #include "livefx.h"
 #include "loopfind.h"
@@ -35,7 +36,7 @@ class Engine {
   static const int BLOCK = 32;        // frames per render block; modulation updates once per block
   static const int NUM_VOICES = 24;
   static const int NUM_CHANNELS = 8;
-  static const int EXTRA_BYTES = 704;          // a voice's memory for the modes in modes.cpp, sampler.cpp and sing.cpp (Voice::extra)
+  static const int EXTRA_BYTES = 704;          // a voice's memory for the modes in modes.cpp, sampler.cpp, drums.cpp and sing.cpp (Voice::extra)
   // The mixer's strips: the channels, then the FX channels, which play no notes but what the channels
   // send them. setParam and getParam take a strip where they say channel.
   static const int BUSES = 2, MASTER = NUM_CHANNELS + BUSES, STRIPS = MASTER + 1;   // the mixer: channels, FX channels, master
@@ -142,17 +143,20 @@ class Engine {
   void setClockTempo(int milliBpm) { clockMilli.store(milliBpm, std::memory_order_relaxed); }
   float tempoNow() const { return tempoMilli.load(std::memory_order_relaxed) * 0.001f; }   // the tempo in use, bpm
 
-  // Drum kit mode: KIT_PADS keys from the patch's First key each play a sample slot, with the
+  // Drum kit mode: KIT_PADS keys from the patch's First key each play a drum of its own (drums.h) or a sample slot, with the
   // pad's own tuning, level, decay and choke group (a pad silences the pads of its group that are
   // still sounding: an open and a closed hat). Any thread may read; the control thread writes.
-  static const int KIT_PADS = 16;
+  static const int KIT_PADS = 16, SYNTH_PAD = 32;
   struct KitPad {
-    uint8_t slot;         // the sample slot, 0..SAMPLE_SLOTS-1; 255: nothing
+    uint8_t slot;         // the sample slot, 0..SAMPLE_SLOTS-1; SYNTH_PAD + a DRUM_... of drums.h; 255: nothing
     int8_t tune;          // semitones, -24..24
     uint8_t level;        // 0..100 %
-    uint8_t decay;        // 0: the whole sound; 1..127: fades out in 10 ms .. 4 s
+    uint8_t decay;        // 0: the whole sample, the drum's usual; 1..127: fades out in 10 ms .. 4 s
     uint8_t choke;        // 0: none; 1..4: its group
+    uint8_t tone = 50, snap = 50, drive = 0;   // 0..100 %, for a drum of its own: what the first two do is in drums.h
+    bool operator==(const KitPad &o) const { return !memcmp(this, &o, sizeof o); }
   };
+  static float kitSeconds(uint8_t decay);      // 1..127, to fade by 60 dB
   static KitPad kitDefault(int pad) { return {(uint8_t)pad, 0, 100, 0, 0}; }
   void setKitPad(int channel, int pad, KitPad k);
   KitPad kitPad(int channel, int pad) const;
@@ -486,6 +490,8 @@ class Engine {
   void fmSource(Voice &v, const ChanCoefs &c, float base, const float *mod, float *tmp);
   void pluckSource(Voice &v, const ChanCoefs &c, float base, float *tmp);
   void samplerSource(Voice &v, const ChanCoefs &c, float base, float *tmp);
+  void drumStart(Voice &v, const KitPad &k);   // drums.cpp
+  void drumSource(Voice &v, float base, float *tmp);
   void sampleStart(Voice &v, const Sample *before);
   bool sliceStart(int ch, uint8_t key, uint8_t velocity, float fine);
   static int sampleSlices(int how, float detail, int beats, const Sample *s, uint32_t *at);

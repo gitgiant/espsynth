@@ -30,15 +30,17 @@ def test_sample(path):
 
 def presets():
     sys.path.insert(0, str(ROOT / "tools"))
-    from build import read_presets
+    global read_kits, kit_arg
+    from build import read_presets, read_kits, kit_arg
     return read_presets()[1]
 
 
-def render(path, note, hold, seconds, values):
+def render(path, note, hold, seconds, values, kit=None):
     # The preset's insert effects play; its sends are left out (the echo and reverb tails would
     # hide how the sound itself ends).
     args = [str(EXE), str(path), f"note={note}", f"hold={hold}", f"seconds={seconds}"]
     args += [f"{k}={v}" for k, v in values.items()] + ["echoSend=0", "reverbSend=0"]
+    if kit: args.append(kit_arg(1, kit))
     if values.get("mode", 0) in (4, 8): args.append(f"sample={OUT / 'presets' / 'test sample.wav'}")
     if values.get("mode", 0) == 9:
         (OUT / "presets" / "words.txt").write_text("la")
@@ -70,15 +72,17 @@ def main():
     (OUT / "presets").mkdir(parents=True, exist_ok=True)
     test_sample(OUT / "presets" / "test sample.wav")
     names = set(re.findall(r"^[PMG]\(\s*(\w+)", (ROOT / "src/engine/param_list.h").read_text(), re.M))
-    failed = []
+    failed, sounds = [], presets()
+    kits = read_kits()
     print(f"{'preset':11} {'note':>4} {'peak':>7} {'held':>7} {'loudest':>9} {'bright':>8} {'rise':>7} {'tail':>7}")
-    for name, (group, values) in presets().items():
+    for name, (group, values) in sounds.items():
         problems = [f"unknown parameter {k}" for k in values if k not in names]
         values = {k: v for k, v in values.items() if k in names}
-        drum = group == DRUM_GROUP
-        note = 60
+        kit = kits.get(name)
+        drum = group == DRUM_GROUP or kit is not None
+        note = 36 if kit else 60                    # a kit: its kick
         hold, seconds = (0.1, 2.0) if drum else (1.5, 6.0)
-        x = render(OUT / "presets" / f"{name}.wav", note, hold, seconds, values)
+        x = render(OUT / "presets" / f"{name}.wav", note, hold, seconds, values, kit)
         n_hold = int(hold * RATE)
         peak = np.abs(x).max()
         held = np.sqrt(np.mean(x[n_hold - 8192:n_hold] ** 2)) if not drum else 0   # level just before the key is let go

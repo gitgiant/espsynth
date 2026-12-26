@@ -81,13 +81,14 @@ static void appendParams(String &text, int ch, ParamScope scope, bool changedOnl
 }
 
 // A channel's drum kit (Engine::KitPad), a line a pad: "kitN=slot,tune,level,decay,choke" with N
-// and the slot counted from 1 (slot 0: no sound). With changedOnly, pads as they come are left out.
+// and the slot counted from 1 (slot 0: no sound), then ",tone,snap,drive" for a drum of its own (slot 33 and on: drums.h). With changedOnly, pads as they come are left out.
 static void appendKit(String &text, int ch, bool changedOnly) {
   for (int pad = 0; pad < Engine::KIT_PADS; pad++) {
     const Engine::KitPad k = engine.kitPad(ch, pad), d = Engine::kitDefault(pad);
-    if (changedOnly && k.slot == d.slot && k.tune == d.tune && k.level == d.level && k.decay == d.decay && k.choke == d.choke) continue;
-    text += "kit" + String(pad + 1) + "=" + String(k.slot < Engine::SAMPLE_SLOTS ? k.slot + 1 : 0) + "," + String(k.tune) + "," +
-            String(k.level) + "," + String(k.decay) + "," + String(k.choke) + "\n";
+    if (changedOnly && k == d) continue;
+    text += "kit" + String(pad + 1) + "=" + String(k.slot == 255 ? 0 : k.slot + 1) + "," + String(k.tune) + "," +
+            String(k.level) + "," + String(k.decay) + "," + String(k.choke) +
+            (k.slot >= Engine::SYNTH_PAD && k.slot != 255 ? "," + String(k.tone) + "," + String(k.snap) + "," + String(k.drive) : String()) + "\n";
   }
 }
 static void kitDefaults(int ch) {
@@ -168,12 +169,13 @@ static void applyText(const String &text, int ch, uint8_t scopes, bool sections,
     if (eq < 1) continue;
     const String name = line.substring(0, eq);
     if (name.startsWith("kit") && isdigit((unsigned char)name[3])) {   // a drum kit pad (appendKit)
-      int v[5] = {0, 0, 100, 0, 0};
+      int v[8] = {0, 0, 100, 0, 0, 50, 50, 0};
       const int pad = name.substring(3).toInt() - 1;
       if ((scopes & (1 << PS_PATCH)) && ch >= 0 && ch < Engine::NUM_CHANNELS &&
-          sscanf(line.c_str() + eq + 1, "%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3], &v[4]) >= 1)
-        engine.setKitPad(ch, pad, {(uint8_t)(v[0] >= 1 && v[0] <= Engine::SAMPLE_SLOTS ? v[0] - 1 : 255), (int8_t)constrain(v[1], -24, 24),
-                                   (uint8_t)constrain(v[2], 0, 100), (uint8_t)constrain(v[3], 0, 127), (uint8_t)constrain(v[4], 0, 4)});
+          sscanf(line.c_str() + eq + 1, "%d,%d,%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]) >= 1)
+        engine.setKitPad(ch, pad, {(uint8_t)(v[0] >= 1 && v[0] <= 255 ? v[0] - 1 : 255), (int8_t)constrain(v[1], -24, 24),
+                                   (uint8_t)constrain(v[2], 0, 100), (uint8_t)constrain(v[3], 0, 127), (uint8_t)constrain(v[4], 0, 4),
+                                   (uint8_t)constrain(v[5], 0, 100), (uint8_t)constrain(v[6], 0, 100), (uint8_t)constrain(v[7], 0, 100)});
       continue;
     }
     if (name == "words") {
@@ -553,6 +555,7 @@ static uint32_t songMark() {
       const Engine::KitPad k = engine.kitPad(ch, pad);
       const int32_t is[] = {k.slot, (int32_t)lroundf(k.tune * 100), (int32_t)lroundf(k.level * 100), (int32_t)lroundf(k.decay * 100), k.choke};
       h = add(h, is, sizeof is);
+      if (k.slot >= Engine::SYNTH_PAD && k.slot != 255) { const int32_t own[] = {k.tone, k.snap, k.drive}; h = add(h, own, sizeof own); }
     }
   return h;
 }
