@@ -6,6 +6,7 @@
 #include "midimap.h"
 #include "words.h"
 #include "web.h"
+#include <atomic>
 #include "src/engine/platform.h"
 #include "board.h"
 #if BOARD_PANEL
@@ -277,13 +278,22 @@ static void songBytes(std::vector<uint8_t> &data, bool settings) {
   data.insert(data.end(), (const uint8_t *)text.c_str(), (const uint8_t *)text.c_str() + n);
 }
 
+static uint32_t markOf(const std::vector<uint8_t> &data) {
+  uint32_t h = 2166136261u;
+  for (const uint8_t b : data) h = (h ^ b) * 16777619u;
+  return h;
+}
+static uint32_t songBase;                    // markOf /song.bin
+static bool songKept = true;                 // the last save of it worked
+
 static bool saveSong() {
   std::vector<uint8_t> data;
   songBytes(data, false);
   const uint32_t count = engine.song.changes();
   const bool ok = writeFile(SONG_FILE, SONG_TMP, data.data(), data.size());
   savedSong = count;
-  return ok;
+  if (ok) songBase = markOf(data);
+  return songKept = ok;
 }
 
 // Empties the patterns (1 bar each), the playlist and the automations.
@@ -442,6 +452,7 @@ static void loadSong() {
   std::vector<uint8_t> data;
   SongInfo info;
   if (!readBytes(SONG_FILE, data, SONG_MAX)) return;
+  songBase = markOf(data);
   if (!songParse(data.data(), data.size(), false, info)) { Serial.println("song.bin is not a whole song file; left alone"); return; }
   { const HistoryOff off(history); songParse(data.data(), data.size(), true, info); }
   Serial.printf("Song loaded from flash: %d notes, %d clips, %d automations\n", info.notes, info.clips, info.autos);
@@ -609,6 +620,78 @@ bool storePatchPut(const String &name, const String &text) {
          writeFile(patchPath(name).c_str(), "/patch.tmp", text);
 }
 
+// ---- the open song while it cannot be saved ----
+// Writing flash stops the sound, so /song.bin waits for silence. Until then a change to the song is on the SD card within
+// 10 s: /rescue.sav, "RESCUE1", songBase (it goes with that /song.bin and no other), cleanSong, the song's name (its length
+// first), and the song with every setting. After a power cut it is opened, saved and removed. Nothing on a board without a card.
+static const char *RESCUE_FILE = "/rescue.sav", *RESCUE_OLD = "/rescue.sav.old", RESCUE_MAGIC[8] = "RESCUE1";
+static const uint32_t RESCUE_EVERY = 10000, RESCUE_AGAIN = 60000, RESCUE_STACK = 6144;
+static struct { std::vector<uint8_t> data; std::atomic<bool> busy{false}; bool ok = false, there = false; uint32_t song = 0, at = 0; } rescue;
+
+static void rescueWrite() {
+  rescue.ok = card().write(RESCUE_FILE, rescue.data.data(), rescue.data.size());
+  rescue.busy.store(false, std::memory_order_release);
+}
+#if BOARD_PANEL && defined(ESP_PLATFORM)
+// In a task below everything else: the card takes a moment, and keys must not wait for it.
+static bool rescueBegin() {
+  static TaskHandle_t task;
+  if (!task && xTaskCreatePinnedToCoreWithCaps([](void *) { for (;;) { ulTaskNotifyTake(pdTRUE, portMAX_DELAY); rescueWrite(); } }, "rescue", RESCUE_STACK, nullptr, 0, &task, 0, MALLOC_CAP_SPIRAM) != pdPASS) return false;
+  xTaskNotifyGive(task);
+  return true;
+}
+#else
+static bool rescueBegin() { rescueWrite(); return true; }
+#endif
+
+static void rescueLoop(uint32_t now, uint32_t song) {
+  static bool wrote;
+  if (!BOARD_PANEL || rescue.busy.load(std::memory_order_acquire)) return;
+  if (wrote) { wrote = false; rescue.there |= rescue.ok; rescue.data = {}; }
+  if (song == savedSong) {
+    if (rescue.there && songKept) { card().remove(RESCUE_FILE); rescue.there = false; }
+    rescue.at = now;
+    rescue.song = song;
+    rescue.ok = true;
+    return;
+  }
+  if (song == rescue.song && rescue.ok) return;
+  if (now - rescue.at < (rescue.ok ? RESCUE_EVERY : RESCUE_AGAIN)) return;
+  rescue.at = now;
+  rescue.song = song;
+  std::vector<uint8_t> bytes;
+  songBytes(bytes, true);
+  const uint32_t head[] = {songBase, cleanSong};
+  rescue.data.assign(RESCUE_MAGIC, RESCUE_MAGIC + 8);
+  rescue.data.insert(rescue.data.end(), (const uint8_t *)head, (const uint8_t *)head + 8);
+  rescue.data.push_back(currentSong.length());
+  rescue.data.insert(rescue.data.end(), currentSong.c_str(), currentSong.c_str() + currentSong.length());
+  rescue.data.insert(rescue.data.end(), bytes.begin(), bytes.end());
+  rescue.busy.store(true, std::memory_order_relaxed);
+  wrote = rescueBegin();
+  if (!wrote) { rescue.ok = false; rescue.busy.store(false, std::memory_order_relaxed); }
+}
+
+static bool rescueOpen(const char *path) {
+  std::vector<uint8_t> data;
+  uint32_t head[2];
+  if (!card().read(path, data, SONG_MAX + 64) || data.size() < 17 || memcmp(data.data(), RESCUE_MAGIC, 8)) return false;
+  memcpy(head, data.data() + 8, 8);
+  const size_t name = data[16], at = 17 + name;
+  SongInfo info;
+  if (head[0] != songBase || name > 24 || at >= data.size() || !songParse(data.data() + at, data.size() - at, false, info)) return false;
+  { const HistoryOff off(history); songParse(data.data() + at, data.size() - at, true, info); }
+  currentSong = "";
+  currentSong.concat((const char *)data.data() + 17, name);
+  cleanSong = head[1];
+  Serial.printf("The open song was not saved before the power went: %d notes from the card\n", info.notes);
+  return true;
+}
+static bool rescueLoad() {
+  if (!BOARD_PANEL) return false;
+  return rescue.there = rescueOpen(RESCUE_FILE) || rescueOpen(RESCUE_OLD);
+}
+
 void storeStart() {
   mounted = LittleFS.begin(true);   // true: format the partition the first time
   if (!mounted) { Serial.println("LittleFS did not mount: nothing can be saved"); midimapLoad(); return; }
@@ -630,6 +713,7 @@ void storeStart() {
   savedChanges = engine.changes();
   savedMap = midimapChanges();
   savedSong = engine.song.changes();
+  if (rescueLoad()) { savedSong--; savedChanges--; }   // to be saved now
   Serial.printf("LittleFS: %u KB used of %u KB\n", (unsigned)(LittleFS.usedBytes() / 1024), (unsigned)(LittleFS.totalBytes() / 1024));
 }
 
@@ -647,6 +731,7 @@ void storeLoop() {
   const uint32_t now = millis(), count = engine.changes(), song = engine.song.changes(), map = midimapChanges();
   if (count != seenChanges || song != seenSong || map != seenMap) { seenChanges = count; seenSong = song; seenMap = map; lastChange = now; }
   if (!engine.quiet() || engine.playing()) lastSound = now;
+  if (mounted) rescueLoop(now, song);
   if (!mounted || now - lastChange <= 3000 || now - lastSound <= 3000) return;
   if (count != savedChanges && !held) saveState();
   if (song != savedSong) saveSong();

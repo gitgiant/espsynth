@@ -176,13 +176,13 @@ EMSCRIPTEN_KEEPALIVE void simStart() {
   fxpadStart();
   audioStart();
   midiStart();
+  files.begin();
   storeStart();
   playlistsStart();
   samplesLoad();
   webStart();
   blepadStart();
   keys.begin();
-  files.begin();
   link_.begin(term, onFrame);
   ui.begin(panel, link_, keys);
   ui.picture(&songView, 1);

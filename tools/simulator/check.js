@@ -150,6 +150,17 @@ const param = name => { const i = names.indexOf(name); assert(i >= 0, "no parame
   s.M.FS.rename("out", "card"); s.run(45000);
   ws(0, [0x15, 0, ...Buffer.from("No Card")]); s.run(200);
   is("and back in", songs.length === 65, songs.length);
+  // The plug pulled while a changed song plays: the change is on the card.
+  const note = [96, 0, 24, 0, 0, 61, 103, 0, 0, 0], holds = f => has(f) && Buffer.from(s.M.FS.readFile(f)).includes(Buffer.from(note));
+  ws(0, [0x14, 0, ...Buffer.from("Card 07")]); s.run(8000);
+  ws(0, [0x22, 1, 0]); s.run(4000);
+  ws(0, [0x20, 0, 1, ...note]); s.run(12000);
+  is("a change is on the card while it plays, and not yet in flash", s.M._simPlaying() && holds("card/rescue.sav") && !holds("data/song.bin"));
+  s.keep();
+  fs.writeFileSync(path.join(card, "rescue.sav"), s.M.FS.readFile("card/rescue.sav"));
+  s = await start({data, card});
+  s.M.onWs = hear; last = {}; ws(1); s.run(8000);
+  is("after the restart it is in the song, and saved", holds("data/song.bin") && !has("card/rescue.sav") && last.song === "Card 07", [holds("data/song.bin"), has("card/rescue.sav"), last.song]);
   console.log(failed ? `${failed} of ${checks} failed` : `all ${checks} passed`);
   process.exit(failed ? 1 : 0);
 })();

@@ -110,7 +110,6 @@ static void pump() {
 static void artTask(void *) { for (;;) { wallpaper.work(); vTaskDelay(pdMS_TO_TICKS(5)); } }   // draws the wallpaper's next picture, below all else
 static void panelTask(void *) {
   keys.begin();
-  files.begin();
   link_.begin(term, onFrame);
   ui.begin(panel, link_, keys);
   ui.picture(&wallpaper);
@@ -170,6 +169,7 @@ static void lookLoop() {   // written as store.cpp writes: 3 s after the change,
 }
 
 Stream &panelHereStart() {
+  files.begin();   // before the panel's task: storeStart may want a song off the card
   Preferences p;
   if (p.begin("panel", true)) {
     flipSaved = p.getBool("flip", true);
