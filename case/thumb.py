@@ -220,6 +220,7 @@ def main():
     P.save_3mf([("corner_front", at(printed["corner_front"], 104), 0, 0), ("corner_back", at(printed["corner_back"], 152), 0, 0)],
                "thumb_corner", support=False)
     P.save_3mf([("front", at(printed["front"], 128), 0, 0)], "thumb_front", support=False)
+    P.save_3mf([("back", at(printed["back"], 128), 0, 0)], "thumb_back", support=False)
     return f, b, printed
 
 if __name__ == "__main__":
