@@ -139,7 +139,8 @@ void setup() {
   samplesLoad();  // and the Sampler's sounds
 
   WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
-    wifiRefused = true;
+    // Our own leave (8), which comes a moment after the next try has begun, is no refusal: it used to end that try after 2 s, and so on.
+    if (info.wifi_sta_disconnected.reason != WIFI_REASON_ASSOC_LEAVE) wifiRefused = true;
     Serial.printf("\nWi-Fi disconnected, reason %d\n", info.wifi_sta_disconnected.reason);
   }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t) { Serial.print("\nWi-Fi joined, waiting for an address"); },
@@ -171,7 +172,7 @@ void setup() {
     for (int i = 0; i < n; i++) {
       if (WiFi.SSID(i) != WIFI_SSID) continue;
       seen = true;
-      Serial.printf("\nHome network seen: channel %d, signal %d dBm (below -80 is too weak)", WiFi.channel(i), WiFi.RSSI(i));
+      Serial.printf("\nHome network seen: channel %d, signal %d dBm (below -80 is too weak), security %d (3 WPA2, 4 WPA/WPA2, 6 WPA3, 7 WPA2/WPA3)", WiFi.channel(i), WiFi.RSSI(i), (int)WiFi.encryptionType(i));
     }
     if (!seen) Serial.printf("\nHome network not seen. %d other networks were.", n);
     WiFi.scanDelete();
