@@ -69,10 +69,35 @@ void joinWifi() {
   if (WIFI_SSID[0]) WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 }
 
+// On the e-ink synth's network: every 3 minutes it listens for the home network, and if that is there, leaves for it. Otherwise
+// it would stay for good, and with it there the e-ink synth looks for home only every 5 minutes.
+void homeAgain() {
+#ifdef SYNTH_NETWORK
+  static uint32_t listened = 0, looked = 0;
+  if (millis() - looked < 1000) return;
+  looked = millis();
+  if (!WIFI_SSID[0] || WiFi.SSID() != SYNTH_NETWORK) { listened = millis(); return; }
+  const int n = WiFi.scanComplete();
+  if (n == WIFI_SCAN_RUNNING) return;
+  bool home = false;
+  for (int i = 0; i < n; i++) home = home || WiFi.SSID(i) == WIFI_SSID;
+  if (n >= 0) WiFi.scanDelete();
+  if (home) {
+    WiFi.disconnect();
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  } else if (millis() - listened > 180000) {
+    listened = millis();
+    WiFi.scanNetworks(true);
+  }
+#endif
+}
+
 void keepWifiUp() {
   static uint32_t lastTry = 0, downSince = 0;
   if (WiFi.status() == WL_CONNECTED) {
+    lastTry = millis();
     downSince = 0;
+    homeAgain();
     if (WiFi.getMode() == WIFI_AP_STA) {
       WiFi.softAPdisconnect(true);
       WiFi.mode(WIFI_STA);
