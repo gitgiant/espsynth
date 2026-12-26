@@ -13,7 +13,7 @@ function wordsShow() {
   if (document.activeElement !== wordsArea || wordsCh !== CH) wordsArea.value = w.text;
   wordsCh = CH;
   wordsNote.classList.toggle("warn", w.state > 1);
-  wordsNote.textContent = w.state === 1 ? "Learning the words" : w.state === 2 ? "This synth does not have the voice yet: python3 tools/voice/put.py puts it on" : w.state === 3 ? "That did not fit. Use fewer words."
+  wordsNote.textContent = w.state === 1 ? "Learning the words" : w.state === 2 ? "This synth does not have the voice yet: python3 tools/voice/put.py puts it on" : w.state === 3 ? "That did not work. Change the words to try again."
     : `${w.text ? `${w.syllables} syllables, one a note.` : "Without words it sings la."} Notes played together share one.`;
 }
 function wordsPut(ch, text) {

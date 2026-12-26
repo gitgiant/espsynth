@@ -22,6 +22,14 @@ static uint32_t lookedAt;
 // The one job under way: a channel's text, and what it comes to.
 static struct { int ch = -1, why; String text; EsWords words; std::atomic<bool> done{false}; } job;
 
+// What it is at, in memory that outlives a crash. A synth that crashed at it leaves the words alone after the restart (a new
+// text tries again): a song saved with the Voice mode must not crash it over and over.
+enum Step : uint32_t { IDLE = 0x50A6ED00, READING, WORKING, HANDING };
+static RTC_NOINIT_ATTR uint32_t step;
+static int diedAt;                               // 1 to 3: the step it crashed at
+
+int wordsDiedAt() { return diedAt; }
+
 const String &wordsText(int ch) { return texts[ch]; }
 WordsState wordsState(int ch) { return states[ch]; }
 
@@ -40,6 +48,7 @@ void wordsSet(int ch, const String &text) {
   texts[ch] = clean;
   stale[ch] = true;
   engine.touch();                                // so that it is saved
+  diedAt = 0;
 }
 
 static void put(int ch, WordsState s) {
@@ -55,14 +64,15 @@ static void work() {
 
 #ifdef ESP_PLATFORM
 static TaskHandle_t task;
-// Its stack is in PSRAM, so it must not touch the flash's files: the voice data was read before.
+// Made for the first words, then kept: a task on the other core is not safely deleted while it may still be leaving its
+// stack. The stack is in PSRAM, so it must not touch the flash's files: the voice data was read before.
 static bool begin() {
-  return xTaskCreatePinnedToCoreWithCaps([](void *) { work(); for (;;) vTaskDelay(portMAX_DELAY); }, "words", STACK, nullptr, 1, &task, 0, MALLOC_CAP_SPIRAM) == pdPASS;
+  if (!task && xTaskCreatePinnedToCoreWithCaps([](void *) { for (;;) { ulTaskNotifyTake(pdTRUE, portMAX_DELAY); work(); } }, "words", STACK, nullptr, 1, &task, 0, MALLOC_CAP_SPIRAM) != pdPASS) return false;
+  xTaskNotifyGive(task);
+  return true;
 }
-static void end() { vTaskDeleteWithCaps(task); }
 #else
 static bool begin() { work(); return true; }
-static void end() {}
 #endif
 
 static bool haveVoice() {
@@ -70,7 +80,10 @@ static bool haveVoice() {
   if (lookedAt && millis() - lookedAt < LOOK_EVERY) return false;
   lookedAt = millis() | 1;
   std::vector<uint8_t> data;
-  if (!storeBigRead(VOICE_FILE, data, VOICE_MAX) || !es_sounds((const char *)data.data(), data.size())) return false;
+  step = READING;
+  const bool ok = storeBigRead(VOICE_FILE, data, VOICE_MAX) && es_sounds((const char *)data.data(), data.size());
+  step = IDLE;
+  if (!ok) return false;
   voice.swap(data);
   Serial.printf("Singing voice: %u KB\n", (unsigned)(voice.size() / 1024));
   return true;
@@ -79,11 +92,12 @@ static bool haveVoice() {
 void wordsLoop() {
   if (job.ch >= 0) {
     if (!job.done.load(std::memory_order_acquire)) return;
-    end();
     const int ch = job.ch;
     job.ch = -1;
+    step = HANDING;
     if (!job.why) engine.setWords(ch, &job.words, es_sounds((const char *)voice.data(), voice.size()));
     es_free(job.words.syllable); es_free(job.words.part); es_free(job.words.frame);
+    step = IDLE;
     if (!stale[ch]) put(ch, job.why ? WORDS_FAILED : WORDS_OK);
     return;
   }
@@ -96,10 +110,12 @@ void wordsLoop() {
     }
     if (!stale[ch] && engine.syllables(ch)) continue;
     if (!stale[ch] && states[ch] == WORDS_FAILED) continue;
+    if (diedAt) { put(ch, WORDS_FAILED); continue; }
     if (!haveVoice()) { put(ch, WORDS_NO_VOICE); continue; }
     job.text = texts[ch].length() ? texts[ch] : String(NO_WORDS);
     job.done.store(false, std::memory_order_relaxed);
-    if (!begin()) return;
+    step = WORKING;
+    if (!begin()) { step = IDLE; return; }
     job.ch = ch;
     stale[ch] = false;
     put(ch, WORDS_WORKING);
@@ -108,6 +124,9 @@ void wordsLoop() {
 }
 
 void wordsStart(WebServer &http) {
+  const esp_reset_reason_t why = esp_reset_reason();   // 4 to 7: a crash or a watchdog
+  if (why >= ESP_RST_PANIC && why <= ESP_RST_WDT && step > IDLE && step <= HANDING) diedAt = step - IDLE;
+  step = IDLE;
   http.on("/voice", HTTP_POST, [&http] {
     size_t len = 0;
     uint8_t *data = samplesTakeUpload(len);

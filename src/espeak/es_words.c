@@ -64,7 +64,7 @@ void *es_realloc(void *p, size_t n) {
 // ---- the voice data: "VOX1", then for each file its name (24 bytes), size, and the bytes, a zero and up to 3 more ----
 static const char *files;
 static int filesSize;
-const char *es_file(const char *name, int *size) {
+static const char *find(const char *files, int filesSize, const char *name, int *size) {
   for (int at = 4; at + 28 <= filesSize;) {
     int32_t n;
     memcpy(&n, files + at + 24, 4);
@@ -74,9 +74,9 @@ const char *es_file(const char *name, int *size) {
   }
   return NULL;
 }
-const uint8_t *es_sounds(const char *data, int size) {
-  files = data; filesSize = size;
-  return size > 4 && !memcmp(data, "VOX1", 4) ? (const uint8_t *)es_file("phondata", NULL) : NULL;
+const char *es_file(const char *name, int *size) { return find(files, filesSize, name, size); }
+const uint8_t *es_sounds(const char *data, int size) {   // also while es_words() runs in another task
+  return size > 4 && !memcmp(data, "VOX1", 4) ? (const uint8_t *)find(data, size, "phondata", NULL) : NULL;
 }
 
 // ---- what the rest of eSpeak NG wants of the files that are not here ----
@@ -284,6 +284,8 @@ static void lines(const char *text) {
 int es_words(const char *data, int size, const char *text, EsWords *out) {
   memset(out, 0, sizeof *out);
   if (!es_sounds(data, size)) return ES_NO_DATA;
+  files = data;
+  filesSize = size;
   to = out;
   partRoom = frameRoom = syllableRoom = failed = 0;
   amplitude = 32;

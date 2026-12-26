@@ -13,6 +13,7 @@ enum WordsState : uint8_t { WORDS_OK, WORDS_WORKING, WORDS_NO_VOICE, WORDS_FAILE
 void wordsSet(int channel, const String &text);  // UTF-8; what the voice cannot read is left out
 const String &wordsText(int channel);
 WordsState wordsState(int channel);
+int wordsDiedAt();                               // the last run crashed while it 1 read the voice, 2 worked words out, 3 handed them over; 0: no
 void wordsStart(WebServer &http);
 void wordsLoop();
 void webSendWords(int channel);                  // in web.cpp: its words and how they stand, to every page

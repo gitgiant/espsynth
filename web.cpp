@@ -985,7 +985,7 @@ void webStart() {
   // Why it last started (esp_reset_reason_t: 1 power, 3 the board itself, 4 a crash, 5 to 7 a watchdog, 9 too little power) and
   // the last crash it kept: which task, where (addresses for addr2line with that build's .elf) and of which build.
   http.on("/crash", [] {
-    String s = "{\"reason\":" + String((int)esp_reset_reason());
+    String s = "{\"reason\":" + String((int)esp_reset_reason()) + ",\"words\":" + String(wordsDiedAt());
 #if CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH && CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF
     static auto &sum = engineBig<esp_core_dump_summary_t>();
     if (esp_core_dump_image_check() == ESP_OK && esp_core_dump_get_summary(&sum) == ESP_OK) {
