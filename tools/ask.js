@@ -24,7 +24,7 @@ if (!host || !["guide", "now", "check", "apply", "save", "play", "stop", "playli
 function stub() {
   const kept = {};
   return new Proxy(function () {}, {
-    get: (_, k) => k === Symbol.toPrimitive ? hint => hint === "number" ? 0 : "" : k === Symbol.iterator ? () => Array.from({length: 8}, stub)[Symbol.iterator]() : k === "then" ? undefined : k === "querySelectorAll" ? () => []
+    get: (_, k) => k === Symbol.toPrimitive ? hint => hint === "number" ? 0 : "" : k === Symbol.iterator ? () => Array.from({length: 16}, stub)[Symbol.iterator]() : k === "then" ? undefined : k === "querySelectorAll" ? () => []
       : k === "length" ? 0 : k in kept ? kept[k] : typeof k === "symbol" ? undefined : (kept[k] = stub()),
     set: (_, k, v) => { kept[k] = v; return true; },
     apply: () => stub(), construct: () => stub(),
