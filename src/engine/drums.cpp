@@ -9,7 +9,7 @@
 #include <string.h>
 
 namespace {
-const float DRUM_GAIN = 2.4f;                  // as loud as the built-in kick and snare sounds
+const float DRUM_GAIN = 3.5f;                  // as loud as the built-in kick and snare sounds
 const int PARTS = 6;                           // the six squares of a hat; a drum with a skin uses one or two sines
 struct Drum {                                  // a sounding drum, in Voice::extra
   uint8_t kind, bursts;                        // bursts: a clap's hands still to come
@@ -25,7 +25,7 @@ struct Drum {                                  // a sounding drum, in Voice::ext
   float rise, riseK;                           // a shaker's soft start: 1 = there
   int gap, gapLen;                             // samples to a clap's next hand
   float burstK;
-  float g, k, a1, a2, a3, ic1, ic2, lp;        // a filter for the noise (or the squares), and a one-pole for the click
+  float cut, g, k, a1, a2, a3, ic1, ic2, lp;        // a filter for the noise (or the squares), and a one-pole for the click
   float hG, hs;                                // a high-pass after it
   float drive, post;                           // 0: clean
 };
@@ -43,6 +43,7 @@ inline float soft(float x) {
 }
 void filterAt(Drum &d, float hz, float res, float sr) {
   if (hz > sr * 0.42f) hz = sr * 0.42f;
+  d.cut = hz;
   d.g = tanf((float)M_PI * hz / sr);
   d.k = res;
   d.a1 = 1.0f / (1.0f + d.g * (d.g + d.k));
@@ -81,6 +82,7 @@ void Engine::drumStart(Voice &v, const KitPad &k) {
   switch (d.kind) {
     case DRUM_KICK:
       d.hz[0] = 49.0f * cycle * up;
+      d.hz[1] = 5.0f * d.hz[0]; d.second = 0.20f * (1.0f - 0.7f * t);          // for a small speaker, which has nothing at 49 Hz
       d.sweep = 1; d.sweepBy = 0.5f + 5.0f * t * t + 1.5f * t; d.sweepK = fallPer(0.010f + 0.024f * t, sr);
       d.kick = 1; d.kickBy = 14.0f * s; d.kickK = fallPer(0.0025f, sr);
       d.bodyMix = 1.0f;
@@ -150,6 +152,11 @@ void Engine::drumStart(Voice &v, const KitPad &k) {
       highPass(d, 2000, sr);
       d.rise = s > 0.01f ? 0.0f : 1.0f; d.riseK = fallPer(0.0005f + 0.022f * s, sr);
       break;
+  }
+  if (d.kind != DRUM_KICK) {                   // no two hits quite alike, as from a hand: v.random is -1..1
+    for (float &h : d.hz) h *= 1.0f + 0.006f * v.random;
+    if (d.a1 > 0) filterAt(d, d.cut * (1.0f + 0.07f * v.random), d.k, sr);
+    d.click *= 1.0f - 0.2f * v.random;
   }
   if (k.drive) {
     const float x = k.drive * 0.01f;

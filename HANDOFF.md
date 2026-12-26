@@ -17,6 +17,7 @@ _Updated 2026-12-26. **Under 4 KB** (the user's rule): present state only. Detai
 - **Simulator** (`tools/simulator/`): the e-ink firmware as a page.
 - **Numpad keys, seven gestures each**: `mkeys.h`.
 - **Wired knobs** (IO3, 8, 9): open a setting, hold M2, turn the knob: assigned. Not tried.
+- **Drum kit**: a pad is a synth drum (`drums.cpp`) or a sample; 11 kits as presets; 23 songs use them. Not heard.
 - **Voice mode** (sings typed words, GPLv3): `sing.cpp`, `words.cpp`; on both, not heard.
 - **Morph** (M2 again): 7-9 follow the last chord. **Live FX** (M3, page): `livefx.cpp`, `fxpad.cpp`. Not heard.
 - **Takes on the beat, undo (□ + ✕), Keep (□ + M4):** `rec.cpp`, `history.cpp`. Not heard.
