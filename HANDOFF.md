@@ -5,7 +5,6 @@ _Updated 2026-12-26. **Under 4 KB** (the user's rule): present state only. Detai
 ## Rules from the user
 - Commit and push straight to main, submodules (`eink/`, `keychron/`) first. Pull first, commit your own files. `secrets.h` never in git.
 - Tests silent, volume stays as set (0 % when the user is away): send `MSG_SILENT` before notes, no `--loud`. Opening its serial port resets it.
-- Logs to files.
 - Design questions one at a time. Mock-ups before screens.
 - Every new 3MF is opened on GiantBook. Don't start prints.
 - Numpad keys by their caps: ○ △ □ ✕, M1-M5.
@@ -15,7 +14,7 @@ _Updated 2026-12-26. **Under 4 KB** (the user's rule): present state only. Detai
 - **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. `synth.local`: the older DevKit board, same sources.
 - **Claude tab**: `web/claude.js` (key kept in the browser); `tools/ask.js`: from the VM.
 - **Simulator** (`tools/simulator/`): the e-ink firmware as a page.
-- **Numpad keys, seven gestures each**: `mkeys.h`.
+- **Numpad keys, seven gestures each**: `mkeys.h`. Preset warning (Setup > Buttons, off): `entry.inc`.
 - **Wired knobs** (IO3, 8, 9): open a setting, hold M2, turn the knob: assigned. On the e-ink, not tried.
 - **Voice mode** (sings typed words, GPLv3): `sing.cpp`, `words.cpp`; on both, not heard.
 - **Morph** (M2 again): 7-9 follow the last chord. **Live FX** (M3, page): `livefx.cpp`, `fxpad.cpp`. Not heard.
@@ -23,7 +22,7 @@ _Updated 2026-12-26. **Under 4 KB** (the user's rule): present state only. Detai
 - **Web page**: `web/windows.js`. E-ink-only settings: `extras.cpp`.
 - **Playlists** (□ twice > Playlists; page: Load, save): saved songs one after another (In order, Shuffle, Repeat). `playlists.cpp`. On the e-ink.
 - **Songs on card samples:** five, in sample slots 2-14 of the e-ink (devvm `~/loop-samples/small`); flash nearly full.
-- **SD card:** new songs go there; `tools/to_card.py` moves old ones. Simulator is a file too, `tools/simulator/put.py HOST`. Kits: `tools/card_kits.py`, `card_get.py HOST put DIR`; never into this repo.
+- **SD card:** new songs go there; `tools/to_card.py` moves old ones. Simulator too: `tools/simulator/put.py HOST`. Kits: `tools/card_kits.py`, `card_get.py HOST put DIR`; never into this repo.
 - **Case:** `case/tall.py`, e-ink upright. Smaller study: `case/thumb.py`.
 - **Upright screens** (Setup > Display, off): `docs/STATUS.md`.
 - **Ensemble** (two synths, one song; off, not heard) and **Matrix synth** (older board, e-ink's visuals; case next): `docs/MATRIX.md`.

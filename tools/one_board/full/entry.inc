@@ -46,6 +46,48 @@ String terminalSoundName() { return soundName(cur); }
 int terminalPresetAt() { return presetAt; }
 bool entryOn() { return entry.what >= 0; }
 
+// Setup > Buttons > Preset warning: a preset goes to the channel, so it would replace a sound of the song that plays.
+// The first one only says so; again within GUARD_MS, it is meant, and that channel is free until another song is opened.
+static const uint32_t GUARD_MS = 10000, TURN_MS = 600;
+static bool guardOn;
+static uint8_t guardFree;                 // the channels, a bit each
+static int guardCh = -1;
+static uint32_t guardAt;
+int presetGuardGet() { return guardOn; }
+void presetGuardSet(int on) { guardOn = on; presetGuardReset(); }
+void presetGuardReset() { guardFree = 0; guardCh = -1; }
+static String guardText() { return "Song uses Ch " + String(cur + 1) + ": again to change"; }
+static bool playsOn(int p) {
+  const auto &b = engine.song.get(p);
+  for (int i = 0; i < b.count; i++) if (b.notes[i].ch == cur) return true;
+  return false;
+}
+static bool songUses() {
+  if (!songMode) return playsOn(pattern);
+  const Song::List &l = engine.song.list();
+  uint32_t seen = 0;
+  for (int i = 0; i < l.count; i++) {
+    const Clip &c = l.clips[i];
+    if (c.kind != CLIP_PATTERN || seen >> c.index & 1) continue;
+    seen |= 1u << c.index;
+    if (playsOn(c.index)) return true;
+  }
+  return false;
+}
+bool presetGuard(bool knob) {
+  if (!guardOn || !playing || guardFree >> cur & 1 || !songUses()) return false;
+  const uint32_t now = millis(), since = now - guardAt;
+  if (guardCh == cur && since < GUARD_MS) {
+    if (knob && since < TURN_MS) return true;   // still the turn that was warned about
+    guardFree |= 1 << cur;
+    return false;
+  }
+  guardCh = cur;
+  guardAt = now;
+  note(guardText());
+  return true;
+}
+
 // back: the node that was open before the double tap, to go back to.
 void entryOpen(int what, int back) {
   entry.what = what;
@@ -89,6 +131,7 @@ void entrySet() {
     entryShow();
     return;
   }
+  if (entry.what == 0 && presetGuard(false)) { entry.wrong = guardText(); entry.at = millis(); entryShow(); return; }
   const int what = entry.what;
   entryClose();
   if (what == 0) { presetAt = number - 2; terminalPreset(1); }   // from the one before it; -1 is none

@@ -324,6 +324,14 @@ int main() {
   is(k0State().v[K0_CHORD] == 6, "round to the last that follows the scale"); knob(1); report({}, 100); is(k0State().v[K0_CHORD] == 0, "and back");
   report({CIRCLE}, 100); is(terminalHome(), "a tab waits for its key to be let go"); const float mode = value(P_mode); knob(1); shot("06-preset"); knob(2); report({}, 100);
   is(terminalHome() && terminalPresetAt() == 2, "circle held: the knob is the preset, and no tab opens"); (void)mode;
+  { // The preset warning: the first turn on a channel that the song uses only says so.
+    const Song::Op op = {1, {0, 48, 0, 60, 100, 0, 0, 0}}; engine.song.edit(terminalPattern(), &op, 1);
+    const int at = terminalPresetAt(); auto turn = [&](int by) { report({CIRCLE}, 100); knob(by); report({}, 100); };
+    const bool song = terminalSongModeOn(); terminalSongOpened(false); presetGuardSet(1);
+    turn(1); is(terminalPresetAt() == at + 1, "nothing plays: no warning"); tap(M4); turn(2); shot("06b-preset-warning"); is(terminalPresetAt() == at + 1, "while it plays, a turn only warns");
+    run(700); turn(1); turn(1); is(terminalPresetAt() == at + 3, "again: it changes, and then freely");
+    terminalSongOpened(false); turn(-1); is(terminalPresetAt() == at + 3, "another song: warned again"); run(11000); turn(-1); is(terminalPresetAt() == at + 3, "and after a while"); presetGuardSet(0); turn(-3); is(terminalPresetAt() == at, "off: at once");
+    tap(M4); Song::Op gone = op; gone.add = 0; engine.song.edit(terminalPattern(), &gone, 1); terminalSongOpened(song); }
   report({TRIANGLE}, 100); knob(2); shot("07-channel"); is(terminalChannel() == 2, "triangle held: the channel"); knob(-3); report({}, 100); is(terminalHome() && terminalChannel() == 0, "and down, to the first");
   const float bpm = value(P_tempo), loud = value(P_volume);
   report({SQUARE}, 100); knob(3); shot("08-pattern"); is(terminalPattern() == 3, "square held: the pattern"); knob(-5); report({}, 100); is(terminalHome() && terminalPattern() == 0, "down to the first");
@@ -539,9 +547,9 @@ int main() {
   knob(-1); knobPress(); knob(1); is(panelDark(), "dark mode"); shot("41b-dark"); knobPress(); tap(CROSS); tap(CROSS); shot("41c-dark-home"); tap(CROSS); tap(M1); knob(40); knob(-2); knobPress(); knob(-1); is(!panelDark(), "and light again"); knobPress(); knob(-40);
   tap(M1); shot("41d-key-lights"); is(lightGet(0) == 2, "notes ripple"); is(lightsOnGet(), "all lights are on"); tap(M1); knob(-1); is(!lightsOnGet(), "all off"); shot("41d2-lights-off"); knob(1); is(lightsOnGet(), "and on"); knobPress(); tap(M4); is(lightGet(2) == 14 && lightGet(8) == 15, "0 and - have their own"); knob(-3); is(lightGet(2) == 11, "0 has another effect"); is(lightGet(0) == 2 && lightGet(1) == 9, "and nothing else"); knob(9); is(lightGet(2) == 15, "up, to the last"); knob(-1); knobPress(); knob(7); shot("41e-key-lights-end"); tap(CROSS);
   { // A save from before 0 and - had effects of their own: the old defaults go, other choices stay.
-    run(7000); std::string &save = Preferences::all()["set"]; const std::string now = save; const int row = now.size() - 15 - M_SETTINGS;   // the last three: Morph and all the lights
+    run(7000); std::string &save = Preferences::all()["set"]; const std::string now = save; const int row = now.size() - 16 - M_SETTINGS;   // the last four: Morph, all the lights and the preset warning
     is(now.size() > 12 && now[row + 2] == 14, "saved");
-    save = now.substr(0, now.size() - 5 - M_SETTINGS); save[row + 2] = 11; save[row + 8] = 8; save[row + 1] = 11; k0Restore(); is(lightGet(2) == 14 && lightGet(8) == 15 && lightGet(1) == 11, "an old save");
+    save = now.substr(0, now.size() - 6 - M_SETTINGS); save[row + 2] = 11; save[row + 8] = 8; save[row + 1] = 11; k0Restore(); is(lightGet(2) == 14 && lightGet(8) == 15 && lightGet(1) == 11, "an old save");
     save = now; save[row + 2] = 11; k0Restore(); is(lightGet(2) == 11, "a new one is as it was set"); save[row + 11 - 1] = 1; save[row + 1] = 3; k0Restore(); is(lightGet(2) == 11 && lightGet(1) == 9, "one in between: the chords ripple"); save = now; save[row + 1] = 3; k0Restore(); is(lightGet(1) == 3, "Bloom, chosen since"); save = now; slideSet(0); k0Restore(); is(lightGet(2) == 14 && lightGet(1) == 9 && slideGet() == 4, "back, the slide too"); slideSet(2);
     save[row + 11 - 1] = 2; save[row + 12 + (int)M_HOLD * M_KEYS + 1] = 0; k0Restore(); is(mKeyGet(M_GESTURES + M_HOLD) == MK_ASSIGN, "M2 held, from before it assigned a knob"); save = now; k0Restore();
     mKeySet(M_TAP, MK_HELP); mKeySet(M_SETTINGS - 1, MK_PLAY); run(7000); const std::string set = save; save = now; k0Restore(); is(mKeyGet(M_TAP) == MK_UNDO && mKeyGet(M_SETTINGS - 1) == 0, "a key's tap as it was"); save = set; k0Restore(); is(mKeyGet(M_TAP) == MK_HELP && mKeyGet(M_SETTINGS - 1) == MK_PLAY, "what the keys do is kept"); save = now; k0Restore(); run(7000); }
@@ -563,7 +571,7 @@ int main() {
     }
   knob(UP ? -30 : -6);
   tap(M2); knob(1); is(wall_ == 1, "the wallpaper"); shot("42b-wallpaper"); knob(-1); is(!wall_, "and off"); knobPress(); tap(CROSS); knob(-20); knob(UP ? 12 : 4); knobPress(); shot("42c-link"); tap(CROSS); knob(UP ? 3 : 1); knobPress(); shot("42-system"); tap(CROSS);
-  knob(-20); knob(UP ? 6 : 2); knobPress(); shot("43a-buttons"); knobPress(); shot("43b-button"); knobPress(); knob(1); is(mKeyGet(M_TAP) == MK_UNDO + 1, "what a tap does, in the menu"); knob(-1); knobPress(); tap(CROSS); tap(CROSS); is(!terminalHome(), "back in Setup");
+  knob(-20); knob(UP ? 6 : 2); knobPress(); shot("43a-buttons"); knob(1); knobPress(); shot("43b-button"); knobPress(); knob(1); is(mKeyGet(M_TAP) == MK_UNDO + 1, "what a tap does, in the menu"); knob(-1); knobPress(); tap(CROSS); tap(CROSS); is(!terminalHome(), "back in Setup");
   knob(-20); knob(UP ? 9 : 3); knobPress(); shot("43-numpad"); tap(M2); shot("44-keys"); knob(30); shot("45-keys-end"); tap(CROSS); tap(CROSS);
   tap(CROSS); is(terminalHome(), "home from Setup"); press(M4); report({K1}, 200); shot("50-playing"); report({}, 100);
   { const bool chords = blepadHelp() == HELP_CHORDS;

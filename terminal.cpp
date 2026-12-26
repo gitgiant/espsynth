@@ -613,6 +613,7 @@ void fromTerminal(const char *json) {
       if (id != nPresets[g]) continue;
       for (int k = 0, at = 0; k < PRESET_COUNT; k++)
         if (PRESETS[k].group == g && at++ == i) {
+          if (presetGuard(false)) return;
           loadPreset(PRESETS[k]);
           presetAt = k;   // ○ and the knob browse on from here
         }
@@ -620,6 +621,7 @@ void fromTerminal(const char *json) {
     }
     const String name = i < 0 ? String() : nth(id == nPatches ? patches : songs, i);
     if (!name.length()) return;
+    if (id == nPatches && presetGuard(false)) return;
     if (id == nPatches) soundAwaited[cur] = name;
     if (id == nPatches) toSynth({MSG_PATCH_LOAD, (uint8_t)cur}, name);
     else if (id == nSongs) toSynth({MSG_SONG_LOAD, 0}, name);
@@ -821,10 +823,11 @@ void terminalTake(int number) {
 }
 void terminalUndone(bool undone) { sayTake(undone ? "Undone" : "Done again", undone ? "□ + ✕ again: back" : "□ + ✕ undo"); }
 bool terminalSongModeOn() { return songMode; }
-void terminalSongOpened(bool song) { songMode = song; sendStatus(); }
+void terminalSongOpened(bool song) { songMode = song; presetGuardReset(); sendStatus(); }
 bool terminalRecordOn() { return webRecFlags() & 1; }
 
 void terminalPreset(int by) {
+  if (presetGuard(true)) return;
   int saved = 0;
   while (nth(patches, saved).length()) saved++;
   const int total = PRESET_COUNT + saved;

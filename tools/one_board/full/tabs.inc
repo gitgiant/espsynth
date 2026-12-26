@@ -424,6 +424,7 @@ void sendTree() {
   const int fx = menuAbout(setup, "Live FX", "on the beat, filter, build-up");
   for (int i = EXTRA_FX; i < EXTRA_MKEYS; i++) extraNode(fx, i);
   const int buttons = menuAbout(setup, "Buttons", "what each key does");
+  extraNode(buttons, EXTRA_GUARD);
   for (int k = 0; k < M_KEYS; k++) {
     const int key = nButton[k] = menuNode(buttons, mKeyName(k).c_str());
     for (int g = 0; g < M_GESTURES; g++) extraNode(key, EXTRA_MKEYS + M_GESTURES * k + g, mHow(g));
