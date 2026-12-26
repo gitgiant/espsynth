@@ -3,7 +3,7 @@
 _Updated 2026-12-26. **Keep this file under 4 KB** (the user's rule): present state only. Detail: `docs/STATUS.md`. Designs: `PLAN.md`. Parts: `docs/PRD.md`._
 
 ## Rules from the user
-- Commit and push straight to main, submodules (`eink/`, `keychron/`) first. Pull first, commit your own files. `secrets.h` stays out of git.
+- Commit and push straight to main, submodules (`eink/`, `keychron/`) first. Pull first, commit your own files. `secrets.h` never in git.
 - Tests silent, volume stays as set (0 % when the user is away): send `MSG_SILENT` before notes, no `--loud`. Opening its serial port resets it.
 - Logs to files.
 - Design questions one at a time. Mock-ups before screens.
@@ -16,7 +16,7 @@ _Updated 2026-12-26. **Keep this file under 4 KB** (the user's rule): present st
 - **Claude tab**: `web/claude.js` (key kept in the browser); `tools/ask.js`: from the VM.
 - **Simulator** (`tools/simulator/`): the e-ink firmware as a page.
 - **Numpad keys, seven gestures each**: `mkeys.h`.
-- **Wired knobs** (IO3, 8, 9): open a setting, hold M2, turn the knob: assigned (`terminalKnob`). Not yet tried.
+- **Wired knobs** (IO3, 8, 9): open a setting, hold M2, turn the knob: assigned. On the e-ink, not tried.
 - **Voice mode** (sings typed words, eSpeak NG, GPLv3): `sing.cpp`, `words.cpp`; on both synths, not heard. `docs/STATUS.md`.
 - **Morph** (M2 again): 7-9 follow the last chord. **Live FX** (M3, page): `livefx.cpp`, `fxpad.cpp`. Not heard.
 - **Takes on the beat, undo (□ + ✕), Keep (□ + M4):** `rec.cpp`, `history.cpp`. Not heard.
