@@ -17,6 +17,7 @@ static struct {   // no card
   bool ready() { return false; }
   bool has(const String &) { return false; }
   bool read(const String &, std::vector<uint8_t> &, size_t) { return false; }
+  bool read(const String &, const StorePart &) { return false; }
   bool write(const String &, const uint8_t *, size_t) { return false; }
   bool remove(const String &) { return false; }
   bool list(const String &, const char *, std::vector<String> &) { return false; }
@@ -404,6 +405,39 @@ bool storeBigWrite(const char *path, const uint8_t *data, size_t len) {
   return card().write(path, data, len);
 }
 
+bool storeBigSend(const String &path, const StorePart &part) {
+  if (!mounted || !LittleFS.exists(path)) return card().read(path, part);
+  File f = LittleFS.open(path, "r");
+  if (!f || f.isDirectory()) return false;
+  std::vector<uint8_t> buffer(4096);             // little at a time, so the audio is not late
+  const size_t size = f.size();
+  for (size_t at = 0, n; at < size; at += n) {
+    n = f.read(buffer.data(), min(buffer.size(), size - at));
+    if (!n || n > size - at || !part(buffer.data(), n, size)) return false;
+  }
+  return true;
+}
+bool storeCardWrite(const char *path, const uint8_t *data, size_t len) {
+  if (!card().write(path, data, len)) return storeBigWrite(path, data, len);
+  if (mounted && LittleFS.exists(path)) { audioQuietBegin(); LittleFS.remove(path); audioQuietEnd(); }   // an older one, which would be read first
+  return true;
+}
+
+static void listFiles(const String &dir, String &out) {
+  File d = LittleFS.open(dir);
+  for (File f = d.openNextFile(); f; f = d.openNextFile()) {
+    const String at = (dir == "/" ? "" : dir) + "/" + f.name();
+    if (f.isDirectory()) listFiles(at, out);
+    else out += String((unsigned)f.size()) + " " + at + "\n";
+  }
+}
+String storeFiles() {
+  if (!mounted) return "0 0 0\n";
+  String out = String((unsigned)LittleFS.usedBytes()) + " " + String((unsigned)LittleFS.totalBytes()) + " " + (card().ready() ? "1" : "0") + "\n";
+  listFiles("/", out);
+  return out;
+}
+
 static void loadSong() {
   std::vector<uint8_t> data;
   SongInfo info;
@@ -445,6 +479,27 @@ static bool songWrite(const String &name, const uint8_t *data, size_t len) {
   if (twin || !card().write(path, data, len)) return !here && writeFile(path.c_str(), "/songs.tmp", data, len);
   if (here) { audioQuietBegin(); LittleFS.remove(path); audioQuietEnd(); }   // it no longer fits in flash
   return true;
+}
+
+// Moves a song from flash to the card. It leaves flash only once the card's copy has been read back and is the same.
+const char *storeSongToCard(const String &name) {
+  const String path = songPath(name);
+  std::vector<uint8_t> data, there;
+  if (!storeNameOk(name) || !mounted || !LittleFS.exists(path)) return "There is no such song in flash";
+  if (!card().ready()) return "There is no SD card";
+  audioQuietBegin();
+  const bool got = readBytes(path, data, SONG_MAX);
+  audioQuietEnd();
+  if (!got) return "The song could not be read";
+  if (songTwin(name)) return "Another song has that name but for its capitals";   // one file for the card
+  if (card().has(path)) {
+    if (!card().read(path, there, SONG_MAX) || there != data) return "Another song of that name is on the card";
+  } else if (!card().write(path, data.data(), data.size()) || !card().read(path, there, SONG_MAX) || there != data) return "The card could not be written";
+  audioQuietBegin();
+  const bool gone = LittleFS.remove(path);
+  audioQuietEnd();
+  songListKnown = false;
+  return gone ? nullptr : "It is on the card now, but still in flash too";
 }
 
 // A number for what a song's file holds, to tell whether the open song has changed. Not in it: the volume, which is turned

@@ -17,7 +17,6 @@
 #include "fxpad.h"
 #include "protocol.h"
 #include "page_gz.h"   // made by tools/build.py from web/
-#include "simulator_gz.h"   // the same way, from web/simulator.html.gz (tools/simulator)
 #include "secrets.h"
 #include "store.h"
 #include "words.h"
@@ -962,13 +961,6 @@ void webStart() {
     http.sendHeader("Cache-Control", "no-cache");
     http.send_P(200, "text/html", (const char *)PAGE_GZ, PAGE_GZ_LEN);
   });
-  // The simulator, for the page's window. 300 KB: the numpad waits a second or two while it goes out, so the browser keeps
-  // it (its address has its hash).
-  if (SIMULATOR_GZ_LEN) http.on("/simulator", [] {
-    http.sendHeader("Content-Encoding", "gzip");
-    http.sendHeader("Cache-Control", "public, max-age=31536000, immutable");
-    http.send_P(200, "text/html", (const char *)SIMULATOR_GZ, SIMULATOR_GZ_LEN);
-  });
 #ifdef OTA_PASSWORD
   http.on("/update", HTTP_POST, onUpdateDone, onUpdateChunk);
 #endif
@@ -976,7 +968,7 @@ void webStart() {
   http.on("/board", [] {
     http.sendHeader("Cache-Control", "no-cache");
     http.send(200, "application/json", String("{\"name\":\"" BOARD_NAME "\",\"build\":\"" BUILD_ID "\",\"slot\":\"") + esp_ota_get_running_partition()->label +
-              "\",\"up\":" + String(millis() / 1000) + ",\"free\":" + String(ESP.getFreeHeap()) + ",\"lowest\":" + String(ESP.getMinFreeHeap()) +
+              "\",\"psram\":" + String(ESP.getFreePsram()) + ",\"up\":" + String(millis() / 1000) + ",\"free\":" + String(ESP.getFreeHeap()) + ",\"lowest\":" + String(ESP.getMinFreeHeap()) +
 #if BOARD_PANEL
               ",\"channel\":" + String(terminalChannel() + 1) +
 #endif

@@ -57,5 +57,5 @@ enum esp_reset_reason_t { ESP_RST_POWERON = 1, ESP_RST_SW = 3 };
 inline esp_reset_reason_t esp_reset_reason() { return ESP_RST_POWERON; }
 struct esp_partition_t { char label[8]; };
 inline const esp_partition_t *esp_ota_get_running_partition() { static const esp_partition_t p{"sim"}; return &p; }
-struct SimEsp { uint32_t getFreeHeap() { return 0; } uint32_t getMinFreeHeap() { return 0; } void restart() {} };
+struct SimEsp { uint32_t getFreeHeap() { return 0; } uint32_t getFreePsram() { return 0; } uint32_t getMinFreeHeap() { return 0; } void restart() {} };
 extern SimEsp ESP;

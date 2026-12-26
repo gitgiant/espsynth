@@ -137,6 +137,13 @@ const param = name => { const i = names.indexOf(name); assert(i >= 0, "no parame
   s.M.FS.rename("card/songs/Card 07.sng", "card/songs/Card 07.sng.old");
   ws(0, [0x13, 0, ...Buffer.from("card 08")]);
   is("a twin in small letters goes to flash, and a song half replaced comes back", has("data/songs/card 08.sng") && has("card/songs/Card 07.sng") && songs.length === 65, songs.length);
+  const toCard = name => { const why = s.M._simToCard(s.M.stringToNewUTF8(name)); return why ? s.M.UTF8ToString(why) : ""; };
+  const inFlash = s.M.FS.readFile("data/songs/Morning Mist.sng");
+  s.M.FS.writeFile("card/songs/Neon Rain.sng", inFlash);
+  is("a song goes from flash to the card, but not over another one", toCard("Morning Mist") === "" && !has("data/songs/Morning Mist.sng") && Buffer.compare(s.M.FS.readFile("card/songs/Morning Mist.sng"), inFlash) === 0 &&
+    toCard("Neon Rain") && has("data/songs/Neon Rain.sng") && toCard("card 08") && has("data/songs/card 08.sng"));
+  is("a big file is read in parts, from the card too", s.M._simFileSize(s.M.stringToNewUTF8("/songs/Morning Mist.sng")) === inFlash.length);
+  s.M.FS.unlink("card/songs/Neon Rain.sng"); s.M.FS.rename("card/songs/Morning Mist.sng", "data/songs/Morning Mist.sng");
   s.M.FS.rename("card", "out");
   ws(0, [0x13, 0, ...Buffer.from("No Card")]);
   is("the card pulled out: saved to flash, its songs not listed", has("data/songs/No Card.sng") && songs.length === 6, songs.length);

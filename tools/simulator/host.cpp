@@ -199,6 +199,8 @@ EMSCRIPTEN_KEEPALIVE void simRun(int16_t *out, int frames) {
     frames -= n;
   }
 }
+EMSCRIPTEN_KEEPALIVE const char *simToCard(const char *song) { return storeSongToCard(song); }
+EMSCRIPTEN_KEEPALIVE int simFileSize(const char *path) { int n = 0; return storeBigSend(path, [&](const uint8_t *, size_t len, size_t) { n += len; return true; }) ? n : -1; }
 EMSCRIPTEN_KEEPALIVE void simReport(const uint8_t *report, int n) { numpadReport(report, n); }
 EMSCRIPTEN_KEEPALIVE void simNumpad(int on, int battery) { numpadLink(on, battery); }
 EMSCRIPTEN_KEEPALIVE const uint8_t *simPanel() { return eink::onPanel; }          // as the panel has it, 792 x 272, a set bit is white

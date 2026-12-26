@@ -100,7 +100,7 @@ function focusWin(name) {
 }
 function shown(name) { if (name === "Roll") rollShown(); else if (name === "Playlist") plShown(); else if (name === "Rack") rackDraw(); else if (name === "Simulator") simulatorOn(true); }
 // The simulated synth (tools/simulator) runs while its window is open. Its address changes with it, so that the browser keeps it.
-function simulatorOn(on) { const at = on ? "/simulator?" + SIMULATOR : "about:blank", f = $("simFrame"); if (f.getAttribute("src") !== at) f.src = at; }
+function simulatorOn(on) { const at = on ? "/simulator?v=" + SIMULATOR : "about:blank", f = $("simFrame"); if (f.getAttribute("src") !== at) f.src = at; }
 function openWin(name) {
   const o = wins[name];
   document.body.classList.remove("more");

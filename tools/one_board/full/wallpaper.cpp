@@ -5,6 +5,39 @@
 #include <utility>
 #include "src/engine/platform.h"
 #include "wallpapers_gen.h"
+#ifdef ESP_PLATFORM
+#include <miniz.h>   // in the chip's ROM
+#else
+#include <zlib.h>
+#endif
+
+static bool unpack(const uint8_t *from, size_t len, uint8_t *to, size_t bytes) {
+#ifdef ESP_PLATFORM
+  auto *state = (tinfl_decompressor *)engineBigAlloc(sizeof(tinfl_decompressor));   // 11 KB: too much for a task's stack
+  if (!state) return false;
+  tinfl_init(state);
+  size_t in = len, out = bytes;
+  const bool ok = tinfl_decompress(state, from, &in, to, to, &out, TINFL_FLAG_PARSE_ZLIB_HEADER | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF) == TINFL_STATUS_DONE && out == bytes;
+  engineBigFree(state);
+  return ok;
+#else
+  uLongf out = bytes;
+  return uncompress(to, &out, from, len) == Z_OK && out == bytes;
+#endif
+}
+
+// The pictures for the way the panel stands, unpacked when the first of them is drawn. Only work() uses them.
+static uint8_t *pictures;
+static bool picturesTall;
+static bool unpacked(bool tall) {
+  if (pictures && picturesTall == tall) return true;
+  if (pictures) engineBigFree(pictures);
+  picturesTall = tall;
+  const size_t bytes = tall ? TALL_BYTES : WALL_BYTES;
+  pictures = (uint8_t *)engineBigAlloc(bytes);
+  if (pictures && !(tall ? unpack(TALL_PACKED, sizeof TALL_PACKED, pictures, bytes) : unpack(WALL_PACKED, sizeof WALL_PACKED, pictures, bytes))) { engineBigFree(pictures); pictures = nullptr; }
+  return pictures;
+}
 
 // The upright panel's pictures: a 0 stands for as many as the next byte says.
 struct Packed {
@@ -77,7 +110,8 @@ void Wallpaper::work() {
   struct Sheet : GFXcanvas1 { Sheet(uint8_t *to, bool tall) : GFXcanvas1(tall ? eink::H : eink::W, tall ? eink::W : eink::H, false) { buffer = to; } } c(next_, j.tall);
   const uint32_t from = millis();
   c.fillRect(0, j.y, c.width(), j.h, DARK);
-  switch (j.scene) {
+  const bool drawn = j.scene == FLIGHT || j.scene == RIDGES;   // from nothing but sums
+  if (drawn || unpacked(j.tall)) switch (j.scene) {   // else no memory for them: dark
     case MOON: picture(c, j.y, j.h, 0, j.frame); break;
     case BEACH: beach(c, j.y, j.h, j.frame); break;
     case FLIGHT: flight(c, j.y, j.h, j.frame); break;
@@ -147,7 +181,7 @@ void Wallpaper::picture(GFXcanvas1 &c, int y0, int h, int scene, int frame) {
   if (stands(c)) {
     const WallScene &s = TALL_SCENES[scene];
     auto put = [&](uint32_t at, int x, int y, int w, int rows) {
-      Packed p{TALL_DATA + at};
+      Packed p{pictures + at};
       for (int r = 0; r < rows; r++) for (int i = 0; i < w; i++) { const uint8_t b = p.next(); if (y + r < h) c.getBuffer()[(y0 + y + r) * (eink::H / 8) + x + i] = ~b; }
     };
     put(s.at, 0, 0, eink::H / 8, eink::W);
@@ -160,9 +194,9 @@ void Wallpaper::picture(GFXcanvas1 &c, int y0, int h, int scene, int frame) {
     for (int r = 0; r < rows && y + r < h; r++, from += w)
       for (int i = 0; i < w; i++) c.getBuffer()[(y0 + y + r) * (eink::W / 8) + x + i] = ~from[i];
   };
-  put(WALL_DATA + s.at, 0, 0, WALL_W / 8, WALL_H);
+  put(pictures + s.at, 0, 0, WALL_W / 8, WALL_H);
   const int f = s.start + frame % s.frames;
-  for (int p = WALL_STARTS[f]; p < WALL_STARTS[f + 1]; p++) { const WallPatch &b = WALL_PATCHES[p]; put(WALL_DATA + b.at, b.x, b.y, b.w, b.h); }
+  for (int p = WALL_STARTS[f]; p < WALL_STARTS[f + 1]; p++) { const WallPatch &b = WALL_PATCHES[p]; put(pictures + b.at, b.x, b.y, b.w, b.h); }
 }
 
 // The light of the beach through its day, 0-1: these keys, and what lies between them.
@@ -192,21 +226,21 @@ void Wallpaper::beach(GFXcanvas1 &c, int y0, int h, int step) {
   const bool shines = way > 0 && way < 1;
   const float R = (sunny ? 19 + 11 * powf(fabsf(2 * way - 1), 3) : 16) * (up ? 1.4f : 1);   // the sun is larger when it is low
   const float cx = up ? 40 + 200 * way : 345 + 210 * way, cy = SEA + R - (SEA + R - (up ? 165 : 52)) * sinf((float)M_PI * way), haze = sunny ? 0.55f : 0.22f;
-  const uint8_t *clouds = up ? b_->clouds : WALL_DATA + WALL_BEACH[2];
+  const uint8_t *clouds = up ? b_->clouds : pictures + WALL_BEACH[2];
   // The palms sway in the breeze, now more, now less.
   uint8_t *things = b_->things, *edges = b_->edges;
   if (up) {
     uint8_t *const to[] = {things, edges, b_->clouds};
-    for (int k = 0; k < 3; k++) { Packed p{TALL_DATA + TALL_BEACH[k]}; for (int i = 0; i < WALL_W / 8 * WALL_H; i++) to[k][i] = p.next(); }
+    for (int k = 0; k < 3; k++) { Packed p{pictures + TALL_BEACH[k]}; for (int i = 0; i < WALL_W / 8 * WALL_H; i++) to[k][i] = p.next(); }
   } else {
-    memcpy(things, WALL_DATA + WALL_BEACH[0], WALL_W / 8 * WALL_H);
-    memcpy(edges, WALL_DATA + WALL_BEACH[1], WALL_W / 8 * WALL_H);
+    memcpy(things, pictures + WALL_BEACH[0], WALL_W / 8 * WALL_H);
+    memcpy(edges, pictures + WALL_BEACH[1], WALL_W / 8 * WALL_H);
   }
   const float turn = 2 * (float)M_PI * frame / DAY, breeze = 0.35f + (0.35f + 0.3f * sinf(3 * turn)) * sinf(17 * turn);
   const int box = WALL_PALM_W * WALL_PALM_H, sway = constrain((int)lroundf((breeze + 1) / 2 * (WALL_SWAYS - 1)), 0, WALL_SWAYS - 1);
-  const uint8_t *palm = WALL_DATA + WALL_PALMS + 2 * box * sway;
+  const uint8_t *palm = pictures + WALL_PALMS + 2 * box * sway;
   if (up) for (int k = 0; k < 2; k++) {
-    Packed p{TALL_DATA + TALL_PALMS[2 * sway + k]};
+    Packed p{pictures + TALL_PALMS[2 * sway + k]};
     for (int r = 0; r < TALL_PALM_H; r++) for (int i = 0; i < TALL_PALM_W; i++) (k ? edges : things)[(TALL_PALM_Y + r) * (W / 8) + TALL_PALM_X + i] |= p.next();
   } else for (int r = 0; r < WALL_PALM_H; r++)
     for (int i = 0; i < WALL_PALM_W; i++) {

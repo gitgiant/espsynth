@@ -14,7 +14,7 @@ _Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present st
 ## Now
 - **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. `synth.local`: the older DevKit board, same sources.
 - **Claude tab** (`web/claude.js`): asks the Claude API from the browser (key kept there); `tools/ask.js`: from the VM.
-- **Simulator** (`tools/simulator/`): the e-ink firmware as a web page; rerun `build.sh web`.
+- **Simulator** (`tools/simulator/`): the e-ink firmware as a page.
 - **Numpad keys, seven gestures each**: `mkeys.h`.
 - **Voice mode** (sings typed words, eSpeak NG, GPLv3): `sing.cpp`, `words.cpp`, `src/espeak/`; needs `/voice.bin` (`tools/voice/put.py HOST`). `docs/STATUS.md`.
 - **Morph** (M2 again): 7-9 follow the last chord. **Live FX** (M3, page): `livefx.cpp`, `fxpad.cpp`. Not heard.
@@ -22,7 +22,7 @@ _Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present st
 - **Web page**: `web/windows.js`. E-ink-only settings: `extras.cpp`.
 - **Playlists** (□ twice > Playlists; page: Load, save): saved songs one after another (In order, Shuffle, Repeat). `playlists.cpp`. On the e-ink.
 - **Songs on card samples:** five, in sample slots 2-14 of the e-ink (devvm `~/loop-samples/small`); flash nearly full.
-- **Songs on the SD card:** new ones go there, lists show both places (`store.cpp`). Kits: `tools/card_kits.py`, `card_get.py HOST put DIR`; never into this repo.
+- **SD card:** new songs go there; `tools/to_card.py` moves old ones. Simulator is a file too, `tools/simulator/put.py HOST` (not loaded yet). Kits: `tools/card_kits.py`, `card_get.py HOST put DIR`; never into this repo.
 - **Case:** `case/tall.py`, e-ink upright.
 - **Upright screens** (Setup > Display > Upright, off): `docs/STATUS.md`.
 - **Ensemble** (two synths, one song; off, not heard) and **Matrix synth** (older board, e-ink's visuals; case next): `docs/MATRIX.md`.

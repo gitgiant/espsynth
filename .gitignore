@@ -4,7 +4,6 @@ secrets.h
 # Generated
 build/
 page_gz.h
-simulator_gz.h
 presets_gen.h
 tools/out/
 __pycache__/

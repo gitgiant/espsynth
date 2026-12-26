@@ -15,6 +15,7 @@
 // Parameters are stored by name, so files keep working when parameters are added or reordered.
 #pragma once
 #include <Arduino.h>
+#include <functional>
 #include <vector>
 
 void storeStart();                              // mount the file system and load /state.txt
@@ -46,4 +47,9 @@ bool storePatchPut(const String &name, const String &text);
 bool storeReadText(const String &path, String &text);
 bool storeBigRead(const String &path, std::vector<uint8_t> &data, size_t max);   // from flash, or else the SD card
 bool storeBigWrite(const char *path, const uint8_t *data, size_t len);           // to flash if it leaves room there, or else the card
+typedef std::function<bool(const uint8_t *data, size_t len, size_t size)> StorePart;   // size: the whole file's. false: stop
+bool storeBigSend(const String &path, const StorePart &part);                     // read in parts, from flash, or else the card
+bool storeCardWrite(const char *path, const uint8_t *data, size_t len);          // to the card, or else flash: for what the synth can do without
+String storeFiles();                             // "USED TOTAL CARD", then "SIZE PATH" for each file in flash
+const char *storeSongToCard(const String &name);   // out of flash; nullptr, or why not
 bool storeWriteText(const char *path, const char *tmpPath, const String &text);

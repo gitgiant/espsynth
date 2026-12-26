@@ -2,6 +2,7 @@
 tools/one_board/full/wallpapers_gen.h. A set bit is lit: white on the panel in dark mode.
    python tools/wallpapers.py [preview folder]      Needs: pip install numpy pillow"""
 import sys
+import zlib
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
@@ -313,6 +314,7 @@ out = Path(__file__).resolve().parent / "one_board" / "full" / "wallpapers_gen.h
 row = lambda items, n: ",\n".join(",".join(items[i:i + n]) for i in range(0, len(items), n))
 out.write_text(f"""// Made by tools/wallpapers.py: do not edit. Pictures of {wide} x {high}, a bit a pixel, a set bit is lit. A scene is its first
 // frame whole; each frame then has boxes that go over it: PATCHES from STARTS[scene.start + frame] to the next one.
+// The pictures themselves are packed (zlib): _BYTES is their size unpacked, which is what the numbers here count in.
 #pragma once
 #include <stdint.h>
 const int WALL_W = {wide}, WALL_H = {high}, WALL_HORIZON = {skyline};
@@ -326,8 +328,9 @@ static const uint32_t WALL_PALMS = {palmAt};
 static const uint8_t WALL_NOISE[64 * 64] = {{{row([str(n) for n in noise], 64)}}};   // blue noise: a grey is lit where it is over this
 static const uint16_t WALL_STARTS[] = {{{row([str(s) for s in starts], 30)}}};
 static const WallPatch WALL_PATCHES[] = {{{row(["{%d,%d,%d,%d,%d}" % (at, x, w, y, h) for at, x, y, w, h in patches], 8)}}};
-static const uint8_t WALL_DATA[] = {{
-{row([str(b) for b in data], 40)}}};
+static const uint32_t WALL_BYTES = {len(data)};
+static const uint8_t WALL_PACKED[] = {{
+{row([str(b) for b in zlib.compress(bytes(data), 9)], 40)}}};
 // The upright panel's, 272 x 792, packed: a 0 is followed by how many there are. TALL_PALMS: of each sway all, then its edges.
 const int TALL_HORIZON = {TALL_HORIZON};
 static const WallScene TALL_SCENES[] = {{{", ".join("{%d, %d, %d}" % s for s in tallScenes)}}};
@@ -335,7 +338,8 @@ static const uint32_t TALL_BEACH[] = {{{', '.join(map(str, tallLayers))}}}, TALL
 static const int TALL_PALM_X = {qx}, TALL_PALM_Y = {qy}, TALL_PALM_W = {qw}, TALL_PALM_H = {qh};
 static const uint16_t TALL_STARTS[] = {{{row([str(s) for s in tallStarts], 30)}}};
 static const WallPatch TALL_PATCHES[] = {{{row(["{%d,%d,%d,%d,%d}" % (at, x, w, y, h) for at, x, y, w, h in tallPatches], 8)}}};
-static const uint8_t TALL_DATA[] = {{
-{row([str(b) for b in tall], 40)}}};
+static const uint32_t TALL_BYTES = {len(tall)};
+static const uint8_t TALL_PACKED[] = {{
+{row([str(b) for b in zlib.compress(bytes(tall), 9)], 40)}}};
 """)
 print(f"{len(data) / 1024:.0f} KB, {len(patches)} boxes; upright {len(tall) / 1024:.0f} KB, {len(tallPatches)} boxes")

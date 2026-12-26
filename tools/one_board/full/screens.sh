@@ -12,7 +12,7 @@ CXX="g++ -std=c++17 -g -O2 -w -fsanitize=address,undefined -fno-sanitize=alignme
   -DARDUINOJSON_ENABLE_ARDUINO_STRING=1 -DARDUINOJSON_ENABLE_ARDUINO_STREAM=0 -DARDUINOJSON_ENABLE_ARDUINO_PRINT=0 -DARDUINOJSON_ENABLE_PROGMEM=0"
 ls $SIM/screens.cpp $S/terminal.cpp $S/playlists.cpp $S/k0.cpp $S/fxpad.cpp $S/extras.cpp $S/padplay.cpp $S/spectro.cpp $S/wallpaper.cpp $S/songview.cpp $S/slices.cpp $S/src/display/viz.cpp $S/src/engine/*.cpp eink/src/ui/*.cpp eink/src/board/keys.cpp \
   eink/src/link/link.cpp "$GFX/Adafruit_GFX.cpp" | CXX="$CXX" O=$O xargs -P "$(nproc)" -I{} sh -c '$CXX -c "{}" -o "$O/$(basename "{}").o"'
-g++ -fsanitize=address,undefined $O/*.o -o $O/screens
+g++ -fsanitize=address,undefined $O/*.o -lz -o $O/screens
 FAILED=0
 (cd $O && ./screens) || FAILED=$?
 python3 -c "
