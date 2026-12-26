@@ -1,6 +1,6 @@
 # espsynth: Handoff
 
-_Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present state only. Detail: `docs/STATUS.md`. Designs: `PLAN.md`. Parts: `docs/PRD.md`._
+_Updated 2026-12-26. **Keep this file under 4 KB** (the user's rule): present state only. Detail: `docs/STATUS.md`. Designs: `PLAN.md`. Parts: `docs/PRD.md`._
 
 ## Rules from the user
 - Commit and push straight to main, submodules (`eink/`, `keychron/`) first. Pull first, commit your own files. `secrets.h` stays out of git.
@@ -16,7 +16,7 @@ _Updated 2026-12-25. **Keep this file under 4 KB** (the user's rule): present st
 - **Claude tab** (`web/claude.js`): asks the Claude API from the browser (key kept there); `tools/ask.js`: from the VM.
 - **Simulator** (`tools/simulator/`): the e-ink firmware as a page.
 - **Numpad keys, seven gestures each**: `mkeys.h`.
-- **Voice mode** (sings typed words, eSpeak NG, GPLv3): `sing.cpp`, `words.cpp`, `src/espeak/`; needs `/voice.bin` (`tools/voice/put.py HOST`). `docs/STATUS.md`.
+- **Voice mode** (sings typed words, eSpeak NG, GPLv3): `sing.cpp`, `words.cpp`; on both synths, not heard. `docs/STATUS.md`.
 - **Morph** (M2 again): 7-9 follow the last chord. **Live FX** (M3, page): `livefx.cpp`, `fxpad.cpp`. Not heard.
 - **Takes on the beat, undo (□ + ✕), Keep (□ + M4):** `rec.cpp`, `history.cpp`. Not heard.
 - **Web page**: `web/windows.js`. E-ink-only settings: `extras.cpp`.
