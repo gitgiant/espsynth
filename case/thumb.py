@@ -148,15 +148,15 @@ def nest():
     """Holds the DAC board: its upper edge goes under two fixed lips, then its jack drops into the slot and its right end
     under a springy one. The closed back keeps it down for good (dac_keeper)."""
     x0, x1, y0, y1, z0, f = DAC_X - DAC_W, DAC_X, DAC_Y - DAC_H, DAC_Y, DAC_Z - 1.6, FACE - 0.1
-    b = box3(NEST[0] + 1, x1 + 0.5, EY0 - 2.0, EY0, f, DAC_Z + 0.8)                        # takes the push of a plug
-    for d0, d1 in ((0.0, 1.8), (25.3, 28.1)):       # over spots without joints (panel.py's key had them too)
+    b = box3(NEST[0] + 1, x1 + 0.5, EY0 - 2.0, EY0, f, DAC_Z + 1.4)                        # takes the push of a plug
+    for d0, d1 in ((0.0, 1.8), (25.3, 28.1)):       # over spots without joints (panel.py's key had them too); sloped below, to print in the air
         b += Manifold.hull_points([(x, y, z) for x in (x1 - d1, x1 - d0) for y, z in
-                                   ((y1 + 0.4, DAC_Z + 0.15), (y1 - 0.8, DAC_Z + 0.15), (y1 - 0.8, DAC_Z + 0.5), (y1 + 0.4, DAC_Z + 0.8))])
+                                   ((y1 + 0.4, DAC_Z - 0.25), (y1 - 0.8, DAC_Z + 0.95), (y1 - 0.8, DAC_Z + 1.2), (y1 + 0.4, DAC_Z + 1.4))])
     for d0, d1, g0, g1 in ((0, 1.9, 13.2, 17), (0, 1.9, 4, 8.5), (25.3, 28.1, 14.8, 17), (26.3, 28.5, 0, 1.3)):     # bare spots, as printed
         b += box3(x1 - d1, x1 - d0, y0 + g0, y0 + g1, f, z0)
     b += box3(x1 - 30.0, x1 - 26.0, NEST[1] + 1, y0 - 0.2, f, DAC_Z) + box3(x1 - 14.0, x1 - 10.0, NEST[1] + 1, y0 - 0.2, f, DAC_Z)
-    c = [(x1 + FIT, f), (x1 + FIT + 1.1, f), (x1 + FIT + 1.1, DAC_Z + 1.4), (x1 + FIT, DAC_Z + 1.4), (x1 - 0.45, DAC_Z + 0.5),
-         (x1 - 0.45, DAC_Z + 0.2), (x1 + FIT, DAC_Z + 0.1)]
+    c = [(x1 + FIT, f), (x1 + FIT + 1.1, f), (x1 + FIT + 1.1, DAC_Z + 1.8), (x1 + FIT, DAC_Z + 1.8), (x1 - 0.45, DAC_Z + 0.9),
+         (x1 - 0.45, DAC_Z + 0.6), (x1 + FIT, DAC_Z - 0.15)]
     return b + CrossSection([c]).extrude(4.5).rotate([90, 0, 0]).translate([0, y0 + 5.0, 0])
 
 def dac_keeper():
@@ -234,11 +234,11 @@ def main():
           round(d.min_gap(stand_ins()["e-ink"], 9), 2), round(d.min_gap(f, 9), 2), " jack x, z:", *(round(k, 1) for k in jack()))
     printed = dict(front=O.front_down(f), back=O.back_down(b))
     for n, q in printed.items():
-        P.save(q, "thumb_" + {"front": "front_v2", "back": "back_v3"}[n])
+        P.save(q, "thumb_" + {"front": "front_v3", "back": "back_v3"}[n])
     def at(q, x):
         a = q.bounding_box()
         return q.translate([x - (a[0] + a[3]) / 2, 128 - (a[1] + a[4]) / 2, -a[2]])
-    P.save_3mf([("front", at(printed["front"], 128), 0, 0)], "thumb_front_v2", support=False)
+    P.save_3mf([("front", at(printed["front"], 128), 0, 0)], "thumb_front_v3", support=False)
     P.save_3mf([("back", at(printed["back"], 128), 0, 0)], "thumb_back_v3", support=False)
     return f, b, printed
 
