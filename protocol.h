@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 
-const uint8_t PROTOCOL_VERSION = 29;
+const uint8_t PROTOCOL_VERSION = 30;
 
 enum : uint8_t {
   // page -> board
@@ -78,7 +78,8 @@ enum : uint8_t {
   // Drum kit mode (Engine::KitPad): a channel's 16 pads, 8 bytes each: what it plays (sample slot 0..15,
   // 32 + a drum of drums.h, 255 nothing), int8 tune (semitones, -24..24), level (0..100 %), decay (0 the whole
   // sound, 1..127 shorter to longer), choke group (0 none, 1..4), and for a drum tone, snap and drive (0..100 %).
-  MSG_KIT          = 0x2B,  // channel, then the 16 pads: replaces the channel's kit. Both ways: on connect
+  MSG_KIT          = 0x2B,  // channel, the 16 pads, then the pads' sounds from the SD card, '\n' between them (hits.h; may be
+                            //   left out: none): replaces the channel's kit. Both ways: on connect
                             //   (every channel), after a patch or song load, and passed on to the other pages
   // 0x2C was MSG_FAVS, up to protocol 26
   MSG_EXTRAS       = 0x2D,  // The settings that only the e-ink board has (extras.h). page -> board: 0, which, value.

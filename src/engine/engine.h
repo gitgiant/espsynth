@@ -160,6 +160,11 @@ class Engine {
   static KitPad kitDefault(int pad) { return {(uint8_t)pad, 0, 100, 0, 0}; }
   void setKitPad(int channel, int pad, KitPad k);
   KitPad kitPad(int channel, int pad) const;
+  // A pad's hit: a drum sound of its own (from the SD card: hits.h), played in place of what its slot says, at the
+  // loudness of the slot's drum. As setSample; at most HIT_SECONDS are kept, without the silence round it.
+  static constexpr float HIT_SECONDS = 1.2f;
+  void setHit(int channel, int pad, int16_t *data, uint32_t len, float rate);
+  bool hasHit(int channel, int pad) const { return hits[channel][pad].load(std::memory_order_acquire) != nullptr; }
 
   // Ensemble (ensemble.h): channels that another synth plays. Their notes make no sound here; each is
   // given out by takeAway with the sample at which it is due. The sequencer runs these channels
@@ -189,7 +194,7 @@ class Engine {
   // Control thread; it waits a block or two for the audio thread to let go of the old sound.
   static const int SAMPLE_SLOTS = 16;
   // A loop's tempo and length in beats are found here (loopfind.h); `said` is the tempo its name or file gives.
-  struct Sample { int16_t *data; uint32_t len; float rate; LoopInfo loop; SoundHit *hits; int hitCount; };
+  struct Sample { int16_t *data; uint32_t len; float rate; LoopInfo loop; SoundHit *hits; int hitCount; float gain = 1, most = 1; };   // gain: a hit's, to an even loudness; most: so that its peak stays with the other drums'
   void setSample(int slot, int16_t *data, uint32_t len, float rate, float said = 0);
   const Sample *sample(int slot) const;
   // The slices a Sampler channel plays (control thread): at[0] = 0 to at[n] = the end, in samples; returns n, 0 if it
@@ -643,6 +648,10 @@ class Engine {
   int16_t *wtBuf = nullptr;                    // the wavetables (see wavetables.h), allocated and worked out in init
   float wtGain[WT_TABLES * WT_FRAMES];
   std::atomic<Sample *> smp[SAMPLE_SLOTS] = {};   // the Sampler's sounds (setSample)
+  static const int HIT_SLOT = 64;                 // Voice::smpSlot from here on: the hit of a pad (setHit)
+  std::atomic<Sample *> hits[NUM_CHANNELS][KIT_PADS] = {};
+  const Sample *soundOf(const Voice &v) const { return (v.smpSlot < HIT_SLOT ? smp[v.smpSlot] : hits[v.ch][v.smpSlot - HIT_SLOT]).load(std::memory_order_acquire); }
+  void swapSample(std::atomic<Sample *> &at, Sample *s);
 
   // The reverb (reverbBlock). Its delay lines live in PSRAM (internal RAM is for Wi-Fi); the
   // type scales their lengths, up to 2.3 times the Freeverb lengths.

@@ -7,6 +7,7 @@
 #include "ui/ui.h"
 #include "audio.h"
 #include "card.h"
+#include "hits.h"
 #include "extras.h"
 #include "protocol.h"
 #include "samples.h"
@@ -73,6 +74,7 @@ void webTerminalMessage(uint8_t *p, size_t n) {
   if (p[0] == MSG_PL_EDIT) for (size_t o = 2; o + 13 <= n; o += 13) { Song::ClipOp op; op.add = p[o]; memcpy(&op.c, p + o + 1, 12); engine.song.editList(&op, 1); }
   if (p[0] == MSG_SEQ_EDIT) for (size_t o = 2; o + 11 <= n; o += 11) { Song::Op op; op.add = p[o]; memcpy(&op.n, p + o + 1, 10); engine.song.edit(p[1], &op, 1); }
   if (p[0] == MSG_KIT) for (int i = 0; i < Engine::KIT_PADS; i++) { Engine::KitPad k; memcpy(&k, p + 2 + i * 8, 8); engine.setKitPad(p[1], i, k); }
+  if (p[0] == MSG_KIT) hitsSet(p[1], (const char *)p + 130, n - 130);
   if (p[0] == MSG_SEQ_LENGTH) engine.song.setLength(p[1], p[2]);
   if (p[0] == MSG_AUTO) { static Song::Auto a; a.ch = p[2]; a.param = p[3]; a.len = p[4] | p[5] << 8; a.count = (n - 6) / sizeof(AutoPoint); memcpy(a.pts, p + 6, n - 6); engine.song.setAuto(p[1], a); }
   if (p[0] == MSG_TRANSPORT && p[1] != 2) { playSong_ = p[1] == 3; playTick_ = p[1] == 3 ? p[3] | p[4] << 8 | p[5] << 16 : 0; playing_ = !playing_; sent += playing_ ? "play " : "stop "; playhead(); }
@@ -110,6 +112,9 @@ int cardEntries() { return 0; }
 const char *cardEntry(int, bool *) { return ""; }
 bool cardLoad(const String &, int) { return true; }
 bool cardSave(int) { return true; }
+bool cardRead(const String &, size_t, void (*)(uint8_t *, size_t)) { return false; }
+size_t samplesFileRoom() { return 1 << 20; }
+int16_t *samplesDecode(uint8_t *, size_t, uint32_t &, uint32_t &) { return nullptr; }
 void cardFromTerminal(const uint8_t *, size_t) {}
 
 // ---- the link and the panel ----
@@ -414,6 +419,8 @@ int main() {
     sent = ""; report({K3}, 200); report({}, 500); is(sent.find("90:50") != std::string::npos, "3 plays the third pad");
     tap(CIRCLE); tap(M2); run(400); shot("18-kit");
     tap(M4); is(terminalEditing(), "what it plays"); knob(-11); run(700); is(engine.kitPad(0, 2).slot == Engine::SYNTH_PAD + 1, "a snare of its own"); knobPress(); run(700); shot("18b-kit-snare");
+    hitSet(0, 2, "Retro Drums/Roland TR-808/808 Snare 01", 38); run(700); shot("18c-kit-card");
+    tap(M4); knob(1); run(700); is(!*hitName(0, 2) && engine.kitPad(0, 2).slot != Engine::SYNTH_PAD + 1, "another in its place"); knobPress(); run(700);
     engine.setKitPad(0, 2, Engine::kitDefault(2));
     terminalNudge(P_mode, type - 5); while (!terminalHome()) { run(500); tap(CIRCLE); }
   }

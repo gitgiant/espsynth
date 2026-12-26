@@ -77,6 +77,9 @@ Listing building, shown;
 struct Web { bool job = false, done = false; String what, why; Listing list; uint8_t *file = nullptr; uint32_t size = 0, total = 0, used = 0; };
 auto &web = *new Web;
 
+void (*taker)(uint8_t *, size_t) = nullptr;   // cardRead's
+size_t takeMost = 0;
+
 String dir, path;                    // the job's folder (a list) or file
 int slot = -1;
 uint8_t *file = nullptr;             // a load: the file as it arrives. A save: the file from the web, if it is not a slot's
@@ -148,6 +151,7 @@ void finish(const String &note) {
   const Step was = step;
   step = IDLE;
   reqLen = 0;
+  if (auto got = taker) { taker = nullptr; got(nullptr, 0); return; }
   if (web.job) {
     web.job = false;
     web.done = true;
@@ -190,7 +194,7 @@ void rename() { Req('N').str(TEMP).str(file ? path : savedPath()).send(); }
 
 void progress(const char *what) {
   const uint32_t total = step == LOADING ? size : saveBytes();
-  if (web.job || millis() - noted < 1500 || !total) return;
+  if (taker || web.job || millis() - noted < 1500 || !total) return;
   noted = millis();
   terminalCardNote(String(what) + " " + String((uint64_t)at * 100 / total) + "%");
 }
@@ -219,6 +223,13 @@ bool cardLoad(const String &p, int s) {
   return true;
 }
 
+bool cardRead(const String &p, size_t most, void (*got)(uint8_t *, size_t)) {
+  if (!cardLoad(p, 0)) return false;
+  taker = got;
+  takeMost = most;
+  return true;
+}
+
 bool cardSave(int s) {
   if (step != IDLE || s < 0 || s >= Engine::SAMPLE_SLOTS || !(saving = engine.sample(s))) return false;
   step = SAVE_FOLDER;
@@ -235,6 +246,7 @@ bool cardSave(int s) {
 void cardStop() {
   if (step == IDLE) return;
   step = IDLE;   // nobody to tell
+  if (auto got = taker) { taker = nullptr; got(nullptr, 0); }
   web.job = false;
   if (file) heap_caps_free(file);
   file = nullptr;
@@ -281,6 +293,7 @@ void cardFromTerminal(const uint8_t *m, size_t len) {
       if (len < 8 || le32(m + 4) != at) return finish(statusText(BAD));
       if (!file) {
         size = le32(m);
+        if (taker) size = min(size, (uint32_t)takeMost);
         if (size < 44) return finish("Not a WAV file: " + baseName(path));
         if (size > samplesFileRoom())
           return finish("Too big for the synth's memory: " + baseName(path) + " (" + String(size >> 10) + " KB)");
@@ -294,6 +307,7 @@ void cardFromTerminal(const uint8_t *m, size_t len) {
       const String fileName = baseName(path), into = slotName(fileName);
       uint8_t *whole = file;
       file = nullptr;
+      if (auto got = taker) { taker = nullptr; step = IDLE; return got(whole, size); }
       if (web.job) { web.file = whole; web.size = size; return finish(""); }
       const char *why = samplesPutWav(slot, into, path, whole, size);   // takes `whole`
       return finish(why ? String(why) + ": " + fileName : "Slot " + String(slot + 1) + " is now " + into + (sampleLoopText(slot).length() ? ": " + sampleLoopText(slot) : String()));

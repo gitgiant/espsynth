@@ -15,7 +15,11 @@ void Engine::setSample(int slot, int16_t *data, uint32_t len, float rate, float 
     s->hits = (SoundHit *)engineBigAlloc(HITS_MAX * sizeof(SoundHit));
     if (s->hits) s->hitCount = hitsFind(data, len, rate, s->hits);
   }
-  Sample *old = smp[slot].exchange(s, std::memory_order_acq_rel);
+  swapSample(smp[slot], s);
+}
+
+void Engine::swapSample(std::atomic<Sample *> &at, Sample *s) {
+  Sample *old = at.exchange(s, std::memory_order_acq_rel);
   if (!old) return;
   // A block that started before the exchange may still be reading the old sound; one that
   // starts after it sees that its voice's sound has gone and stops the voice.
@@ -23,6 +27,42 @@ void Engine::setSample(int slot, int16_t *data, uint32_t len, float rate, float 
   engineBigFree(old->data);
   if (old->hits) engineBigFree(old->hits);
   delete old;
+}
+
+void Engine::setHit(int ch, int pad, int16_t *data, uint32_t len, float rate) {
+  if (ch < 0 || ch >= NUM_CHANNELS || pad < 0 || pad >= KIT_PADS || (data && len < 64)) {
+    if (data) engineBigFree(data);
+    return;
+  }
+  Sample *s = nullptr;
+  if (data) {
+    int peak = 1;
+    for (uint32_t i = 0; i < len; i++) if (const int a = data[i] < 0 ? -data[i] : data[i]; a > peak) peak = a;
+    // From just before it is heard to where it no longer is; what is cut off at the end fades out.
+    uint32_t from = 0, to = len;
+    while (from < len - 64 && abs(data[from]) * 100 < peak) from++;
+    from = from > 16 ? from - 16 : 0;
+    while (to > from + 64 && abs(data[to - 1]) * 1000 < peak) to--;
+    const uint32_t most = (uint32_t)(HIT_SECONDS * rate), fade = (uint32_t)(0.08f * rate);
+    if (to - from > most) to = from + most;
+    memmove(data, data + from, (to - from) * sizeof *data);
+    len = to - from;
+    const uint32_t tail = fade < len / 4 ? fade : len / 4;
+    for (uint32_t i = 0; i < tail; i++) data[len - 1 - i] = (int16_t)(data[len - 1 - i] * (float)i / tail);
+    // How loud: its loudest 50 ms, with the lows counted less, as the ear (and a small speaker) has it.
+    const uint32_t win = (uint32_t)(0.05f * rate);
+    const float k = 1.0f - expf(-6.2832f * 500.0f / rate);
+    float low = 0, sum = 0, top = 1;
+    for (uint32_t i = 0, n = 0; i < len; i++) {
+      low += k * (data[i] - low);
+      sum += (data[i] - low) * (data[i] - low);
+      if (sum > top) top = sum;
+      if (++n == win / 2) { n = 0; sum *= 0.5f; }              // the past counts half as much every 25 ms
+    }
+    const float loud = sqrtf(top / win) / 32768.0f, high = peak / 32768.0f;
+    s = new Sample{data, len, rate, LoopInfo(), nullptr, 0, 0.1f / loud, 7.0f / high};
+  }
+  swapSample(hits[ch][pad], s);
 }
 
 void Engine::importTable(int user, const int16_t *cycles, int count, int len) {
@@ -84,7 +124,7 @@ bool Engine::sampleLoops(const Voice &v) const {
   const ChanCoefs &c = cc[v.ch];
   if (c.smpSlice && c.smpLoop == LOOP_AUTO) return false;   // a slice plays once
   if (c.smpLoop != LOOP_AUTO) return c.smpLoop != LOOP_OFF;
-  const Sample *s = smp[v.smpSlot].load(std::memory_order_acquire);
+  const Sample *s = soundOf(v);
   return s && s == v.smp && (s->loop.bpm > 0 || c.smpBeats);
 }
 
@@ -267,7 +307,7 @@ static __attribute__((noinline)) uint64_t sampleLike(const SamplePlay &q, const 
 }
 
 ENGINE_HOT void Engine::samplerSource(Voice &v, const ChanCoefs &c, float base, float *tmp) {
-  const Sample *s = smp[v.smpSlot].load(std::memory_order_acquire);
+  const Sample *s = soundOf(v);
   if (!s || s != v.smp) { v.stage = CHOKE; return; }       // the slot was emptied or given a new sound
   SamplePlay &q = *(SamplePlay *)v.extra;
   if (q.of != s || q.rev != c.smpRev || (q.fits && q.inc != seqInc)) samplePlan(v, c);

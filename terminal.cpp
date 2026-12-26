@@ -11,6 +11,7 @@
 #include "ensemblelink.h"
 #include "audio.h"
 #include "card.h"
+#include "hits.h"
 #include "k0.h"
 #include "knobs.h"
 #include "midimap.h"
@@ -133,7 +134,7 @@ String numbered(const String &lines);
 String soundNames[CHANNELS], soundAwaited[CHANNELS];   // the sound's name for the home screen (soundSeen)
 void soundSeen(int ch);
 bool kitTurned(int id, int v);
-void sendKitPads(const Engine::KitPad *pads);
+void sendKitPads(const Engine::KitPad *pads, bool keepHits = false);
 const uint8_t NO_PARAM = 255;
 
 bool unitIs(const ParamInfo &p, const char *u) { return !strcmp(p.unit, u); }
@@ -409,13 +410,15 @@ void sendCardList(const char *why = nullptr) {
   say(held + "}");
 }
 
+bool cardToPad() { return engine.getParam(cur, P_mode) == 5; }   // a kit: the first place a file can go is the pad that is picked
+int cardPad();                                 // kit.inc
 void sendSlotLists() {
   String s;
   for (int i = 0; i < Engine::SAMPLE_SLOTS; i++) {
     const String n = sampleName(i);
     s += String(i + 1) + "   " + (n.length() ? n : String("(empty)")) + "\n";
   }
-  sendList(nIntoSlot, s, "");
+  sendList(nIntoSlot, (cardToPad() ? "Drum pad " + String(cardPad() + 1) + "\n" : String()) + s, "");
   sendList(nSaveCard, s, "");
 }
 
@@ -442,10 +445,19 @@ void cardPicked(int id, int i) {
     }
     cardFile = cardDir + "/" + name;
     sendSlotLists();
-    say("{\"t\":\"v\",\"id\":" + String(nIntoSlot) + ",\"n\":" + quoted(name + " into slot") + "}");
+    say("{\"t\":\"v\",\"id\":" + String(nIntoSlot) + ",\"n\":" + quoted(name + (cardToPad() ? " into" : " into slot")) + "}");
     say("{\"t\":\"go\",\"id\":" + String(nIntoSlot) + "}");
   } else if (id == nIntoSlot) {
     if (i < 0 || !cardFile.length()) return;
+    if (cardToPad() && i-- == 0) {
+      const size_t root = strlen(CARD_ROOT) + 1, len = cardFile.length() - root - 4;   // without .wav
+      if (len >= HIT_NAME) return note("That name is too long");
+      Engine::KitPad pads[Engine::KIT_PADS];
+      for (int p = 0; p < Engine::KIT_PADS; p++) pads[p] = engine.kitPad(cur, p);
+      hitSet(cur, cardPad(), cardFile.c_str() + root, len);
+      sendKitPads(pads, true);                 // the pages see it too
+      return note("Pad " + String(cardPad() + 1) + " plays " + cardFile.substring(cardFile.lastIndexOf('/') + 1));
+    }
     if (cardLoad(cardFile, i)) note("Loading " + cardFile.substring(cardFile.lastIndexOf('/') + 1));
     else note("The card is busy");
   } else if (id == nSaveCard) {
@@ -504,10 +516,12 @@ template <typename F> void sendSound(int ch, F value) {   // value(id): what eac
   webTerminalMessage(msg, n);
   free(msg);
 }
-void sendKitPads(const Engine::KitPad *pads) {   // all 16 of the channel's drum kit
-  uint8_t msg[2 + sizeof(Engine::KitPad) * Engine::KIT_PADS] = {MSG_KIT, (uint8_t)cur};
-  memcpy(msg + 2, pads, sizeof msg - 2);
-  webTerminalMessage(msg, sizeof msg);
+void sendKitPads(const Engine::KitPad *pads, bool keepHits) {   // all 16 of the channel's drum kit, and its sounds from the card or none
+  static auto &msg = engineBig<uint8_t[2 + sizeof(Engine::KitPad) * Engine::KIT_PADS + HITS_TEXT]>();
+  const size_t n = 2 + sizeof(Engine::KitPad) * Engine::KIT_PADS;
+  msg[0] = MSG_KIT; msg[1] = cur;
+  memcpy(msg + 2, pads, n - 2);
+  webTerminalMessage(msg, n + (keepHits ? hitsText(cur, (char *)msg + n) : 0));
 }
 void loadPreset(const PresetInfo &preset) {
   if (preset.kit >= 0) sendKitPads((const Engine::KitPad *)PRESET_KITS[preset.kit]);

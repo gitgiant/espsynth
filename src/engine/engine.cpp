@@ -349,13 +349,14 @@ void Engine::noteStart(int ch, uint8_t key, uint8_t velocity, float pitch) {
     const int pad = key - c.kitKey;
     if (pad < 0 || pad >= KIT_PADS) return;
     const KitPad k = kit[ch][pad];
-    const Sample *s = k.slot < SAMPLE_SLOTS ? smp[k.slot].load(std::memory_order_acquire) : nullptr;
-    const bool own = k.slot >= SYNTH_PAD && k.slot != 255;
+    const Sample *hit = hits[ch][pad].load(std::memory_order_acquire);
+    const Sample *s = hit ? hit : k.slot < SAMPLE_SLOTS ? smp[k.slot].load(std::memory_order_acquire) : nullptr;
+    const bool own = !hit && k.slot >= SYNTH_PAD && k.slot != 255;
     if (!s && !own) return;
     for (auto &x : voices)
       if (x.active && x.ch == ch && x.mode == MODE_KIT && (x.note == key || (k.choke && x.kitChoke == k.choke))) { x.stage = CHOKE; x.note = 255; }
     Voice *v = startNote(ch, key, velocity, 60.0f + k.tune);
-    v->smpSlot = k.slot;
+    v->smpSlot = hit ? HIT_SLOT + pad : k.slot;
     v->smp = s;
     if (!own) sampleStart(*v, nullptr);
     v->kitChoke = k.choke;
@@ -363,6 +364,7 @@ void Engine::noteStart(int ch, uint8_t key, uint8_t velocity, float pitch) {
     v->kitDecay = k.decay && !own ? expf(-6.9f * BLOCK / (kitSeconds(k.decay) * sr)) : 1.0f;
     const float lv = k.level * 0.01f;
     v->vel *= lv * lv;
+    if (hit) v->vel *= std::min(hit->most, hit->gain * (k.slot >= SYNTH_PAD && k.slot != 255 ? DRUMS[k.slot - SYNTH_PAD].loud : 6.0f));
     if (own) drumStart(*v, k);
     return;
   }

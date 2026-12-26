@@ -24,6 +24,7 @@ bool cardList(const String &dir);                // the folders and WAV files in
 int cardEntries();
 const char *cardEntry(int i, bool *folder);
 bool cardLoad(const String &path, int slot);     // a WAV file into slot 0-15
+bool cardRead(const String &path, size_t most, void (*got)(uint8_t *file, size_t len));   // the first `most` bytes of a file, which `got` frees; nullptr: could not. false: busy
 bool cardSave(int slot);                         // slot 0-15 to /samples/<its name>.wav
 
 // In terminal.cpp:

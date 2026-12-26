@@ -5,6 +5,7 @@
 #include "audio.h"
 #include "midimap.h"
 #include "words.h"
+#include "hits.h"
 #include "web.h"
 #include "terminal.h"
 #include <atomic>
@@ -94,9 +95,11 @@ static void appendKit(String &text, int ch, bool changedOnly) {
             String(k.level) + "," + String(k.decay) + "," + String(k.choke) +
             (k.slot >= Engine::SYNTH_PAD && k.slot != 255 ? "," + String(k.tone) + "," + String(k.snap) + "," + String(k.drive) : String()) + "\n";
   }
+  for (int pad = 0; pad < Engine::KIT_PADS; pad++) if (*hitName(ch, pad)) text += "hit" + String(pad + 1) + "=" + hitName(ch, pad) + "\n";   // a sound from the card (hits.h)
 }
 static void kitDefaults(int ch) {
   for (int pad = 0; pad < Engine::KIT_PADS; pad++) engine.setKitPad(ch, pad, Engine::kitDefault(pad));
+  hitsSet(ch, "", 0);
 }
 // What a channel sings (words.h): "words=...", its lines with | between them.
 static void appendWords(String &text, int ch) {
@@ -180,6 +183,10 @@ static void applyText(const String &text, int ch, uint8_t scopes, bool sections,
         engine.setKitPad(ch, pad, {(uint8_t)(v[0] >= 1 && v[0] <= 255 ? v[0] - 1 : 255), (int8_t)constrain(v[1], -24, 24),
                                    (uint8_t)constrain(v[2], 0, 100), (uint8_t)constrain(v[3], 0, 127), (uint8_t)constrain(v[4], 0, 4),
                                    (uint8_t)constrain(v[5], 0, 100), (uint8_t)constrain(v[6], 0, 100), (uint8_t)constrain(v[7], 0, 100)});
+      continue;
+    }
+    if (name.startsWith("hit") && isdigit((unsigned char)name[3])) {
+      if ((scopes & (1 << PS_PATCH)) && ch >= 0) hitSet(ch, name.substring(3).toInt() - 1, line.c_str() + eq + 1, line.length() - eq - 1);
       continue;
     }
     if (name == "words") {
@@ -597,6 +604,7 @@ static uint32_t songMark() {
       const Engine::KitPad k = engine.kitPad(ch, pad);
       const int32_t is[] = {k.slot, (int32_t)lroundf(k.tune * 100), (int32_t)lroundf(k.level * 100), (int32_t)lroundf(k.decay * 100), k.choke};
       h = add(h, is, sizeof is);
+      if (*hitName(ch, pad)) h = add(h, hitName(ch, pad), strlen(hitName(ch, pad)));
       if (k.slot >= Engine::SYNTH_PAD && k.slot != 255) { const int32_t own[] = {k.tone, k.snap, k.drive}; h = add(h, own, sizeof own); }
     }
   return h;

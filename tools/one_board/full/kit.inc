@@ -5,11 +5,14 @@
 enum { KR_SOUND, KR_TUNE, KR_LEVEL, KR_DECAY, KR_TONE, KR_SNAP, KR_DRIVE, KR_CHOKE, KIT_ROWS };
 struct KitRow { const char *name; uint8_t most; };
 const KitRow KIT_ROW[KIT_ROWS] = {{"Plays", DRUM_KINDS + Engine::SAMPLE_SLOTS}, {"Tune", 48}, {"Level", 20}, {"Decay", 127}, {"Tone", 20}, {"Snap", 20}, {"Drive", 20}, {"Choke", 4}};
-struct { int pad = 0, nPad = 0, row[KIT_ROWS] = {}, struck = -1, ch = -1, padWas = -1; Engine::KitPad was; } kitUi;
+struct { int pad = 0, nPad = 0, row[KIT_ROWS] = {}, struck = -1, ch = -1, padWas = -1; Engine::KitPad was; char hit[HIT_NAME] = {}; } kitUi;
 
+// What a pad plays: a drum of its own, a slot's sample, or a sound from the card (hits.h), whatever its slot says.
+int cardPad() { return kitUi.pad; }
 bool kitOwn(const Engine::KitPad &k) { return k.slot >= Engine::SYNTH_PAD && k.slot != 255; }
 String kitSound(const Engine::KitPad &k) { return kitOwn(k) ? String(DRUMS[k.slot - Engine::SYNTH_PAD].name) : k.slot == 255 ? String("Nothing") : sampleName(k.slot).length() ? sampleName(k.slot) : "Sample " + String(k.slot + 1); }
-String kitPadText(int pad) { return String(pad + 1) + " " + kitSound(engine.kitPad(cur, pad)); }
+const char *kitHit(int pad) { const char *n = hitName(cur, pad), *slash = strrchr(n, '/'); return slash ? slash + 1 : n; }
+String kitPadText(int pad) { return String(pad + 1) + " " + (*kitHit(pad) ? String(kitHit(pad)) : kitSound(engine.kitPad(cur, pad))); }
 int kitPos(const Engine::KitPad &k, int row) {
   switch (row) {
     case KR_SOUND: return kitOwn(k) ? k.slot - Engine::SYNTH_PAD + 1 : k.slot == 255 ? 0 : k.slot + 1 + DRUM_KINDS;
@@ -23,9 +26,9 @@ int kitPos(const Engine::KitPad &k, int row) {
   }
 }
 String kitText(const Engine::KitPad &k, int row) {
-  const bool own = kitOwn(k);
+  const bool hit = *kitHit(kitUi.pad), own = kitOwn(k) && !hit;
   switch (row) {
-    case KR_SOUND: return kitSound(k);
+    case KR_SOUND: return hit ? String(kitHit(kitUi.pad)) : kitSound(k);
     case KR_TUNE: return (k.tune > 0 ? "+" : "") + String(k.tune) + " st";
     case KR_LEVEL: return String(k.level) + " %";
     case KR_DECAY: {
@@ -55,14 +58,15 @@ void kitPut(Engine::KitPad &k, int row, int v) {
 // What tone and snap are called goes with the drum.
 void kitNames(const Engine::KitPad &k) {
   for (int r : {KR_TONE, KR_SNAP}) {
-    const char *name = !kitOwn(k) ? KIT_ROW[r].name : r == KR_TONE ? DRUMS[k.slot - Engine::SYNTH_PAD].tone : DRUMS[k.slot - Engine::SYNTH_PAD].snap;
+    const char *name = !kitOwn(k) || *kitHit(kitUi.pad) ? KIT_ROW[r].name : r == KR_TONE ? DRUMS[k.slot - Engine::SYNTH_PAD].tone : DRUMS[k.slot - Engine::SYNTH_PAD].snap;
     say("{\"t\":\"v\",\"id\":" + String(kitUi.row[r]) + ",\"n\":" + quoted(name) + "}");
   }
 }
 void kitShow() {
   const Engine::KitPad k = engine.kitPad(cur, kitUi.pad);
-  if (kitUi.ch == cur && kitUi.padWas == kitUi.pad && k == kitUi.was) return;
-  const bool names = kitUi.padWas < 0 || k.slot != kitUi.was.slot;
+  if (kitUi.ch == cur && kitUi.padWas == kitUi.pad && k == kitUi.was && !strcmp(kitUi.hit, hitName(cur, kitUi.pad))) return;
+  const bool names = kitUi.padWas < 0 || k.slot != kitUi.was.slot || strcmp(kitUi.hit, hitName(cur, kitUi.pad));
+  strlcpy(kitUi.hit, hitName(cur, kitUi.pad), HIT_NAME);
   kitUi.ch = cur; kitUi.padWas = kitUi.pad; kitUi.was = k;
   if (names) kitNames(k);
   Batch b;
@@ -78,7 +82,8 @@ bool kitTurned(int id, int v) {                // false: not a row of these
     Engine::KitPad pads[Engine::KIT_PADS];
     for (int i = 0; i < Engine::KIT_PADS; i++) pads[i] = engine.kitPad(cur, i);
     kitPut(pads[kitUi.pad], r, v);
-    sendKitPads(pads);
+    if (r == KR_SOUND) hitSet(cur, kitUi.pad, "", 0);
+    sendKitPads(pads, true);
     kitShow();
     return true;
   }

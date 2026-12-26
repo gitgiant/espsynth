@@ -144,6 +144,17 @@ const param = name => { const i = names.indexOf(name); assert(i >= 0, "no parame
     toCard("Neon Rain") && has("data/songs/Neon Rain.sng") && toCard("card 08") && has("data/songs/card 08.sng"));
   is("a big file is read in parts, from the card too", s.M._simFileSize(s.M.stringToNewUTF8("/songs/Morning Mist.sng")) === inFlash.length);
   s.M.FS.unlink("card/songs/Neon Rain.sng"); s.M.FS.rename("card/songs/Morning Mist.sng", "data/songs/Morning Mist.sng");
+  // A kit's pad that plays a sound from the card (hits.h): 0.3 s of a square wave, on a pad that is silent without it.
+  const beep = Buffer.alloc(44 + 26460);
+  beep.write("RIFF"); beep.writeUInt32LE(36 + 26460, 4); beep.write("WAVEfmt ", 8); beep.writeUInt32LE(16, 16); beep.writeUInt16LE(1, 20); beep.writeUInt16LE(1, 22);
+  beep.writeUInt32LE(44100, 24); beep.writeUInt32LE(88200, 28); beep.writeUInt16LE(2, 32); beep.writeUInt16LE(16, 34); beep.write("data", 36); beep.writeUInt32LE(26460, 40);
+  for (let i = 0; i < 13230; i++) beep.writeInt16LE(i % 100 < 50 ? 9000 : -9000, 44 + 2 * i);
+  s.M.FS.mkdir("card/samples"); s.M.FS.mkdir("card/samples/Test"); s.M.FS.writeFile("card/samples/Test/Beep 1.wav", beep);
+  const kit = hit => { ws(0, [0x2B, 0, ...Array(16).fill([255, 0, 100, 0, 0, 50, 50, 0]).flat(), ...Buffer.from(hit)]); s.run(6000); loud(); ws(0, [1, 0, 36, 110]); s.run(200); return loud(); };
+  const five = Buffer.alloc(4), at36 = Buffer.alloc(4); five.writeFloatLE(5); at36.writeFloatLE(36 / 112);
+  ws(0, [3, 0, param("mode"), ...five, param("kitKey"), ...at36]);
+  const hits = [kit("Test/Beep 1"), kit("Test/None"), kit("Test/Beep 1"), kit("")];
+  is("a drum pad plays its sound from the card, and none that is not there", hits[0] > 200 && hits[1] < 40 && hits[2] > 200 && hits[3] < 40, hits.join());
   s.M.FS.rename("card", "out");
   ws(0, [0x13, 0, ...Buffer.from("No Card")]);
   is("the card pulled out: saved to flash, its songs not listed", has("data/songs/No Card.sng") && songs.length === 6, songs.length);

@@ -81,7 +81,7 @@ def read_presets():
 def read_drums():
     """The Drum kit's own drums (DRUMS in src/engine/drums.h): name, what tone and snap are, usual decay."""
     text = (ROOT / "src/engine/drums.h").read_text(encoding="utf-8")
-    return re.findall(r'\{"(\w+)", "(\w+)", "(\w+)", (\d+)\}', text)
+    return re.findall(r'\{"(\w+)", "(\w+)", "(\w+)", (\d+), [\d.]+f\}', text)
 
 
 def read_kits():
@@ -95,13 +95,19 @@ def kit_pads(text, pads=None):
     pads = [list(p) for p in pads or [[i, 0, 100, 0, 0, 50, 50, 0] for i in range(16)]]
     names = [d[0].lower() for d in read_drums()]
     for part in filter(None, map(str.strip, text.split(","))):
-        pad, sound, *rest = part.split()
+        pad, sound, *rest = part.split("@")[0].split()     # after @: a sound from the card (kit_hits)
         slot = 255 if sound == "-" else int(sound[1:]) - 1 if sound[0] == "#" else 32 + names.index(sound.lower())
         v = [float(x) for x in rest] + [0, 100, 0, 0, 50, 50, 0][len(rest):]
         if v[2]:
             v[2] = min(127, max(1, 1 + 126 * math.log(max(v[2], 0.01) / 0.01) / math.log(400)))
         pads[int(pad) - 1] = [slot] + [math.floor(x + 0.5) for x in v]
     return pads
+
+
+def kit_hits(text):
+    """The sounds from the SD card in such a text: {pad: the file under /samples, without .wav}."""
+    hits = (part.split("@", 1) for part in text.split(",") if "@" in part)
+    return {int(pad.split()[0]): (f.strip()[1:] if f.strip()[0] == "/" else "Retro Drums/" + f.strip()) for pad, f in hits}
 
 
 def kit_arg(channel, text, pads=None):

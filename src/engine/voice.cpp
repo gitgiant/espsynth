@@ -483,7 +483,7 @@ ENGINE_HOT void Engine::renderVoice(Voice &v, float *out) {
   if (v.mode != c.mode) v.stage = CHOKE;
   if (v.mode == MODE_FM) fmSource(v, c, base, mod, tmp);
   else if (v.mode == MODE_PLUCK) pluckSource(v, c, base, tmp);
-  else if (v.mode == MODE_KIT && v.smpSlot >= SYNTH_PAD) drumSource(v, base, tmp);
+  else if (v.mode == MODE_KIT && v.smpSlot >= SYNTH_PAD && v.smpSlot < HIT_SLOT) drumSource(v, base, tmp);
   else if (v.mode == MODE_SAMPLER || v.mode == MODE_KIT) samplerSource(v, c, base, tmp);
   else if (v.mode == MODE_MODAL) modalSource(v, c, base, tmp);
   else if (v.mode == MODE_GRANULAR) grainSource(v, c, base, mod, tmp);

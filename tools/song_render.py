@@ -1,8 +1,11 @@
 """Renders a song from songs/ on this computer and tells how loud each channel is, so that it can be balanced in silence.
 
-    python3 tools/song_render.py SONG.json OUT.wav [sample1=FILE.wav ...] [--solo]     (--solo: each channel by itself, too)"""
+    python3 tools/song_render.py SONG.json OUT.wav [sample1=FILE.wav ...] [--solo]     (--solo: each channel by itself, too)
+
+CARD=FOLDER: what is under /samples on the SD card, for the kits that play its sounds (tools/card_kits.py)."""
 import json
 import math
+import os
 import pathlib
 import subprocess
 import sys
@@ -11,7 +14,7 @@ import wave
 import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from build import ROOT, espeak, kit_arg, kit_pads, read_kits, read_params, read_presets
+from build import ROOT, espeak, kit_arg, kit_hits, kit_pads, read_kits, read_params, read_presets
 
 args = [a for a in sys.argv[1:] if a != "--solo"]
 song, out, samples = json.loads(pathlib.Path(args[0]).read_text(encoding="utf-8")), pathlib.Path(args[1]), args[2:]
@@ -28,6 +31,7 @@ def position(name, text):
     return math.log(max(x, p["lo"]) / p["lo"]) / math.log(p["hi"] / p["lo"]) if p["curve"] == "EXP" else (x - p["lo"]) / (p["hi"] - p["lo"])
 
 
+CARD = pathlib.Path(os.environ.get("CARD", pathlib.Path.home() / "card-kits/ready"))     # what the synth's card has under /samples
 settings, kits = [], read_kits()
 for c in song["channels"]:
     v = dict(presets[c["start"]][1]) if c["start"] in presets else {}
@@ -40,6 +44,12 @@ for c in song["channels"]:
     kit = kits.get(c["start"])
     if kit or c.get("kit"):
         settings.append(kit_arg(c["channel"], c.get("kit", ""), kit_pads(kit) if kit else None))
+        for pad, name in kit_hits(c.get("kit", "")).items():
+            f = CARD / (name + ".wav")
+            if f.exists():
+                settings.append(f"hit{c['channel']}.{pad}={f}")
+            else:
+                print(f"{f} is not here: pad {pad} plays its own drum")
 exe = ROOT / "tools/out/song_render"
 exe.parent.mkdir(parents=True, exist_ok=True)
 words = {c["channel"]: c["words"] for c in song["channels"] if c.get("words")}

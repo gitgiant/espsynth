@@ -17,21 +17,20 @@ _Updated 2026-12-26. **Under 4 KB** (the user's rule): present state only. Detai
 - **Simulator** (`tools/simulator/`): the e-ink firmware as a page.
 - **Numpad keys, seven gestures each**: `mkeys.h`.
 - **Wired knobs** (IO3, 8, 9): open a setting, hold M2, turn the knob: assigned. Not tried.
-- **Drum kit**: a pad is a synth drum (`drums.cpp`) or a sample; 11 kits as presets; 23 songs use them. Not heard.
+- **Drum kit**: a pad is a synth drum (`drums.cpp`), a sample slot or a WAV on the card (`hits.cpp`); 11 kits as presets; 23 songs. Protocol 30, on neither board yet, not heard.
 - **Voice mode** (sings typed words, GPLv3): `sing.cpp`, `words.cpp`; on both, not heard.
 - **Morph** (M2 again): 7-9 follow the last chord. **Live FX** (M3, page): `livefx.cpp`, `fxpad.cpp`. Not heard.
 - **Takes on the beat, undo (□ + ✕), Keep (□ + M4):** `rec.cpp`, `history.cpp`. Not heard.
-- **Web page**: `web/windows.js`. E-ink-only settings: `extras.cpp`.
+- E-ink-only settings: `extras.cpp`.
 - **Votes for songs** (□ + knob click up, 2 clicks down; page: thumbs), in the song's file: `voteSave` in `store.cpp`; `ask.js HOST votes`.
 - **Playlists** (□ twice > Playlists; page: Load, save): `playlists.cpp`.
 - **Songs on card samples:** five, sample slots 2-14 of the e-ink.
 - **SD card:** new songs go there; `tools/to_card.py` moves old ones. Simulator too: `tools/simulator/put.py HOST`. Kits: `tools/card_kits.py`, `card_get.py HOST put DIR`; never into this repo.
-- **Case:** `case/tall.py`, e-ink upright. Smaller: `case/thumb.py`.
-- **Upright screens** (Setup > Display, off): `docs/STATUS.md`.
+- **Case:** `case/tall.py`, e-ink upright.
 - **Ensemble** (two synths, one song; off, not heard) and **Matrix synth** (older board, e-ink's visuals; case next): `docs/MATRIX.md`.
 
 ## Build and check
-- E-ink board: `SPEAKER=1 sh tools/one_board/full/build.sh 192.168.0.61` builds and sends over Wi-Fi (`ota.py`: waits for 10 s of silence, refuses the older board, checks the new build started). If a build does not start: `/dev/ttyUSB0` in place of the address. `/board`: the build it runs.
+- E-ink board: `SPEAKER=1 sh tools/one_board/full/build.sh 192.168.0.61` builds and sends over Wi-Fi (`ota.py`: waits for 10 s of silence, refuses the older board, checks the new build started).. `/board`: the build it runs.
 - Older board: `python3 tools/build.py compile | usb | ota --host IP`.
 - No board needed: `node tools/simulator/check.js`; `tools/one_board/full/screens.sh` (screens and keys), `padplay_test.sh`, `tools/engine_check.py [section]`, `tools/build.py linkcheck | enscheck | fxcheck`.
 - On a board: `tools/one_board/full/watch.py` (restarts it), `tools/fx_cost.py`, `livefx_cost.py`, `mode_cost.py`, `tools/device_test.py HOST`, `tools/page_check.py HOST`. `/crash`: the last restarts and crash.

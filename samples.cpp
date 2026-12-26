@@ -270,6 +270,14 @@ uint8_t *samplesTakeUpload(size_t &len) {
   upLen = upCap = 0;
   return f;
 }
+int16_t *samplesDecode(uint8_t *file, size_t len, uint32_t &rate, uint32_t &frames) {
+  WavInfo w;
+  int16_t *out = nullptr;
+  const char *why = decodeWav(file, len, w, out);
+  if (file) heap_caps_free(file);
+  rate = w.rate; frames = w.frames;
+  return why ? nullptr : out;
+}
 size_t samplesFileRoom() { return psramRoom(); }
 String sampleName(int slot) { return slot >= 0 && slot < SLOTS && engine.sample(slot) ? names[slot] : String(); }
 

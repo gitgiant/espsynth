@@ -100,6 +100,18 @@ void Files::closeDir() {}
 void Files::tick() {}
 void Files::onMessage(Link &link, const uint8_t *d, int n) {
   if (n < 2) return;
+  if (std::vector<uint8_t> file; d[0] == 'R' && n > 9 && d[8] <= n - 9 && mounted_) {   // read: the only request that it answers (files.h)
+    const uint32_t at = d[2] | d[3] << 8 | d[4] << 16 | (uint32_t)d[5] << 24;
+    std::vector<uint8_t> out = {(uint8_t)(d[0] | 0x80), d[1], FS_NOT_FOUND};
+    if (read(String(std::string((const char *)d + 9, d[8]).c_str()), file, 1 << 24)) {
+      const uint32_t head[2] = {(uint32_t)file.size(), at}, end = std::min<uint32_t>(file.size(), at + (d[6] | d[7] << 8));
+      out[2] = FS_OK;
+      out.insert(out.end(), (const uint8_t *)head, (const uint8_t *)(head + 2));
+      if (at < end) out.insert(out.end(), file.begin() + at, file.begin() + end);
+    }
+    link.send(CH_FILES, out.data(), out.size());
+    return;
+  }
   const uint8_t none[3] = {(uint8_t)(d[0] | 0x80), d[1], FS_NO_CARD};
   link.send(CH_FILES, none, sizeof none);
 }

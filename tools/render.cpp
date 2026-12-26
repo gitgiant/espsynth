@@ -28,6 +28,7 @@
 // N [offset]" puts it on the playlist. watch=NAME (watch_ch=1) prints "watch pos8 target now" for that
 // parameter after every 64 samples.
 // The Sampler: sample=FILE.wav puts that WAV file in sample slot 1 (sample3=FILE in slot 3, and so on).
+// hit1.3=FILE: a sound from the card for channel 1's pad 3.
 // Drum kit: kit1=slot,tune,level,decay,choke,tone,snap,drive;... gives channel 1 its 16 pads (Engine::KitPad's numbers).
 // Voice mode: words1=FILE.txt gives channel 1 its words (to words8), a phrase a line (built with WORDS and src/espeak,
 // as song_render.py does); voice=FILE is the voice data.
@@ -56,8 +57,6 @@
 
 static Engine engine;
 
-#ifdef WORDS
-static std::vector<char> voiceData, wordText[Engine::NUM_CHANNELS];
 static std::vector<char> readAll(const char *path) {
   FILE *f = fopen(path, "rb");
   if (!f) { perror(path); exit(1); }
@@ -66,6 +65,8 @@ static std::vector<char> readAll(const char *path) {
   fclose(f);
   return d;
 }
+#ifdef WORDS
+static std::vector<char> voiceData, wordText[Engine::NUM_CHANNELS];
 static void giveWords() {
   for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) {
     if (wordText[ch].empty()) continue;
@@ -220,6 +221,15 @@ int main(int argc, char **argv) {
         engine.setKitPad(ch - 1, pad, {(uint8_t)v[0], (int8_t)v[1], (uint8_t)v[2], (uint8_t)v[3], (uint8_t)v[4], (uint8_t)v[5], (uint8_t)v[6], (uint8_t)v[7]});
         p = strchr(p, ';') ? strchr(p, ';') + 1 : "";
       }
+      continue;
+    }
+    if (int ch = 0, pad = 0, at = 0; sscanf(argv[i], "hit%d.%d=%n", &ch, &pad, &at) == 2 && at) {   // hitCHANNEL.PAD=FILE: a sound from the card
+      WavInfo w; const char *why = "cannot be read";
+      const std::vector<char> file = readAll(argv[i] + at);
+      if (file.empty() || !wavParse((const uint8_t *)file.data(), file.size(), file.size(), w, &why)) { fprintf(stderr, "%s: %s\n", argv[i] + at, why); return 1; }
+      int16_t *data = (int16_t *)engineBigAlloc(2 * w.frames);
+      wavDecode((const uint8_t *)file.data() + w.dataAt, w.frames, w, data);
+      engine.setHit(ch - 1, pad - 1, data, w.frames, (float)w.rate);
       continue;
     }
     if (!strncmp(argv[i], "sample", 6) && strchr(argv[i], '=')) {     // sample=FILE or sampleN=FILE

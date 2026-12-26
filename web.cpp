@@ -20,6 +20,7 @@
 #include "secrets.h"
 #include "store.h"
 #include "words.h"
+#include "hits.h"
 #include "playlists.h"
 #include "samples.h"
 #include "card.h"
@@ -429,12 +430,14 @@ static void onLive(int client, const uint8_t *p, size_t len) {
 // A channel's drum kit, to one page, or (client < 0) to every page but `except`.
 static void sendKit(int client, int ch, int except = -1) {
   static_assert(sizeof(Engine::KitPad) == 8, "protocol.h, MSG_KIT");
-  uint8_t msg[2 + Engine::KIT_PADS * 8] = {MSG_KIT, (uint8_t)ch};
+  static auto &msg = engineBig<uint8_t[2 + Engine::KIT_PADS * 8 + HITS_TEXT]>();
+  msg[0] = MSG_KIT; msg[1] = ch;
   for (int pad = 0; pad < Engine::KIT_PADS; pad++) {
     const Engine::KitPad k = engine.kitPad(ch, pad);
     memcpy(msg + 2 + pad * 8, &k, 8);
   }
-  if (client >= 0) toPage(client, msg, sizeof(msg)); else sendToOthers(msg, sizeof(msg), except);
+  const size_t len = 2 + Engine::KIT_PADS * 8 + hitsText(ch, (char *)msg + 2 + Engine::KIT_PADS * 8);
+  if (client >= 0) toPage(client, msg, len); else sendToOthers(msg, len, except);
 }
 
 // The time signature changed (the Beats or Beat parameter): the bar is that long from now on,
@@ -662,6 +665,7 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
           memcpy(&k, p + 2 + pad * 8, 8);
           engine.setKitPad(ch, pad, k);
         }
+        hitsSet(ch, (const char *)p + 2 + Engine::KIT_PADS * 8, len - 2 - Engine::KIT_PADS * 8);
         sendKit(-1, ch, client);              // as the engine took it
       }
       break;
@@ -1059,4 +1063,5 @@ void webLoop() {
   terminalLoop();
   storeLoop();
   wordsLoop();
+  hitsLoop();
 }
