@@ -5,10 +5,10 @@ out to the left, right edges flush; no speaker, no amp, no knob. A study beside 
     /tmp/cadvenv/bin/python case/thumb.py          # writes case/out/thumb_*
 
 Coordinates as in tall.py: mm, from the FRONT, x right, y up from the lower edge, z into the case. The numpad's pocket, its
-lips and its place are tall.py's (printed: "fits great"), only moved. The user's DAC board lies behind the e-ink's right end,
-parts to the front, jack out of the right side. It is in a tray of its own that is pushed onto two of the front's screw posts
-(the user, 2026-12-26, with the front printed: "can we have the DAC on the front plate", "keep the shape minimal"; before, it
-lay on the back). No room for pins or plugs on it: its wires are soldered on, and its solder joints stand in a recess in the back.
+lips and its place are tall.py's (printed: "fits great"), only moved. The user's DAC board lies in a nest that is part of the
+front (the user, 2026-12-26: "have the DAC be part of the front board, keep in mind there are pins that go up"), in the
+crook under the thumb, where the case is deep enough for its pins; jack down, parts to the front. Pins are taken as
+standard ones (2.5 of plastic, 6 of pin): straight ones fit bare, plugs only on pins bent flat (PINS, stand_ins()).
 The back: hooks into the right wall go in first, then it closes on
 snaps (tall.py's strong ones) and three M3 x 8. Nothing needs supports.
 """
@@ -33,44 +33,56 @@ X0 = X1 - PW
 DX = X0 - T.X0                  # from tall.py's place to here
 SIDE = X0 - 2.4                 # the numpad's left wall, outside
 WEB = 28.0                      # the round between thumb and hand
-POSTS = [(SIDE - 3.6, 130.6), (129.0, 127.8), (W - 6.7, 127.8)]
+POSTS = [(70.6, 125.4), (129.0, 127.8), (W - 6.7, 127.8)]
 HOOKS, LOW_Z = (22.0, 96.0), 14.4          # beside the numpad, whose back reaches 14.0 there
 SNAPS = [(16.0, H - WALL, -90, SNAP["low"]), (84.0, H - WALL, -90, SNAP["low"]), (150.0, H - WALL, -90, SNAP["low"]),
          (18.0, EY0, 90, SNAP["low"]), (X0, 22.0, 0, LOW_Z), (X0, 80.0, 0, LOW_Z)]       # on a wall's inside, turned, from z
-DAC_TOP, DAC_PCB = 170.0, (16.4, 18.0)     # its jack end; the board's two faces
-TAILS = 0.8                     # the recess for its solder joints
-FIT = 0.25
+DAC_X, DAC_Y, DAC_Z = 63.6, EY0 - 2.0 - 0.3, 9.8        # the board's right end, its upper edge, its back: the jack 0.2 off the face
+DAC_W, DAC_H = 32.0, 17.0
+NOSE = 2.4                      # the jack past the board's edge: flush with the wall
+PINS = (2.54, 6.0)              # a header's plastic and its pins, assumed
+FIT = 0.3
+NEST = (DAC_X - DAC_W - FIT - WALL, DAC_Y - DAC_H - NOSE)      # the outline's corner round the board
+CROOK = 9.0                     # the rounds beside the nest
 POST_TOP = IN - PAD_T - 0.1
-TRAY_Z = (10.6, 12.0)            # its floor, 0.3 behind the e-ink
 
 def offs(c, d):
     return c.offset(d, JoinType.Round, 2, 128)
 
 def outline():
-    web = [(SIDE - WEB * (1 - math.sin(t)), EY0 - WALL - WEB * (1 - math.cos(t))) for t in (k * math.pi / 80 for k in range(41))]
-    return offs(offs(CrossSection([[(SIDE, 0), (W, 0), (W, H), (0, H), (0, EY0 - WALL)] + web]), -5.0), 5.0)
+    o = CrossSection([[(SIDE, 0), (W, 0), (W, H), (0, H), (0, EY0 - WALL), (NEST[0], EY0 - WALL), (NEST[0], NEST[1]), (SIDE, NEST[1])]])
+    o = offs(offs(o, -4.0), 4.0)
+    return offs(offs(o, CROOK), -CROOK)
 
 def eink(b):
     """tall.py's upright e-ink, turned back."""
     return b.translate([-T.EC[0], -T.EC[1], 0]).rotate([0, 0, -90]).translate([*EC, 0])
 
-def dac_place(b):
-    """From panel.py's tub to here, as T.dac(O.dac_in_case()) places the board, a quarter turn on: its jack to the right."""
-    q = T.dac(O.dac_board(T._DAC)).bounding_box()
-    b = T.dac(b).translate([-q[0], -q[1], -q[5]]).rotate([0, 0, -90])
-    return b.translate([W - RIGHT - 0.2 - (q[4] - q[1] - nose_len()), DAC_TOP, DAC_PCB[1]])
-
 def dac():
-    """The board with its jack."""
-    return dac_place(O.dac_board(T._DAC))
-
-def nose_len():
-    return 2.4                  # past the board's edge
+    """The board with its jack: panel.py's, as T.dac() places it, turned so that the jack points down."""
+    b = T.dac(O.dac_board(T._DAC)).rotate([0, 0, 180])
+    q = b.bounding_box()
+    return b.translate([DAC_X - q[3], DAC_Y - q[4], DAC_Z - q[5]])
 
 def jack():
-    """y and z of the jack's middle."""
-    q = (dac() ^ box3(W - RIGHT + 0.3, W + 1, 0, H, 0, 40)).bounding_box()
-    return (q[1] + q[4]) / 2, (q[2] + q[5]) / 2
+    """x and z of the jack's middle."""
+    q = (dac() ^ box3(0, W, 0, DAC_Y - DAC_H - 0.3, 0, 40)).bounding_box()
+    return (q[0] + q[3]) / 2, (q[2] + q[5]) / 2
+
+def pins():
+    """The nine along the upper edge and the six at the left end, upright; and plugs on them when bent flat: the six over the
+    board, the nine up behind the e-ink."""
+    (h, up), z, a, e = PINS, DAC_Z + 0.01, 1.27, Manifold()
+    nine = [(DAC_X - 3.4 - 2.54 * k, DAC_Y - 1.5) for k in range(9)]
+    six = [(DAC_X - DAC_W + 1.6, DAC_Y - 2.15 - 2.54 * k) for k in range(6)]
+    out = {"pins": e, "plugs": e}
+    for x, y in nine + six:
+        out["pins"] += box3(x - a, x + a, y - a, y + a, z, z + h) + box3(x - 0.32, x + 0.32, y - 0.32, y + 0.32, z, z + h + up)
+    for x, y in nine:
+        out["plugs"] += box3(x - a, x + a, y + 1.0, y + 15.5, z + h + 0.1, z + h + 2.7)
+    for x, y in six:
+        out["plugs"] += box3(x + 1.0, x + 15.5, y - a, y + a, z + h + 0.1, z + h + 2.7)
+    return out
 
 def snap_nub(low, grow=0.0, nub=SNAP["nub"]):
     n, z, h = nub + grow, low + 1.6, SNAP["half"] - 1.0 + grow
@@ -123,52 +135,41 @@ def front():
         if a == 0:
             lips -= box3(X0, X0 + 3.6, y - 6.6, y + 6.6, low - 0.3, IN + 1)
     b += lips
-    jy, jz = jack()
-    b -= box3(W - 3.0, W + 1, jy - 2.8, jy + 2.8, jz, IN + 1) + Manifold.cylinder(5, 2.8, 2.8, 48).rotate([0, 90, 0]).translate([W - 3.0, jy, jz])
+    b -= box3(DAC_X - DAC_W - 0.2, DAC_X, DAC_Y - DAC_H - 0.1, DAC_Y, FACE, IN + 1)
+    b += nest()
+    jx, jz = jack()
+    b -= box3(jx - 2.8, jx + 2.8, NEST[1] - 1, DAC_Y - DAC_H, jz, IN + 1)
+    b -= Manifold.cylinder(NOSE + 1.4, 2.8, 2.8, 48).rotate([-90, 0, 0]).translate([jx, NEST[1] - 1, jz])
     for x, y, a, low in SNAPS:
         b -= snap_nub(low, 0.2, SOCKET).rotate([0, 0, a]).translate([x, y, 0])
     return b - hook_nubs(0.25)
 
-def board():
-    q = dac().bounding_box()
-    return q[0], q[3] - nose_len(), q[1], q[4]
+def nest():
+    """Holds the DAC board: its upper edge goes under two fixed lips, then its jack drops into the slot and its right end
+    under a springy one. The closed back keeps it down for good (dac_keeper)."""
+    x0, x1, y0, y1, z0, f = DAC_X - DAC_W, DAC_X, DAC_Y - DAC_H, DAC_Y, DAC_Z - 1.6, FACE - 0.1
+    b = box3(NEST[0] + 1, x1 + 0.5, EY0 - 2.0, EY0, f, DAC_Z + 0.8)                        # takes the push of a plug
+    for d0, d1 in ((0.0, 1.8), (25.3, 28.1)):       # over spots without joints (panel.py's key had them too)
+        b += Manifold.hull_points([(x, y, z) for x in (x1 - d1, x1 - d0) for y, z in
+                                   ((y1 + 0.4, DAC_Z + 0.15), (y1 - 0.8, DAC_Z + 0.15), (y1 - 0.8, DAC_Z + 0.5), (y1 + 0.4, DAC_Z + 0.8))])
+    for d0, d1, g0, g1 in ((0, 1.9, 13.2, 17), (0, 1.9, 4, 8.5), (25.3, 28.1, 14.8, 17), (26.3, 28.5, 0, 1.3)):     # bare spots, as printed
+        b += box3(x1 - d1, x1 - d0, y0 + g0, y0 + g1, f, z0)
+    b += box3(x1 - 30.0, x1 - 26.0, NEST[1] + 1, y0 - 0.2, f, DAC_Z) + box3(x1 - 14.0, x1 - 10.0, NEST[1] + 1, y0 - 0.2, f, DAC_Z)
+    c = [(x1 + FIT, f), (x1 + FIT + 1.1, f), (x1 + FIT + 1.1, DAC_Z + 1.4), (x1 + FIT, DAC_Z + 1.4), (x1 - 0.45, DAC_Z + 0.5),
+         (x1 - 0.45, DAC_Z + 0.2), (x1 + FIT, DAC_Z + 0.1)]
+    return b + CrossSection([c]).extrude(4.5).rotate([90, 0, 0]).translate([0, y0 + 5.0, 0])
 
-def tray():
-    """Holds the DAC board on the front: the board slides in sideways under two lips, then the tray goes over two screw posts
-    from behind; the case's wall keeps the board in. Printed as it lies, its face to the e-ink on the bed."""
-    x0, x1, y0, y1 = board()
-    (z0, floor), a, t, f = TRAY_Z, x0 - FIT, 1.8, 0.2
-    (px, py), (qx, qy) = POSTS[1:]
-    b = box3(a - t, x1, py + 2.0, y1 + f + t, z0, floor)
-    b += box3(a - t, a, y0 + 6.0, y1 + f + t, z0, DAC_PCB[1] - 0.1)                       # takes the push of a plug
-    b += box3(a - t, x1, y1 + f, y1 + f + t, z0, DAC_PCB[1] - 0.1)
-    for p0, p1 in ((a - t, x0 + 0.8), (x1 - 2.2, x1)):                                     # between them the wires go in
-        b += box3(p0, p1, y0 - f - t, y0 - f, z0, DAC_PCB[1] - 0.1)
-    for d0, d1 in ((0.1, 1.7), (25.5, 28.0)):       # lips over spots without joints (panel.py's key had them too)
-        b += box3(a - t, x0 + 1.0, y1 - d1, y1 - d0, DAC_PCB[1] + 0.15, DAC_PCB[1] + 0.6) + box3(a - t, a, y1 - d1, y1 - d0, z0, DAC_PCB[1] + 0.6)
-    d, q = P.DAC, O.dac_frame(T._DAC)               # what it lies on: the bare spots of the printed holder
-    for f0, f1, g0, g1 in ((0, 1.9, 0, 3.8), (0, 1.9, 8.5, 13), (25.3, 28.1, 0, 2.2), (26.3, 28.5, 15.7, 17)):
-        b += dac_place(O.dac_in_case(box3(q["bx"] - f1, q["bx"] - f0, q["by0"] + g0, q["by0"] + g1, q["pz"] - 5.0, q["pz"]), q))
-    b += box3(px, qx, py + 2.0, py + 6.2, z0, POST_TOP)                                     # the arm to the other post
-    for x, y in POSTS[1:]:
-        b += Manifold.cylinder(POST_TOP - z0, 6.5, 6.5, 64).translate([x, y, z0])
-    for x, y in POSTS[1:]:
-        b -= Manifold.cylinder(20, T.POST_R + 0.12, T.POST_R + 0.12, 64).translate([x, y, z0 - 5])
-    jy, jz = jack()
-    b -= box3(x0 + 2.0, W, jy - 3.5, jy + 3.5, 0, DAC_PCB[0] - 0.01)                       # the jack reaches through the floor
-    return b ^ box3(0, W - RIGHT - 0.2, 0, H, z0, 40)
-
-def dac_room():
-    """In the back: (what closes the jack's slot, the recess for the board's joints and the tray's lips)."""
-    x0, x1, y0, y1 = board()
-    room = box3(x0 - 2.5, x1 + 0.1, y0 - 0.5, y1 + 0.5, IN - 0.01, IN + TAILS)
-    room -= box3(x1 - 1.2, x1 + 0.2, y0 + 4.0, y1 + 1.0, IN - 1, IN + 2)                  # keeps the board down by the wall
-    jy, jz = jack()
-    return box3(W - RIGHT + 0.1, W, jy - 2.5, jy + 2.5, jz + 2.8, IN + 0.1), room
+def dac_keeper():
+    """On the back: (what closes the jack's slot and rests on the board, the recess for its pins' tips)."""
+    x0, x1, y0, y1 = DAC_X - DAC_W, DAC_X, DAC_Y - DAC_H, DAC_Y
+    jx, jz = jack()
+    b = box3(jx - 2.5, jx + 2.5, NEST[1], NEST[1] + NOSE - 0.3, jz + 2.8, IN + 0.1)
+    b += box3(x1 - 14.0, x1 - 10.0, y0 - 0.1, y0 + 1.2, DAC_Z + 0.15, IN + 0.1)
+    return b, box3(x0 + 0.3, x1 - 1.0, y1 - 2.4, y1 - 0.5, IN - 0.01, IN + 0.8) + box3(x0 + 0.6, x0 + 2.6, y0 + 1.2, y1 - 0.5, IN - 0.01, IN + 0.8)
 
 def back(skin=HEAD_SKIN):
     z1 = IN + BACK_T
-    ribs, room = dac_room()
+    ribs, room = dac_keeper()
     solid, cut = [outline().extrude(BACK_T).translate([0, 0, IN]), ribs], [room]
     top = SKIN + O.EINK_T + 1.0                     # 1 of foam between pillar and e-ink
     for x in (EC[0] - 70.0, 142.0):
@@ -193,15 +194,13 @@ def stand_ins():
     out = {n: eink(s[n]) for n in ("e-ink", "dial", "USB-C plug", "SD card", "battery plug", "header plugs")}
     out["numpad"] = s["numpad"].translate([DX, 0, 0])
     out["DAC board"] = dac()
-    out["DAC tray"] = tray()
+    out.update({"DAC " + n: q for n, q in pins().items()})
     return out
 
 def check(f, b):
     bad, s = [], stand_ins()
     ways = {"e-ink from the back": box3(LEFT, LEFT + BAY[0], EY0, EY0 + BAY[1], SKIN + 0.01, IN + 1),
             "dial from the back": box3(LEFT - 2.2, LEFT, EC[1] - 6.7, EC[1] + 6.7, SKIN + 2.5, IN + 1)}
-    q = s["DAC board"]
-    ways["DAC in its tray, from behind"] = Manifold.batch_boolean([(q + s["DAC tray"]).translate([0, 0, k * 0.5]) for k in range(20)], O.OpType.Add)
     for n, v in ways.items():
         if (v ^ f).volume() > 0.3:
             bad.append(f"{n}: {(v ^ f).volume():.1f} at " + " ".join(f"{k:.1f}" for k in (v ^ f).bounding_box()))
@@ -212,6 +211,8 @@ def check(f, b):
     n = list(s)
     for i, a in enumerate(n):
         for c in n[i + 1:]:
+            if a.startswith("DAC") and c.startswith("DAC"):
+                continue
             v = s[a] ^ s[c]
             if v.volume() > 0.3:
                 bad.append(f"{a} / {c}: {v.volume():.1f} at " + " ".join(f"{k:.1f}" for k in v.bounding_box()))
@@ -230,19 +231,15 @@ def main():
         print("  !", line)
     d = dac()
     print(f"  {W:.1f} x {H:.1f} x {IN + BACK_T:.0f}, pieces:", *(len(q.decompose()) for q in (f, b)), " DAC to e-ink, front:",
-          round(d.min_gap(stand_ins()["e-ink"], 9), 2), round(d.min_gap(f, 9), 2), " jack y, z:", *(round(k, 1) for k in jack()))
+          round(d.min_gap(stand_ins()["e-ink"], 9), 2), round(d.min_gap(f, 9), 2), " jack x, z:", *(round(k, 1) for k in jack()))
     printed = dict(front=O.front_down(f), back=O.back_down(b))
     for n, q in printed.items():
-        P.save(q, "thumb_" + n)
+        P.save(q, "thumb_" + {"front": "front_v2", "back": "back_v3"}[n])
     def at(q, x):
         a = q.bounding_box()
         return q.translate([x - (a[0] + a[3]) / 2, 128 - (a[1] + a[4]) / 2, -a[2]])
-    P.save_3mf([("front", at(printed["front"], 128), 0, 0)], "thumb_front", support=False)
-    P.save_3mf([("back", at(printed["back"], 128), 0, 0)], "thumb_back_v2", support=False)
-    q = O.front_down(tray())
-    print("  tray:", len(q.decompose()), " to the e-ink:", round(tray().min_gap(stand_ins()["e-ink"], 9), 2))
-    P.save(q, "thumb_dac_tray")
-    P.save_3mf([("dac_tray", at(q, 128), 0, 0)], "thumb_dac_tray", support=False)
+    P.save_3mf([("front", at(printed["front"], 128), 0, 0)], "thumb_front_v2", support=False)
+    P.save_3mf([("back", at(printed["back"], 128), 0, 0)], "thumb_back_v3", support=False)
     return f, b, printed
 
 if __name__ == "__main__":

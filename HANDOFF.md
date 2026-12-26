@@ -27,7 +27,7 @@ _Updated 2026-12-26. **Under 4 KB** (the user's rule): present state only. Detai
 - **Songs on card samples:** five, sample slots 2-14 of the e-ink.
 - **SD card:** new songs go there; `tools/to_card.py` moves old ones. Simulator too: `tools/simulator/put.py HOST`. Kits: `tools/card_kits.py`, `card_get.py HOST put DIR`; never into this repo.
 - **Upright wallpapers**: `wallpaper_tall.inc`, not loaded.
-- **Case:** `case/tall.py`, e-ink upright.
+- **Case:** `case/tall.py`, e-ink upright. L-shaped: `thumb.py`.
 - **Ensemble** (two synths, one song; off, not heard) and **Matrix synth** (older board, e-ink's visuals; case next): `docs/MATRIX.md`.
 
 ## Build and check
