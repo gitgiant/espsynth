@@ -8,7 +8,7 @@ int hHint[4], hSound, hLow, hFoot, hChord, hNotes, hKey[12], nEntry, eName, eDig
 String buttonWas[M_KEYS];
 struct Watched { int *id; String (*text)(); String was; };
 String hint0(), hint1(), hint2(), hint3();
-bool chordHome() { return blepadHelp() == HELP_CHORDS; }   // the home screen shows the chords in place of the song and the hints
+bool chordHome() { return panelKeys() && blepadHelp() == HELP_CHORDS; }   // the home screen shows the chords in place of the song and the hints
 template <int I> String keyText() {   // the chords on 1-9, and in Morph on Num / *
   static const char *const ABOVE[] = {"Num", "/", "*"};
   if (I > 8) return chordHome() && morphGet() ? "[" + String(ABOVE[I - 9]) + "] " + blepadChord(I) : String();
@@ -45,6 +45,7 @@ const char *hintTall() {   // one text, each line a control
   switch (blepadHelp()) {
     case HELP_NO_NUMPAD: return "Switch the numpad on, with its side switch on BT.\nNot paired yet? Hold [M5] and [○] for 4 seconds.\nPaired, but no sound? Press [M5] and [-] together.";
     case HELP_SLICES: return "[1-9] and around them: slices\n[Num] the next 16\n{M}\n[○] [✕] together: help";
+    case HELP_CHORDS: return "[1-9] chords of the scale\n[.] held: single notes\n[Knob] mod wheel\n{M}\n[○] [△] [□] [✕] tabs\n[○] [✕] together: help";
     default: return "[1-9] notes of the scale\n[0] the note below\n[.] held: chords\n[Knob] mod wheel\n{M}\n[○] [△] [□] [✕] tabs\n[○] [✕] together: help";
   }
 }
@@ -63,7 +64,7 @@ const char *hintLine(int line) {
   if (wallpaperOn() && !(chordHome() && line < 2) && blepadHelp() != HELP_NO_NUMPAD) return "";
   switch (blepadHelp()) {
     case HELP_NO_NUMPAD: return NONE[line];
-    case HELP_CHORDS: return line == 2 && morphGet() ? morphKeysGet() ? "while held:  [Enter] major / minor   [+] partner scale     all chords morph" : MORPH : CHORDS[line];
+    case HELP_CHORDS: return line < 2 && !chordHome() ? line ? "[1-9] chords of the scale     Setup, Display, Show keys: which ones" : CONTROLS : line == 2 && morphGet() ? morphKeysGet() ? "while held:  [Enter] major / minor   [+] partner scale     all chords morph" : MORPH : CHORDS[line];
     case HELP_SLICES: return SLICES[line];
     case HELP_SILENT: return line == 2 ? SILENT : NOTES[line];
     default: return NOTES[line];
@@ -87,7 +88,7 @@ String barText() {
   for (int i = 0; i < CHANNELS; i++) solo |= engine.getParam(i, P_solo) >= 0.5f;
   if (engine.getParam(cur, P_mute) >= 0.5f) return "Channel " + String(cur + 1) + " is muted";
   if (solo && engine.getParam(cur, P_solo) < 0.5f) return "Ch " + String(cur + 1) + " is off: solo";
-  const String notes = blepadHelp() == HELP_CHORDS ? String() : blepadNotes();
+  const String notes = blepadHelp() != HELP_CHORDS ? blepadNotes() : openId == home && !chordHome() ? blepadChord(-1) : String();
   return blepadText() + (notes.length() ? " | " + notes : notes);
 }
 
@@ -419,7 +420,7 @@ void sendTree() {
   const int keyLights = menuAbout(display, "Key lights", "notes, chords, modifiers");
   extraNode(keyLights, EXTRA_LIGHTS_ON);
   for (int i = EXTRA_LIGHTS; i < extraCount(); i++) extraNode(keyLights, i);
-  for (int i : {EXTRA_WALLPAPER, EXTRA_TIMING, EXTRA_DARK, EXTRA_FLIP, EXTRA_TALL}) extraNode(display, i);
+  for (int i : {EXTRA_WALLPAPER, EXTRA_KEYS, EXTRA_TIMING, EXTRA_DARK, EXTRA_FLIP, EXTRA_TALL}) extraNode(display, i);
   const int fx = menuAbout(setup, "Live FX", "on the beat, filter, build-up");
   for (int i = EXTRA_FX; i < EXTRA_MKEYS; i++) extraNode(fx, i);
   const int buttons = menuAbout(setup, "Buttons", "what each key does");
@@ -467,6 +468,7 @@ void sendTree() {
   for (Watched &w : watched) w.was = "\n";   // all of them again
   for (int ch = 0; ch < CHANNELS; ch++) if (!soundNames[ch].length()) soundSeen(ch);
   pictureWas = 0;
+  fxPictureWas = -1;
   sendPicture();
   showMode();
   sendStatus();

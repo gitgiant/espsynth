@@ -21,6 +21,7 @@ static const struct Row { const char *group, *name; int most; int (*get)(); void
   {"Chords", "Morph keys", 3, morphKeysGet, morphKeysSet, morphKeysText},
   {"Chords", "Bass slide", SLIDE_MOST, slideGet, slideSet, slideText},
   {"Screen", "Wallpaper", WALLPAPERS - 1, panelWallpaper, panelSetWallpaper, wallpaperText},
+  {"Screen", "Show keys", 1, [] { return (int)panelKeys(); }, [](int v) { panelSetKeys(v); }, onOff},
   {"Screen", "Picture timing", TIMING_MOST, panelTiming, panelSetTiming, panelTimingText},
   {"Screen", "Dark mode", 1, [] { return (int)panelDark(); }, [](int v) { panelSetDark(v); }, onOff},
   {"Screen", "Flip screen", 1, [] { return (int)panelFlipped(); }, [](int v) { panelFlip(v); }, onOff},

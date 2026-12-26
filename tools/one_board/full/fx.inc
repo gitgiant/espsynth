@@ -1,9 +1,24 @@
 // Live FX on the panel (fxpad.h): the key set for it opens it. The screen is the numpad, with the effect on each key; at the
-// left the one that the knob works. blepad.cpp has the keys. tabs.inc includes this.
-int nLiveFx;
-String fxFoot();
+// left the one that the knob works. Unless "Show keys" is on, it is the wallpaper with a line of text, if there is one.
+// blepad.cpp has the keys. tabs.inc includes this.
+int nLiveFx, nFxFoot, fxPictureWas;
+String fxFoot(), fxLine();
 
 void fxShow(bool anyway = false) {
+  static String footWas;   // it and the picture are ready before the screen opens
+  const bool keys = panelKeys() || !wallpaperOn();
+  if (keys != fxPictureWas) {
+    fxPictureWas = keys;
+    footWas = "";
+    say("{\"t\":\"pic\",\"id\":" + String(nLiveFx) + ",\"n\":" + String(keys) + ",\"y\":0,\"h\":" + String(tall ? 792 : 272) + "}");
+    if (keys) { Batch b; b.line(nFxFoot, ""); }
+    anyway = true;
+  }
+  if (!keys) {
+    const String foot = fxLine();
+    if (foot != footWas) { Batch b; b.line(nFxFoot, footWas = foot); }
+    return;
+  }
   if (openId != nLiveFx) return;
   static auto &looks = engineBig<FxLook[2]>();
   static int now;
@@ -29,8 +44,14 @@ String fxFoot() {
   const int q = fxSettingGet(FXS_QUANTIZE);
   return "FX  |  " + fxTargetText(fxState().target) + "  |  " + (q ? "on " : "") + fxSettingText(FXS_QUANTIZE, q);
 }
+String fxLine() {   // over the wallpaper: the effect that the knob works, and what it is at
+  const FxState s = fxState();
+  const String is = s.focus < 0 ? "Live FX" : String(LiveFx::INFO[s.focus].name) + " " + fxText(s.focus, s.character[s.focus]);
+  if (tall) return cardNote.length() ? cardNote : is + "  " + playMark();
+  return (s.focus < 0 ? fxFoot() : is) + "      " + (cardNote.length() ? cardNote : playText());
+}
 void sendFx() {
   nLiveFx = node(0, ",\"k\":\"p\",\"n\":\"Live FX\"");
-  say("{\"t\":\"pic\",\"id\":" + String(nLiveFx) + ",\"n\":1,\"y\":0,\"h\":" + String(tall ? 792 : 272) + "}");
+  nFxFoot = node(nLiveFx, ",\"k\":\"t\",\"px\":" + String(tall ? 8 : 14) + ",\"py\":" + String(tall ? 779 : 260) + ",\"f\":1");
   say("{\"t\":\"page\",\"id\":" + String(nLiveFx) + ",\"full\":1,\"dial\":-1,\"ok\":-1}");
 }

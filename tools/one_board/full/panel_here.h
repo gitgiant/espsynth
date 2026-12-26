@@ -11,6 +11,8 @@ void panelSetTall(bool on);   // kept over a restart; terminal.cpp then sends it
 const int WALLPAPERS = 7;     // Off, and wallpaper.h's scenes
 int panelWallpaper();         // the one on the home screen, 0: none
 void panelSetWallpaper(int v);   // kept over a restart
+bool panelKeys();              // chords and Live FX show what the number keys do, in place of the wallpaper
+void panelSetKeys(bool on);    // kept over a restart
 const int TIMING_MOST = 24;     // when a wallpaper steps: 12 is on the beat as measured, each one more is 25 ms earlier
 int panelTiming();
 void panelSetTiming(int v);

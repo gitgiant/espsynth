@@ -45,7 +45,7 @@ const char *helpLines() {
       "Hold a key: its effect, on the beat\n[Enter] keeps what is held; again: off\n[Knob] speed, cutoff or size of the last one\n[Knob] pressed and turned: how much of it\n[M1] [M2] with effects held: save them\n[M1] [M2] later: play them all\n[FX] ends every effect, and home\n"
       "With no effect on:\n[Knob] DJ filter: left dark, right thin\n[Knob] press: filter off\n[Knob] pressed and turned: resonance\n[△] + [Knob] the whole mix, or one channel\n[PLAY] play / stop, hold: record\n[✕] Setup, Live FX: when they start, lengths";
   if (helpBack == nLiveFx) return EFFECTS;
-  if (helpBack == home) return chordHome() ? morphGet() && !morphKeysGet() ? MORPH : CHORDS : NOTES;
+  if (helpBack == home) return blepadHelp() == HELP_CHORDS ? morphGet() && !morphKeysGet() ? MORPH : CHORDS : NOTES;
   return helpBack == nSongTab ? SONG : helpBack == nNotes ? PATTERN : helpBack == nLine ? AUTOMATION : helpBack == nMix ? MIXER : helpBack == nSlices ? SLICES : MENU;
 }
 void helpToggle() {

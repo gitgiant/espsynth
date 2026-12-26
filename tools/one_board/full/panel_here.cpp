@@ -122,6 +122,7 @@ static void panelTask(void *) {
 static bool flipSaved = true;   // turned unless the user says otherwise: the case has the USB-C at the top
 static bool darkSaved = true;   // white on black unless the user says otherwise
 static bool tallSaved;          // sideways, until the upright case is there
+static bool keysShown, keysSaved;   // off: while playing the wallpaper is seen
 static int wallSaved, timingSaved = TIMING_MOST / 2;
 static uint32_t lookAt, soundAt;
 static void setFlip(bool on) { panel.flip(on); keys.flip(on); }
@@ -140,6 +141,8 @@ static void setWallpaper(int v) {
   wall = v;
 }
 void panelSetWallpaper(int v) { setWallpaper(v); lookAt = millis(); }
+bool panelKeys() { return keysShown; }
+void panelSetKeys(bool on) { keysShown = on; lookAt = millis(); }
 int panelTiming() { return timing; }
 void panelSetTiming(int v) { timing = v; lookAt = millis(); }
 String panelTimingText(int v) {
@@ -149,15 +152,16 @@ String panelTimingText(int v) {
 static void lookLoop() {   // written as store.cpp writes: 3 s after the change, and only after 3 s of silence
   const uint32_t now = millis();
   if (!engine.quiet() || engine.playing()) soundAt = now;
-  const bool flip = panel.flipped(), dark = panel.isDark(), tall = panel.isTall();
+  const bool flip = panel.flipped(), dark = panel.isDark(), tall = panel.isTall(), keysNow = keysShown;
   const int shows = wall, early = timing;
-  if ((flip == flipSaved && dark == darkSaved && tall == tallSaved && shows == wallSaved && early == timingSaved) || now - lookAt < 3000 || now - soundAt < 3000) return;
+  if ((flip == flipSaved && dark == darkSaved && tall == tallSaved && shows == wallSaved && early == timingSaved && keysNow == keysSaved) || now - lookAt < 3000 || now - soundAt < 3000) return;
   Preferences p;
   if (p.begin("panel", false)) {
     if (flip != flipSaved) p.putBool("flip", flip);
     if (dark != darkSaved) p.putBool("dark", dark);
     if (tall != tallSaved) p.putBool("tall", tall);
     if (shows != wallSaved) p.putUChar("visual", shows ? shows + WALL_SKIPS : 0);
+    if (keysNow != keysSaved) p.putBool("keys", keysNow);
     if (early != timingSaved) p.putUChar("timing", early);
   }
   p.end();
@@ -166,6 +170,7 @@ static void lookLoop() {   // written as store.cpp writes: 3 s after the change,
   tallSaved = tall;
   wallSaved = shows;
   timingSaved = early;
+  keysSaved = keysNow;
 }
 
 Stream &panelHereStart() {
@@ -175,6 +180,7 @@ Stream &panelHereStart() {
     flipSaved = p.getBool("flip", true);
     darkSaved = p.getBool("dark", true);
     tallSaved = p.getBool("tall", false);
+    keysShown = keysSaved = p.getBool("keys", false);
     const int kept = p.getUChar("visual", 0) - WALL_SKIPS;
     wallSaved = kept > 0 && kept < WALLPAPERS ? kept : 0;
     timing = timingSaved = min((int)p.getUChar("timing", TIMING_MOST / 2), TIMING_MOST);

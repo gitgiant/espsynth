@@ -42,6 +42,9 @@ String matrixLinkState() { return "Host: the matrix synth is connected"; }
 String ensembleLinkState() { return "Second synth plays 1, 2"; }
 int panelWallpaper() { return wall_; }
 static int timing_ = TIMING_MOST / 2;
+static bool showKeys_;
+bool panelKeys() { return showKeys_; }
+void panelSetKeys(bool on) { showKeys_ = on; }
 int panelTiming() { return timing_; }
 void panelSetTiming(int v) { timing_ = v; }
 String panelTimingText(int v) { return String(v); }
@@ -248,6 +251,7 @@ int main() {
   ui.picture(&wallpaper);
   ui.picture(&songView, 1);
   spectro.begin();
+  panelSetKeys(true);
   run(3000);
   shot("00-no-numpad");
   linked = true; battery = 87;
@@ -531,8 +535,8 @@ int main() {
   tap(SQUARE); tap(SQUARE); knob(-30); knob(UP ? 13 : 4); shot("40e0-song-setup"); knobPress(); shot("40e-playlists"); knob(3); knobPress(); knobPress(); shot("40f-all-songs"); is(playlistsPlace("Night drive") == 2, "all songs has them all"); knobHold(700); run(400);
   knob(1); knobPress(); is(playlistsChosen() == "Playlist 1" && !playlistsSongs().length(), "a new playlist"); knob(-1); knobPress(); knob(1); knobPress(); knob(-1); knobPress(); is(playlistsSongs() == "Night drive\nFirst song\n", "its songs, in the order they were picked"); shot("40g-songs-in-it");
   knobPress(); is(playlistsSongs() == "Night drive\n", "and out again"); knobHold(700); run(400); shot("40h-a-playlist"); knob(2); knobPress(); is(playlistsChosen() == "Playlist 1", "asks first"); knobPress(); is(!playlistsChosen().length(), "deleted"); while (!terminalHome()) { run(500); tap(SQUARE); }
-  tap(CROSS); knob(-20); shot("40-setup"); tap(M1); shot("41-display"); tap(M3); knob(2); is(timing_ == TIMING_MOST / 2 + 2, "picture timing"); knob(-2); knobPress(); knob(2); knobPress(); knob(-1); is(!flipped_, "flip screen"); shot("41-screen"); knobPress(); knob(-4);
-  tap(M4); knob(1); is(panelDark(), "dark mode"); shot("41b-dark"); knobPress(); tap(CROSS); tap(CROSS); shot("41c-dark-home"); tap(CROSS); tap(M1); tap(M4); knob(-1); is(!panelDark(), "and light again"); knobPress();
+  tap(CROSS); knob(-20); shot("40-setup"); tap(M1); shot("41-display"); tap(M4); knob(2); is(timing_ == TIMING_MOST / 2 + 2, "picture timing"); knob(-2); knobPress(); knob(2); knobPress(); knob(-1); is(!flipped_, "flip screen"); shot("41-screen"); knobPress();
+  knob(-1); knobPress(); knob(1); is(panelDark(), "dark mode"); shot("41b-dark"); knobPress(); tap(CROSS); tap(CROSS); shot("41c-dark-home"); tap(CROSS); tap(M1); knob(40); knob(-2); knobPress(); knob(-1); is(!panelDark(), "and light again"); knobPress(); knob(-40);
   tap(M1); shot("41d-key-lights"); is(lightGet(0) == 2, "notes ripple"); is(lightsOnGet(), "all lights are on"); tap(M1); knob(-1); is(!lightsOnGet(), "all off"); shot("41d2-lights-off"); knob(1); is(lightsOnGet(), "and on"); knobPress(); tap(M4); is(lightGet(2) == 14 && lightGet(8) == 15, "0 and - have their own"); knob(-3); is(lightGet(2) == 11, "0 has another effect"); is(lightGet(0) == 2 && lightGet(1) == 9, "and nothing else"); knob(9); is(lightGet(2) == 15, "up, to the last"); knob(-1); knobPress(); knob(7); shot("41e-key-lights-end"); tap(CROSS);
   { // A save from before 0 and - had effects of their own: the old defaults go, other choices stay.
     run(7000); std::string &save = Preferences::all()["set"]; const std::string now = save; const int row = now.size() - 15 - M_SETTINGS;   // the last three: Morph and all the lights
@@ -587,6 +591,14 @@ int main() {
       { report({}, 100); beatOn_ = true; run(1500); latest_ = 0; early_ = 9999; const uint32_t n = wallpaper.steps(); if (wallpaper.hears()) play({60, 67}, 60, 80); else run(8000); is(wallpaper.steps() - n >= 3 && latest_ <= 5 && early_ >= 760, "with the music: steps, all on the beat"); beatOn_ = false; }
       single(false); report({K1, STAR}, 300); shot((name + "-chords").c_str()); report({}, 100);
     }
+    // "Show keys" off, as it is at first: the wallpaper in every mode, with a line of text.
+    panelSetKeys(false); panelSetWallpaper(1); single(true); run(700); report({}, 100); run(63000); shot("79a-keys-off-notes");
+    { const int from = UP ? 130 : 100, notes = ink(from, BAND_END); single(false); run(63000); shot("79b-keys-off-chords"); is(abs(ink(from, BAND_END) - notes) < 300, "chords, keys off: the wallpaper as with notes");
+      report({K1}, 600); shot("79c-keys-off-chord"); report({}, 100);
+      tap(M3); run(63000); is(terminalFxOpen(), "Live FX, keys off"); shot("79d-keys-off-fx"); is(abs(ink(from, BAND_END) - notes) < 300, "the wallpaper there too");
+      report({K1}, 600); shot("79e-keys-off-fx-on"); report({}, 100); panelSetKeys(true); run(700); shot("79f-keys-on-fx"); is(abs(ink(from, BAND_END) - notes) > 1000, "keys on: the pad"); panelSetKeys(false); panelSetWallpaper(0); run(700); shot("79g-fx-no-wallpaper"); twice(M3); run(900); if (!terminalHome()) tap(M3); run(700); is(terminalHome(), "and home"); report({}, 700);
+      const int foot = ink(BAND_END, UP ? 792 : 272); report({K2}, 700); is(ink(BAND_END, UP ? 792 : 272) > foot + 60, "the chord's name in the foot"); shot("79h-chords-no-wallpaper"); report({}, 100); }
+    panelSetKeys(true);
     panel.dark(false); shot("77-beach-light");
     panelSetWallpaper(0); run(700); shot("76-wallpaper-off"); single(!chords); sent = ""; }
   // Every setting of the synth is somewhere in the tabs, but for the displays this board does not have.
