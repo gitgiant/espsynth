@@ -42,6 +42,9 @@ DAC_X = 131.6 + WIRES                    # right end of the DAC's holder
 AMP_AT = (168.4 + WIRES, 133.2)          # lying down since the knob came: its board's right end (terminal), middle y; speaker plug to the left
 # WH148 pots: x, y, where their pins point (quarter turns from down). Two in a row, or one level with the speaker.
 KNOBS = {2: [(115.8 + WIRES, 134.2, 3), (149.2 + WIRES, 134.2, 2)], 1: [(150.0 + WIRES, 151.0, 0)], 0: []}[1]
+# Marks round the knob (the user, 2026-12-26: "notches on front panel for indicators"): 0 to 10 over the pot's 300 degrees, its
+# gap on the pins' side, so the pot goes in with its pins down. From 11.5 out: clear of a cap up to 23 across (20 assumed).
+MARKS = dict(n=11, turn=300.0, r=(11.5, 14.5, 16.0), wide=1.0, deep=0.6)      # r: from, to, to for the first, middle and last
 POSTS = [(65.2 + WIRES, 10.5), (65.2 + WIRES, 121.0), (137.0 + WIRES, H - 6.7), (W - 6.7, H - 6.7)]
 HOOKS, HOOK_Z = (22.0, 100.0), 17.2
 SNAPS = (20.0, 88.0, 157.0)      # y, on the left wall
@@ -169,8 +172,21 @@ def knob_cuts():
         b = Manifold.cylinder(FACE + 1, P.POT_HOLE / 2, P.POT_HOLE / 2, 64).translate([0, 0, -0.5])
         for s in (-1, 1):
             b += box3(s * P.TAB_R - along / 2, s * P.TAB_R + along / 2, -across / 2, across / 2, FACE - P.TAB_DEPTH, FACE + 0.5)
-        out += b.rotate([0, 0, 90 * turn]).translate([x, y, 0])
+        out += (b.rotate([0, 0, 90 * turn]) + knob_marks()).translate([x, y, 0])
     return out
+
+def knob_marks():
+    """Grooves in the face, round (0, 0)."""
+    m, out = MARKS, Manifold()
+    for i in range(m["n"]):
+        far = m["r"][2 if i % (m["n"] // 2) == 0 else 1]
+        out += box3(-m["wide"] / 2, m["wide"] / 2, m["r"][0], far, -0.1, m["deep"]).rotate([0, 0, m["turn"] * (0.5 - i / (m["n"] - 1))])
+    return out
+
+def dial():
+    """The same marks on a ring that goes under the pot's nut, for a front printed without them."""
+    b = Manifold.cylinder(1.2, 17.5, 17.5, 128) - Manifold.cylinder(3, P.POT_HOLE / 2, P.POT_HOLE / 2, 64).translate([0, 0, -1])
+    return b - knob_marks()
 
 def pots():
     """The pots behind the face, with their pins."""
@@ -315,6 +331,8 @@ def main():
     print("  wires test:", len(q.decompose()))
     P.save(O.front_down(q), "tall_wires")
     P.save_3mf([("wires_slice", at(O.front_down(q), 128), 0, 0)], "tall_wires", support=False)
+    P.save(O.front_down(dial()), "tall_dial")
+    P.save_3mf([("dial", at(O.front_down(dial()), 128), 0, 0)], "tall_dial", support=False)
     P.save_3mf([("front", at(O.front_down(f), 128), 0, 0)], "tall_front", support=False)
     clamp = O.clamp_down(_DAC)
     P.save_3mf([("back", at(O.back_down(b), 110), 0, 0), ("dac_clamp", at(clamp, 222), 0, 0)], "tall_back", support=False)
