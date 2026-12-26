@@ -26,25 +26,19 @@ static bool unpack(const uint8_t *from, size_t len, uint8_t *to, size_t bytes) {
 #endif
 }
 
-// The pictures for the way the panel stands, unpacked when the first of them is drawn. Only work() uses them.
+// One scene's pictures, unpacked when it is first drawn. Only work() uses them.
 static uint8_t *pictures;
-static bool picturesTall;
-static bool unpacked(bool tall) {
-  if (pictures && picturesTall == tall) return true;
+static int picturesOf;
+static bool unpacked(int scene) {
+  if (pictures && picturesOf == scene) return true;
   if (pictures) engineBigFree(pictures);
-  picturesTall = tall;
-  const size_t bytes = tall ? TALL_BYTES : WALL_BYTES;
-  pictures = (uint8_t *)engineBigAlloc(bytes);
-  if (pictures && !(tall ? unpack(TALL_PACKED, sizeof TALL_PACKED, pictures, bytes) : unpack(WALL_PACKED, sizeof WALL_PACKED, pictures, bytes))) { engineBigFree(pictures); pictures = nullptr; }
+  picturesOf = scene;
+  const WallScene &s = WALL_SCENES[scene];
+  pictures = (uint8_t *)engineBigAlloc(s.bytes);
+  if (pictures && !unpack(WALL_PACKED + s.from, s.packed, pictures, s.bytes)) { engineBigFree(pictures); pictures = nullptr; }
   return pictures;
 }
 
-// The upright panel's pictures: a 0 stands for as many as the next byte says.
-struct Packed {
-  const uint8_t *at;
-  int left = 0;
-  uint8_t next() { if (left) { left--; return 0; } const uint8_t b = *at++; if (!b) left = *at++ - 1; return b; }
-};
 static bool stands(GFXcanvas1 &c) { return c.width() < c.height(); }
 
 static const uint16_t LIT = eink::BLACK, DARK = eink::WHITE;   // as in dark mode: the ink is what is lit
@@ -67,7 +61,8 @@ bool Wallpaper::begin() {
   if (!m) return false;
   Buffers *b = new (m) Buffers();
   for (int i = 0; i < TALL_LINES; i++) hills(b->ridge[i], POINTS, 77 + 1000 * i);
-  for (int i = 0; i < ROWS_DEEP; i++) hills(b->land[i], POINTS, 5 + 1000 * i);
+  for (int i = 0; i < TALL_DEEP; i++) hills(b->land[i], POINTS, 5 + 1000 * i);
+  hills(b->glow, POINTS, 9);
   now_ = b->one;
   next_ = b->other;
   b_ = b;
@@ -99,7 +94,7 @@ bool Wallpaper::due() {
 }
 
 void Wallpaper::ask(int frame) {
-  job_ = {scene_, frame, y_, h_, tall_};
+  job_ = {seen(), frame, y_, h_, tall_};
   asked_ = true;
   if (!threaded_) work();
 }
@@ -110,13 +105,15 @@ void Wallpaper::work() {
   struct Sheet : GFXcanvas1 { Sheet(uint8_t *to, bool tall) : GFXcanvas1(tall ? eink::H : eink::W, tall ? eink::W : eink::H, false) { buffer = to; } } c(next_, j.tall);
   const uint32_t from = millis();
   c.fillRect(0, j.y, c.width(), j.h, DARK);
-  const bool drawn = j.scene == FLIGHT || j.scene == RIDGES;   // from nothing but sums
-  if (drawn || unpacked(j.tall)) switch (j.scene) {   // else no memory for them: dark
-    case MOON: picture(c, j.y, j.h, 0, j.frame); break;
-    case BEACH: beach(c, j.y, j.h, j.frame); break;
+  switch (j.scene) {   // without memory for its pictures it stays dark
+    case MOON: picture(c, j.y, j.h, j.tall ? WALL_TALL_MOON : WALL_MOON, j.frame); break;
+    case PLANETS: picture(c, j.y, j.h, j.tall ? WALL_TALL_PLANETS : WALL_PLANETS, j.frame); break;
+    case DEEP: picture(c, j.y, j.h, WALL_TALL_DEEP, j.frame); break;
+    case ROCKET: picture(c, j.y, j.h, WALL_TALL_ROCKET, j.frame); break;
+    case SUNSET: picture(c, j.y, j.h, j.tall ? WALL_TALL_SUNSET : WALL_SUNSET, 0); if (j.tall) canyon(c, j.y); else land(c, j.y); break;
+    case BEACH: if (unpacked(j.tall ? WALL_TALL_BEACH : WALL_BEACH)) { if (j.tall) shore(c, j.y, j.h, j.frame); else beach(c, j.y, j.h, j.frame); } break;
+    case AURORA: if (unpacked(WALL_TALL_AURORA)) aurora(c, j.y, j.h); break;
     case FLIGHT: flight(c, j.y, j.h, j.frame); break;
-    case PLANETS: picture(c, j.y, j.h, 2, j.frame); break;
-    case SUNSET: picture(c, j.y, j.h, 1, 0); land(c, j.y); break;
     case RIDGES: ridges(c, j.y, j.h); break;
   }
   const uint32_t took = millis() - from;
@@ -136,18 +133,22 @@ void Wallpaper::take() {
 bool Wallpaper::fresh() {
   if (!b_ || h_ <= 0) return true;                // it does not know its place yet: draw() tells it
   const uint32_t now = millis();
-  auto fits = [&](const Job &j) { return j.scene == scene_ && j.y == y_ && j.h == h_ && j.tall == tall_; };
+  const Scene on = seen();
+  auto fits = [&](const Job &j) { return j.scene == on && j.y == y_ && j.h == h_ && j.tall == tall_; };
   const bool step = due();
   if (asked_ || fresh_) return fresh_;
   if (!ready_) {
-    if (!fits(shown_)) ask(shown_.scene == scene_ ? shown_.frame : 0);
+    if (!fits(shown_)) ask(shown_.scene == on ? shown_.frame : 0);
     else if (!hears()) ask(shown_.frame + 1);
     else if (any_ && now - steppedAt_ + AHEAD_MS > stepMs()) {
-      if (scene_ == RIDGES) {                     // one line after another, from the top down: only that one changes
+      if (on == RIDGES) {                     // one line after another, from the top down: only that one changes
         memcpy(b_->ridge[line_], b_->heard, POINTS);
         line_ = (line_ + 1) % (tall_ ? +TALL_LINES : +LINES);
+      } else if (on == AURORA) {                  // a sound fades from it slowly
+        for (int i = 0; i < POINTS; i++) b_->glow[i] = max((int)b_->heard[i], b_->glow[i] * 6 / 10);
+        drift_++;
       } else {                                    // born at the horizon, and all of it comes a row nearer
-        newest_ = (newest_ + ROWS_DEEP - 1) % ROWS_DEEP;
+        newest_ = (newest_ + TALL_DEEP - 1) % TALL_DEEP;
         memcpy(b_->land[newest_], b_->heard, POINTS);
       }
       memset(b_->heard, 0, POINTS);
@@ -160,7 +161,7 @@ bool Wallpaper::fresh() {
   if (!fits(job_)) ready_ = false;                // the scene was changed meanwhile
   else if (!fits(shown_)) take();   // a new scene: at once
   else if (step) {
-    const uint32_t still = now - touched_, awake = scene_ == BEACH ? DAY * stepMs() : scene_ == FLIGHT ? TRIP * stepMs() : (uint32_t)AWAKE_MS;
+    const uint32_t still = now - touched_, awake = on == BEACH ? DAY * stepMs() : on == FLIGHT ? TRIP * stepMs() : (uint32_t)AWAKE_MS;
     if (hears() || (still > AFTER_KEY_MS && still < awake)) { take(); steps_++; steppedAt_ = now; seenAt_ = target_ = beatAt_; }   // not while keys are played: they come first
   }
   return fresh_;
@@ -178,23 +179,14 @@ void Wallpaper::draw(GFXcanvas1 &c, int y, int h) {
 }
 
 void Wallpaper::picture(GFXcanvas1 &c, int y0, int h, int scene, int frame) {
-  if (stands(c)) {
-    const WallScene &s = TALL_SCENES[scene];
-    auto put = [&](uint32_t at, int x, int y, int w, int rows) {
-      Packed p{pictures + at};
-      for (int r = 0; r < rows; r++) for (int i = 0; i < w; i++) { const uint8_t b = p.next(); if (y + r < h) c.getBuffer()[(y0 + y + r) * (eink::H / 8) + x + i] = ~b; }
-    };
-    put(s.at, 0, 0, eink::H / 8, eink::W);
-    const int f = s.start + frame % s.frames;
-    for (int p = TALL_STARTS[f]; p < TALL_STARTS[f + 1]; p++) { const WallPatch &b = TALL_PATCHES[p]; put(b.at, b.x, b.y, b.w, b.h); }
-    return;
-  }
-  const WallScene &s = WALL_SCENES[scene];
+  if (!unpacked(scene)) return;
+  const int wide = c.width() / 8;
   auto put = [&](const uint8_t *from, int x, int y, int w, int rows) {
     for (int r = 0; r < rows && y + r < h; r++, from += w)
-      for (int i = 0; i < w; i++) c.getBuffer()[(y0 + y + r) * (eink::W / 8) + x + i] = ~from[i];
+      for (int i = 0; i < w; i++) c.getBuffer()[(y0 + y + r) * wide + x + i] = ~from[i];
   };
-  put(pictures + s.at, 0, 0, WALL_W / 8, WALL_H);
+  put(pictures, 0, 0, wide, c.height());
+  const WallScene &s = WALL_SCENES[scene];
   const int f = s.start + frame % s.frames;
   for (int p = WALL_STARTS[f]; p < WALL_STARTS[f + 1]; p++) { const WallPatch &b = WALL_PATCHES[p]; put(pictures + b.at, b.x, b.y, b.w, b.h); }
 }
@@ -207,42 +199,46 @@ static const Light LIGHTS[] = {
     {0.84f, 0, 0.09f, 0.02f, 0.13f, 1}, {0.91f, 0.05f, 0.40f, 0.14f, 0.30f, 0.4f}, {0.96f, 0.24f, 0.72f, 0.34f, 0.62f, 0}, {1.00f, 0.42f, 0.86f, 0.52f, 0.90f, 0}};
 static uint32_t scramble(uint32_t v) { v = (v ^ v >> 15) * 2246822519u; v = (v ^ v >> 13) * 3266489917u; return v ^ v >> 16; }
 
-void Wallpaper::beach(GFXcanvas1 &c, int y0, int h, int step) {
-  const bool up = stands(c);
-  const int SEA = up ? TALL_HORIZON : WALL_HORIZON, W = c.width();
-  const float big = up ? 2.2f : 1;                // the waves, nearer to us
-  const int frame = step % DAY;
-  const float t = (float)frame / DAY;
+static Light lightAt(float t) {
   int k = 0;
   while (LIGHTS[k + 1].at <= t) k++;
   const Light &a = LIGHTS[k], &b = LIGHTS[k + 1];
   const float f = (t - a.at) / (b.at - a.at);
   auto mix = [&](float Light::*what) { return a.*what + (b.*what - a.*what) * f; };
-  const float top = mix(&Light::top), low = mix(&Light::low), sea = mix(&Light::sea), sand = mix(&Light::sand), night = mix(&Light::night);
+  return {t, mix(&Light::top), mix(&Light::low), mix(&Light::sea), mix(&Light::sand), mix(&Light::night)};
+}
+static const int LAYER = WALL_W / 8 * WALL_H, WAVE = 6;   // a layer's bytes; a wave takes so many frames
+int Wallpaper::swayAt(int frame, int sways) {   // the breeze, now more, now less: which picture of the palms
+  const float turn = 2 * (float)M_PI * frame / DAY, breeze = 0.35f + (0.35f + 0.3f * sinf(3 * turn)) * sinf(17 * turn);
+  return constrain((int)lroundf((breeze + 1) / 2 * (sways - 1)), 0, sways - 1);
+}
+float Wallpaper::uneven(float x, int id) {      // along the shore, another for each wave
+  const int k = (id + DAY / WAVE) % (DAY / WAVE);
+  return (sinf(x * 0.012f + k * 1.7f) + 0.7f * sinf(x * 0.027f + k * 4.1f) + 0.4f * sinf(x * 0.061f + k * 2.3f)) / 2.1f;
+}
+static float runAt(float run) { return run < 0.34f ? sinf(run / 0.34f * (float)M_PI / 2) : 1 - 0.95f * (run - 0.34f) / 0.66f; }   // up the sand fast, back slowly
+
+void Wallpaper::beach(GFXcanvas1 &c, int y0, int h, int step) {
+  const int SEA = WALL_HORIZON, W = c.width();
+  const int frame = step % DAY;
+  const float t = (float)frame / DAY;
+  const Light l = lightAt(t);
+  const float top = l.top, low = l.low, sea = l.sea, sand = l.sand, night = l.night;
   // The sun is up from 0.93 of one day to 0.51 of the next, the moon from 0.56 to 0.92: arcs from horizon to horizon.
   const float day = (t > 0.8f ? t - 0.93f : t + 0.07f) / 0.58f, dark = (t - 0.56f) / 0.36f;
   const bool sunny = day > 0 && day < 1;
   const float way = sunny ? day : dark;
   const bool shines = way > 0 && way < 1;
-  const float R = (sunny ? 19 + 11 * powf(fabsf(2 * way - 1), 3) : 16) * (up ? 1.4f : 1);   // the sun is larger when it is low
-  const float cx = up ? 40 + 200 * way : 345 + 210 * way, cy = SEA + R - (SEA + R - (up ? 165 : 52)) * sinf((float)M_PI * way), haze = sunny ? 0.55f : 0.22f;
-  const uint8_t *clouds = up ? b_->clouds : pictures + WALL_BEACH[2];
+  const float R = (sunny ? 19 + 11 * powf(fabsf(2 * way - 1), 3) : 16);   // the sun is larger when it is low
+  const float cx = 345 + 210 * way, cy = SEA + R - (SEA + R - 52) * sinf((float)M_PI * way), haze = sunny ? 0.55f : 0.22f;
+  const uint8_t *clouds = pictures + 2 * LAYER;
   // The palms sway in the breeze, now more, now less.
   uint8_t *things = b_->things, *edges = b_->edges;
-  if (up) {
-    uint8_t *const to[] = {things, edges, b_->clouds};
-    for (int k = 0; k < 3; k++) { Packed p{pictures + TALL_BEACH[k]}; for (int i = 0; i < WALL_W / 8 * WALL_H; i++) to[k][i] = p.next(); }
-  } else {
-    memcpy(things, pictures + WALL_BEACH[0], WALL_W / 8 * WALL_H);
-    memcpy(edges, pictures + WALL_BEACH[1], WALL_W / 8 * WALL_H);
-  }
-  const float turn = 2 * (float)M_PI * frame / DAY, breeze = 0.35f + (0.35f + 0.3f * sinf(3 * turn)) * sinf(17 * turn);
-  const int box = WALL_PALM_W * WALL_PALM_H, sway = constrain((int)lroundf((breeze + 1) / 2 * (WALL_SWAYS - 1)), 0, WALL_SWAYS - 1);
-  const uint8_t *palm = pictures + WALL_PALMS + 2 * box * sway;
-  if (up) for (int k = 0; k < 2; k++) {
-    Packed p{pictures + TALL_PALMS[2 * sway + k]};
-    for (int r = 0; r < TALL_PALM_H; r++) for (int i = 0; i < TALL_PALM_W; i++) (k ? edges : things)[(TALL_PALM_Y + r) * (W / 8) + TALL_PALM_X + i] |= p.next();
-  } else for (int r = 0; r < WALL_PALM_H; r++)
+  memcpy(things, pictures, LAYER);
+  memcpy(edges, pictures + LAYER, LAYER);
+  const int box = WALL_PALM_W * WALL_PALM_H, sway = swayAt(frame, WALL_SWAYS);
+  const uint8_t *palm = pictures + 3 * LAYER + 2 * box * sway;
+  for (int r = 0; r < WALL_PALM_H; r++)
     for (int i = 0; i < WALL_PALM_W; i++) {
       const int to = (WALL_PALM_Y + r) * (WALL_W / 8) + WALL_PALM_X + i;
       things[to] |= palm[r * WALL_PALM_W + i];
@@ -250,24 +246,21 @@ void Wallpaper::beach(GFXcanvas1 &c, int y0, int h, int step) {
     }
   // Waves: every WAVE frames one breaks on the shore, runs up the sand and drains back; the next two are on their way, each
   // crest wider and whiter the nearer it is. No two are alike along the shore.
-  static const int WAVE = 6;
   const int wave = frame / WAVE;
   const float run = (float)(frame % WAVE) / WAVE;
-  auto uneven = [](float x, int id) { const int k = (id + DAY / WAVE) % (DAY / WAVE); return (sinf(x * 0.012f + k * 1.7f) + 0.7f * sinf(x * 0.027f + k * 4.1f) + 0.4f * sinf(x * 0.061f + k * 2.3f)) / 2.1f; };
-  auto reach = [&](float x, int id) { return (11 + 7 * uneven(x, id)) * big; };                    // how far up it runs, at most
-  const float runs = run < 0.34f ? sinf(run / 0.34f * (float)M_PI / 2) : 1 - 0.95f * (run - 0.34f) / 0.66f;   // up fast, back slowly
+  auto reach = [&](float x, int id) { return 11 + 7 * uneven(x, id); };                    // how far up it runs, at most
+  const float runs = runAt(run);
   const bool rising = run < 0.3f;
   for (int x = 0; x < W; x++) {
-    const float base = up ? SEA + 170 - 24 * sinf(x * 0.011f + 0.3f) : SEA + 41 - 13 * sinf(x * 0.0061f + 0.5f), most = reach(x, wave);
+    const float base = SEA + 41 - 13 * sinf(x * 0.0061f + 0.5f), most = reach(x, wave);
     b_->shore[x] = base + most * runs;
     b_->wet[x] = base + (rising ? max(most * runs, reach(x, wave - 1) * (1 - run)) : most);   // the sand it has left is dark
     for (int k = 0; k < 3; k++) {
       const float q = (k + run) / 3;                                                       // 0 far out, 1 on the shore
-      b_->crest[k][x] = SEA + 3 + (base - SEA - 3) * powf(q, 1.35f) + (1 + 3 * q) * big * uneven(x * 1.6f, wave + 5 - k);
+      b_->crest[k][x] = SEA + 3 + (base - SEA - 3) * powf(q, 1.35f) + (1 + 3 * q) * uneven(x * 1.6f, wave + 5 - k);
       b_->force[k][x] = constrain(q * 1.15f + 1.1f * uneven(x * 2.6f, wave + 3 - k) - 0.2f, 0.0f, 1.0f);   // 0: not breaking here
     }
-    const int away = up ? x + 500 : x;
-    b_->hill[x] = away <= 560 ? SEA : SEA - 25 * (up ? 1.5f : 1) * expf(-(away - 716) * (away - 716) / 2600.0f) - 13 * (up ? 1.5f : 1) * expf(-(away - 640) * (away - 640) / 1500.0f);
+    b_->hill[x] = x <= 560 ? SEA : SEA - 25 * expf(-(x - 716) * (x - 716) / 2600.0f) - 13 * expf(-(x - 640) * (x - 640) / 1500.0f);
   }
   const float *hills = b_->hill;
   for (int y = 0; y < h; y++) {
@@ -276,7 +269,7 @@ void Wallpaper::beach(GFXcanvas1 &c, int y0, int h, int step) {
     const int at = y * (W / 8);
     const float down = min((float)y / SEA, 1.0f), sky = top + (low - top) * down * down;
     // The arrays are in PSRAM: a byte's worth of each is read once, and the line written a byte at a time.
-    const float deep = (float)(y - SEA) / (h - SEA), wide = R * 0.8f + (y - SEA) * (up ? 0.22f : 0.55f), dy2 = (y - cy) * (y - cy);
+    const float deep = (float)(y - SEA) / (h - SEA), wide = R * 0.8f + (y - SEA) * 0.55f, dy2 = (y - cy) * (y - cy);
     const int rippled = 6 + (int)(20 * deep), glitter = 5 + (int)(16 * deep);
     const uint32_t skyOver = max(0, (int)ceilf(sky * 256));     // lit where the noise is less
     uint8_t out = 0xFF, thing = 0, cloudy = 0, edged = 0;
@@ -286,7 +279,7 @@ void Wallpaper::beach(GFXcanvas1 &c, int y0, int h, int step) {
         if (x) { line[x / 8 - 1] &= out; out = 0xFF; }
         thing = things[i]; edged = thing ? edges[i] : 0; cloudy = y < SEA ? clouds[i] : 0;
         const float near = max(cx - (x + 7), x - cx);           // how far the sun is from these eight
-        if (y < SEA && !thing && !cloudy && (!shines || near * max(near, 0.0f) + dy2 >= 140 * 140) && ((x + 7 <= 560 && !up) || y < SEA - (up ? 60 : 39))) {
+        if (y < SEA && !thing && !cloudy && (!shines || near * max(near, 0.0f) + dy2 >= 140 * 140) && (x + 7 <= 560 || y < SEA - 39)) {
           for (int k = 0; k < 8; k++) if (noise[(x + k) & 63] < skyOver) out &= ~(0x80 >> k);
           x += 7;
           continue;
@@ -317,15 +310,15 @@ void Wallpaper::beach(GFXcanvas1 &c, int y0, int h, int step) {
           if (y == SEA) g = max(g, low);
           const float white = 0.45f + 0.55f * (1 - night);           // foam: dimmer by moonlight
           for (int k = 0; k < 3; k++) {
-            const float force = b_->force[k][x], thick = (1 + 4 * force * (k + run) / 3) * big, d = y - b_->crest[k][x];
+            const float force = b_->force[k][x], thick = 1 + 4 * force * (k + run) / 3, d = y - b_->crest[k][x];
             if (force < 0.05f || d < -thick - 4 || d > 0.8f * thick) continue;
             if (d > 0) g *= 0.55f;                                    // the steep front, in its own shade
             else if (d > -thick) g = white;
             else if (speckle() < 30 * force) g = white;                   // spray and foam that it leaves behind
           }
           const float in = edge - y;                                  // the thin water on the sand
-          if (in < (rising ? 5.5f : 2) * big) g = white;
-          else if (in < 16 * big && scramble(((y + frame) >> 1) * 5171u + (x + 2 * y) / 7) % 100 < (rising ? 50 : 26) * (1 - in / 16 / big)) g = white;
+          if (in < (rising ? 5.5f : 2)) g = white;
+          else if (in < 16 && scramble(((y + frame) >> 1) * 5171u + (x + 2 * y) / 7) % 100 < (rising ? 50 : 26) * (1 - in / 16)) g = white;
         } else if (y < wet) {
           g = sand * (0.4f + 0.12f * (y - edge) / max(wet - edge, 1.0f));     // wet, a little lighter where it dries
           if (wet - y < 1.6f && speckle() < 55) g = 0.45f + 0.5f * (1 - night);   // the line of foam where it turned
@@ -341,8 +334,8 @@ void Wallpaper::beach(GFXcanvas1 &c, int y0, int h, int step) {
   }
   for (int i = 0; i < 170; i++) {                 // stars, one after another
     const uint32_t s = scramble(i + 77);
-    const int x = s % W, y = (s >> 12) % 132 * ((s >> 20) % 64 + 20) / 84 * (up ? 3 : 1) + (up ? s >> 5 & 3 : 0);
-    if (night * 170 <= i + 12 || (shines && hypotf(x - cx, y - cy) < R + 8) || things[y * (W / 8) + x / 8] & 0x80 >> (x & 7) || (!up && x > 580 && y > SEA - 32) || (up && y > b_->hill[x] - 4)) continue;
+    const int x = s % W, y = (s >> 12) % 132 * ((s >> 20) % 64 + 20) / 84;
+    if (night * 170 <= i + 12 || (shines && hypotf(x - cx, y - cy) < R + 8) || things[y * (W / 8) + x / 8] & 0x80 >> (x & 7) || (x > 580 && y > SEA - 32)) continue;
     c.drawPixel(x, y0 + y, LIT);
     if (s % 5 == 0) c.drawFastHLine(x, y0 + y, 2, LIT), c.drawFastHLine(x, y0 + y + 1, 2, LIT);
   }
@@ -455,41 +448,51 @@ void Wallpaper::flight(GFXcanvas1 &c, int y0, int h, int step) {
 // Each line hides what is behind it.
 void Wallpaper::ridges(GFXcanvas1 &c, int y0, int h) {
   const bool up = stands(c);                      // under the texts, which the first ones reach
-  const int HIGH_ = up ? 96 : 66, W = c.width(), lines = up ? +TALL_LINES : +LINES;
+  const int HIGH_ = up ? 60 : 66, W = c.width(), lines = up ? +TALL_LINES : +LINES;
   for (int l = 0; l < lines; l++) {
-    const int base = y0 + h - 5 - (lines - 1 - l) * (h - 5 - HIGH_ - (up ? 110 : 0)) / (lines - 1);
+    const int base = up ? y0 + 158 + l * (h - 158 - 40) / (lines - 1) : y0 + h - 5 - (lines - 1 - l) * (h - 5 - HIGH_) / (lines - 1);
     const uint8_t *v = b_->ridge[l];
     uint32_t seed = l * 7919 + v[10] + v[30] * 3 + v[50] * 7;   // a line that has changed trembles in another way
     int was = base;
     float shake = 0;
     for (int x = 0; x < W; x++) {
-      const float at = (float)x * (POINTS - 1) / (W - 1);
+      const float at = up ? constrain((x - 40) / 192.0f, 0.0f, 1.0f) * (POINTS - 1) : (float)x * (POINTS - 1) / (W - 1);   // upright: quiet at both sides
       const int i = min((int)at, POINTS - 2);
-      const float t = at - i, s = t * t * (3 - 2 * t), even = (v[i] + (v[i + 1] - v[i]) * s) / 255, level = even * even;   // the quiet parts lower: the notes stand out
+      const float t = at - i, s = t * t * (3 - 2 * t), even = (v[i] + (v[i + 1] - v[i]) * s) / 255, level = even * even * (up ? constrain(min(x - 28, 244 - x) / 24.0f, 0.0f, 1.0f) : 1);   // the quiet parts lower: the notes stand out
       seed = seed * 1664525u + 1013904223u;
       shake += (((seed >> 16) / 65536.0f - 0.5f) * (1.6f + 5 * level) - shake) * 0.35f;
       const int top = constrain(base - lroundf(level * HIGH_ + shake), y0, y0 + h - 2);
       if (top < base) c.drawFastVLine(x, top, base - top, DARK);
       if (!x) was = top;
-      c.drawFastVLine(x, min(top, was), abs(top - was) + 2, LIT);
+      c.drawFastVLine(x, min(top, was), abs(top - was) + (up ? 1 : 2), LIT);
       was = top;
     }
   }
+}
+
+struct Point { int16_t x, y; };
+static void piece(GFXcanvas1 &c, const Point &a, const Point &b, const Point &d, const Point &e) {   // of a ground: it hides what is behind it
+  if (max(b.x, e.x) < 0 || min(a.x, d.x) >= c.width()) return;
+  c.fillTriangle(a.x, a.y, b.x, b.y, d.x, d.y, DARK);
+  c.fillTriangle(b.x, b.y, d.x, d.y, e.x, e.y, DARK);
+  c.drawLine(a.x, a.y, b.x, b.y, LIT);
+  c.drawLine(a.x, a.y, d.x, d.y, LIT);
+  c.drawLine(b.x, b.y, e.x, e.y, LIT);
+  c.drawLine(d.x, d.y, e.x, e.y, LIT);
 }
 
 // A grid in perspective, the farthest row first, each piece hiding what is behind it. Low notes are next to the road in
 // the middle, higher ones farther out, the same on both sides.
 void Wallpaper::land(GFXcanvas1 &c, int y0) {
   static const int SIDE = 34, FLAT = 1;
-  const bool up = stands(c);
-  const int HIGH_ = up ? 210 : 92, WIDE = up ? 70 : 90, W = c.width();
+  const int HIGH_ = 92, WIDE = 90, W = c.width();
   static const float NEAR = 1, DEEP = 0.62f;
-  struct Point { int16_t x, y; } far[2 * SIDE + 1], near[2 * SIDE + 1];
-  const int horizon = y0 + (up ? TALL_HORIZON : WALL_HORIZON), ground = up ? eink::W - TALL_HORIZON : WALL_H - WALL_HORIZON;
+  Point far[2 * SIDE + 1], near[2 * SIDE + 1];
+  const int horizon = y0 + WALL_HORIZON, ground = WALL_H - WALL_HORIZON;
   for (int r = 0; r < ROWS_DEEP; r++) {
     const float s = NEAR / (NEAR + (ROWS_DEEP - 1 - r) * DEEP);
     const float tall = HIGH_ * powf(s, 0.7f);       // the far ones higher than they would be: more to see
-    const uint8_t *v = b_->land[(newest_ + r) % ROWS_DEEP];
+    const uint8_t *v = b_->land[(newest_ + r) % TALL_DEEP];
     for (int k = -SIDE; k <= SIDE; k++) {
       const int out = abs(k) - FLAT;
       float level = 0;
@@ -498,16 +501,9 @@ void Wallpaper::land(GFXcanvas1 &c, int y0) {
       if (out == 1) level *= 0.5f;
       near[k + SIDE] = {(int16_t)lroundf(W / 2 + k * WIDE * s), (int16_t)lroundf(horizon + ground * s - level * tall)};
     }
-    if (r) for (int i = 0; i < 2 * SIDE; i++) {
-      const Point a = far[i], b = far[i + 1], d = near[i], e = near[i + 1];
-      if (max(b.x, e.x) < 0 || min(a.x, d.x) >= W) continue;
-      c.fillTriangle(a.x, a.y, b.x, b.y, d.x, d.y, DARK);
-      c.fillTriangle(b.x, b.y, d.x, d.y, e.x, e.y, DARK);
-      c.drawLine(a.x, a.y, b.x, b.y, LIT);
-      c.drawLine(a.x, a.y, d.x, d.y, LIT);
-      c.drawLine(b.x, b.y, e.x, e.y, LIT);
-      c.drawLine(d.x, d.y, e.x, e.y, LIT);
-    }
+    if (r) for (int i = 0; i < 2 * SIDE; i++) piece(c, far[i], far[i + 1], near[i], near[i + 1]);
     memcpy(far, near, sizeof far);
   }
 }
+
+#include "wallpaper_tall.inc"

@@ -8,7 +8,7 @@ bool panelFlipped();         // the picture is turned by 180 degrees, for a pane
 void panelFlip(bool on);     // kept over a restart
 bool panelTall();             // the panel is mounted upright: 272 wide, 792 high
 void panelSetTall(bool on);   // kept over a restart; terminal.cpp then sends its screens anew
-const int WALLPAPERS = 7;     // Off, and wallpaper.h's scenes
+const int WALLPAPERS = 10;     // Off, and wallpaper.h's scenes
 int panelWallpaper();         // the one on the home screen, 0: none
 void panelSetWallpaper(int v);   // kept over a restart
 bool panelKeys();              // chords and Live FX show what the number keys do, in place of the wallpaper

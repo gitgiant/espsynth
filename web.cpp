@@ -992,7 +992,7 @@ void webStart() {
               ",\"playing\":" + (engine.playing() || !engine.quiet() ? "true" : "false") + "}");
   });
 #if BOARD_PANEL
-  // The wallpaper on the panel: /visual tells what it costs, /visual?show=0 to 6 sets it (panel_here.h).
+  // The wallpaper on the panel: /visual tells what it costs, /visual?show=0 to 9 sets it (panel_here.h).
   http.on("/visual", [] {
     if (http.hasArg("show")) panelSetWallpaper(constrain(http.arg("show").toInt(), 0, WALLPAPERS - 1));
     http.sendHeader("Cache-Control", "no-cache");

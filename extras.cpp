@@ -6,7 +6,7 @@
 #include "panel_here.h"
 
 static String onOff(int v) { return v ? "On" : "Off"; }
-static String wallpaperText(int v) { static const char *const T[] = {"Off", "Moon", "Sunset", "Sound ridges", "Planets", "Beach", "Space flight"}; return T[constrain(v, 0, WALLPAPERS - 1)]; }
+static String wallpaperText(int v) { static const char *const T[] = {"Off", "Moon", "Sunset", "Sound ridges", "Planets", "Beach", "Space flight", "Deep sea, upright", "Rocket, upright", "Northern lights, upright"}; return T[constrain(v, 0, WALLPAPERS - 1)]; }
 static_assert(EXTRA_MKEYS - EXTRA_FX == FX_SETTINGS && EXTRA_LIGHTS - EXTRA_MKEYS == M_SETTINGS, "extras.h counts them too");
 template <int S> static int fxGet() { return fxSettingGet(S); }
 template <int S> static void fxSet(int v) { fxSettingSet(S, v); }

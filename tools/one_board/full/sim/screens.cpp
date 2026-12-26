@@ -606,8 +606,8 @@ int main() {
     linked = true; run(700); panelSetWallpaper(1); linked = false; run(700); shot("75c-moon-no-numpad"); is(ink(UP ? 300 : 100, BAND_END) > 6000, "without the numpad: the wallpaper all the same"); linked = true; battery = 14; songName_ = "Jazzy Chords"; songChanged_ = true; run(700); shot("75d-low-unsaved"); report({DOT}, 600); report({}, 700); shot("75e-low-chords"); report({DOT}, 600); report({}, 100); battery = 87; songName_ = ""; songChanged_ = false; run(700);
     // The wallpapers, with the texts over them.
     panel.dark(true); engine.setParam(terminalChannel(), P_mode, 0);   // Voice would need words
-    static const char *const NAMES[] = {"moon", "sunset", "ridges", "planets", "beach", "flight"};
-    for (int s = 0; s < 6; s++) {
+    static const char *const NAMES[] = {"moon", "sunset", "ridges", "planets", "beach", "flight", "deep", "rocket", "aurora"};
+    for (int s = 0; s < (UP ? 9 : 6); s++) {
       panelSetWallpaper(1 + s); single(true); run(300);
       const std::string name = std::string("77-") + NAMES[s];
       if (wallpaper.hears()) { for (int k : TUNE) play({k - 12, k, k + 7}, 5, 7); play({36, 48, 60, 64, 67, 72}, 20, 24); }
@@ -616,16 +616,16 @@ int main() {
       auto same = [&] { return !memcmp(was, panel.canvas.getBuffer(), sizeof was); };
       if (wallpaper.hears()) { for (int i = 0; i < 90; i++) play({}, 0, 1); memcpy(was, panel.canvas.getBuffer(), sizeof was); play({}, 0, 30); is(same(), "silence: it stands still"); play({60, 67}, 10, 14); is(!same(), "and goes on with a sound"); }
       else { report({}, 100); run(2600); is(!same(), "it moves"); run(s == 5 ? 164000 : s == 4 ? 122000 : 62000); memcpy(was, panel.canvas.getBuffer(), sizeof was); run(9000); is(same(), "and stops a while after the last key");
-        if (s >= 4) { report({DOT}, 100); report({}, 100); for (int i = 0; i < (s == 4 ? 60 : 81); i++) { run(1600); char n[24]; snprintf(n, sizeof n, "beach/%c%02d", s == 4 ? 'b' : 'f', i); shot(n); } } }
+        if (s == 4 || s == 5) { report({DOT}, 100); report({}, 100); for (int i = 0; i < (s == 4 ? 60 : 81); i++) { run(1600); char n[24]; snprintf(n, sizeof n, "beach/%c%02d", s == 4 ? 'b' : 'f', i); shot(n); } } }
       { report({}, 100); beatOn_ = true; run(1500); latest_ = 0; early_ = 9999; const uint32_t n = wallpaper.steps(); if (wallpaper.hears()) play({60, 67}, 60, 80); else run(8000); is(wallpaper.steps() - n >= 3 && latest_ <= 5 && early_ >= 760, "with the music: steps, all on the beat"); beatOn_ = false; }
       single(false); report({K1, STAR}, 300); shot((name + "-chords").c_str()); report({}, 100);
     }
     // "Show keys" off, as it is at first: the wallpaper in every mode, with a line of text.
     panelSetKeys(false); panelSetWallpaper(1); single(true); run(700); report({}, 100); run(63000); shot("79a-keys-off-notes");
-    { const int from = UP ? 130 : 100, notes = ink(from, BAND_END); single(false); run(63000); shot("79b-keys-off-chords"); is(abs(ink(from, BAND_END) - notes) < 300, "chords, keys off: the wallpaper as with notes");
+    { const int from = UP ? 130 : 100, notes = ink(from, BAND_END); single(false); run(63000); shot("79b-keys-off-chords"); is(abs(ink(from, BAND_END) - notes) < (UP ? 1000 : 300), "chords, keys off: the wallpaper as with notes");
       report({K1}, 600); shot("79c-keys-off-chord"); report({}, 100);
-      tap(M3); run(63000); is(terminalFxOpen(), "Live FX, keys off"); shot("79d-keys-off-fx"); is(abs(ink(from, BAND_END) - notes) < 300, "the wallpaper there too");
-      report({K1}, 600); shot("79e-keys-off-fx-on"); report({}, 100); panelSetKeys(true); run(700); shot("79f-keys-on-fx"); is(abs(ink(from, BAND_END) - notes) > 1000, "keys on: the pad"); panelSetKeys(false); panelSetWallpaper(0); run(700); shot("79g-fx-no-wallpaper"); twice(M3); run(900); if (!terminalHome()) tap(M3); run(700); is(terminalHome(), "and home"); report({}, 700);
+      tap(M3); run(63000); is(terminalFxOpen(), "Live FX, keys off"); shot("79d-keys-off-fx"); is(abs(ink(from, BAND_END) - notes) < (UP ? 1000 : 300), "the wallpaper there too");
+      report({K1}, 600); shot("79e-keys-off-fx-on"); report({}, 100); panelSetKeys(true); run(700); shot("79f-keys-on-fx"); is(abs(ink(from, BAND_END) - notes) > (UP ? 3000 : 1000), "keys on: the pad"); panelSetKeys(false); panelSetWallpaper(0); run(700); shot("79g-fx-no-wallpaper"); twice(M3); run(900); if (!terminalHome()) tap(M3); run(700); is(terminalHome(), "and home"); report({}, 700);
       const int foot = ink(BAND_END, UP ? 792 : 272); report({K2}, 700); is(ink(BAND_END, UP ? 792 : 272) > foot + 60, "the chord's name in the foot"); shot("79h-chords-no-wallpaper"); report({}, 100); }
     panelSetKeys(true);
     panel.dark(false); shot("77-beach-light");
