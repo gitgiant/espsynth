@@ -609,6 +609,8 @@ static void mAct(uint8_t what) {
     case MK_TEMPO: tapTempo(); break;
     case MK_SILENCE: k0Panic(); terminalNote("All notes off"); break;
     case MK_HELP: terminalHelp(); break;
+    case MK_VOTE_UP: terminalVote(1); break;
+    case MK_VOTE_DOWN: terminalVote(-1); break;
     case MK_MODE:
       if (morphGet()) k0Set(K0_LAYOUT, 0); else if (blepadHelp() == HELP_CHORDS) morphSet(1); else k0Set(K0_LAYOUT, 3);
       terminalNote(morphGet() ? "Morph" : blepadHelp() == HELP_CHORDS ? "Chords" : "Notes");

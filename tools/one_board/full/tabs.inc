@@ -157,13 +157,14 @@ void sendStatus() {
   {
     Batch b;
     const bool song = !chordHome();   // the chords take their place
-    const String name = storeSongName().length() ? storeSongName() + (storeSongChanged() ? " *" : "") : String("Unsaved song");   // *: changed since it was saved
+    const String name = storeSongName().length() ? storeSongName() + (storeSongChanged() ? " *" : "") + (storeSongVote() ? storeSongVote() > 0 ? "  +1" : "  -1" : "") : String("Unsaved song");   // *: changed since it was saved; its vote
     b.line(hSong, song ? soundName(cur) : String());
     b.line(hChannel, song ? name : String());
     b.line(hLow, song ? batteryLow() : String());
     b.line(hSound, song || tall ? String() : soundName(cur) + "     " + name + (batteryLow().length() ? "     " : "") + batteryLow());
     b.add(homeChannel, cur, "");
     b.add(nPlays, songMode, songMode ? "The song" : "The pattern");
+    b.add(nVote, storeSongVote() + 1, storeSongVote() ? storeSongVote() > 0 ? "Up" : "Down" : "None");
     b.add(nPattern, pattern, number);
     b.line(nPatternMenu, (songMode ? String("the song") : number) + ",  " + tempo);
   }
@@ -414,6 +415,7 @@ void sendTree() {
   nListNew = otherNode(playlists, 'a', "New playlist");
   nListDelete = otherNode(playlists, 'a', "Delete playlist");
   nAutomate = node(song, ",\"k\":\"a\",\"n\":\"Automate\"");
+  nVote = valueNode(song, "Vote", 2);
 
   const int setup = menuNode(0, "✕ Setup");
   const int display = menuAbout(setup, "Display", "key lights, wallpaper, dark mode");
@@ -434,7 +436,7 @@ void sendTree() {
   explain(numpad, "Keys", "[1-9]|Notes of the scale.  Chords: 8 and 9 are 1 and 2, higher\n[1-9]|Morph: some go with the last chord, and [Num] [/] [*] too\n[0]|The note below, or a sub bass with chords\n[0] and [Knob]|Hold and turn: the bass walks the scale.  Pressed: slides\n[-]|With a chord held: a lead note above it.  [Knob] walks it\n[-] and [Knob]|Pressed and turned: the lead jumps along the chord\n[0] and [-]|Both: [Knob] walks the last one, pressed the other\n[+]|While held: the partner scale.  Song, Scale sets it\n[+] and [Knob]|Hold and turn: right to brighter scales, left to darker\n[+] and [Knob]|Pressed and turned: another key, by Song, Scale, Key change\n[.]|Hold: notes or chords\n"
           "[Enter]|While held: major becomes minor, minor major\n[Num]|While held: a dominant 7th\n[/]|While held: sus4\n[*]|While held: add the 7th.  [Knob]: 9th, 11th, 13th, octaves\n"
           "[□] and [✕]|Undo.  Again: do it again.  With [Knob]: further back, forward\n[Knob]|With a chord held: rotates it, its notes lower or higher\n[Knob]|Pressed and turned: right 7th, 9th, 13th; left sus, minor, dim\n"
-          "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[○] and [Knob]|Hold and turn: presets, then my patches\n[△] and [Knob]|Hold and turn: channels\n[□] and [Knob]|Hold and turn: patterns\n[✕] and [Knob]|Hold and turn: volume.  Pressed and turned: tempo\n[○] [△] [□] [✕]|Tap twice quickly: type the number, then [Enter]\n[Num] [/] [*] [-]|In Mix, Song, notes, slices: the four boxes\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n[Knob]|In a tab, held down: back\n"
+          "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[○] and [Knob]|Hold and turn: presets, then my patches\n[△] and [Knob]|Hold and turn: channels\n[□] and [Knob]|Hold and turn: patterns.  Click: vote song up, twice: down\n[✕] and [Knob]|Hold and turn: volume.  Pressed and turned: tempo\n[○] [△] [□] [✕]|Tap twice quickly: type the number, then [Enter]\n[Num] [/] [*] [-]|In Mix, Song, notes, slices: the four boxes\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n[Knob]|In a tab, held down: back\n"
           "[M1] to [M4]|What Setup, Buttons says; so do all keys but [1-9]\n[□] and [M4]|Keeps what you just played, if record was off\n[M2] held|On a setting: turn a wired knob, and it is that knob's\n[Knob]|At home: mod wheel.  Press: back to 0\n"
           "[○] and [✕]|Together, on any screen: what the keys do there\n[M5] and [-]|Number pad mode: needed after switching it on\n[M5] and [○]|Hold for 4 seconds to pair it\n[M5] and [0]|Its lights on / off\n");
   nK0Panic = otherNode(numpad, 'a', "All notes off");

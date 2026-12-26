@@ -200,6 +200,7 @@ int nextId = 1;
 int openId = 0;
 int home, hSong, hChannel, homeChannel, menu, nPlay, nPlays, nPattern, nPatches, nSongs;
 int nLists, nListSongs, nListPlay, nListNew, nListDelete;   // the playlists (playlists.h)
+int nVote;   // the open song's: down, none, up
 int nPresets[PRESET_GROUP_COUNT];           // a list for each group of presets
 // Samples: the SD card's /samples as a browser (a list that stays open; picking a folder goes
 // into it), the slot a picked file goes into (a list under the browser, so Back returns to it),
@@ -575,6 +576,8 @@ void fromTerminal(const char *json) {
     } else if (id == nPlays) {
       songMode = v != 0;
       sendStatus();
+    } else if (id == nVote) {
+      toSynth({MSG_VOTE, 0, (uint8_t)constrain(v, 0, 2)});
     } else if (id == nPattern) {
       pattern = constrain(v, 0, Song::PATTERNS - 1);
       toSynth({MSG_TRANSPORT, 2, pattern, 0, 0});
@@ -686,6 +689,9 @@ void terminalFromSynth(const uint8_t *m, size_t len) {
     case MSG_SONG_LIST:
       sendLists();
       { static bool begun; if (!begun) songMode = engine.song.list().count > 0; begun = true; }   // the song that was open at power-off
+      sendStatus();
+      break;
+    case MSG_VOTE:
       sendStatus();
       break;
     case MSG_PLAYHEAD: {
@@ -822,6 +828,7 @@ void terminalTake(int number) {
   sayTake("Take " + String(number) + (grid ? ", on " + text(P_recGrid, grid) : String()), "□ + ✕ undo");
 }
 void terminalUndone(bool undone) { sayTake(undone ? "Undone" : "Done again", undone ? "□ + ✕ again: back" : "□ + ✕ undo"); }
+void terminalVote(int vote) { toSynth({MSG_VOTE, 0, (uint8_t)(1 + (storeSongVote() == vote ? 0 : vote))}); }
 bool terminalSongModeOn() { return songMode; }
 void terminalSongOpened(bool song) { songMode = song; presetGuardReset(); sendStatus(); }
 bool terminalRecordOn() { return webRecFlags() & 1; }

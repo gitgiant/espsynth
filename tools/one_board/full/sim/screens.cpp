@@ -60,6 +60,7 @@ static bool playSong_;
 static void playhead() { uint8_t m[21] = {MSG_PLAYHEAD, playing_}; const uint32_t at = playTick_ << 8; memcpy(m + 3, &at, 4); m[19] = playSong_; m[20] = recording_; terminalFromSynth(m, sizeof m); }
 static History history_;
 static std::string asked;   // MSG_HISTORY's, in order
+static int vote_;
 void webTerminalMessage(uint8_t *p, size_t n) {
   history_.tick(simNow);
   if (p[0] == MSG_HISTORY) {
@@ -74,6 +75,7 @@ void webTerminalMessage(uint8_t *p, size_t n) {
   if (p[0] == MSG_SEQ_LENGTH) engine.song.setLength(p[1], p[2]);
   if (p[0] == MSG_AUTO) { static Song::Auto a; a.ch = p[2]; a.param = p[3]; a.len = p[4] | p[5] << 8; a.count = (n - 6) / sizeof(AutoPoint); memcpy(a.pts, p + 6, n - 6); engine.song.setAuto(p[1], a); }
   if (p[0] == MSG_TRANSPORT && p[1] != 2) { playSong_ = p[1] == 3; playTick_ = p[1] == 3 ? p[3] | p[4] << 8 | p[5] << 16 : 0; playing_ = !playing_; sent += playing_ ? "play " : "stop "; playhead(); }
+  if (p[0] == MSG_VOTE) { vote_ = p[2] - 1; const uint8_t m[] = {MSG_VOTE, p[2]}; terminalFromSynth(m, 2); }
   if (p[0] == MSG_K0) k0Set(p[1], p[2]);
   if (p[0] == MSG_PLAYLISTS) { String t, say; for (size_t i = 2; i < n; i++) t += (char)p[i]; playlistsEdit(t, say); if (say.length()) terminalNote(say); }
 }
@@ -94,6 +96,7 @@ bool webLoadSong(const String &, int &clips) { clips = 1; return true; }
 void webPlaylistsChanged() { const uint8_t m = MSG_PLAYLISTS; terminalFromSynth(&m, 1); }
 static String songName_;
 static bool songChanged_;
+int storeSongVote() { return vote_; }
 const String &storeSongName() { return songName_; }
 bool storeSongChanged() { return songChanged_; }
 String sampleName(int slot) { return slot ? "" : "kick"; }
@@ -520,7 +523,7 @@ int main() {
       is(terminalChannel() == 4, "a pattern opened: its channel"); is(clips(4) == 2, "in a block that was put there"); tap(K1); is((int)engine.song.get(4).count == notes + 3, "a chord key puts its notes"); tap(M1); report({0x6E}, 5); report({}, 5); shot("30g-pattern-note");
       knob(-1); tap(M1); is((int)engine.song.get(4).count == notes - 1, "Num deletes all of them there"); tap(M4); is(engine.song.get(4).len == 2 * 384, "twice as long"); terminalTake(3); shot("30g2-take"); report({SQUARE}, 60); report({SQUARE, CROSS}, 60); report({}, 200); shot("30g3-undone"); report({SQUARE}, 60); report({SQUARE, CROSS}, 60); report({}, 200); run(7000); tap(M4); shot("30h-pattern-long"); }
     press(M4); is(sent.find("play") != std::string::npos, "M4 plays it"); run(600); shot("30i-pattern-plays"); press(M4); sent = ""; knobHold(700); run(400);
-    tap(SQUARE); shot("30j-song-menu"); knob(UP ? 30 : 5); knobPress(); shot("30k-line"); is(engine.song.getAuto(0).count == 2, "an automation of the last setting"); { report({0x6E}, 100); knob(-20); report({}, 100); knob(6); knobPress(); report({0x6E}, 100); knob(12); report({}, 100); is(engine.song.getAuto(0).count == 3, "a point by turning"); knob(9); tap(M3); tap(M3); is(engine.song.getAuto(0).count == 4, "or by M3"); shot("30l-line-points"); knob(-4); report({NUM}, 100); knob(6); report({}, 200); shot("30la-line-bent"); { bool bent = false; const Song::Auto &a = engine.song.getAuto(0); for (int i = 0; i < a.count; i++) bent |= a.pts[i].tension == 60; is(bent, "Num held and the knob: bent"); }
+    tap(SQUARE); shot("30j-song-menu"); knob(UP ? 30 : 5); knob(-1); knobPress(); shot("30k-line"); is(engine.song.getAuto(0).count == 2, "an automation of the last setting"); { report({0x6E}, 100); knob(-20); report({}, 100); knob(6); knobPress(); report({0x6E}, 100); knob(12); report({}, 100); is(engine.song.getAuto(0).count == 3, "a point by turning"); knob(9); tap(M3); tap(M3); is(engine.song.getAuto(0).count == 4, "or by M3"); shot("30l-line-points"); knob(-4); report({NUM}, 100); knob(6); report({}, 200); shot("30la-line-bent"); { bool bent = false; const Song::Auto &a = engine.song.getAuto(0); for (int i = 0; i < a.count; i++) bent |= a.pts[i].tension == 60; is(bent, "Num held and the knob: bent"); }
     report({NUM}, 100); { report({NUM, 0x6E}, 60); report({NUM}, 5); knobPress(); } report({}, 200); shot("30lb-line-double"); is(engine.song.getAuto(0).count == 4, "no point was put in"); knob(4); tap(M1); is(engine.song.getAuto(0).count == 3, "Num takes it out"); tap(M1); }
     knobHold(700); run(400); shot("30m-song-line"); is(clips(5) == 1, "on a track of its own"); press(M4); run(500); shot("30n-song-plays"); press(M4);
     { static Song::Auto a = engine.song.getAuto(0); a.len = 4 * 384; a.count = 4;   // automation beside notes
@@ -552,6 +555,7 @@ int main() {
     save = now.substr(0, now.size() - 6 - M_SETTINGS); save[row + 2] = 11; save[row + 8] = 8; save[row + 1] = 11; k0Restore(); is(lightGet(2) == 14 && lightGet(8) == 15 && lightGet(1) == 11, "an old save");
     save = now; save[row + 2] = 11; k0Restore(); is(lightGet(2) == 11, "a new one is as it was set"); save[row + 11 - 1] = 1; save[row + 1] = 3; k0Restore(); is(lightGet(2) == 11 && lightGet(1) == 9, "one in between: the chords ripple"); save = now; save[row + 1] = 3; k0Restore(); is(lightGet(1) == 3, "Bloom, chosen since"); save = now; slideSet(0); k0Restore(); is(lightGet(2) == 14 && lightGet(1) == 9 && slideGet() == 4, "back, the slide too"); slideSet(2);
     save[row + 11 - 1] = 2; save[row + 12 + (int)M_HOLD * M_KEYS + 1] = 0; k0Restore(); is(mKeyGet(M_GESTURES + M_HOLD) == MK_ASSIGN, "M2 held, from before it assigned a knob"); save = now; k0Restore();
+    { const int click = K_SQUARE * M_GESTURES + M_CLICK; save[row + 11 - 1] = 3; save[row + 12 + (int)M_CLICK * M_KEYS + K_SQUARE] = save[row + 12 + (int)M_DOUBLE_CLICK * M_KEYS + K_SQUARE] = 0; k0Restore(); is(mKeyGet(click) == MK_VOTE_UP && mKeyGet(click + 1) == MK_VOTE_DOWN, "square and the knob clicked, from before votes"); save = now; k0Restore(); }
     mKeySet(M_TAP, MK_HELP); mKeySet(M_SETTINGS - 1, MK_PLAY); run(7000); const std::string set = save; save = now; k0Restore(); is(mKeyGet(M_TAP) == MK_UNDO && mKeyGet(M_SETTINGS - 1) == 0, "a key's tap as it was"); save = set; k0Restore(); is(mKeyGet(M_TAP) == MK_HELP && mKeyGet(M_SETTINGS - 1) == MK_PLAY, "what the keys do is kept"); save = now; k0Restore(); run(7000); }
   { // What the numpad is told, put together again as its firmware does it (lights.c, k0_lights_link).
     int what, value, heardOf[64], n = 0; uint8_t s[6]; bool ok = true;

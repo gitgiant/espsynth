@@ -197,6 +197,7 @@ section { flex:1; min-height:0; overflow:auto; padding:8px; display:flex; flex-d
 #meter { color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums; margin:4px 0 8px; }
 #notice { position:fixed; left:50%; bottom:40px; transform:translateX(-50%); background:var(--panel); border:1px solid var(--line);
   border-radius:10px; padding:8px 14px; opacity:0; transition:opacity .25s; pointer-events:none; z-index:40; max-width:90vw; }
+#voteUp.on, #voteDown.on { background:var(--accent); }
 #notice.on { opacity:1; }
 #notice.warn { border-color:#e0705f; color:#e0705f; }
 /* Piano roll and playlist */

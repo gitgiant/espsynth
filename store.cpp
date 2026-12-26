@@ -6,6 +6,7 @@
 #include "midimap.h"
 #include "words.h"
 #include "web.h"
+#include "terminal.h"
 #include <atomic>
 #include "src/engine/platform.h"
 #include "board.h"
@@ -35,7 +36,10 @@ static bool mounted = false;
 static uint32_t savedChanges = 0, savedSong = 0, savedMap = 0;
 static String currentSong;          // the name of the song last saved or loaded ("" after New)
 static uint32_t cleanSong;          // songMark() as it was then
-static const char *NAME_FILE = "/song.txt", *NAME_TMP = "/song.txt.tmp";   // the two of them, over a restart
+static int songVote;                // 1 up, -1 down
+static bool voteWaits;              // it is not in the song's file yet
+static uint32_t votes;              // counts the changes
+static const char *NAME_FILE = "/song.txt", *NAME_TMP = "/song.txt.tmp";   // the name, the mark and the vote, over a restart
 static String savedName;            // that file
 static String songList;             // storeListSongs(), kept: reading the folder opens every song
 static bool songListKnown, songListCard;   // songListCard: with the card's
@@ -241,8 +245,14 @@ static bool saveState() {
 // clips (12 bytes each, as on the wire); then uint8 automation count and for each: channel, the
 // parameter's name (uint8 length, then the name: ids change when parameters are added), uint16
 // length, uint16 point count, the points (6 bytes each, as on the wire; 4, without their curves, before SYNSONG5); then uint32 length and the settings text
-// (settingsText: tempo, every channel's patch and mixer). /song.bin is the same without the settings
-// ("SYNSONG5"; state.txt holds them). SYNSONG4 and 3 are those two before curves, "SYNSONG2" has no automations, "SYNSONG1" no playlist either.
+// (settingsText: tempo, every channel's patch and mixer); then, if it was voted for, "VOTE+" or "VOTE-". /song.bin is the same without the settings
+// nor the vote ("SYNSONG5"; state.txt holds the settings). SYNSONG4 and 3 are those two before curves, "SYNSONG2" has no automations, "SYNSONG1" no playlist either.
+static const char VOTE_MARK[] = "VOTE";
+static void voteAdd(std::vector<uint8_t> &data, int vote) {
+  if (!vote) return;
+  data.insert(data.end(), VOTE_MARK, VOTE_MARK + 4);
+  data.push_back(vote > 0 ? '+' : '-');
+}
 static void songBytes(std::vector<uint8_t> &data, bool settings) {
   data.assign(SONG_MAGIC, SONG_MAGIC + 8);
   data[7] = settings ? '6' : '5';
@@ -276,6 +286,7 @@ static void songBytes(std::vector<uint8_t> &data, bool settings) {
   const uint32_t n = text.length();
   data.insert(data.end(), (const uint8_t *)&n, (const uint8_t *)&n + 4);
   data.insert(data.end(), (const uint8_t *)text.c_str(), (const uint8_t *)text.c_str() + n);
+  voteAdd(data, songVote);
 }
 
 static uint32_t markOf(const std::vector<uint8_t> &data) {
@@ -386,7 +397,10 @@ static bool songParse(const uint8_t *data, size_t len, bool apply, SongInfo &inf
       for (int k = 0; k < kept; k++) engine.setParam(0, keptId[k], keptValue[k]);
       applySignature();
     }
+    r.at += n;
   }
+  info.size = r.at;
+  if (len - r.at >= 5 && !memcmp(data + r.at, VOTE_MARK, 4)) info.vote = data[r.at + 4] == '+' ? 1 : data[r.at + 4] == '-' ? -1 : 0;
   return true;
 }
 
@@ -492,6 +506,34 @@ static bool songWrite(const String &name, const uint8_t *data, size_t len) {
   return true;
 }
 
+// ---- the vote ----
+int storeSongVote() { return songVote; }
+bool storeSongSetVote(int vote) {
+  if (!currentSong.length()) return false;
+  if (vote == songVote) return true;
+  songVote = vote;
+  voteWaits = true;
+  votes++;
+  return true;
+}
+// Into the song's file, of which nothing else changes.
+static bool voteSave() {
+  if (!voteWaits) return true;
+  voteWaits = false;   // also when it fails: not again and again
+  std::vector<uint8_t> data;
+  SongInfo info;
+  bool ok = songRead(currentSong, data) && songParse(data.data(), data.size(), false, info);
+  if (ok && info.vote != songVote) {
+    data.resize(info.size);
+    voteAdd(data, songVote);
+    const bool known = songListKnown;
+    ok = songWrite(currentSong, data.data(), data.size());
+    if (ok) songListKnown = known;   // the same names: reading the folders takes long
+  }
+  if (!ok) terminalNote("The vote could not be saved");
+  return ok;
+}
+
 // Moves a song from flash to the card. It leaves flash only once the card's copy has been read back and is the same.
 const char *storeSongToCard(const String &name) {
   const String path = songPath(name);
@@ -571,8 +613,11 @@ bool storeSongChanged() {
 bool storeSongSave(const String &name) {
   if (!storeNameOk(name)) return false;
   std::vector<uint8_t> data;
+  const int vote = songVote;
+  if (name != currentSong) { voteSave(); songVote = 0; }   // another song, which nobody has voted for
   songBytes(data, true);
-  if (!songWrite(name, data.data(), data.size())) return false;
+  if (!songWrite(name, data.data(), data.size())) { songVote = vote; return false; }
+  voteWaits = false;
   currentSong = name;
   cleanSong = songMark();
   return true;
@@ -580,9 +625,11 @@ bool storeSongSave(const String &name) {
 
 bool storeSongLoad(const String &name, SongInfo &info) {
   std::vector<uint8_t> data;
+  voteSave();
   if (!songRead(name, data) || !songParse(data.data(), data.size(), false, info)) return false;
   { const HistoryOff off(history); songParse(data.data(), data.size(), true, info); }
   currentSong = name;
+  songVote = info.vote;
   cleanSong = songMark();
   return true;
 }
@@ -596,16 +643,19 @@ bool storeSongDelete(const String &name) {
     audioQuietEnd();
   } else ok = card().remove(songPath(name));
   songListKnown = false;
-  if (ok && name == currentSong) currentSong = "";
+  if (ok && name == currentSong) { currentSong = ""; songVote = 0; voteWaits = false; }
   return ok;
 }
 
-void storeSongNew() { const HistoryOff off(history); songClear(); currentSong = ""; }
+void storeSongNew() { voteSave(); const HistoryOff off(history); songClear(); currentSong = ""; songVote = 0; }
 const String &storeSongName() { return currentSong; }
 
 bool storeSongFile(const String &name, std::vector<uint8_t> &data) {
   if (!name.length()) { songBytes(data, true); return true; }
-  return songRead(name, data);
+  if (!songRead(name, data)) return false;
+  SongInfo info;
+  if (voteWaits && name == currentSong && songParse(data.data(), data.size(), false, info)) { data.resize(info.size); voteAdd(data, songVote); }
+  return true;
 }
 
 bool storeSongPut(const String &name, const uint8_t *data, size_t len) {
@@ -648,17 +698,17 @@ static void rescueLoop(uint32_t now, uint32_t song) {
   static bool wrote;
   if (!BOARD_PANEL || rescue.busy.load(std::memory_order_acquire)) return;
   if (wrote) { wrote = false; rescue.there |= rescue.ok; rescue.data = {}; }
-  if (song == savedSong) {
+  if (song == savedSong && !voteWaits) {
     if (rescue.there && songKept) { card().remove(RESCUE_FILE); rescue.there = false; }
     rescue.at = now;
-    rescue.song = song;
+    rescue.song = song + votes;
     rescue.ok = true;
     return;
   }
-  if (song == rescue.song && rescue.ok) return;
+  if (song + votes == rescue.song && rescue.ok) return;
   if (now - rescue.at < (rescue.ok ? RESCUE_EVERY : RESCUE_AGAIN)) return;
   rescue.at = now;
-  rescue.song = song;
+  rescue.song = song + votes;
   std::vector<uint8_t> bytes;
   songBytes(bytes, true);
   const uint32_t head[] = {songBase, cleanSong};
@@ -684,6 +734,8 @@ static bool rescueOpen(const char *path) {
   currentSong = "";
   currentSong.concat((const char *)data.data() + 17, name);
   cleanSong = head[1];
+  songVote = info.vote;
+  voteWaits = currentSong.length() > 0;   // it may not be in the song's own file yet
   Serial.printf("The open song was not saved before the power went: %d notes from the card\n", info.notes);
   return true;
 }
@@ -708,6 +760,7 @@ void storeStart() {
     const int line = text.indexOf('\n');
     savedName = text;
     if (line > 0 && storeNameOk(text.substring(0, line))) { currentSong = text.substring(0, line); cleanSong = strtoul(text.c_str() + line + 1, nullptr, 10); }
+    if (const int next = text.indexOf('\n', line + 1); next > 0 && currentSong.length()) songVote = constrain(text.substring(next + 1).toInt(), -1, 1);
   }
   midimapLoad();
   savedChanges = engine.changes();
@@ -727,15 +780,16 @@ void storeHold(bool on) {
   held = on;
 }
 void storeLoop() {
-  static uint32_t seenChanges = 0, seenSong = 0, seenMap = 0, lastChange = 0, lastSound = 0;
+  static uint32_t seenChanges = 0, seenSong = 0, seenMap = 0, seenVotes = 0, lastChange = 0, lastSound = 0;
   const uint32_t now = millis(), count = engine.changes(), song = engine.song.changes(), map = midimapChanges();
-  if (count != seenChanges || song != seenSong || map != seenMap) { seenChanges = count; seenSong = song; seenMap = map; lastChange = now; }
+  if (count != seenChanges || song != seenSong || map != seenMap || votes != seenVotes) { seenVotes = votes; seenChanges = count; seenSong = song; seenMap = map; lastChange = now; }
   if (!engine.quiet() || engine.playing()) lastSound = now;
   if (mounted) rescueLoop(now, song);
   if (!mounted || now - lastChange <= 3000 || now - lastSound <= 3000) return;
   if (count != savedChanges && !held) saveState();
   if (song != savedSong) saveSong();
-  if (const String name = currentSong + "\n" + String(cleanSong); name != savedName) { savedName = name; writeFile(NAME_FILE, NAME_TMP, name); }
+  voteSave();
+  if (const String name = currentSong + "\n" + String(cleanSong) + "\n" + String(songVote); name != savedName) { savedName = name; writeFile(NAME_FILE, NAME_TMP, name); }
   if (map != savedMap) { midimapSave(); savedMap = map; }   // not tried again and again when the flash is full
 }
 

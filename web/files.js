@@ -19,6 +19,17 @@ function filesOnSongList(d) {
   listsShow();
   browserDraw();
 }
+// The open song's vote (1 up, -1 down), which the synth keeps in the song's file. The same button again takes it back.
+let songVote = 0;
+function voteShow(vote) {
+  songVote = vote;
+  for (const [id, is] of [["voteUp", 1], ["voteDown", -1]]) {
+    $(id).disabled = !songName;
+    $(id).classList.toggle("on", vote === is);
+    $(id).setAttribute("aria-pressed", vote === is);
+  }
+}
+const voteSend = vote => send(Uint8Array.of(MSG.VOTE, 0, 1 + (songVote === vote ? 0 : vote)));
 // MSG_HELLO: the board is about to send everything again (connect, or a song was loaded). Automations
 // it does not send are empty, and undo steps belong to the old song.
 function filesOnHello() {
@@ -116,6 +127,8 @@ async function upload(url, file) {
 function songOpen(n) { if (n && replaceOk(`Loading "${n}"`)) songMsg(MSG.SONG_LOAD, n); }
 $("songLoad").onclick = () => songOpen($("songList").value);
 $("songDelete").onclick = () => { const n = $("songList").value; if (n && confirm(`Delete the song "${n}" from the synth?`)) songMsg(MSG.SONG_DELETE, n); };
+$("voteUp").onclick = () => voteSend(1);
+$("voteDown").onclick = () => voteSend(-1);
 $("songNew").onclick = () => { if (replaceOk("A new song")) { $("songName").value = ""; songMsg(MSG.SONG_NEW); } };
 $("songSave").onclick = () => {
   const n = $("songName").value.trim();

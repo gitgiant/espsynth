@@ -116,7 +116,7 @@ static int mKept(int i) { return i % M_GESTURES * M_KEYS + i / M_GESTURES; }   /
 static void kept(uint8_t *v) {
   v[KEEP_MORPH] = morphGet(); v[KEEP_MORPH + 1] = morphKeysGet(); v[KEEP_LIGHTS_ON] = lightsOnGet(); v[KEEP_GUARD] = presetGuardGet();
   for (int i = 0; i < M_SETTINGS; i++) v[KEEP_MKEYS + mKept(i)] = mKeyGet(i);
-  blepadLock(true); for (int i = 0; i < KEEP_LIGHTS; i++) v[i] = padGet(keptWhat(i)); blepadLock(false); for (int i = 0; i < LIGHT_ROWS; i++) v[KEEP_LIGHTS + i] = lightGet(i); v[KEEP_FROM] = 3; v[KEEP_SLIDE] = slideAt; }
+  blepadLock(true); for (int i = 0; i < KEEP_LIGHTS; i++) v[i] = padGet(keptWhat(i)); blepadLock(false); for (int i = 0; i < LIGHT_ROWS; i++) v[KEEP_LIGHTS + i] = lightGet(i); v[KEEP_FROM] = 4; v[KEEP_SLIDE] = slideAt; }
 
 void k0Restore() {   // from blepadStart()
   uint8_t v[KEEP];
@@ -136,6 +136,8 @@ void k0Restore() {   // from blepadStart()
     if (from < 2 && lightGet(1) == 3) lightSet(1, 9);
     const int hold = (K_M1 + 1) * M_GESTURES + M_HOLD;   // M2 held did nothing before it assigned a wired knob
     if (from < 3 && mKeyGet(hold) == MK_NOTHING) mKeySet(hold, MK_ASSIGN);
+    const int click = K_SQUARE * M_GESTURES + M_CLICK;   // and □ with the knob clicked, before there were votes
+    if (from < 4 && mKeyGet(click) == MK_NOTHING && mKeyGet(click + 1) == MK_NOTHING) { mKeySet(click, MK_VOTE_UP); mKeySet(click + 1, MK_VOTE_DOWN); }
   }
   p.end();
   kept(saved);

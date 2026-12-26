@@ -89,6 +89,8 @@ enum : uint8_t {
                             //   the chosen one, C name: choose ("" all songs), N name: a new one, D name: delete, R name, new
                             //   name: rename, S name, songs: what is in it. board -> page: the chosen one's name, then a line for
                             //   each playlist, "name\tsong\tsong..."   (on connect and when anything changes)
+  MSG_VOTE         = 0x33,  // The open song's vote, kept in its file: 0 down, 1 none, 2 up. page -> board: 0, then the vote.
+                            //   board -> page: the vote   (on connect, and after each MSG_SONG_LIST)
   MSG_LIVEFX       = 0x30,  // Live FX (fxpad.h). page -> board: 0, then 0 key (effect, 1 down / 0 up), 1 keep, 2 combo (0..2,
                             //   down), 3 put (what, effect, value: fxPut), 4 setting (which, value), 5 this page's window
                             //   is open (1 / 0), 6 everything off. board -> page, on connect and when it changes: flags (1 the

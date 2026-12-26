@@ -1,6 +1,6 @@
 // The simulated synth in node, for check.js and as_board.js: no sound, no waiting. `await start({data})` gives
 //   run(ms)                 lets that much of its time pass (about a hundred times faster than time)
-//   tap(key), press(...keys), knob(clicks), knobPress()     what a hand does on the numpad, keys by their caps ("circle", "M1", "7")
+//   tap(key), press(...keys), knob(clicks), knobPress(...keys held)     what a hand does on the numpad, keys by their caps ("circle", "M1", "7")
 //   shot(name)              the panel as a PBM file, the way it is looked at
 // data: a folder that stands for the synth's flash, read at the start and written by keep(). card: one for the SD card, not written.
 const fs = require("fs"), path = require("path");
@@ -23,7 +23,7 @@ async function start({data, card, numpad = true} = {}) {
     M, run, press,
     tap: (key, ms = 60) => { press(key); run(ms); press(); run(500); },
     knob: clicks => { for (let i = 0; i < Math.abs(clicks); i++) { use(clicks > 0 ? 0xE9 : 0xEA); run(100); } run(500); },
-    knobPress: () => { press("knob"); press(); use(0xE2); run(500); },
+    knobPress: (...held) => { press(...held, "knob"); press(...held); use(0xE2); run(held.length ? 100 : 500); },
     picture: () => Buffer.from(M.HEAPU8.slice(M._simPanel(), M._simPanel() + 99 * 272)).reverse().map(b => { let r = 0; for (let i = 0; i < 8; i++) r |= (b >> i & 1) << 7 - i; return r; }),   // the panel is mounted upside down
     shot: file => { fs.mkdirSync(path.dirname(file), {recursive: true}); fs.writeFileSync(file, Buffer.concat([Buffer.from("P4\n792 272\n"), synth.picture().map(b => b ^ 255)])); },
     keep: () => {

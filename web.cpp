@@ -182,11 +182,16 @@ static void sendNotice(int client, const String &text, bool problem) {
   if (!problem) terminalNote(text);   // saved, loaded, deleted: the panel says so too
 }
 
+static void sendVote(int client) {
+  const uint8_t msg[] = {MSG_VOTE, (uint8_t)(storeSongVote() + 1)};
+  sendTo(client, msg, sizeof msg);
+}
 static void sendSongList(int client) {
   String msg;
   msg += (char)MSG_SONG_LIST;
   msg += storeSongName() + "\n" + storeListSongs();
   sendTo(client, (const uint8_t *)msg.c_str(), msg.length());
+  sendVote(client);
 }
 
 static void sendPlaylists(int client) {
@@ -744,6 +749,12 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
       if (say.length()) sendNotice(client, say, !ok);
       break;
     }
+    case MSG_VOTE:
+      if (len < 3 || p[2] > 2) break;
+      if (!storeSongSetVote(p[2] - 1)) { sendNotice(client, "Save the song first, then vote", true); if (client == TERMINAL) terminalNote("Save the song first, then vote"); }
+      else sendNotice(client, p[2] == 2 ? "Voted up" : p[2] ? "Vote taken back" : "Voted down");
+      sendVote(-1);
+      break;
     case MSG_PL_MUTE:
       if (len >= 3) { engine.song.setTrackMute(p[1] | p[2] << 8); sendToOthers(p, 3, client); }
       break;
