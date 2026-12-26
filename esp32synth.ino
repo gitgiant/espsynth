@@ -35,6 +35,9 @@
 #include "matrixlink.h"
 #include "ensemblelink.h"
 #include "secrets.h"
+#include <Preferences.h>
+#include "esp_mac.h"
+#include "esp_wifi.h"
 #include "board.h"
 #if BOARD_PANEL
 #include "blepad.h"
@@ -55,6 +58,53 @@ const int WIFI_TRIES = BOARD_PANEL ? 15 : 2;
 static volatile bool wifiRefused;
 bool giveUpTry(int quarters) { return BOARD_PANEL && wifiRefused && quarters > 7; }
 
+// Some routers stop finishing the handshake with a board (reason 204 or 15) that they let in before, with a good signal
+// and the right password: on 2026-12-11 for good (another board, so another address, got in), and on 2026-12-26 two boards at once.
+// So a home try that fails is followed by one made another way, each time round with a new address; what works is remembered.
+enum JoinWay : uint8_t { AS_USUAL, OTHER_ADDRESS, NO_11N, NO_PMF, JOIN_WAYS };
+static const char *const JOIN_WAY[JOIN_WAYS] = {"as usual", "another address", "802.11b/g only", "no protected frames"};
+static uint8_t joinWay = 255, joinRound = 0;     // joinRound: which of the other addresses
+static bool joinWayFailed = false;               // the last home try did not get in
+
+void joinHome() {
+  if (joinWay == 255) {
+    Preferences p;
+    const uint8_t was = p.begin("wifi", true) ? p.getUChar("way", 0) : 0;
+    joinWay = was % JOIN_WAYS;
+    joinRound = was / JOIN_WAYS;
+    p.end();
+  } else if (joinWayFailed && ++joinWay == JOIN_WAYS) { joinWay = 0; joinRound = (joinRound + 1) % 60; }
+  joinWayFailed = true;                          // until joinedHome
+  Serial.printf("\nJoining home Wi-Fi: %s", JOIN_WAY[joinWay]);
+  uint8_t mac[6], now[6];
+  esp_read_mac(mac, ESP_MAC_WIFI_STA);
+  if (joinWay == OTHER_ADDRESS) { mac[0] |= 2; mac[5] += 0x5A + joinRound; }   // one of the addresses that anyone may use
+  if (esp_wifi_get_mac(WIFI_IF_STA, now) == ESP_OK && memcmp(mac, now, 6)) {   // it changes only while the radio is off
+    esp_wifi_stop();
+    if (const esp_err_t why = esp_wifi_set_mac(WIFI_IF_STA, mac)) Serial.printf(" (address not taken: %s)", esp_err_to_name(why));
+    esp_wifi_start();
+  }
+  esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | (joinWay == NO_11N ? 0 : WIFI_PROTOCOL_11N));
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD, 0, nullptr, joinWay != NO_PMF);
+  if (joinWay == NO_PMF) {
+    wifi_config_t c;
+    esp_wifi_get_config(WIFI_IF_STA, &c);
+    c.sta.pmf_cfg.capable = c.sta.pmf_cfg.required = false;
+    esp_wifi_set_config(WIFI_IF_STA, &c);
+    esp_wifi_connect();
+  }
+}
+
+void joinedHome() {
+  if (!joinWayFailed) return;
+  joinWayFailed = false;
+  Serial.printf("\nHome Wi-Fi joined: %s\n", JOIN_WAY[joinWay]);
+  const uint8_t now = joinRound * JOIN_WAYS + joinWay;
+  Preferences p;
+  if (p.begin("wifi", false) && p.getUChar("way", 0) != now) p.putUChar("way", now);
+  p.end();
+}
+
 // The home network. The matrix synth takes turns with the e-ink synth's own network, for when both are away from home.
 #ifdef SYNTH_NETWORK
 const bool JOINS_SYNTH = true;
@@ -66,7 +116,7 @@ void joinWifi() {
   static bool synths;
   if (WiFi.getMode() == WIFI_AP_STA && (synths = !synths)) { WiFi.begin(SYNTH_NETWORK, "synth1234"); return; }
 #endif
-  if (WIFI_SSID[0]) WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  if (WIFI_SSID[0]) joinHome();
 }
 
 // On the e-ink synth's network: every 3 minutes it listens for the home network, and if that is there, leaves for it. Otherwise
@@ -84,7 +134,7 @@ void homeAgain() {
   if (n >= 0) WiFi.scanDelete();
   if (home) {
     WiFi.disconnect();
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    joinHome();
   } else if (millis() - listened > 180000) {
     listened = millis();
     WiFi.scanNetworks(true);
@@ -96,6 +146,7 @@ void keepWifiUp() {
   static uint32_t lastTry = 0, downSince = 0;
   if (WiFi.status() == WL_CONNECTED) {
     lastTry = millis();
+    if (joinWayFailed && WiFi.SSID() == WIFI_SSID) joinedHome();
     downSince = 0;
     homeAgain();
     if (WiFi.getMode() == WIFI_AP_STA) {
@@ -153,13 +204,16 @@ void setup() {
   Serial.print("Connecting to Wi-Fi");
   // Some routers reject the first attempt or two ("auth expired"), so retry for about 30 s. Each try
   // outlasts the driver's handshake timeout (10 s), so a refused key logs reason 204/15, not 8 (our leave).
+  const uint32_t began = millis();
   for (int attempt = 0; WIFI_SSID[0] && attempt < WIFI_TRIES && WiFi.status() != WL_CONNECTED; attempt++) {
+    if (attempt && millis() - began > 45000) break;   // the synth plays only after this: the rest are tried while it does
     wifiRefused = false;
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    joinHome();
     for (int i = 0; i < 60 && !giveUpTry(i) && WiFi.status() != WL_CONNECTED; i++) { delay(250); Serial.print('.'); }
     if (WiFi.status() != WL_CONNECTED) WiFi.disconnect();
   }
   if (WiFi.status() == WL_CONNECTED) {
+    joinedHome();
     WiFi.setSleep(BOARD_PANEL);  // Wi-Fi power saving adds 100+ ms of lag to key presses; with Bluetooth on it has to be on
 #if BOARD_PANEL
     WiFi.setAutoReconnect(true);
