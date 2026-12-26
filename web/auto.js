@@ -282,7 +282,7 @@ function drawAutoClip(g, c, x, y, w, h) {
 }
 
 // ---- the editor's bar ----
-for (let ch = 0; ch < STRIPS; ch++) $("autoCh").add(new Option(ch < CHANNELS ? `Channel ${ch + 1}` : stripName(ch), ch));
+for (let ch = 0; ch < STRIPS; ch++) $("autoCh").add(new Option(ch < CHANNELS ? channelName(ch) : stripName(ch), ch));
 {
   let group = null;
   PARAMS.forEach((p, i) => {

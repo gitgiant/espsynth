@@ -41,7 +41,7 @@ const liveDj = liveSlider(-100, 100, 5, v => liveSend(LIVE.PUT, 2, 0, v & 255)),
 liveDj.title = "Left dark, right thin. Double-click: off";
 liveDj.ondblclick = () => liveSend(LIVE.PUT, 2, 0, 0);
 const liveTarget = el("select");
-["Whole mix", ...Array.from({length: CHANNELS}, (_, i) => "Channel " + (i + 1))].forEach((t, i) => liveTarget.add(new Option(t, i)));
+["Whole mix", ...Array.from({length: CHANNELS}, (_, i) => channelName(i))].forEach((t, i) => liveTarget.add(new Option(t, i)));
 liveTarget.onchange = () => liveSend(LIVE.PUT, 4, 0, +liveTarget.value);
 const liveOff = el("button", "", "All off");
 liveOff.title = "Ends every effect that is kept on, and the DJ filter";

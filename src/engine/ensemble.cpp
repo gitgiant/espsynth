@@ -9,7 +9,7 @@ namespace ensemble {
 //   ITEMS, host to guest: session, the host's microseconds, the first item's number, how many; then the items,
 //          their times counted from the host's microseconds. None: only to be heard.
 //   BYE, either way: the session that ends.
-enum : uint8_t { VERSION = 1, HELLO = 1, ITEMS, BYE };
+enum : uint8_t { VERSION = 2, HELLO = 1, ITEMS, BYE };
 enum : uint8_t { IT_SEQ = 0x20, IT_PARAM = 0x40, IT_BEND };   // the others are Engine::AwayType, IT_SEQ with those of the sequencer
 struct Head { char e, n; uint8_t version, kind; };
 struct HelloMsg { Head h; uint32_t id, session, have, mark; };
@@ -152,7 +152,7 @@ void Host::work(int64_t now, const Clock &c) {
   if (!session) return;
   if (now - heardAt > GONE_US) { drop(); return; }
   uint8_t wanted = 0;
-  for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) if (eng->getParam(ch, P_ensCh) >= 0.5f && canGo(*eng, ch)) wanted |= 1 << ch;
+  for (int ch = 0; ch < Engine::JAM; ch++) if (eng->getParam(ch, P_ensCh) >= 0.5f && canGo(*eng, ch)) wanted |= 1 << ch;
   for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) {       // no longer: forget what the guest knows of it
     if (!(known >> ch & 1) || wanted >> ch & 1) continue;
     for (int id = 0; id < PARAM_COUNT; id++) if (PARAM_INFO[id].scope != PS_GLOBAL) r->seen[ch][id] = NAN;

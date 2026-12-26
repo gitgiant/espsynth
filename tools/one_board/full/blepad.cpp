@@ -550,8 +550,8 @@ static void tabKnob() {
   auto taken = [](int t) { return __atomic_exchange_n(&tabClicks[t], 0, __ATOMIC_RELAXED); };
   if (const int by = taken(0)) terminalPreset(by);
   if (const int by = taken(1)) {
-    terminalSetChannel(constrain(terminalChannel() + by, 0, 7));
-    terminalNote("Channel " + String(terminalChannel() + 1));
+    terminalSetChannel(constrain(terminalChannel() + by, 0, Engine::NUM_CHANNELS - 1));
+    terminalNote(channelName(terminalChannel()));
   }
   if (const int by = taken(2)) terminalSetPattern(terminalPattern() + by);
   if (const int by = taken(4)) { terminalNudge(P_tempo, by); terminalNote("Tempo " + terminalText(P_tempo)); }
@@ -597,14 +597,14 @@ static void mAct(uint8_t what) {
     case MK_KEEP: terminalHistory(3); break;
     case MK_OCTAVE_DOWN: octave(-1); break;
     case MK_OCTAVE_UP: octave(1); break;
-    case MK_CHANNEL: terminalSetChannel((terminalChannel() + 1) % 8); terminalNote("Channel " + String(terminalChannel() + 1)); break;
+    case MK_CHANNEL: terminalSetChannel((terminalChannel() + 1) % Engine::NUM_CHANNELS); terminalNote(channelName(terminalChannel())); break;
     case MK_PRESET: terminalPreset(1); break;
     case MK_PATTERN: terminalSetPattern(terminalPattern() + 1); break;
     case MK_MUTE: {
       const int strip = terminalStrip();
       const bool on = engine.getParam(strip, P_mute) < 0.5f;
       terminalNudge(P_mute, on ? 1 : -1);
-      terminalNote((strip < 8 ? "Channel " + String(strip + 1) : String("Bus")) + (on ? " muted" : " on"));
+      terminalNote((strip < Engine::NUM_CHANNELS ? channelName(strip) : String("Bus")) + (on ? " muted" : " on"));
       break;
     }
     case MK_TEMPO: tapTempo(); break;

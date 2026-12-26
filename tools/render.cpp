@@ -111,7 +111,7 @@ static bool loadPattern(const char *path, bool isEdit) {
       if (autoN >= 0) engine.song.setAuto(autoN, au);
       const int id = paramByName(pname);
       if (id < 0) { fprintf(stderr, "%s: unknown parameter %s\n", path, pname); exit(1); }
-      autoN = a - 1; au.ch = (uint8_t)(b - 1); au.param = (uint8_t)id; au.len = (uint16_t)c; au.count = 0;
+      autoN = a - 1; au.ch = (uint8_t)Engine::stripFromFile(b - 1); au.param = (uint8_t)id; au.len = (uint16_t)c; au.count = 0;
       continue;
     }
     float fv;
@@ -268,7 +268,7 @@ int main(int argc, char **argv) {
       const char *dot = strchr(name, '.');
       const int strip = dot ? atoi(name) - 1 : -1, id = paramByName(dot ? dot + 1 : name);
       if (id < 0) { fprintf(stderr, "unknown parameter %s\n", name); return 1; }
-      if (strip >= 0) engine.setParam(strip, id, value);
+      if (strip >= 0) engine.setParam(Engine::stripFromFile(strip), id, value);
       else for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) engine.setParam(ch, id, value);
     } else path = argv[i];
   }

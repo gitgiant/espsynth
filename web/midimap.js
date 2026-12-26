@@ -95,6 +95,7 @@ function mmAction(a, ch, value) {              // ch: a synth channel, or 255 fo
   else if (a === 2 || a === 3) { if (ch < CHANNELS && ch !== CH) selectChannel(ch); stepPicker(a === 2 ? -1 : 1); }
   else if (a === 4 || a === 5) selectChannel((CH + (a === 4 ? 1 : CHANNELS - 1)) % CHANNELS);
   else if (a === 6) { const c = Math.min(CHANNELS - 1, value * CHANNELS >> 7); if (c !== CH) selectChannel(c); }
+  else if (a === 7) { if (ch) setSongMode(true); selectChannel(value); }   // a song has opened: the player's own spot (web.cpp, webOwnSpot)
 }
 
 // ---- which controls are mapped: the dot, its tooltip, a slider's band ----
@@ -144,7 +145,7 @@ document.addEventListener("visibilitychange", () => { if (document.hidden && pop
 
 function learnOpen(r, x, y) {
   if (!pop.el.hidden && pop.r === r) return;
-  if (r.kind === 0 && chOf(r) >= CHANNELS) { notice("MIDI learn is for the eight channels, not FX 1, FX 2 and the master"); return; }
+  if (r.kind === 0 && chOf(r) >= CHANNELS) { notice("MIDI learn is for the channels, not FX 1, FX 2 and the master"); return; }
   if (pop.listening) mmListen(false);
   Object.assign(pop, {r, pin: chOf(r), list: false, fresh: null, x, y});
   mmListen(true);
@@ -264,7 +265,7 @@ function mmRowEl(m) {
   l1.append(mmSelect([["Any MIDI channel", MM_ANY], ...Array.from({length: 16}, (_, i) => ["MIDI ch " + (i + 1), i])], m.midiCh,
     v => { m.midiCh = +v; mmEdit(); }, "The MIDI channel the controller sends on"));
   if (pop.list) l1.append(mmTargetSelect(m));
-  if (mmHasCh(m)) l1.append(mmSelect([["Played channel", MM_PLAYED], ...Array.from({length: CHANNELS}, (_, i) => ["Channel " + (i + 1), i])], m.ch,
+  if (mmHasCh(m)) l1.append(mmSelect([["Played channel", MM_PLAYED], ...Array.from({length: CHANNELS}, (_, i) => [channelName(i), i])], m.ch,
     v => { m.ch = +v; mmEdit(true); }, "The synth channel it moves. Played: the channel the controller plays (its MIDI channel on the synth's USB port; the selected channel with MIDI in this browser)"));
   const x = el("button", "mmX mmDel", "✕"); x.title = "Remove this mapping";
   x.onclick = () => { maps.splice(maps.indexOf(m), 1); mmEdit(true); };

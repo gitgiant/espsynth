@@ -127,9 +127,9 @@ function midiRead(buf) {
 function midiImport(file) {
   let gs = file.groups;
   if (!gs.length) throw Error("The MIDI file has no notes");
-  const dropped = gs.length > CHANNELS ? gs.length - CHANNELS : 0;
-  gs = gs.slice(0, CHANNELS);
-  const own = new Set(gs.map(g => g.ch)).size === gs.length && gs.every(g => g.ch < CHANNELS);
+  const dropped = gs.length > JAM ? gs.length - JAM : 0;
+  gs = gs.slice(0, JAM);
+  const own = new Set(gs.map(g => g.ch)).size === gs.length && gs.every(g => g.ch < JAM);
   const notes = [];
   gs.forEach((g, i) => { for (const n of g.notes) notes.push({...n, ch: own ? g.ch : i, flags: 0, pan: 0, fine: 0}); });
   const endBar = Math.ceil(Math.max(...notes.map(n => n.start + n.len)) / BAR);

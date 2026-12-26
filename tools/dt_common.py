@@ -17,7 +17,7 @@ TPQ, BAR = 96, 384
 PAT = 15                       # the sequencer checks use pattern 16 and put back what was in it
 NAMES = re.findall(r"^[PMG]\(\s*(\w+)", (Path(__file__).resolve().parent.parent / "src/engine/param_list.h").read_text(), re.M)
 ID = {n: i for i, n in enumerate(NAMES)}
-CHANNELS = 8
+CHANNELS = 9
 failures = []
 
 

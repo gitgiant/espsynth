@@ -7,6 +7,7 @@ const data = path.join(OUT, "check_data"), shots = path.join(OUT, "shots");
 let failed = 0, checks = 0;
 const is = (what, ok, saw = "") => { checks++; if (!ok) { failed++; console.log("FAIL", what, saw); } };
 const names = fs.readFileSync(path.join(__dirname, "../../src/engine/param_list.h"), "utf8").match(/^[PMG]\((\w+)/gm)?.map(l => l.match(/\((\w+)/)[1]) ?? [];
+const globals = new Set(fs.readFileSync(path.join(__dirname, "../../src/engine/param_list.h"), "utf8").match(/^G\((\w+)/gm).map(l => l.slice(2)));
 const param = name => { const i = names.indexOf(name); assert(i >= 0, "no parameter " + name); return i; };
 
 (async () => {
@@ -60,7 +61,8 @@ const param = name => { const i = names.indexOf(name); assert(i >= 0, "no parame
 
   // Playlists: near its end a song is followed by the next one of the chosen playlist.
   let last = {};
-  s.M.onWs = (client, bytes) => { if (bytes[0] === 0x92) { last.playing = bytes[1]; last.plays = bytes[19]; } if (bytes[0] === 0x86) last.song = Buffer.from(bytes.slice(1)).toString().split("\n")[0]; if (bytes[0] === 0x31) last.lists = Buffer.from(bytes.slice(1)).toString(); };
+  const notes = [];   // how much each pattern holds
+  s.M.onWs = (client, bytes) => { if (bytes[0] === 0x92) { last.playing = bytes[1]; last.plays = bytes[19]; last.pattern = bytes[2]; } if (bytes[0] === 0x96 && bytes[1] === 7) last.own = [bytes[2], bytes[3]]; if (bytes[0] === 0x84) { if (bytes[4] & 1) notes[bytes[1]] = 0; notes[bytes[1]] += bytes.length - 5; } if (bytes[0] === 0x86) last.song = Buffer.from(bytes.slice(1)).toString().split("\n")[0]; if (bytes[0] === 0x31) last.lists = Buffer.from(bytes.slice(1)).toString(); };
   const ws = (what, bytes = []) => { const b = s.M._malloc(bytes.length + 1); s.M.HEAPU8.set(bytes, b); s.M._simWs(0, what, b, bytes.length); s.M._free(b); s.run(50); };
   const lists = text => ws(0, [0x31, 0, ...Buffer.from(text)]);
   const setting = (name, v) => ws(0, [3, 0, param(name), ...new Uint8Array(new Float32Array([v]).buffer)]);
@@ -77,11 +79,18 @@ const param = name => { const i = names.indexOf(name); assert(i >= 0, "no parame
   ws(1); s.run(200);
   ws(0, [0x14, 0, ...Buffer.from("Morning Mist")]); s.tap("M4"); s.run(500);
   is("play plays the song that was opened, not a pattern", last.playing && last.plays);
+  // The player's own channel, Jam (Engine::JAM): a song opens with the player on it, and its sound is no part of the song.
+  const all = ch => names.map((_, i) => i).filter(i => !globals.has(names[i])).map(i => s.M._simParam(ch, i)).join(), others = () => [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11].map(all).join(), song8 = others(), own = all(8);
+  s.press("circle"); s.knob(5); s.press(); s.run(300);
+  const jam = all(8);
+  is("a preset picked in an open song is on the player's own channel, and the song's stay", jam !== own && others() === song8 && last.own?.join() === "1,8", last.own);
+  is("on an empty pattern", notes[last.pattern] === 0, [last.pattern, notes]);
   playEnd();
   is("a song opened by hand goes round", last.song === "Morning Mist" && s.M._simPlaying(), last.song);
   lists("P"); setting("volume", 0.2);
   playEnd();
   is("in a playlist the next one plays", last.song === "Counting Sheep" && s.M._simPlaying(), last.song);
+  is("another song leaves the player's sound, which is no unsaved change", all(8) === jam);
   is("as loud as it was set", Math.abs(s.M._simParam(0, param("volume")) - 0.2) < 1e-4);
   const opened = s.M._simOpened();
   lists("C");
@@ -103,11 +112,20 @@ const param = name => { const i = names.indexOf(name); assert(i >= 0, "no parame
   is("Repeat plays it again", last.song === "Neon Rain" && s.M._simPlaying(), last.song);
   ws(0, [0x22, 0, 0]); s.run(8000);   // its echoes fade: the synth writes once it is silent
 
+  // A jam that was recorded is part of the song, and then so is its sound.
+  const file = name => Buffer.from(s.M.FS.readFile("data/songs/" + name + ".sng")).toString("latin1");
+  ws(0, [0x13, 0, ...Buffer.from("Plain")]); is("a song without a jam is saved without its sound", !file("Plain").includes("\n[12]\n"));
+  ws(0, [0x20, 15, 1, 0, 0, 96, 0, 8, 60, 100, 0, 0, 0]); ws(0, [0x13, 0, ...Buffer.from("Jammed")]); is("with one, with it", file("Jammed").includes("\n[12]\n"));
+  const jammed = all(8);
+  ws(0, [0x14, 0, ...Buffer.from("Plain")]); s.press("circle"); s.knob(4); s.press(); s.run(300); const next = all(8);
+  ws(0, [0x14, 0, ...Buffer.from("Jammed")]); is("and opens with it", next !== jammed && all(8) === jammed);
+  ws(0, [0x15, 0, ...Buffer.from("Jammed")]); ws(0, [0x15, 0, ...Buffer.from("Plain")]); ws(0, [0x14, 0, ...Buffer.from("Neon Rain")]); s.run(8000);
+
   const kept = sound();
   s.run(9000);
   s.keep();
   s = await start({data});
-  is("the sounds are there after a restart", sound() === kept, sound() + " / " + kept);
+  is("the sounds are there after a restart", sound() === kept && all(8) === jammed, sound() + " / " + kept);
   s.M.onWs = hear; last = {}; ws(1); s.run(200);
   is("playlists are kept", last.lists === "Two\nTwo\tNeon Rain\tBasement Lights" && s.M._simParam(0, param("songNext")) === 2, last.lists);
   is("a restart is silent", s.M._simLoudest() < 40);

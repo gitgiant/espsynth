@@ -35,12 +35,16 @@ class Engine {
  public:
   static const int BLOCK = 32;        // frames per render block; modulation updates once per block
   static const int NUM_VOICES = 24;
-  static const int NUM_CHANNELS = 8;
+  static const int NUM_CHANNELS = 9;          // a song's 8, and the player's own
+  static const int JAM = NUM_CHANNELS - 1;     // that one: its sound is the board's, not the song's, until the song has notes on it (store.cpp)
   static const int EXTRA_BYTES = 704;          // a voice's memory for the modes in modes.cpp, sampler.cpp, drums.cpp and sing.cpp (Voice::extra)
   // The mixer's strips: the channels, then the FX channels, which play no notes but what the channels
   // send them. setParam and getParam take a strip where they say channel.
   static const int BUSES = 2, MASTER = NUM_CHANNELS + BUSES, STRIPS = MASTER + 1;   // the mixer: channels, FX channels, master
   static_assert(STRIPS == Song::STRIPS, "song.h counts the strips too");
+  // A strip's number in files, where the FX channels and the master are still 8, 9 and 10, as before JAM, which comes last.
+  static int stripToFile(int s) { return s < JAM ? s : s == JAM ? MASTER : s - 1; }
+  static int stripFromFile(int s) { return s < JAM || s > MASTER ? s : s == MASTER ? JAM : s + 1; }
 
   // Call once, before anything else. `wait` sleeps about a millisecond on the control thread
   // (see Song::init); leave it out when one thread both edits and renders.
@@ -245,10 +249,12 @@ class Engine {
   NoteEvent note(uint32_t i) const { return noteRing[i & (NOTE_RING - 1)]; }
   // For the displays: each channel's loudest moment after its fader since the last call, 0..255
   // (square-root scale, as Stats::level). Apart from the meter's own figures. One reader.
+  // The displays have 8 bars: JAM is in the last one.
   void channelPeaks(uint8_t *out) {
-    for (int ch = 0; ch < NUM_CHANNELS; ch++) {
+    for (int ch = NUM_CHANNELS - 1; ch >= 0; ch--) {
       const float x = sqrtf(dispPeak[ch].exchange(0, std::memory_order_relaxed)) * 255.0f;
-      out[ch] = x > 255.0f ? 255 : (uint8_t)x;
+      const uint8_t v = x > 255.0f ? 255 : (uint8_t)x;
+      if (ch == JAM) out[JAM - 1] = v; else if (ch < JAM - 1 || v > out[ch]) out[ch] = v;
     }
   }
   // For the displays: one frame of a wavetable (table 0..WT_TABLES-1, frame 0..WT_FRAMES-1) at its
@@ -708,7 +714,7 @@ class Engine {
   std::atomic<uint32_t> wordStart[NUM_CHANNELS] = {};   // the syllable that play starts with
   uint32_t wordNext[NUM_CHANNELS] = {};        // the syllable after the last one sung, counted on through the repeats
   int64_t wordBeat[NUM_CHANNELS] = {};         // when that one was due, in samples
-  uint8_t sungNowMask = 0;
+  uint16_t sungNowMask = 0;
   bool sungNow = false, sungOn = false;        // a note is being started ahead of its time; sungPos is in use
   int sungDue = 0;                             // blocks until that note's own time
   uint64_t sungPos = 0;

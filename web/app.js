@@ -4,17 +4,19 @@
 // and the side list), the piano roll (roll*.js), the playlist (playlist*.js, auto.js), files, sampler, drum kit, MIDI mappings,
 // browser output, pins, k0.js and extras.js (the numpad, scales, chords, the e-ink board), rack.js (the channels and the
 // sound browser), claude.js, then start.js. Function declarations are shared by all of them from the start; consts are not.
-const PROTOCOL = 30;
+const PROTOCOL = 31;
 const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, LISTEN:8, AUDIO:0x97, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12, SONG_SAVE:0x13, SONG_LOAD:0x14, SONG_DELETE:0x15, SONG_NEW:0x16, AUTO:0x25, EXTRAS:0x2D, UNDONE:0x2E, HISTORY:0x2F, LIVEFX:0x30, PLAYLISTS:0x31, VOTE:0x33, LIVEFX_NAMES:0x8A, EXTRA_NAMES:0x89,
              SEQ_EDIT:0x20, SEQ_LENGTH:0x21, TRANSPORT:0x22, PL_EDIT:0x23, PL_MUTE:0x24, RECORD:0x26, PING:0x27, PONG:0x93, REC_NOTES:0x94, MIDI_MAP:0x28, MIDI_LEARN:0x29, MIDI_HEARD:0x95, MIDI_ACTION:0x96, K0:0x2A,
              HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, PATTERN:0x84, PLAYLIST:0x85, SONG_LIST:0x86, SAMPLE_LIST:0x87, KIT:0x2B, WORDS:0x32, TABLE_LIST:0x88, METER:0x90, SCOPE_DATA:0x91, PLAYHEAD:0x92};
-const CHANNELS = 8;
-const STRIPS = 11;                             // the mixer's: the channels, FX 1 and FX 2, which they send to, and the master
+const CHANNELS = 9;                            // a song's 8, and the player's own
+const JAM = CHANNELS - 1;                      // that one, which is not in the song until it has notes there
+const STRIPS = 12;                             // the mixer's: the channels, FX 1 and FX 2, which they send to, and the master
 const MASTER = STRIPS - 1;
 let CH = 0;                                    // the channel being played and edited
 let STRIP = 0;                                 // the mixer strip whose effects show: the channel, or an FX strip
 const MIXED = -1;                              // a control's `ch` when it shows STRIP
-const stripName = ch => ch < CHANNELS ? String(ch + 1) : ch === MASTER ? "Master" : "FX " + (ch - CHANNELS + 1);
+const channelName = ch => ch === JAM ? "Jam" : `Channel ${ch + 1}`;
+const stripName = ch => ch < CHANNELS ? ch === JAM ? "Jam" : String(ch + 1) : ch === MASTER ? "Master" : "FX " + (ch - CHANNELS + 1);
 const ID = {};                                 // parameter name -> number
 PARAMS.forEach((p, i) => ID[p.name] = i);
 // A copy of the board's settings (the board is in charge): state[channel][parameter].
@@ -884,7 +886,7 @@ for (const id of [...SLOTS, ...FX_NAMES.map((_, n) => n).slice(1).map(fxOn)]) wi
 
 // ---- channels and the mixer ----
 const chanButtons = [], strips = [];
-const chHue = ch => [210, 25, 130, 285, 50, 335, 170, 95][ch];   // each channel's colour (its button, its ghost notes)
+const chHue = ch => [210, 25, 130, 285, 50, 335, 170, 95, 0][ch];   // each channel's colour (its button, its ghost notes)
 const chColor = (ch, a = 1) => `hsl(${chHue(ch)} 65% 62% / ${a})`;
 $("strips").append(el("div", "stripNames", "<span>Pan</span><span>FX 1</span><span>FX 2</span>"));
 for (let ch = 0; ch < STRIPS; ch++) {          // the channels, FX 1 and FX 2 (what is sent to them, through their own chain), the master
@@ -903,7 +905,7 @@ for (let ch = 0; ch < STRIPS; ch++) {          // the channels, FX 1 and FX 2 (w
   s.style.borderTopColor = channel ? chColor(ch) : "";
   $("strips").append(s); strips.push(s);
   if (!channel) continue;
-  const b = el("button", "", `${ch + 1}<i></i>`);   // on a phone: the channels in the header
+  const b = el("button", "", `${stripName(ch)}<i></i>`);   // on a phone: the channels in the header
   b.onclick = () => selectChannel(ch);
   learnable(b, 1, [6, 4, 5]);                  // Channel: a knob picks it, a pad steps on
   b.style.boxShadow = `inset 0 3px 0 ${chColor(ch)}`;
@@ -959,8 +961,8 @@ function presetOf(ch) {
 }
 const soundName = ch => source[ch] ? source[ch].name + (edited(ch) ? " *" : "") : PARAMS[ID.mode].choices[Math.round(state[ch][ID.mode])];
 function showNames() {                         // wherever a channel's sound is named
-  $("insertsTitle").textContent = `Effects of ${STRIP < CHANNELS ? `${STRIP + 1} ${soundName(STRIP)}` : stripName(STRIP)}`;
-  strips.forEach((s, i) => { if (i < CHANNELS) s.firstChild.firstChild.data = `${i + 1} ${soundName(i)}`; });
+  $("insertsTitle").textContent = `Effects of ${STRIP < CHANNELS ? `${stripName(STRIP)} ${soundName(STRIP)}` : stripName(STRIP)}`;
+  strips.forEach((s, i) => { if (i < CHANNELS) s.firstChild.firstChild.data = `${stripName(i)} ${soundName(i)}`; });
   winNames();
   browserMark();
   rackDraw();
@@ -1031,7 +1033,7 @@ $("patchSave").onclick = () => {
   const s = source[CH];
   let name = s?.saved || s?.made ? s.name : "";
   for (let n = 1; !name || (savedNames.includes(name) && !s?.saved); n++) name = `${s ? s.name : "Patch"} ${n + (s ? 1 : 0)}`;
-  name = prompt(`Save channel ${CH + 1}'s sound on the synth as:`, name)?.trim();
+  name = prompt(`Save ${channelName(CH)}'s sound on the synth as:`, name)?.trim();
   if (!name) return;
   if (!/^[A-Za-z0-9 _-]{1,24}$/.test(name)) return notice("Patch names are 1 to 24 letters, digits, spaces, - or _", true);
   if (savedNames.includes(name) && !confirm(`Replace the saved patch "${name}"?`)) return;
@@ -1105,7 +1107,7 @@ addEventListener("keydown", e => {
   if (i >= 0) press("k" + key, 12 * (octave + 1) + i);
   else if (key === "z") setOctave(octave - 1);
   else if (key === "x") setOctave(octave + 1);
-  else if (key >= "1" && key <= "8") selectChannel(+key - 1);
+  else if (key >= "1" && key <= "9") selectChannel(+key - 1);
   else if (key === "r") recordHold(true);
 });
 setInterval(ping, 1000);

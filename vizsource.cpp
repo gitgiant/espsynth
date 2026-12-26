@@ -1,5 +1,6 @@
 #include "vizsource.h"
 #include <string.h>
+#include <algorithm>
 
 void vizNotes(VizData &d, int source, uint32_t &seen) {
   const uint32_t n = engine.noteCount();
@@ -9,7 +10,7 @@ void vizNotes(VizData &d, int source, uint32_t &seen) {
     const Engine::NoteEvent e = engine.note(seen);
     if (source >= 0 && e.ch != source) continue;
     if (d.noteN == VizData::NOTES) memmove(d.notes, d.notes + 1, sizeof d.notes - sizeof d.notes[0]), d.noteN--;
-    d.notes[d.noteN++] = {e.ch, e.key, e.vel};
+    d.notes[d.noteN++] = {(uint8_t)std::min<int>(e.ch, Engine::JAM - 1), e.key, e.vel};
   }
 }
 

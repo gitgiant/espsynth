@@ -20,5 +20,6 @@ const String &playlistsChosen();                            // "": all songs
 String playlistsSongs();                                    // of the chosen one, in order, a line each
 int playlistsPlace(const String &song);                     // in the chosen one, from 1; 0: not in it
 
+void webOwnSpot();                                          // web.cpp: the player goes to a channel and a pattern that the open song leaves free
 bool webLoadSong(const String &name, int &clips);           // web.cpp: stops, loads it, tells every page
 void webPlaylistsChanged();

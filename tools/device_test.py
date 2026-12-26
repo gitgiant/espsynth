@@ -52,7 +52,7 @@ async def main():
         print("        silent: the amp gets nothing until this script ends")
     b, _, _, _ = await connect()
     proto = int(re.search(r"PROTOCOL_VERSION = (\d+)", (Path(__file__).resolve().parent.parent / "protocol.h").read_text())[1])
-    check(f"hello: protocol {proto}, parameter count, 8 channels", list(hello[1:4]) == [proto, len(NAMES), CHANNELS], str(list(hello)))
+    check(f"hello: protocol {proto}, parameter count, channels", list(hello[1:4]) == [proto, len(NAMES), CHANNELS], str(list(hello)))
     print("        channel 1:", states[0])
     print("        saved patches:", patches)
     before = states

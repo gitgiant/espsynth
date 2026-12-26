@@ -119,6 +119,7 @@ bool jsonIs(const char *json, const char *key, const char *word) {
 // ---------- a parameter as the terminal sees it: a whole number 0..max and a text ----------
 
 const int CHANNELS = Engine::NUM_CHANNELS;
+String channelShort(int ch) { return ch == Engine::JAM ? String("Jam") : "Ch " + String(ch + 1); }
 const int8_t CUR = -1;          // "the channel the terminal is on"
 const int8_t AT_STRIP = -2;     // "the strip picked in the Mix tab"
 int mixStrip();
@@ -712,7 +713,7 @@ void terminalFromSynth(const uint8_t *m, size_t len) {
       break;
     case MSG_SONG_LIST:
       sendLists();
-      { static bool begun; if (!begun) songMode = engine.song.list().count > 0; begun = true; }   // the song that was open at power-off
+      { static bool begun; if (!begun && (songMode = engine.song.list().count > 0)) webOwnSpot(); begun = true; }   // the song that was open at power-off
       sendStatus();
       break;
     case MSG_VOTE:
@@ -807,11 +808,11 @@ bool terminalKnob(int i, int value) {
   const int8_t ch = mixTurning() >= 0 ? AT_STRIP : refs[atId].ch;
   const bool global = PARAM_INFO[param].scope == PS_GLOBAL;
   const int row = ch == AT_STRIP ? mixStrip() : ch;
-  if (!global && row >= CHANNELS) { note("Only channels 1 to 8 can have a knob"); return true; }
+  if (!global && row >= CHANNELS) { note("Only a channel's settings can have a knob"); return true; }
   if (!midimapAssign(KNOB_FIRST_CC + i, KNOB_MIDI_CH, param, global || ch == CUR ? MidiMap::PLAYED : row)) { note("No room: 128 are mapped"); return true; }
   assignFrom[i] = -2;
   if (assignUntil) assigning = false;
-  note("Knob " + String(i + 1) + " is now " + (global || ch == CUR ? String() : "Ch " + String(row + 1) + " ") + PARAM_INFO[param].label);
+  note("Knob " + String(i + 1) + " is now " + (global || ch == CUR ? String() : channelShort(row) + " ") + PARAM_INFO[param].label);
   return false;
 }
 
@@ -854,7 +855,17 @@ void terminalTake(int number) {
 void terminalUndone(bool undone) { sayTake(undone ? "Undone" : "Done again", undone ? "□ + ✕ again: back" : "□ + ✕ undo"); }
 void terminalVote(int vote) { toSynth({MSG_VOTE, 0, (uint8_t)(1 + (storeSongVote() == vote ? 0 : vote))}); }
 bool terminalSongModeOn() { return songMode; }
-void terminalSongOpened(bool song) { songMode = song; presetGuardReset(); sendStatus(); }
+String channelName(int ch) { return ch == Engine::JAM ? String("Jam") : "Channel " + String(ch + 1); }
+void terminalSongOpened(bool song) {
+  songMode = song;
+  presetGuardReset();
+  if (!song && cur == Engine::JAM) setChannel(0);   // a new song is made on its own channels
+  sendStatus();
+}
+void terminalOwnSpot(int ch, int to) {
+  if (to >= 0) pattern = to;
+  setChannel(ch);
+}
 bool terminalRecordOn() { return webRecFlags() & 1; }
 
 void terminalPreset(int by) {

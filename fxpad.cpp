@@ -187,7 +187,7 @@ String fxText(int fx, int c) {
   return (fx == LiveFx::UP ? "+" : "-") + String(c + 1) + " keys";
 }
 String fxDjText(int at) { return !at ? String("Off") : (at < 0 ? "Dark " : "Thin ") + String(abs(at)) + " %"; }
-String fxTargetText(int t) { return t < 0 ? String("Whole mix") : "Channel " + String(t + 1); }
+String fxTargetText(int t) { return t < 0 ? String("Whole mix") : t == Engine::JAM ? String("Jam") : "Channel " + String(t + 1); }
 String fxNames() {
   String all;
   for (int fx = 0; fx < LiveFx::COUNT; fx++) {

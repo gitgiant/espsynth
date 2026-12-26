@@ -22,7 +22,8 @@
 namespace MidiMap {
 enum : uint8_t { SRC_CC = 0, SRC_NOTE = 1 };
 enum : uint8_t { KIND_PARAM = 0, KIND_ACTION = 1 };
-enum : uint8_t { ACT_PLAY = 0, ACT_RECORD, ACT_PRESET_PREV, ACT_PRESET_NEXT, ACT_CHAN_NEXT, ACT_CHAN_PREV, ACT_CHAN_PICK, ACT_COUNT };
+enum : uint8_t { ACT_PLAY = 0, ACT_RECORD, ACT_PRESET_PREV, ACT_PRESET_NEXT, ACT_CHAN_NEXT, ACT_CHAN_PREV, ACT_CHAN_PICK, ACT_COUNT,
+                 ACT_OWN_SPOT = ACT_COUNT };   // not for a control: a song has opened, the player goes to channel `value` (web.cpp, ownSpot)
 enum : uint8_t { CURVE_LIN = 0, CURVE_LOG, CURVE_EXP };
 const uint8_t ANY = 255, PLAYED = 255;
 const int MAX = 128;

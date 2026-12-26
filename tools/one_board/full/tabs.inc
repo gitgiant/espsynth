@@ -89,8 +89,8 @@ String playText() { return !playing ? (rec & 1 ? "Record armed" : "Stopped") : r
 String barText() {
   bool solo = false;
   for (int i = 0; i < CHANNELS; i++) solo |= engine.getParam(i, P_solo) >= 0.5f;
-  if (engine.getParam(cur, P_mute) >= 0.5f) return "Channel " + String(cur + 1) + " is muted";
-  if (solo && engine.getParam(cur, P_solo) < 0.5f) return "Ch " + String(cur + 1) + " is off: solo";
+  if (engine.getParam(cur, P_mute) >= 0.5f) return channelName(cur) + " is muted";
+  if (solo && engine.getParam(cur, P_solo) < 0.5f) return channelShort(cur) + " is off: solo";
   const String notes = blepadHelp() != HELP_CHORDS ? blepadNotes() : openId == home && !chordHome() ? blepadChord(-1) : String();
   return blepadText() + (notes.length() ? " | " + notes : notes);
 }
@@ -114,9 +114,9 @@ void sendBar() {
   barWas = footNow();
   if (tall) {
     const bool noted = cardNote.length();   // a note has the bar for itself
-    say("{\"t\":\"bar\",\"l\":" + quoted(noted ? cardNote : help.length() ? help : barText()) + ",\"x\":" + quoted((noted ? "" : "Ch " + String(cur + 1) + " ") + playMark()) + ",\"h\":" + quoted(headText()) + "}");
+    say("{\"t\":\"bar\",\"l\":" + quoted(noted ? cardNote : help.length() ? help : barText()) + ",\"x\":" + quoted((noted ? "" : channelShort(cur) + " ") + playMark()) + ",\"h\":" + quoted(headText()) + "}");
   } else
-  say("{\"t\":\"bar\",\"l\":" + quoted(help.length() ? help : barText()) + ",\"x\":" + quoted(cardNote.length() ? cardNote : help.length() ? footRight() : "Ch " + String(cur + 1) + "   " + playText()) + "}");
+  say("{\"t\":\"bar\",\"l\":" + quoted(help.length() ? help : barText()) + ",\"x\":" + quoted(cardNote.length() ? cardNote : help.length() ? footRight() : channelShort(cur) + "   " + playText()) + "}");
   static String was;
   static int node;
   const String foot = homeFoot();
@@ -158,7 +158,7 @@ String headText() {
   if (openId == nSlices) return sliceFoot();
   return within(openId, nSound) || mixOpen() ? soundName(mixOpen() && mixStrip() < CHANNELS ? mixStrip() : cur) : String();
 }
-String footRight() { return openId == nSlices ? sliceFoot() : openId == nMix ? mixLoadText() : openId == nLine ? playText() : songOpen() ? (openId == nNotes ? "Ch " + String(cur + 1) + "   " : String()) + playText() : playText(); }
+String footRight() { return openId == nSlices ? sliceFoot() : openId == nMix ? mixLoadText() : openId == nLine ? playText() : songOpen() ? (openId == nNotes ? channelShort(cur) + "   " : String()) + playText() : playText(); }
 
 void sendStatus() {
   const String tempo = text(P_tempo, engine.getParam(0, P_tempo)), number = String(pattern + 1);
@@ -166,10 +166,11 @@ void sendStatus() {
     Batch b;
     const bool song = !chordHome();   // the chords take their place
     const String name = storeSongName().length() ? storeSongName() + (storeSongChanged() ? " *" : "") + (storeSongVote() ? storeSongVote() > 0 ? "  +1" : "  -1" : "") : String("Unsaved song");   // *: changed since it was saved; its vote
-    b.line(hSong, song ? soundName(cur) : String());
+    const String sound = (cur == Engine::JAM ? "Jam: " : "") + soundName(cur);
+    b.line(hSong, song ? sound : String());
     b.line(hChannel, song ? name : String());
     b.line(hLow, song ? batteryLow() : String());
-    b.line(hSound, song || tall ? String() : soundName(cur) + "     " + name + (batteryLow().length() ? "     " : "") + batteryLow());
+    b.line(hSound, song || tall ? String() : sound + "     " + name + (batteryLow().length() ? "     " : "") + batteryLow());
     b.add(homeChannel, cur, "");
     b.add(nPlays, songMode, songMode ? "The song" : "The pattern");
     b.add(nVote, storeSongVote() + 1, storeSongVote() ? storeSongVote() > 0 ? "Up" : "Down" : "None");

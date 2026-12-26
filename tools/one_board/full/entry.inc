@@ -50,13 +50,13 @@ bool entryOn() { return entry.what >= 0; }
 // The first one only says so; again within GUARD_MS, it is meant, and that channel is free until another song is opened.
 static const uint32_t GUARD_MS = 10000, TURN_MS = 600;
 static bool guardOn;
-static uint8_t guardFree;                 // the channels, a bit each
+static uint16_t guardFree;                // the channels, a bit each
 static int guardCh = -1;
 static uint32_t guardAt;
 int presetGuardGet() { return guardOn; }
 void presetGuardSet(int on) { guardOn = on; presetGuardReset(); }
 void presetGuardReset() { guardFree = 0; guardCh = -1; }
-static String guardText() { return "Song uses Ch " + String(cur + 1) + ": again to change"; }
+static String guardText() { return "Song uses " + channelShort(cur) + ": again to change"; }
 static bool playsOn(int p) {
   const auto &b = engine.song.get(p);
   for (int i = 0; i < b.count; i++) if (b.notes[i].ch == cur) return true;
@@ -135,7 +135,7 @@ void entrySet() {
   const int what = entry.what;
   entryClose();
   if (what == 0) { presetAt = number - 2; terminalPreset(1); }   // from the one before it; -1 is none
-  else if (what == 1) { terminalSetChannel(number - 1); terminalNote("Channel " + String(number)); }
+  else if (what == 1) { terminalSetChannel(number - 1); terminalNote(channelName(number - 1)); }
   else if (what == 2) terminalSetPattern(number - 1);
   else {
     const ParamInfo &p = PARAM_INFO[P_tempo];

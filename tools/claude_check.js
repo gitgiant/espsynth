@@ -34,7 +34,7 @@ function streamed(stop, text) {
     window.WebSocket = class {
       constructor() {
         this.readyState = 0;
-        setTimeout(() => { this.readyState = 1; this.onopen(); this.onmessage({data: Uint8Array.of(0x80, PROTOCOL, PARAMS.length, 8).buffer}); }, 10);
+        setTimeout(() => { this.readyState = 1; this.onopen(); this.onmessage({data: Uint8Array.of(0x80, PROTOCOL, PARAMS.length, CHANNELS).buffer}); }, 10);
       }
       send(b) { sent.push([...new Uint8Array(b.buffer || b)]); }
     };

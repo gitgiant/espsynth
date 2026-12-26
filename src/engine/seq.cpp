@@ -268,7 +268,7 @@ ENGINE_HOT void Engine::seqBlock() {
     if (!seqCount) awayLag -= std::min(awayLag, seqInc);
   }
   const bool once = seqSong && songOnce.load(std::memory_order_relaxed) && !recSong.load(std::memory_order_relaxed);
-  uint8_t sung = 0;                            // the channels that sing
+  uint16_t sung = 0;                           // the channels that sing
   for (int ch = 0; ch < NUM_CHANNELS; ch++) if (cc[ch].mode == MODE_VOICE && !isAway(ch)) sung |= 1u << ch;
   sungNowMask = sung;
   if (sung || aw->sung.n) seqSung(start, len, once); else sungOn = false;

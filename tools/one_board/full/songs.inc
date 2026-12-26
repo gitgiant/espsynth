@@ -45,7 +45,7 @@ int trackChannel(int track, int &others) {   // the same for all of a track's pa
   for (int ch = 0; ch < CHANNELS; ch++) if (n[ch]) { others++; if (best < 0 || n[ch] > n[best]) best = ch; }
   return best;
 }
-String stripWord(int strip) { return strip < CHANNELS ? "Channel " + String(strip + 1) : stripName(strip); }
+String stripWord(int strip) { return strip < CHANNELS ? channelName(strip) : stripName(strip); }
 String autoWord(int param) { return param < PARAM_COUNT ? String(PARAM_INFO[param].label) : String("?"); }
 void trackNames(int track, String &name, String &about) {
   int others;

@@ -9,7 +9,7 @@ import asyncio
 import websockets
 from dt_common import CHANNELS, DRY, HOST, avg_meter, recv_until, setp, exact_state
 
-STRIPS = 11
+STRIPS = 12
 EFFECTS = ["drvOn", "eqOn", "cpOn", "choOn", "echoOn", "reverbOn", "fltOn", "phsOn", "flgOn", "crsOn", "limOn", "trmOn"]
 NAMES = ["Distortion", "EQ", "Compressor", "Chorus", "Echo", "Reverb", "Filter", "Phaser", "Flanger", "Bitcrusher", "Limiter", "Tremolo"]
 SENDS = dict(echoSend=0.3, reverbSend=0.3)
@@ -33,8 +33,8 @@ async def main():
                 for ch in range(CHANNELS):
                     await ws.send(setp(ch, **{**DRY, "o1Wave": 2, "release": 0.2, **chain(), **values}))
                     await asyncio.sleep(0.03)
-                for strip in (8, 9):
-                    await ws.send(setp(strip, **chain(*fx[strip - 8:strip - 7])))
+                for strip in (9, 10):
+                    await ws.send(setp(strip, **chain(*fx[strip - 9:strip - 8])))
                 await ws.send(setp(10, **chain(*master)))
                 for i in range(voices):
                     await ws.send(bytes([1, i % CHANNELS, 40 + 3 * i, 100]))

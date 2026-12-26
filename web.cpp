@@ -63,7 +63,7 @@ static void toAll(const uint8_t *msg, size_t len) {
 // Which notes each page is holding, so that a page that goes away releases its own notes
 // and nobody else's (one bit per note).
 static uint8_t heldBy[CLIENTS][CHANNELS][16];
-static uint8_t bentBy[CLIENTS];   // a bit per channel whose pitch bend this page moved
+static uint16_t bentBy[CLIENTS];   // a bit per channel whose pitch bend this page moved
 static int scopeClient = -1;      // the page waiting for a snapshot of the output
 static uint8_t silentBy;          // a bit per page that asked for silence at the amp (tests)
 static Engine::Stats lastStats;  // the last meter's (where the sequencer is)
@@ -561,6 +561,28 @@ static void sendStateAll() {
   for (int c = 0; c < CLIENTS; c++) if (pageOpen(c)) sendState(c);
 }
 
+// A song has opened: the player starts on a spot of their own, so that jamming along, with other sounds, leaves the song as it
+// is. That is the channel JAM (where the song has a jam of its own on it, a channel it leaves free, if any), and in a song with a playlist an
+// empty pattern that no clip plays, if there is one.
+void webOwnSpot() {
+  bool used[CHANNELS] = {}, taken[Song::PATTERNS] = {};
+  const Song::List &l = engine.song.list();
+  for (int i = 0; i < l.count; i++) if (l.clips[i].kind == CLIP_PATTERN) taken[l.clips[i].index] = true;
+  for (int p = 0; p < Song::PATTERNS; p++) {
+    const Song::Buf &b = engine.song.get(p);
+    for (int i = 0; i < b.count; i++) used[b.notes[i].ch] = true;
+    taken[p] |= b.count > 0;
+  }
+  int ch = Engine::JAM, pattern = 0;
+  for (int c = 0; c < CHANNELS && used[ch]; c++) if (!used[c]) ch = c;
+  while (pattern < Song::PATTERNS && taken[pattern]) pattern++;
+  if (!l.count || pattern == Song::PATTERNS) pattern = -1;
+  else engine.seqPattern(pattern);
+  terminalOwnSpot(ch, pattern);
+  const uint8_t msg[] = {MSG_MIDI_ACTION, MidiMap::ACT_OWN_SPOT, (uint8_t)(l.count > 0), (uint8_t)ch};
+  for (int c = 0; c < CLIENTS; c++) if (pageOpen(c)) sendTo(c, msg, sizeof msg);
+}
+
 // Stops, and loads a saved song: every page gets it as on connect.
 bool webLoadSong(const String &name, int &clips) {
   engine.seqStop();
@@ -570,6 +592,7 @@ bool webLoadSong(const String &name, int &clips) {
   clips = info.clips;
   terminalSongOpened(clips > 0);
   sendStateAll();
+  webOwnSpot();
   sendSongList(-1);
   sendNotice(-1, "Loaded the song \"" + name + "\": " + String(info.notes) + " notes, " +
              String(info.clips) + " clips, " + String(info.autos) + " automations");

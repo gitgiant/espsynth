@@ -39,7 +39,7 @@ async def automation_checks(a, b, before):
     got = await recv_until(b, 0x25)
     check("an automation reaches the other page as it was sent", got == msg)
     check("a new page gets the automation", await new_page_auto(AUTO) == msg)
-    bad = auto_msg(AUTO, 11, cut, 4 * BAR, pts)                        # there are 11 strips, 0 to 10
+    bad = auto_msg(AUTO, 12, cut, 4 * BAR, pts)                        # there are 12 strips, 0 to 11
     await drain(a)
     await a.send(bad)
     got = await recv_until(a, 0x25)

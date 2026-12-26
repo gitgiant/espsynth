@@ -102,8 +102,8 @@ async def long_file(tab, check):
     used = [p for p in before["free"] if await tab.js(f"patterns[{p}].notes.size > 0")]
     try:
         got = json.loads(await tab.js(f'''(() => {{
-          const f = {load}, gs = f.groups.slice(0, CHANNELS);
-          const own = new Set(gs.map(g => g.ch)).size === gs.length && gs.every(g => g.ch < CHANNELS);
+          const f = {load}, gs = f.groups.slice(0, JAM);
+          const own = new Set(gs.map(g => g.ch)).size === gs.length && gs.every(g => g.ch < JAM);
           const want = new Set(gs.flatMap((g, i) => g.notes.map(n => [n.start, own ? g.ch : i, n.key].join(","))));
           const was = new Set({json.dumps(before["clips"])}), mine = [...clips.values()].filter(c => !was.has(cspot(c))).sort((a, b) => a.start - b.start);
           const have = new Set(songNotes(mine).map(n => [n.start, n.ch, n.key].join(",")));

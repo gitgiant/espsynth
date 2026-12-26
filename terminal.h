@@ -16,6 +16,7 @@ int terminalChannel();                    // the channel the panel is on
 void terminalSetChannel(int ch);
 void terminalKey(const char *key);        // as one of the panel's keys: up, down, ok, back, menu
 int terminalCursorParam();                // the parameter under the menu's cursor, or -1
+String channelName(int ch);               // "Channel 1"; the player's own is "Jam"
 void terminalNote(const String &text);    // a few seconds in the title bar
 void terminalNudge(int param, int clicks);// the channel's value, by steps as the panel's dial counts them
 void terminalAssign(bool on, bool held);  // a wired knob turned now gets the setting on the screen: while held, or else for 10 s
@@ -30,6 +31,7 @@ void terminalVote(int vote);             // for the open song: 1 up, -1 down; th
 void terminalTake(int number);           // a take has its first note
 void terminalUndone(bool undone);        // or done again: said on the panel
 bool terminalSongModeOn();
+void terminalOwnSpot(int ch, int pattern);   // where the player starts in a song that has opened (web.cpp); pattern -1: stays
 void terminalSongOpened(bool song);       // play now plays its timeline, or the pattern where that is empty
 bool terminalRecordOn();
 void terminalPreset(int by);              // the next (1) or previous (-1) preset, then saved patches
@@ -40,6 +42,7 @@ inline void terminalFromSynth(const uint8_t *, size_t) {}
 inline void terminalNote(const String &) {}
 inline bool terminalKnob(int, int) { return false; }
 inline void terminalSongOpened(bool) {}
+inline void terminalOwnSpot(int, int) {}
 inline void terminalTake(int) {}
 inline void terminalUndone(bool) {}
 #endif

@@ -10,7 +10,7 @@ from dt_common import CHANNELS, DRY, HOST, avg_meter, recv_until, setp, exact_st
 
 NAMES = ["Chop", "Repeat", "Reverse", "Filter", "Tremolo", "Crush", "Reverb", "Echo", "Tape stop", "Drop", "Build-up",
          "Phaser", "Flanger", "Pitch up", "Pitch down", "Half speed"]      # LiveFx::Fx
-STRIPS = 11
+STRIPS = 12
 
 
 async def main():

@@ -171,7 +171,7 @@ static void applyText(const String &text, int ch, uint8_t scopes, bool sections,
     String line = text.substring(at, end);
     at = end + 1;
     line.trim();
-    if (sections && line.startsWith("[")) { ch = line.substring(1).toInt() - 1; everyChannel = false; continue; }
+    if (sections && line.startsWith("[")) { ch = Engine::stripFromFile(line.substring(1).toInt() - 1); everyChannel = false; continue; }
     const int eq = line.indexOf('=');
     if (eq < 1) continue;
     const String name = line.substring(0, eq);
@@ -223,20 +223,36 @@ static bool readFile(const String &path, String &text) {
   return true;
 }
 
+// Whether the song plays Engine::JAM, the player's own channel: only then is its sound part of the song.
+static bool songHasJam() {
+  static uint32_t of = ~0u;
+  static bool has;
+  if (const uint32_t now = engine.song.changes(); now != of) {
+    of = now;
+    has = false;
+    for (int p = 0; p < Song::PATTERNS && !has; p++) {
+      const Song::Buf &b = engine.song.get(p);
+      for (int i = 0; i < b.count && !has; i++) has = b.notes[i].ch == Engine::JAM;
+    }
+    for (int i = 0; i < Song::AUTOS && !has; i++) has = engine.song.getAuto(i).count && engine.song.getAuto(i).ch == Engine::JAM;
+  }
+  return has;
+}
+
 // The settings of the whole synth as text: global "name=value" lines, then "[n]" and each channel's
 // patch and mixer lines. Values at their default are left out.
 static String settingsText(bool forSong = false) {
   String text = "synth settings 2\n";   // 1: from before the chains (chainFromBefore)
   appendParams(text, 0, PS_GLOBAL, true, forSong);
-  for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) {
-    text += "[" + String(ch + 1) + "]\n";
+  for (int ch = 0; ch < (forSong && !songHasJam() ? Engine::JAM : Engine::NUM_CHANNELS); ch++) {
+    text += "[" + String(Engine::stripToFile(ch) + 1) + "]\n";
     appendParams(text, ch, PS_PATCH, true);
     appendKit(text, ch, true);
     appendWords(text, ch);
     appendParams(text, ch, PS_MIXER, true);
   }
   for (int bus = Engine::NUM_CHANNELS; bus < Engine::STRIPS; bus++) {   // the FX channels
-    text += "[" + String(bus + 1) + "]\n";
+    text += "[" + String(Engine::stripToFile(bus) + 1) + "]\n";
     appendParams(text, bus, PS_MIXER, true);
   }
   return text;
@@ -283,7 +299,7 @@ static void songBytes(std::vector<uint8_t> &data, bool settings) {
     // An empty one is written the same whatever it was set to, so equal songs give equal files.
     const char *name = a.count && a.param < PARAM_COUNT ? PARAM_INFO[a.param].name : "";
     const uint8_t n = strlen(name);
-    data.push_back(a.count ? a.ch : 0);
+    data.push_back(a.count ? Engine::stripToFile(a.ch) : 0);
     data.push_back(n);
     data.insert(data.end(), name, name + n);
     const uint16_t h[2] = {a.count ? a.len : (uint16_t)Song::BAR, a.count};
@@ -384,7 +400,7 @@ static bool songParse(const uint8_t *data, size_t len, bool apply, SongInfo &inf
       if (!r.ok) return false;
       const int id = paramByName(name);
       if (id < 0 || !h[1] || i >= Song::AUTOS) continue;   // empty, or a parameter that no longer exists
-      a.ch = ch; a.param = id; a.len = h[0]; a.count = h[1];
+      a.ch = Engine::stripFromFile(ch); a.param = id; a.len = h[0]; a.count = h[1];
       if (apply ? engine.song.setAuto(i, a) : true) info.autos++;
     }
   }
@@ -398,11 +414,13 @@ static bool songParse(const uint8_t *data, size_t len, bool apply, SongInfo &inf
       float keptValue[32];
       for (int i = 0; i < PARAM_COUNT && kept < 32; i++)
         if (boardsOwn(i)) { keptId[kept] = i; keptValue[kept++] = engine.getParam(0, i); }
+      const String text((const char *)data + r.at, n);
+      const bool jam = text.indexOf(("\n[" + String(Engine::stripToFile(Engine::JAM) + 1) + "]\n").c_str()) >= 0;   // else the player's channel keeps its sound
       for (int ch = 0; ch < Engine::STRIPS; ch++)
-        for (int i = 0; i < PARAM_COUNT; i++)
+        for (int i = 0; i < PARAM_COUNT && (jam || ch != Engine::JAM); i++)
           if ((PARAM_INFO[i].scope != PS_GLOBAL || ch == 0) && !boardsOwn(i)) engine.setParam(ch, i, PARAM_INFO[i].def);
-      for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) { kitDefaults(ch); wordsSet(ch, ""); }
-      applyText(String((const char *)data + r.at, n), 0, 0xFF, true);
+      for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) if (jam || ch != Engine::JAM) { kitDefaults(ch); wordsSet(ch, ""); }
+      applyText(text, 0, 0xFF, true);
       for (int k = 0; k < kept; k++) engine.setParam(0, keptId[k], keptValue[k]);
       applySignature();
     }
@@ -583,23 +601,25 @@ static uint32_t songMark() {
     for (int i = 0; i < Song::AUTOS; i++) {
       const Song::Auto &a = engine.song.getAuto(i);
       if (!a.count || a.param >= PARAM_COUNT) continue;
-      const uint16_t head[] = {(uint16_t)i, a.ch, a.param, a.len, a.count};
+      const uint16_t head[] = {(uint16_t)i, (uint16_t)Engine::stripToFile(a.ch), a.param, a.len, a.count};
       h = add(add(h, head, sizeof head), a.pts, a.count * sizeof(AutoPoint));
       if (a.ch < Engine::STRIPS) moved[PARAM_INFO[a.param].scope == PS_GLOBAL ? 0 : a.ch][a.param] = true;
     }
     notes = h;
   }
   uint32_t h = notes;
-  for (int ch = 0; ch < Engine::STRIPS; ch++)
-    for (int i = 0; i < PARAM_COUNT; i++) {
+  const bool jam = songHasJam();
+  const int channels = jam ? Engine::NUM_CHANNELS : Engine::JAM;
+  for (int at = 0; at < Engine::STRIPS - !jam; at++)
+    for (int i = 0, ch = Engine::stripFromFile(at); i < PARAM_COUNT; i++) {
       if ((PARAM_INFO[i].scope == PS_GLOBAL && ch) || boardsOwn(i) || i == P_modWheel || moved[ch][i]) continue;
       const float v = engine.getParam(ch, i);
       if (fabsf(v - PARAM_INFO[i].def) < 0.0005f) continue;   // so that a parameter that is new in the firmware changes nothing
-      const int32_t is[] = {ch, i, (int32_t)lroundf(v * 1000)};
+      const int32_t is[] = {at, i, (int32_t)lroundf(v * 1000)};
       h = add(h, is, sizeof is);
     }
-  for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++) h = add(h, wordsText(ch).c_str(), wordsText(ch).length());
-  for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++)
+  for (int ch = 0; ch < channels; ch++) h = add(h, wordsText(ch).c_str(), wordsText(ch).length());
+  for (int ch = 0; ch < channels; ch++)
     for (int pad = 0; pad < Engine::KIT_PADS; pad++) {
       const Engine::KitPad k = engine.kitPad(ch, pad);
       const int32_t is[] = {k.slot, (int32_t)lroundf(k.tune * 100), (int32_t)lroundf(k.level * 100), (int32_t)lroundf(k.decay * 100), k.choke};

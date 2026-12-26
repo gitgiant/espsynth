@@ -30,8 +30,8 @@ for (const [name, title] of Object.entries(WINDOWS)) {
   w.dataset.win = name;
   if (name === "Synth" || name === "Roll") {   // which channel it shows
     const pick = el("select", "winChan");
-    pick.title = "The channel (keys 1 to 8)";
-    for (let ch = 0; ch < CHANNELS; ch++) pick.add(new Option(ch + 1, ch));
+    pick.title = "The channel (keys 1 to 9)";
+    for (let ch = 0; ch < CHANNELS; ch++) pick.add(new Option(stripName(ch), ch));
     pick.onchange = () => { selectChannel(+pick.value); pick.blur(); };
     bar.append(pick);
   }

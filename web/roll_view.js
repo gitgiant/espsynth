@@ -168,7 +168,7 @@ function paint() {
     const x = Math.round(tickX(playTick())) + 0.5;
     if (x >= KEYS_W) { ctx.fillStyle = "#fff"; ctx.fillRect(x, 0, 1, H); }
   }
-  $("rollInfo").textContent = `Channel ${CH + 1} · ${mine.length} notes` + (selected.size ? ` · ${selected.size} selected` : "");
+  $("rollInfo").textContent = `${channelName(CH)} · ${mine.length} notes` + (selected.size ? ` · ${selected.size} selected` : "");
 }
 // The lane: a stem per note of the selected channel, from the middle (pan, fine) or the bottom (velocity).
 function paintLane(mine, accent) {

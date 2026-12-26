@@ -70,8 +70,8 @@ String fxShows(int strip, int type) {
   return value(FX[type].shows);
 }
 String stripName(int strip);
-String stripShort(int strip) { return strip < CHANNELS ? String(strip + 1) : stripName(strip); }   // for the name in a tab
-String stripName(int strip) { return strip < CHANNELS ? String(strip + 1) + "  " + soundName(strip) : strip == MASTER ? String("Master") : "FX " + String(strip - CHANNELS + 1); }
+String stripShort(int strip) { return strip == Engine::JAM ? String("Jam") : strip < CHANNELS ? String(strip + 1) : stripName(strip); }   // for the name in a tab
+String stripName(int strip) { return strip < CHANNELS ? stripShort(strip) + "  " + soundName(strip) : strip == MASTER ? String("Master") : "FX " + String(strip - CHANNELS + 1); }
 
 String mixText() {
   const int strip = mixStrip();
@@ -101,7 +101,7 @@ String mixText() {
     const bool muted = i < MASTER && engine.getParam(i, P_mute) >= 0.5f, solo = i < CHANNELS && engine.getParam(i, P_solo) >= 0.5f;
     String name = i < CHANNELS ? soundName(i) : stripName(i);
     if (i >= CHANNELS) { const Chain b = chainOf(i); for (int k = 0; k < b.n; k++) name += (k ? ", " : ": ") + fxName(b.fx[k]); }
-    s += (i ? ",[" : "[") + quoted(i < CHANNELS ? String(i + 1) : String()) + "," + quoted(name) + "," + String((muted || solo) && !tall ? -1 : (int)lroundf(v * 1000)) + "," +
+    s += (i ? ",[" : "[") + quoted(i == Engine::JAM ? String("J") : i < CHANNELS ? String(i + 1) : String()) + "," + quoted(name) + "," + String((muted || solo) && !tall ? -1 : (int)lroundf(v * 1000)) + "," +
          quoted(muted && !tall ? String("muted") : (solo && !tall ? "solo   " : "") + text(p, v));
     if (tall && i < CHANNELS) s += "," + String((int)lroundf(200 * engine.getParam(i, P_pan)) - 100) + "," + String((int)muted) + "," + String((int)solo);
     s += "]";

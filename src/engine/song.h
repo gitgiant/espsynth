@@ -1,4 +1,4 @@
-// The notes the board plays by itself: patterns of notes on the 8 channels, and the playlist that
+// The notes the board plays by itself: patterns of notes on the channels, and the playlist that
 // arranges them into a song, played by the sequencer inside the engine (Engine::seqBlock). Plain
 // C++, like the rest of the engine.
 //
@@ -18,7 +18,7 @@
 // One note, 10 bytes. The same bytes go over the WebSocket (little-endian; see protocol.h).
 struct SeqNote {
   uint16_t start, len;     // ticks from the start of the pattern; length in ticks (at least 1)
-  uint8_t ch, key, vel;    // channel 0..7, MIDI note 0..127, velocity 1..127
+  uint8_t ch, key, vel;    // channel 0..8, MIDI note 0..127, velocity 1..127
   uint8_t flags;           // NOTE_SLIDE, NOTE_MUTED. Other bits are kept but mean nothing yet
   int8_t pan, fine;        // pan -100..100 (kept for a stereo amp; not heard yet); fine pitch in cents, -100..100
 };
@@ -69,7 +69,7 @@ class Song {
   static const int TRACKS = 16;
   static const int MAX_CLIPS = 512;
   static const uint32_t MAX_SONG = 999 * 4 * TPQ; // no clip ends later than this (999 bars of 4/4)
-  static const int STRIPS = 11;                // an automation is for one of these (Engine::STRIPS)
+  static const int STRIPS = 12;                // an automation is for one of these (Engine::STRIPS)
   static const int AUTOS = 32;
   static const int MAX_POINTS = 128;           // per automation
 
@@ -144,7 +144,7 @@ class Song {
   // Control thread: until the audio thread has finished `n` more blocks (gives up after about 50 ms).
   void waitBlocks(uint32_t n) { waitFor(blocks.load(std::memory_order_acquire) + n); }
 
-  static bool validNote(const SeqNote &n) { return n.ch < 8 && n.key < 128 && n.vel >= 1 && n.vel < 128 && n.len >= 1; }
+  static bool validNote(const SeqNote &n) { return n.ch < 9 && n.key < 128 && n.vel >= 1 && n.vel < 128 && n.len >= 1; }
   static bool validClip(const Clip &c) {
     return c.track < TRACKS && (c.kind == CLIP_PATTERN ? c.index < PATTERNS : c.kind == CLIP_AUTO && c.index < AUTOS) &&
            c.len >= 1 && c.start + c.len <= MAX_SONG;

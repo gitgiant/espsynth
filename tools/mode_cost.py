@@ -10,7 +10,7 @@ import time
 import websockets
 from dt_common import CHANNELS, DRY, HOST, avg_meter, setp, exact_state
 
-STRIPS = 11
+STRIPS = 12
 ONE = dict(o2Level=0, o3Level=0)
 CASES = {"one saw": ONE, "three saws": dict(o3Level=1), "one saw, folded": dict(**ONE, fold=0.5), "FM, four operators": dict(mode=1, f2Level=.5, f3Level=.5, f4Level=.5),
          "Pluck": dict(mode=2, plDecay=1), "Formant, one saw": dict(**ONE, mode=6), "Formant, two saws, 2 voices": dict(mode=6, unison=1),
