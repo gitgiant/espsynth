@@ -15,6 +15,7 @@ void webSendParam(int channel, int id, float value, int exceptClient = -1);
 // Called by web_files.cpp (songs and patches as files over HTTP).
 class WebServer;
 void webFilesStart(WebServer &http);
+void webSendDrums(int channel);                  // a channel's Drum synth settings, to every page
 void webSendLists();                            // the patch and song lists, to every page
 void webSendSampleList();                       // the sample slots and imported tables, to every page
 

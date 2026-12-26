@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 
-const uint8_t PROTOCOL_VERSION = 28;
+const uint8_t PROTOCOL_VERSION = 29;
 
 enum : uint8_t {
   // page -> board
@@ -80,6 +80,8 @@ enum : uint8_t {
   // longer), choke group (0 none, 1..4).
   MSG_KIT          = 0x2B,  // channel, then the 16 pads: replaces the channel's kit. Both ways: on connect
                             //   (every channel), after a patch or song load, and passed on to the other pages
+  MSG_DRUMS        = 0x34,  // Drum synth mode (Engine::DrumPad): channel, then its 12 drums, 6 bytes each: kit (0 the channel's, else 1..),
+                            //   int8 tune, decay, tone, snap, then level (0..200 %). Both ways, as MSG_KIT
   // 0x2C was MSG_FAVS, up to protocol 26
   MSG_EXTRAS       = 0x2D,  // The settings that only the e-ink board has (extras.h). page -> board: 0, which, value.
                             //   board -> page: the numpad's battery in % (255: not known), how many settings, their

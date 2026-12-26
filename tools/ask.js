@@ -122,14 +122,14 @@ const show = lines => console.log(lines.join("\n"));
     page(`$("clUndo").onclick()`);
   } else {
     globalThis.answer = JSON.parse(fs.readFileSync(arg, "utf8"));
-    const {wrong, changes, patterns, clips} = page("clBuild(answer)");
+    const {wrong, changes, drummed, patterns, clips} = page("clBuild(answer)");
     if (wrong.length) fail("This does not fit the synth:\n" + wrong.join("\n"));
-    globalThis.expected = {values: changes.map(c => [c.ch, c.id, c.to]), patterns, clips};
+    globalThis.expected = {drummed, values: changes.map(c => [c.ch, c.id, c.to]), patterns, clips};
     show(page(`expected.values.map(([ch, id, v]) => "channel " + (ch + 1) + " " + PARAMS[id].name + ": " + clText(id, state[rowOf(ch, id)][id]) + " -> " + clText(id, v))`));
     for (const m of patterns) console.log(`pattern ${m.p + 1}: ${m.bars} bars, ${m.notes.length} notes`);
     if (clips) console.log(`playlist: ${clips.length} clips`);
     if (command === "check") process.exit(0);
-    if (!changes.length && !patterns.length && !clips) fail("Nothing to change.");
+    if (!changes.length && !drummed.length && !patterns.length && !clips) fail("Nothing to change.");
     page(`clShown = answer; $("clApply").onclick()`);
   }
   while (page("ws.bufferedAmount")) await wait(50);
@@ -137,6 +137,7 @@ const show = lines => console.log(lines.join("\n"));
   page("ws.close()");
   await read();                                // again from the synth itself
   const off = page(`[...expected.values.filter(([ch, id, v]) => Math.abs(state[rowOf(ch, id)][id] - v) > 1e-3).map(([ch, id]) => "channel " + (ch + 1) + " " + PARAMS[id].name),
+    ...(expected.drummed || []).filter(({ch, to}) => !to.every((d, i) => drumSame(d, drumSets[ch][i]))).map(({ch}) => "channel " + (ch + 1) + "'s drums"),
     ...expected.patterns.filter(m => patterns[m.p].len !== m.bars * BAR || patterns[m.p].notes.size !== m.notes.length || !m.notes.every(n => sameNote(n, patterns[m.p].notes.get(spot(n))))).map(m => "pattern " + (m.p + 1)),
     ...expected.clips && (clips.size !== expected.clips.length || !expected.clips.every(c => sameClip(c, clips.get(cspot(c))))) ? ["the playlist"] : []]`);
   if (off.length) fail("The synth does not hold what was sent: " + off.join(", "));

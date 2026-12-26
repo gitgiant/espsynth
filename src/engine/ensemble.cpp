@@ -43,7 +43,7 @@ bool shared(int id) {
 
 bool canGo(const Engine &e, int ch) {
   const int mode = (int)e.getParam(ch, P_mode);
-  if (mode == MODE_SAMPLER || mode == MODE_KIT || mode == MODE_GRANULAR) return false;
+  if (mode == MODE_SAMPLER || oneShot(mode) || mode == MODE_GRANULAR) return false;
   return mode != MODE_WAVETABLE || e.getParam(ch, P_wtTable) < WT_BUILT_IN;
 }
 

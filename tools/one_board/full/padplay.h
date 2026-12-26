@@ -49,7 +49,7 @@ int padTone();
 // A sliced sample is played: 1-9 are its first slices, then 0 . Enter + - * / (SLICE_KEYS in all), and Num goes on to
 // the next of them. `first`: the first slice's note, `count`: how many there are; count 0: notes and chords again.
 const int SLICE_KEYS = 16;
-void padSlices(int first, int count);
+void padSlices(int first, int count, bool drums = false);   // drums: the Drum synth's twelve, in the order of DRUM_KEYS
 int padSlicePage();               // the slice on 1, less one
 int padSliceLast();               // the slice played last, -1: none yet
 int padGet(int what);

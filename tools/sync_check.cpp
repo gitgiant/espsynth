@@ -1,6 +1,7 @@
 // PC checks of what follows the tempo and of the Drum kit mode: Swing, the time signature, the LFOs'
 // and the echo's Sync, the MIDI clock follower (src/engine/clockin.h) and kit pads.
 // Built and run by tools/engine_check.py (section "sync"); prints "  ok" / "  FAIL" lines.
+#include <string>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -16,6 +17,7 @@
 #include "../src/engine/sampler.cpp"
 #include "../src/engine/loopfind.cpp"
 #include "../src/engine/modes.cpp"
+#include "../src/engine/drums.cpp"
 #include "../src/engine/sing.cpp"
 #include "../src/engine/livefx.cpp"
 #include "../src/engine/wav.cpp"
@@ -264,6 +266,48 @@ static float pitchOf(size_t from, size_t n) {
   int crossings = 0;
   for (size_t i = from + 1; i < from + n && i < heard.size(); i++) if (heard[i - 1] < 0 && heard[i] >= 0) crossings++;
   return crossings * 44100.0f / n;
+}
+
+static void drumSynth() {
+  printf("\nDrum synth\n");
+  reset();
+  eng.setParam(0, P_mode, MODE_DRUM);
+  eng.setParam(0, P_filterType, FILTER_OFF);
+  settle();
+  auto hit = [&](int key, double seconds) { starts.clear(); heard.clear(); eng.noteOn(0, key, 110); eng.noteOff(0, key); run(now() + (int64_t)(SR * seconds)); };
+  std::string silent, endless;
+  for (int k = 0; k < Engine::DRUMS; k++) {
+    hit(48 + k, 6);
+    if (rmsOf(0, 2205) < 0.003f) silent += std::string(DRUM_NAMES[k]) + " ";
+    if (eng.takeStats().voices) endless += std::string(DRUM_NAMES[k]) + " ";
+  }
+  check("every key plays a drum, with the key let go at once", silent.empty(), "%s", silent.c_str());
+  check("every drum ends by itself", endless.empty(), "%s", endless.c_str());
+  hit(36, 0.3);
+  const float kick = rmsOf(0, 13230);
+  hit(60, 0.3);
+  check("the kick is the kick in any octave", fabs(rmsOf(0, 13230) / kick - 1) < 0.05f);
+  run(now() + 5 * 44100);
+  hit(36 + DRUM_OPEN, 0.05);
+  eng.noteOn(0, 36 + DRUM_CLOSED, 110);
+  run(now() + 2205);
+  check("a closed hat cuts the open one off", eng.takeStats().voices == 1, "%d voices", eng.takeStats().voices);
+  run(now() + 44100);
+  Engine::DrumPad d = Engine::drumDefault();
+  d.level = 0;
+  eng.setDrum(0, 0, d);
+  hit(36, 0.1);
+  check("level 0: not played", rmsOf(0, heard.size()) < 0.0005f && !eng.takeStats().voices);
+  d = Engine::drumDefault();
+  d.kit = 2;                                   // the 909's kick in the 808 kit
+  eng.setDrum(0, 0, d);
+  hit(36, 0.3);
+  const float other = rmsOf(0, 13230);
+  eng.setDrum(0, 0, Engine::drumDefault());
+  eng.setParam(0, P_drumKit, 1);
+  run(now() + 44100);
+  hit(36, 0.3);
+  check("a drum out of another kit is that kit's", fabs(rmsOf(0, 13230) / other - 1) < 0.05f && fabs(other / kick - 1) > 0.05f, "%.3f %.3f %.3f", kick, other, rmsOf(0, 13230));
 }
 
 static void kit() {

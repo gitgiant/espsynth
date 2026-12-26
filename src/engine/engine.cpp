@@ -107,6 +107,7 @@ void Engine::init(float sampleRate, void (*wait)()) {
   kitScale = 1.0f / (incA4 * powf(2.0f, -9.0f / 12.0f) * sr);
   for (int ch = 0; ch < NUM_CHANNELS; ch++) {
     for (int pad = 0; pad < KIT_PADS; pad++) kit[ch][pad] = kitDefault(pad);
+    for (DrumPad &d : drums[ch]) d = drumDefault();
     bendRatio[ch].store(1.0f);
   }
   if (!target) target = (std::atomic<float>(*)[PARAM_COUNT])engineBigAlloc(STRIPS * sizeof(*target));
@@ -341,6 +342,7 @@ void Engine::noteStart(int ch, uint8_t key, uint8_t velocity, float pitch) {
     noteWritten.store(n + 1, std::memory_order_release);
   }
   if (isAway(ch)) { sendAway(AW_ON, ch, key, velocity, pitch); return; }
+  if (c.mode == MODE_DRUM) { drumStart(ch, key, velocity); return; }
   if (c.mode == MODE_KIT) {
     // Drum kit: the key picks a pad, the pad a sound. It plays to its end whatever the key does,
     // and silences what is still sounding of itself and of its choke group.
@@ -395,7 +397,7 @@ void Engine::noteStart(int ch, uint8_t key, uint8_t velocity, float pitch) {
 // voice goes back to that one without starting again.
 void Engine::noteEnd(int ch, int key) {
   if (isAway(ch)) { sendAway(AW_OFF, ch, key); return; }
-  if (cc[ch].mode == MODE_KIT) return;        // a drum plays to its end
+  if (oneShot(cc[ch].mode)) return;        // a drum plays to its end
   if (cc[ch].play != PLAY_POLY && !(cc[ch].mode == MODE_SAMPLER && cc[ch].smpSlice)) {
     MonoKey *keys = monoKeys[ch];
     int &n = monoN[ch];
@@ -420,7 +422,7 @@ void Engine::noteMove(int ch, uint8_t from, uint8_t to) {
   Voice *v = nullptr;
   for (auto &x : voices)
     if (x.active && x.ch == ch && x.note == from && x.stage < RELEASE && (!v || x.started > v->started)) v = &x;
-  if (!v || cc[ch].mode == MODE_KIT || (cc[ch].mode == MODE_SAMPLER && cc[ch].smpSlice)) { noteEnd(ch, from); noteStart(ch, to, VELOCITY, to); return; }
+  if (!v || oneShot(cc[ch].mode) || (cc[ch].mode == MODE_SAMPLER && cc[ch].smpSlice)) { noteEnd(ch, from); noteStart(ch, to, VELOCITY, to); return; }
   MonoKey *keys = monoKeys[ch];
   int n = 0;   // each key once
   for (int i = 0; i < monoN[ch]; i++) if (keys[i].key != to) keys[n++] = keys[i];
@@ -625,6 +627,7 @@ void Engine::updateChannel(int ch, bool steps) {
   else if (c.mode == MODE_FORMANT) cost += 6;
   else if (c.mode == MODE_MODAL) cost = 6;
   else if (c.mode == MODE_VOICE) cost = 12;
+  else if (c.mode == MODE_DRUM) cost = 5;
   else if (c.mode == MODE_GRANULAR) cost = 3 + (int)(c.grDensity * 2.0f);
   c.smpScale = c.ratio[0] / (c.smpRoot * sr);
   c.cost = (uint8_t)cost;

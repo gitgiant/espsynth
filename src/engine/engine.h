@@ -7,7 +7,7 @@
 // sine operators that modulate each other's phase, each with its own envelope), Pluck
 // (a short burst of noise going round a delay line: a plucked string), Wavetable (Analog,
 // but the three oscillators play a wave that the Position knob morphs), a sample (sampler.cpp),
-// or Formant, Modal or Granular (modes.cpp). It then goes
+// or Formant, Modal or Granular (modes.cpp), or the Drum synth (drums.cpp). It then goes
 // into its own filter (with a filter envelope) and amp envelope, added to its channel's
 // buffer. Two LFOs, two more envelopes, velocity and the mod wheel can each be sent to
 // pitch, pulse width, cutoff and so on through 8 matrix slots. A channel's buffer then goes
@@ -156,6 +156,19 @@ class Engine {
   static KitPad kitDefault(int pad) { return {(uint8_t)pad, 0, 100, 0, 0}; }
   void setKitPad(int channel, int pad, KitPad k);
   KitPad kitPad(int channel, int pad) const;
+
+  // Drum synth mode (drums.cpp): a key's name picks one of twelve drums (DRUM_NAMES: every C is the kick), in any
+  // octave. What the player changed of each, on top of the channel's kit. Threads as for the pads.
+  static const int DRUMS = 12;
+  struct DrumPad {
+    uint8_t kit;          // 0: the channel's Kit; else that kit's drum in its place, counted from 1
+    int8_t tune;          // semitones, -24..24
+    int8_t decay, tone, snap;   // -100..100 %: a quarter to four times as long, bright, sharp
+    uint8_t level;        // 0..200 %
+  };
+  static DrumPad drumDefault() { return {0, 0, 0, 0, 0, 100}; }
+  void setDrum(int channel, int drum, DrumPad d);
+  DrumPad drum(int channel, int i) const { return drums[channel][i]; }
 
   // Ensemble (ensemble.h): channels that another synth plays. Their notes make no sound here; each is
   // given out by takeAway with the sample at which it is due. The sequencer runs these channels
@@ -527,6 +540,9 @@ class Engine {
   float incA4 = 0;                             // A4 (440 Hz) in cycles per sample
   float kitScale = 0;                          // Drum kit: a sample's step per Hz of its rate, for a voice at middle C
   KitPad kit[NUM_CHANNELS][KIT_PADS];
+  DrumPad drums[NUM_CHANNELS][DRUMS];
+  void drumStart(int ch, uint8_t key, uint8_t velocity);
+  void drumSource(Voice &v, float base, float *tmp);
   // Tempo: the Tempo parameter, or the clock's (setClockTempo). syncInc is an LFO's phase step a
   // block for each Sync choice; an echo's length follows its own Sync choice.
   std::atomic<float> slideTime{0.12f};
@@ -716,3 +732,5 @@ class Engine {
   int16_t *scopeBuf = nullptr;
   int scopeFill = 0;
 };
+
+extern const char *const DRUM_NAMES[Engine::DRUMS];

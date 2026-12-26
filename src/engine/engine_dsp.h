@@ -39,7 +39,9 @@ enum { MS_NONE, MS_LFO1, MS_LFO2, MS_ENV1, MS_ENV2, MS_VELOCITY, MS_WHEEL, MS_LF
 enum { MD_NONE, MD_PITCH, MD_PITCH2, MD_PITCH3, MD_WIDTH, MD_CUTOFF, MD_RES, MD_VOLUME,
        MD_LEVEL1, MD_LEVEL2, MD_LEVEL3, MD_NOISE, MD_FM, MD_TABLE, MD_FOLD, MD_COUNT };
 const uint8_t SAMPLE_BEATS[] = {0, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 128};   // the choices of Beats; 0: as found
-enum { MODE_ANALOG, MODE_FM, MODE_PLUCK, MODE_WAVETABLE, MODE_SAMPLER, MODE_KIT, MODE_FORMANT, MODE_MODAL, MODE_GRANULAR, MODE_VOICE };
+enum { MODE_ANALOG, MODE_FM, MODE_PLUCK, MODE_WAVETABLE, MODE_SAMPLER, MODE_KIT, MODE_FORMANT, MODE_MODAL, MODE_GRANULAR, MODE_VOICE, MODE_DRUM };
+enum { DRUM_CLOSED = 6, DRUM_OPEN = 10 };     // of DRUM_NAMES
+static ENGINE_INLINE bool oneShot(int mode) { return mode == MODE_KIT || mode == MODE_DRUM; }   // drums play to their end, whatever the key does
 // The Sync choices of the LFOs and the Echo (param_list.h), as ticks (96 to a quarter note); 0: Off.
 static const int SYNC_CHOICES = 16;
 static const uint16_t SYNC_TICKS[SYNC_CHOICES] = {0, 1536, 768, 384, 192, 128, 144, 96, 64, 72, 48, 32, 36, 24, 16, 12};

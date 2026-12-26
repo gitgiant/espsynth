@@ -487,6 +487,7 @@ ENGINE_HOT void Engine::renderVoice(Voice &v, float *out) {
   else if (v.mode == MODE_MODAL) modalSource(v, c, base, tmp);
   else if (v.mode == MODE_GRANULAR) grainSource(v, c, base, mod, tmp);
   else if (v.mode == MODE_VOICE) singBlock(v, c, base, tmp);
+  else if (v.mode == MODE_DRUM) drumSource(v, base, tmp);
   else {
     analogSource(v, c, base, mod, tmp);
     if (v.mode == MODE_FORMANT) formantBlock(v, c, base, mod, tmp);
@@ -519,11 +520,11 @@ ENGINE_HOT void Engine::renderVoice(Voice &v, float *out) {
   if (v.mode == MODE_VOICE && v.stage != CHOKE && singOver(v)) v.stage = CHOKE;
   if (v.stage == CHOKE) level = v.level * 0.25f;
   else if (v.mode == MODE_VOICE) level = envStep(singStage(v), v.level, c.amp);
-  else if (v.mode != MODE_KIT) level = envStep(v.stage, v.level, c.amp);
+  else if (!oneShot(v.mode)) level = envStep(v.stage, v.level, c.amp);
   // A drum has no envelope of the patch's: full at once, then its pad's decay.
   else if (v.stage == ATTACK) { level = 1.0f; v.stage = DECAY; }
   else level = v.level * (v.stage == DECAY ? v.kitDecay : 0.5f);
-  if ((v.stage >= RELEASE || v.mode == MODE_KIT) && level < 0.0005f) { level = 0; v.active = false; }
+  if ((v.stage >= RELEASE || oneShot(v.mode)) && level < 0.0005f) { level = 0; v.active = false; }
   v.level = level;
   const float gain = v.gain, gainNext = level * v.vel * VOICE_GAIN * clamp(1.0f + mod[MD_VOLUME], 0.0f, 2.0f);
   const float dg = (gainNext - gain) * PER_SAMPLE;

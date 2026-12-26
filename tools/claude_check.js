@@ -85,6 +85,14 @@ function streamed(stop, text) {
   check("a built-in sound is a place to start", !b.wrong.length && Object.keys(b.to).length > 3, b);
   check("one that does not exist is named", (await one({}, "Kickk")).wrong.length === 1);
 
+  // The Drum synth: its drums go along with the sound.
+  const kit = set(3, "x", "909 Kit"), other = {drum: "Snare", kit: "Studio", tune: 2, decay: 0, tone: 0, snap: -10, level: 90};
+  const drums = list => page.evaluate(a => { const {wrong, drummed} = clBuild(a); return {wrong, drummed}; }, {...answer("x"), channels: [{...kit, drums: list}]});
+  b = await drums([other]);
+  check("a drum of another kit in a Drum synth", !b.wrong.length && b.drummed[0]?.to[2].kit === 5 && b.drummed[0].to[2].tune === 2 && b.drummed[0].to[0].level === 100, b);
+  check("a drum out of range is named", (await drums([{...other, tune: 40}])).wrong.length === 1);
+  check("no drums: the kit as it is", !(await drums([])).drummed.length);
+
   console.log("the key");
   await page.evaluate(() => openWin("Claude"));
   check("asks for it first", await page.isVisible("#clKey") && !await page.isVisible("#clText"));
