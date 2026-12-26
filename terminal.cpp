@@ -503,14 +503,6 @@ template <typename F> void sendSound(int ch, F value) {   // value(id): what eac
 }
 void loadPreset(const PresetInfo &preset) {
   sendSound(cur, [&](int id) { return presetValue(preset, id); });
-  uint8_t drums[2 + Engine::DRUMS * 6] = {MSG_DRUMS, (uint8_t)cur};   // a preset has its kit as it is
-  bool own = false;
-  for (int i = 0; i < Engine::DRUMS; i++) {
-    const Engine::DrumPad d = Engine::drumDefault(), now = engine.drum(cur, i);
-    own |= memcmp(&d, &now, sizeof d) != 0;
-    drums[2 + i * 6 + 5] = d.level;
-  }
-  if (own) webTerminalMessage(drums, sizeof drums);
   soundNames[cur] = preset.name;
   sendStatus();
 }
@@ -581,8 +573,6 @@ void fromTerminal(const char *json) {
       extraWas[x] = extraGet(x);
       Batch b;
       b.line(id, extraText(x, extraWas[x]));
-    } else if (const int r = drumRow(id); r >= 0) {
-      drumSet(r, v);
     } else if (id == nPlays) {
       songMode = v != 0;
       sendStatus();

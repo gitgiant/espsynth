@@ -36,7 +36,7 @@
 // lines, a matrix slot's three lines and an FM operator's seven lines must stay together
 // and in this order. Choices are stored by position, so add new ones at the end of a list.
 
-P(mode, "Mode", "Voice", 0, ENUM, 0, 10, "Analog|FM|Pluck|Wavetable|Sampler|Drum kit|Formant|Modal|Granular|Voice|Drum synth", STEP, -1)
+P(mode, "Mode", "Voice", 0, ENUM, 0, 9, "Analog|FM|Pluck|Wavetable|Sampler|Drum kit|Formant|Modal|Granular|Voice", STEP, -1)
 P(play, "Play", "Voice", 0, ENUM, 0, 2, "Poly|Mono|Legato", STEP, -1)
 P(glide, "Glide", "Voice", 0, EXP, 0.01f, 2, "s", STEP, 5)
 
@@ -287,7 +287,3 @@ P(o1Bend, "FM from 2", "Oscillator 1", 0, LIN, 0, 100, "%", SMOOTH, -1)
 P(smpSlice, "Slices", "Sampler", 0, ENUM, 0, 4, "Off|At the hits|1/4|1/8|1/16", STEP, -1)
 P(smpDetail, "Slice detail", "Sampler", 0.5f, LIN, 0, 100, "%", STEP, -1)
 G(recGrid, "Record grid", "Transport", 4, ENUM, 0, 6, "Off|1/4|1/8|1/8 triplet|1/16|1/16 triplet|1/32", STEP, -1)
-P(drumKit, "Kit", "Drum synth", 0, ENUM, 0, 15, "808|909|Rhythm box|Eighties|Studio|Brushes|Break|Warehouse|Chip|Dusty|Latin|Trap|Garage|Minimal|Orchestra|Electro", STEP, -1)
-P(drumTune, "Tune", "Drum synth", 0.5f, LIN, -12, 12, "st", STEP, -1)
-P(drumDecay, "Decay", "Drum synth", 0.5f, LIN, -100, 100, "%", STEP, -1)
-P(drumSnap, "Snap", "Drum synth", 0.5f, LIN, -100, 100, "%", STEP, -1)

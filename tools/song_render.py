@@ -17,7 +17,6 @@ args = [a for a in sys.argv[1:] if a != "--solo"]
 song, out, samples = json.loads(pathlib.Path(args[0]).read_text(encoding="utf-8")), pathlib.Path(args[1]), args[2:]
 params, presets = {p["name"]: p for p in read_params()}, read_presets()[1]
 TPQ, BAR = 96, 384
-DRUM_NAMES = ["Kick", "Rim", "Snare", "Clap", "Cowbell", "Low tom", "Closed hat", "Mid tom", "Shaker", "High tom", "Open hat", "Cymbal"]
 FX_ON = ["", "drvOn", "eqOn", "cpOn", "choOn", "echoOn", "reverbOn", "fltOn", "phsOn", "flgOn", "crsOn", "limOn", "trmOn"]   # by the choices of fx1
 
 
@@ -38,9 +37,6 @@ for c in song["channels"]:
         if n:
             v[FX_ON[n]] = 1
     settings += [f"{c['channel']}.{k}={x:g}" for k, x in v.items()]
-    for d in c.get("drums", []):                          # the Drum synth's drums that differ from the kit
-        kit = params["drumKit"]["choices"].index(d["kit"]) + 1 if d["kit"] else 0
-        settings.append(f"{c['channel']}.drum{DRUM_NAMES.index(d['drum']) + 1}=" + ",".join(str(d.get(k, 100 if k == "level" else 0)) if k != "kit" else str(kit) for k in ("kit", "tune", "decay", "tone", "snap", "level")))
 exe = ROOT / "tools/out/song_render"
 exe.parent.mkdir(parents=True, exist_ok=True)
 words = {c["channel"]: c["words"] for c in song["channels"] if c.get("words")}

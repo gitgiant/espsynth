@@ -493,7 +493,7 @@ void Engine::releaseNote(int ch, int note) {
     if (!v.active || (ch != 255 && v.ch != ch) || (note != 255 && v.note != note)) continue;
     // A sample set to play to the end ignores its key coming up (unless it loops: it would never end).
     if (note != 255 && v.mode == MODE_SAMPLER && (cc[v.ch].smpToEnd || cc[v.ch].smpSlice) && !sampleLoops(v)) continue;
-    if (note != 255 && oneShot(v.mode)) continue;   // a drum plays to its end
+    if (note != 255 && v.mode == MODE_KIT) continue;   // a drum plays to its end
     if (v.mode == MODE_VOICE) { singEnd(v); v.note = 255; }   // it sings on to the syllable's end; its key may start another
     if (v.stage != CHOKE) v.stage = RELEASE;
     v.fStage = v.mStage[0] = v.mStage[1] = RELEASE;

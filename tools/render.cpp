@@ -48,7 +48,6 @@
 #include "../src/engine/sampler.cpp"
 #include "../src/engine/loopfind.cpp"
 #include "../src/engine/modes.cpp"
-#include "../src/engine/drums.cpp"
 #include "../src/engine/sing.cpp"
 #include "../src/engine/livefx.cpp"
 #include "../src/engine/wav.cpp"
@@ -225,13 +224,6 @@ int main(int argc, char **argv) {
       watchId = paramByName(argv[i] + 6);
       if (watchId < 0) { fprintf(stderr, "unknown parameter %s\n", argv[i] + 6); return 1; }
       continue;
-    }
-    {                                                                 // CH.drumN=kit,tune,decay,tone,snap,level (the Drum synth's drum N)
-      int ch, n, v[6];
-      if (sscanf(argv[i], "%d.drum%d=%d,%d,%d,%d,%d,%d", &ch, &n, v, v + 1, v + 2, v + 3, v + 4, v + 5) == 8) {
-        engine.setDrum(ch - 1, n - 1, {(uint8_t)v[0], (int8_t)v[1], (int8_t)v[2], (int8_t)v[3], (int8_t)v[4], (uint8_t)v[5]});
-        continue;
-      }
     }
     if (sscanf(argv[i], "%31[^=]=%f", name, &value) == 2) {
       if (!strcmp(name, "note")) { oneNote = (int)value; if (seconds == 5.0f) seconds = 2.0f; continue; }

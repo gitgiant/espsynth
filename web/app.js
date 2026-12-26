@@ -4,8 +4,8 @@
 // and the side list), the piano roll (roll*.js), the playlist (playlist*.js, auto.js), files, sampler, drum kit, MIDI mappings,
 // browser output, pins, k0.js and extras.js (the numpad, scales, chords, the e-ink board), rack.js (the channels and the
 // sound browser), claude.js, then start.js. Function declarations are shared by all of them from the start; consts are not.
-const PROTOCOL = 29;
-const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, LISTEN:8, AUDIO:0x97, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12, SONG_SAVE:0x13, SONG_LOAD:0x14, SONG_DELETE:0x15, SONG_NEW:0x16, AUTO:0x25, EXTRAS:0x2D, UNDONE:0x2E, HISTORY:0x2F, LIVEFX:0x30, PLAYLISTS:0x31, VOTE:0x33, DRUMS:0x34, LIVEFX_NAMES:0x8A, EXTRA_NAMES:0x89,
+const PROTOCOL = 28;
+const MSG = {NOTE_ON:1, NOTE_OFF:2, PARAMS:3, BEND:4, PANIC:5, SCOPE:6, LISTEN:8, AUDIO:0x97, PATCH_SAVE:0x10, PATCH_LOAD:0x11, PATCH_DELETE:0x12, SONG_SAVE:0x13, SONG_LOAD:0x14, SONG_DELETE:0x15, SONG_NEW:0x16, AUTO:0x25, EXTRAS:0x2D, UNDONE:0x2E, HISTORY:0x2F, LIVEFX:0x30, PLAYLISTS:0x31, VOTE:0x33, LIVEFX_NAMES:0x8A, EXTRA_NAMES:0x89,
              SEQ_EDIT:0x20, SEQ_LENGTH:0x21, TRANSPORT:0x22, PL_EDIT:0x23, PL_MUTE:0x24, RECORD:0x26, PING:0x27, PONG:0x93, REC_NOTES:0x94, MIDI_MAP:0x28, MIDI_LEARN:0x29, MIDI_HEARD:0x95, MIDI_ACTION:0x96, K0:0x2A,
              HELLO:0x80, STATE:0x81, PATCH_LIST:0x82, NOTICE:0x83, PATTERN:0x84, PLAYLIST:0x85, SONG_LIST:0x86, SAMPLE_LIST:0x87, KIT:0x2B, WORDS:0x32, TABLE_LIST:0x88, METER:0x90, SCOPE_DATA:0x91, PLAYHEAD:0x92};
 const CHANNELS = 8;
@@ -29,7 +29,7 @@ const rowOf = (ch, id) => PARAMS[id].scope === "G" ? 0 : ch;
 // Drums are tuned for the page's keys (C4 and up) and use a matrix slot for velocity to volume to
 // be as loud as the rest. FM Ratio counts choices (0 is a half, then 1, 2, 3 ...); wavetable Table
 // counts choices too. tools/preset_check.py renders and measures them all.
-const PRESET_GROUPS = ["Showcase", "Keys", "Pads", "Strings & Brass", "Bass", "Leads", "Plucks", "Bells & Mallets", "Drums & Perc", "FX", "Drum kits"];
+const PRESET_GROUPS = ["Showcase", "Keys", "Pads", "Strings & Brass", "Bass", "Leads", "Plucks", "Bells & Mallets", "Drums & Perc", "FX"];
 const PRESETS = {
   // ---- Showcase ----
   // One tour of the synth: every kind of synthesis at its best, each with an effect or a movement of
@@ -293,40 +293,6 @@ const PRESETS = {
             mode:3, wtTable:12, wtPos:.2, o2Level:.7, o2Oct:1, o2Fine:.5, o3Level:.5, o3Semi:19/24, attack:.85, decay:.7, sustain:1, release:.7,
             cutoff:.7, resonance:.1, l2Wave:1, l2Rate:.1, m2Src:2, m2Dst:13, m2Amt:.8, l1Wave:4, l1Rate:.3, m3Src:1, m3Dst:3, m3Amt:.53,
             reverbSend:.6, reverbOn:1, fx1:6},
-  // ---- Drum kits ----
-  // Drum synth: a drum on each key, from C: kick, rim, snare, clap, cowbell, low tom, closed hat, mid tom, shaker, high tom, open hat, cymbal.
-  "808 Kit": {group:"Drum kits", hint:"The long soft kick, snappy snare and metal hats of early hip hop and electro.",
-            mode:10, drumKit:0, filterType:4, attack:0},
-  "909 Kit": {group:"Drum kits", hint:"House and techno: a punching kick, noisy snare, sizzling hats.",
-            mode:10, drumKit:1, filterType:4, attack:0},
-  "Rhythm Box": {group:"Drum kits", hint:"A home organ's drum machine of the seventies: small, round and polite.",
-            mode:10, drumKit:2, filterType:4, attack:0},
-  "Eighties Kit": {group:"Drum kits", hint:"The big studio machine of synth pop. Room reverb.",
-            mode:10, drumKit:3, filterType:4, attack:0, reverbSend:.12, reverbOn:1, fx1:6},
-  "Studio Kit": {group:"Drum kits", hint:"An acoustic kit, close and dry, in a small room.",
-            mode:10, drumKit:4, filterType:4, attack:0, reverbSend:.1, reverbOn:1, fx1:6},
-  "Brushes": {group:"Drum kits", hint:"A small jazz kit played with brushes. Room reverb.",
-            mode:10, drumKit:5, filterType:4, attack:0, reverbSend:.2, reverbOn:1, fx1:6},
-  "Break Kit": {group:"Drum kits", hint:"A funk drummer off a record, pitched up and hard, for jungle and drum and bass. Compressed.",
-            mode:10, drumKit:6, filterType:4, attack:0, cpOn:1, cpThresh:.5, cpGain:.15, fx1:3},
-  "Warehouse Kit": {group:"Drum kits", hint:"Hard techno: everything into the red.",
-            mode:10, drumKit:7, filterType:4, attack:0},
-  "Chip Kit": {group:"Drum kits", hint:"The square and noise channels of a games console.",
-            mode:10, drumKit:8, filterType:4, attack:0},
-  "Dusty Kit": {group:"Drum kits", hint:"Dull and warm, off an old record, for lo-fi and trip hop. Compressed.",
-            mode:10, drumKit:9, filterType:4, attack:0, cpOn:1, cpThresh:.5, cpGain:.15, fx1:3},
-  "Latin Kit": {group:"Drum kits", hint:"Surdo, claves, timbale, handclaps, agogo, congas on the toms, cabasa.",
-            mode:10, drumKit:10, filterType:4, attack:0},
-  "Trap Kit": {group:"Drum kits", hint:"A long low kick, a cracking snare, needle hats.",
-            mode:10, drumKit:11, filterType:4, attack:0},
-  "Garage Kit": {group:"Drum kits", hint:"Tight, woody and swinging, for UK garage and dubstep.",
-            mode:10, drumKit:12, filterType:4, attack:0},
-  "Minimal Kit": {group:"Drum kits", hint:"Clicks, blips and air.",
-            mode:10, drumKit:13, filterType:4, attack:0},
-  "Orchestra Kit": {group:"Drum kits", hint:"Bass drum, side drum, timpani on the toms, triangle, tam-tam. In a hall.",
-            mode:10, drumKit:14, filterType:4, attack:0, reverbSend:.35, reverbOn:1, fx1:6},
-  "Electro Kit": {group:"Drum kits", hint:"Hexagonal pads: falling toms, laser rims, metal hats.",
-            mode:10, drumKit:15, filterType:4, attack:0},
 };
 let octave = 4;
 const $ = id => document.getElementById(id);
@@ -427,7 +393,6 @@ function connect() {
       case MSG.VOTE: voteShow(d.getUint8(1) - 1); break;
       case MSG.SAMPLE_LIST: samplerOnList(d); break;
       case MSG.KIT: kitOnMessage(d); break;
-      case MSG.DRUMS: drumsOnMessage(d); break;
       case MSG.WORDS: wordsOnMessage(d); break;
       case MSG.TABLE_LIST: tablesOnList(d); break;
       case MSG.NOTICE: notice(textFrom(d, 2), d.getUint8(1) === 1); if (d.getUint8(1) === 1) loadFailed(); break;
@@ -701,7 +666,7 @@ const opTable = patchTable("Operators", [1, 2, 3, 4].map(n => "Operator " + n), 
 opTable.classList.add("wide");
 const left = el("div", "main"), right = el("div", "aside");
 left.append(patchBox("Words"));
-for (const g of ["Granular", "Sampler", "Drum kit", "Drum synth", "Pluck", "Modal"]) left.append(patchBox(g));
+for (const g of ["Granular", "Sampler", "Drum kit", "Pluck", "Modal"]) left.append(patchBox(g));
 left.append(oscTable);
 for (const g of ["Wavetable", "Formant", "Mix", "Unison"]) right.append(patchBox(g));
 const filterBox = patchBox("Filter");
@@ -750,7 +715,7 @@ const MODES = [
   {boxes: ["Wavetable", "Mix", "Unison"], osc: 3, unused: WAVES}, {boxes: ["Sampler"], osc: 1, unused: ONE}, {boxes: ["Drum kit"], osc: 0},
   {boxes: ["Formant", "Mix", "Unison"], osc: 3}, {boxes: ["Modal"], osc: 1, unused: ONE},
   {boxes: ["Granular", "Sampler"], osc: 1, unused: [...ONE, "smpStart", "smpEnd", "smpLoop", "smpLoopAt", "smpPlay", "smpFit", "smpBeats", "smpFade", "smpSlice", "smpDetail"]},
-  {boxes: ["Words", "Formant"], osc: 1, unused: [...ONE, "voVowel"]}, {boxes: ["Drum synth"], osc: 0}];
+  {boxes: ["Words", "Formant"], osc: 1, unused: [...ONE, "voVowel"]}];
 const MODE_BOXES = [...new Set(MODES.flatMap(m => m.boxes))].filter(g => g !== "FM");
 function showMode(mode) {
   const m = MODES[Math.round(mode)] || MODES[0], unused = m.unused || [], fm = m.boxes.includes("FM");
@@ -789,7 +754,7 @@ function linkBox(id) {
   addField(box, id, 0);
   box.append(now, el("div", "note", "The matrix synth shows what the e-ink synth plays. Both on the same Wi-Fi with the link on: they find each other."));
   addField(box, ID.ensOn, 0);
-  box.append(ens, el("div", "note", "Two synths play one song. On for both; the e-ink synth has the song, and its Setup says which channels the second one plays. Drums, samples, words and imported wavetables stay on the e-ink synth."));
+  box.append(ens, el("div", "note", "Two synths play one song. On for both; the e-ink synth has the song, and its Setup says which channels the second one plays. Drum kits, samples, words and imported wavetables stay on the e-ink synth."));
   const chans = box.appendChild(el("div", "einkOnly"));
   for (let ch = 0; ch < 8; ch++) addField(chans, ID.ensCh, ch, "Channel " + (ch + 1));
   setInterval(look, 3000);
@@ -997,7 +962,6 @@ function pick(value) {
     const preset = PRESETS[name];
     for (const id of PATCH_IDS) show(CH, id, PARAMS[id].name in preset ? preset[PARAMS[id].name] : PARAMS[id].def);
     sendParams(CH, PATCH_IDS);
-    drumsPut(CH);
     source[CH] = {name, saved: false, snap: snapshot(CH)};
   }
   showPicker();

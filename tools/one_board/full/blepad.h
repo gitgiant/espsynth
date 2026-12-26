@@ -6,8 +6,8 @@ String blepadText();   // for the bar: key, scale, chord type
 String blepadNotes();  // the last notes
 void blepadLoop();       // from loop(): does what M1-M4 asked for
 void blepadLock(bool on);   // around every call of padplay.h
-enum : int { HELP_NOTES, HELP_CHORDS, HELP_NO_NUMPAD, HELP_SILENT /* joined, but no key has come yet */, HELP_SLICES, HELP_DRUMS };
-void blepadSlices(int first, int count, bool drums = false);   // the channel's sample is sliced (padSlices); count 0: it is not
+enum : int { HELP_NOTES, HELP_CHORDS, HELP_NO_NUMPAD, HELP_SILENT /* joined, but no key has come yet */, HELP_SLICES };
+void blepadSlices(int first, int count);   // the channel's sample is sliced (padSlices); count 0: it is not
 int blepadSlicePage();
 int blepadSliceLast();
 int partnerGet();        // the partner of the scale set (PAD_PARTNER): 0 none, or 1 + scale; up to partnerMax(); from k0_ble.cpp

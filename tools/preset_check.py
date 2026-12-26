@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "tools" / "out"
 EXE = OUT / ("render.exe" if sys.platform == "win32" else "render")
 RATE = 44100
-DRUM_GROUP = ("Drums & Perc", "Drum kits")                    # measured at the page's first key, as a hit
+DRUM_GROUP = "Drums & Perc"                    # measured at the page's first key, as a hit
 # Tuned, but the loudest partial is not the note (or the pitch moves on purpose).
 PITCHED_OFF = {"Bell", "Gong", "Sync", "Chime", "Tubular", "Robot", "Riser", "Zap", "Wind", "Comb Drone", "Harmonics"}
 
@@ -75,7 +75,7 @@ def main():
     for name, (group, values) in presets().items():
         problems = [f"unknown parameter {k}" for k in values if k not in names]
         values = {k: v for k, v in values.items() if k in names}
-        drum = group in DRUM_GROUP
+        drum = group == DRUM_GROUP
         note = 60
         hold, seconds = (0.1, 2.0) if drum else (1.5, 6.0)
         x = render(OUT / "presets" / f"{name}.wav", note, hold, seconds, values)
@@ -102,7 +102,7 @@ def main():
             octaves = np.log2(ratio)
             harmonic = values.get("mode", 0) in (3, 9) and abs(ratio - round(ratio)) < 0.03      # a wavetable's or a voice's loudest harmonic can be any
             if abs(octaves - round(octaves)) > 0.035 and abs(ratio - 1.5) > 0.03 and not harmonic: problems.append(f"loudest partial {f:.0f} Hz is not the note ({want:.0f} Hz)")
-        if drum and tail > (1.0 if values.get("mode", 0) != 10 else 1.5): problems.append("drum rings over a second")
+        if drum and tail > 1.0: problems.append("drum rings over a second")
         print(f"{name:11} {note:4d} {db(peak):6.1f}dB {db(held) if not drum else float('nan'):6.1f}dB {f:7.0f}Hz {bright:6.0f}Hz {rise * 1000:5.0f}ms {tail:6.2f}s"
               + ("   <-- " + "; ".join(problems) if problems else ""))
         if problems:

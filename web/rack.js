@@ -30,7 +30,6 @@ const isSteps = notes => notes.every(n => n.key === notes[0].key && n.start % ST
 // The key that new steps of a channel get: that of its notes, else a kit's first pad, else middle C.
 function stepKey(ch, notes) {
   if (notes.length) return notes[0].key;
-  if (Math.round(state[ch][ID.mode]) === drumMode) return 36;   // its kick
   return PARAMS[ID.mode].choices[Math.round(state[ch][ID.mode])] === "Drum kit" ? Math.round(realValue(PARAMS[ID.kitKey], state[ch][ID.kitKey])) : STEP_KEY;
 }
 var rackReady = true, rackDue = false;         // var: the other files ask for a drawing before this one has run

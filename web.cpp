@@ -437,17 +437,6 @@ static void sendKit(int client, int ch, int except = -1) {
   if (client >= 0) toPage(client, msg, sizeof(msg)); else sendToOthers(msg, sizeof(msg), except);
 }
 
-// The same for the Drum synth's drums.
-static void sendDrums(int client, int ch, int except = -1) {
-  uint8_t msg[2 + Engine::DRUMS * 6] = {MSG_DRUMS, (uint8_t)ch};
-  for (int i = 0; i < Engine::DRUMS; i++) {
-    const Engine::DrumPad d = engine.drum(ch, i);
-    const uint8_t b[6] = {d.kit, (uint8_t)d.tune, (uint8_t)d.decay, (uint8_t)d.tone, (uint8_t)d.snap, d.level};
-    memcpy(msg + 2 + i * 6, b, 6);
-  }
-  if (client >= 0) toPage(client, msg, sizeof(msg)); else sendToOthers(msg, sizeof(msg), except);
-}
-
 // The time signature changed (the Beats or Beat parameter): the bar is that long from now on,
 // every pattern keeps its number of bars, and every page is told the lengths.
 static void followSignature() {
@@ -470,7 +459,6 @@ static void sendWords(int client, int ch) {
   memcpy(msg + 5, text.c_str(), text.length());
   if (client >= 0) toPage(client, msg, 5 + text.length()); else sendToOthers(msg, 5 + text.length(), -1);
 }
-void webSendDrums(int ch) { sendDrums(-1, ch); }
 void webSendWords(int ch) { sendWords(-1, ch); }
 
 static void sendState(uint8_t client) {
@@ -488,7 +476,7 @@ static void sendState(uint8_t client) {
   sendK0(client);
   sendExtras(client);
   sendLive(client);
-  for (int ch = 0; ch < CHANNELS; ch++) { sendDrums(client, ch); sendKit(client, ch); sendWords(client, ch); }
+  for (int ch = 0; ch < CHANNELS; ch++) { sendKit(client, ch); sendWords(client, ch); }
 }
 
 // A playlist edit: applied whole, then passed on. If the board refuses it (too many clips), every
@@ -557,7 +545,7 @@ static void onPatchMessage(uint8_t client, uint8_t *p, size_t len) {
     if (storeSavePatch(ch, name)) { sendPatchList(-1); sendNotice(client, "Saved \"" + name + "\""); }
     else sendNotice(client, "Could not save \"" + name + "\"", true);
   } else if (p[0] == MSG_PATCH_LOAD) {
-    if (storeLoadPatch(ch, name)) { sendChannel(-1, ch); sendDrums(-1, ch); sendKit(-1, ch); sendNotice(client, "Loaded \"" + name + "\" into channel " + String(ch + 1)); }
+    if (storeLoadPatch(ch, name)) { sendChannel(-1, ch); sendKit(-1, ch); sendNotice(client, "Loaded \"" + name + "\" into channel " + String(ch + 1)); }
     else sendNotice(client, "Could not load \"" + name + "\"", true);
   } else {
     if (storeDeletePatch(name)) { sendPatchList(-1); sendNotice(client, "Deleted \"" + name + "\""); }
@@ -674,15 +662,6 @@ static void onWs(uint8_t client, WStype_t type, uint8_t *p, size_t len) {
           engine.setKitPad(ch, pad, {b[0], (int8_t)b[1], b[2], b[3], b[4]});
         }
         sendKit(-1, ch, client);              // as the engine took it
-      }
-      break;
-    case MSG_DRUMS:
-      if (len >= 2 + Engine::DRUMS * 6 && ch < CHANNELS) {
-        for (int i = 0; i < Engine::DRUMS; i++) {
-          const uint8_t *b = p + 2 + i * 6;
-          engine.setDrum(ch, i, {b[0], (int8_t)b[1], (int8_t)b[2], (int8_t)b[3], (int8_t)b[4], b[5]});
-        }
-        sendDrums(-1, ch, client);
       }
       break;
     case MSG_WORDS: {

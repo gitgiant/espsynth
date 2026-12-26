@@ -665,9 +665,7 @@ void padSilence() {
 static bool *shaper(uint8_t k) { return k == KEY_SUS ? &susDown : k == KEY_SEVENTH ? &seventhDown : nullptr; }
 
 // ---- slices ----
-// The Drum synth on the keys, as DRUM_NAMES counts: 1-9, then 0 . Enter + (sliceKey): 1 kick 2 snare 3 clap, 4 and 5 the hats 6 rim, 7-9 the toms.
-static const uint8_t DRUM_KEYS[] = {0, 2, 3, 6, 10, 1, 5, 7, 9, 0, 8, 11, 4};
-static struct { int first, count, page, last = -1; bool drums; struct { uint8_t key, note, channel; } held[KEYS]; } slices;
+static struct { int first, count, page, last = -1; struct { uint8_t key, note, channel; } held[KEYS]; } slices;
 static bool slicing() { return slices.count; }
 static int sliceKey(uint8_t k) {
   static const uint8_t REST[] = {KEY_0, KEY_MODE, KEY_ENTER, KEY_PLUS, KEY_LEAD, KEY_SEVENTH, KEY_SUS};
@@ -677,7 +675,7 @@ static int sliceKey(uint8_t k) {
 }
 static void slicePress(uint8_t k, uint8_t channel) {
   if (k == KEY_NUM) { slices.page = slices.page + SLICE_KEYS < slices.count ? slices.page + SLICE_KEYS : 0; return; }
-  const int i = sliceKey(k), n = !slices.drums ? slices.page + i : i >= 0 && i < (int)sizeof DRUM_KEYS ? DRUM_KEYS[i] : slices.count;
+  const int i = sliceKey(k), n = slices.page + i;
   if (i < 0 || n >= slices.count || slices.first + n > 127) return;
   for (auto &h : slices.held) if (!h.key) {
     h = {k, (uint8_t)(slices.first + n), channel};
@@ -696,12 +694,12 @@ static bool sliceRelease(uint8_t k) {
   }
   return false;
 }
-void padSlices(int first, int count, bool drums) {
-  if (count && slices.count && first == slices.first && drums == slices.drums) { slices.count = count; if (slices.page >= count) slices.page = 0; if (slices.last >= count) slices.last = -1; return; }
+void padSlices(int first, int count) {
+  if (count && slices.count && first == slices.first) { slices.count = count; if (slices.page >= count) slices.page = 0; if (slices.last >= count) slices.last = -1; return; }
   if (!count && !slices.count) return;
   padSilence();
   modeDown = false;
-  slices.drums = drums; slices.first = first; slices.count = count; slices.page = 0; slices.last = -1;
+  slices.first = first; slices.count = count; slices.page = 0; slices.last = -1;
 }
 static void sliceSilence() { for (auto &h : slices.held) if (h.key) sliceRelease(h.key); }
 int padSlicePage() { return slices.page; }
@@ -894,7 +892,6 @@ static void set(int what, int value) {
 void padSet(int what, int value) { set(what, value); if (padHeld()) look(); namePads(); }
 
 void padText(char *to, int size) {
-  if (slices.count && slices.drums) { snprintf(to, size, "Drums"); return; }
   if (slices.count) { snprintf(to, size, "Slices %d-%d of %d", slices.page + 1, slices.page + SLICE_KEYS < slices.count ? slices.page + SLICE_KEYS : slices.count, slices.count); return; }
   const uint8_t t = typeNow();
   int n = snprintf(to, size, "%s %s | %s", NAMES[k0_profile()->root], SCALES[k0_profile()->scale], chords ? CHORDS[t] : "Notes");

@@ -61,7 +61,6 @@ static void playhead() { uint8_t m[21] = {MSG_PLAYHEAD, playing_}; const uint32_
 static History history_;
 static std::string asked;   // MSG_HISTORY's, in order
 static int vote_;
-void webSendDrums(int) {}
 void webTerminalMessage(uint8_t *p, size_t n) {
   history_.tick(simNow);
   if (p[0] == MSG_HISTORY) {
@@ -440,20 +439,6 @@ int main() {
     terminalNudge(P_smpSlice, -1); run(700); sent = ""; tap(K1); is(sent.find("90:64") == std::string::npos, "not sliced: notes again");
     terminalNudge(P_mode, type - 4); run(700);
     engine.setSample(0, nullptr, 0, 0);
-  }
-  { // Voice, Each drum (drums.inc), and the drums on the number keys
-    const int type = value(P_mode), ch = terminalChannel();
-    terminalNudge(P_mode, 10 - type); run(700);
-    is(blepadHelp() == HELP_DRUMS, "a Drum synth: its drums on the keys"); shot("19h-home-drums");
-    sent = ""; tap(K1); tap(K2); tap(K5); tap(ENTER); is(sent.find("90:36") != std::string::npos && sent.find("90:38") != std::string::npos && sent.find("90:46") != std::string::npos && sent.find("90:47") != std::string::npos, "kick, snare, open hat, cymbal");
-    tap(CIRCLE); tap(M2); run(400); shot("19i-drum-voice");
-    knob(5); knobPress(); run(500); shot("19j-each-drum");
-    sent = ""; tap(K2); engine.noteOn(ch, 38, 100); { int16_t out[256]; for (int i = 0; i < 2000; i++) engine.render(out, 128); } run(700);
-    knob(2); knobPress(); knob(3); knobPress(); run(400); shot("19k-snare-up");
-    is(engine.drum(ch, 2).tune == 3 && engine.drum(ch, 0).tune == 0, "the drum struck is the one that is set"); if (engine.drum(ch, 2).tune != 3) for (int i = 0; i < 12; i++) printf("%d ", engine.drum(ch, i).tune);
-    engine.setDrum(ch, 2, Engine::drumDefault());
-    while (!terminalHome()) { run(500); tap(CIRCLE); }
-    terminalNudge(P_mode, type - 10); run(700); is(blepadHelp() != HELP_DRUMS, "another sound: notes again");
   }
   // The Mix tab (mixer.inc).
   auto par = [](int strip, int p) { return engine.getParam(strip, p); };

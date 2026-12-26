@@ -94,16 +94,7 @@ static void appendKit(String &text, int ch, bool changedOnly) {
             String(k.level) + "," + String(k.decay) + "," + String(k.choke) + "\n";
   }
 }
-// The Drum synth's drums (Engine::DrumPad) that were changed: "drumN=kit,tune,decay,tone,snap,level".
-static bool drumChanged(const Engine::DrumPad &d) { const Engine::DrumPad was = Engine::drumDefault(); return memcmp(&d, &was, sizeof d); }
-static void appendDrums(String &text, int ch) {
-  for (int i = 0; i < Engine::DRUMS; i++) {
-    const Engine::DrumPad d = engine.drum(ch, i);
-    if (drumChanged(d)) text += "drum" + String(i + 1) + "=" + String(d.kit) + "," + String(d.tune) + "," + String(d.decay) + "," + String(d.tone) + "," + String(d.snap) + "," + String(d.level) + "\n";
-  }
-}
 static void kitDefaults(int ch) {
-  for (int i = 0; i < Engine::DRUMS; i++) engine.setDrum(ch, i, Engine::drumDefault());
   for (int pad = 0; pad < Engine::KIT_PADS; pad++) engine.setKitPad(ch, pad, Engine::kitDefault(pad));
 }
 // What a channel sings (words.h): "words=...", its lines with | between them.
@@ -189,14 +180,6 @@ static void applyText(const String &text, int ch, uint8_t scopes, bool sections,
                                    (uint8_t)constrain(v[2], 0, 100), (uint8_t)constrain(v[3], 0, 127), (uint8_t)constrain(v[4], 0, 4)});
       continue;
     }
-    if (name.startsWith("drum") && isdigit((unsigned char)name[4])) {   // appendDrums
-      int v[6] = {0, 0, 0, 0, 0, 100};
-      if ((scopes & (1 << PS_PATCH)) && ch >= 0 && ch < Engine::NUM_CHANNELS &&
-          sscanf(line.c_str() + eq + 1, "%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) >= 1)
-        engine.setDrum(ch, name.substring(4).toInt() - 1, {(uint8_t)constrain(v[0], 0, 255), (int8_t)constrain(v[1], -24, 24), (int8_t)constrain(v[2], -100, 100),
-                                                          (int8_t)constrain(v[3], -100, 100), (int8_t)constrain(v[4], -100, 100), (uint8_t)constrain(v[5], 0, 200)});
-      continue;
-    }
     if (name == "words") {
       String words = line.substring(eq + 1);
       words.replace("|", "\n");
@@ -240,7 +223,6 @@ static String settingsText(bool forSong = false) {
     text += "[" + String(ch + 1) + "]\n";
     appendParams(text, ch, PS_PATCH, true);
     appendKit(text, ch, true);
-    appendDrums(text, ch);
     appendWords(text, ch);
     appendParams(text, ch, PS_MIXER, true);
   }
@@ -614,12 +596,6 @@ static uint32_t songMark() {
       const int32_t is[] = {k.slot, (int32_t)lroundf(k.tune * 100), (int32_t)lroundf(k.level * 100), (int32_t)lroundf(k.decay * 100), k.choke};
       h = add(h, is, sizeof is);
     }
-  for (int ch = 0; ch < Engine::NUM_CHANNELS; ch++)
-    for (int i = 0; i < Engine::DRUMS; i++)
-      if (const Engine::DrumPad d = engine.drum(ch, i); drumChanged(d)) {   // (only those, so that songs from before the Drum synth keep their mark)
-        const int32_t is[] = {ch * 100 + i, d.kit, d.tune, d.decay, d.tone, d.snap, d.level};
-        h = add(h, is, sizeof is);
-      }
   return h;
 }
 
@@ -822,7 +798,6 @@ bool storeSavePatch(int ch, const String &name) {
   String text = "synth patch 3\n";   // 3: with the chain of effects (2: fixed effects and sends, 1: neither)
   appendParams(text, ch, PS_PATCH, false);
   appendKit(text, ch, false);
-  appendDrums(text, ch);
   for (int i = 0; i < PARAM_COUNT; i++) {
     if (PARAM_INFO[i].scope != PS_MIXER || !inPatchFile(i)) continue;
     text += PARAM_INFO[i].name;

@@ -44,7 +44,6 @@ const char *hintTall() {   // one text, each line a control
   if (wallpaperOn() && blepadHelp() != HELP_NO_NUMPAD) return "";
   switch (blepadHelp()) {
     case HELP_NO_NUMPAD: return "Switch the numpad on, with its side switch on BT.\nNot paired yet? Hold [M5] and [○] for 4 seconds.\nPaired, but no sound? Press [M5] and [-] together.";
-    case HELP_DRUMS: return "[1] kick  [2] snare  [3] clap\n[4] [5] hats  [6] rim\n[7] [8] [9] toms\n[.] shaker  [Enter] cymbal\n[+] cowbell  [0] kick\n{M}\n[○] [✕] together: help";
     case HELP_SLICES: return "[1-9] and around them: slices\n[Num] the next 16\n{M}\n[○] [✕] together: help";
     case HELP_CHORDS: return "[1-9] chords of the scale\n[.] held: single notes\n[Knob] mod wheel\n{M}\n[○] [△] [□] [✕] tabs\n[○] [✕] together: help";
     default: return "[1-9] notes of the scale\n[0] the note below\n[.] held: chords\n[Knob] mod wheel\n{M}\n[○] [△] [□] [✕] tabs\n[○] [✕] together: help";
@@ -59,7 +58,6 @@ const char *hintLine(int line) {
   static const char *const CHORDS[] = {"", "", "while held:  [Enter] major / minor   [+] partner scale   [Num] dom 7th   [/] sus   [*] 7th to 13th",
                                        "chord held:  [Knob] rotates, pressed: color     [0] bass  [-] lead: [Knob] moves it"};
   static const char *const SLICES[] = {CONTROLS, "[1-9] and the keys around them play the slices     [Num] the next 16", "Sound, Voice, Slices: how the sample is cut     [○] [✕] together: help", TABS};
-  static const char *const DRUMS[] = {CONTROLS, "[1] kick  [2] snare  [3] clap  [4] hat  [5] open hat  [6] rim  [7] [8] [9] toms", "[0] kick  [.] shaker  [Enter] cymbal  [+] cowbell     Sound, Voice: the kit", TABS};
   static const char *const NOTES[] = {CONTROLS, "[1-9] notes of the scale     [0] the note below, [Knob] moves it", "hold [.] chords     Setup, Buttons: what each key does     [○] [✕] together: help", TABS};
   static const char *const MORPH = "while held:  [Enter] major / minor   [+] partner scale     [1] to [6] stay, the rest morph";
   if (tall) return line ? "" : hintTall();
@@ -67,7 +65,6 @@ const char *hintLine(int line) {
   switch (blepadHelp()) {
     case HELP_NO_NUMPAD: return NONE[line];
     case HELP_CHORDS: return line < 2 && !chordHome() ? line ? "[1-9] chords of the scale     Setup, Display, Show keys: which ones" : CONTROLS : line == 2 && morphGet() ? morphKeysGet() ? "while held:  [Enter] major / minor   [+] partner scale     all chords morph" : MORPH : CHORDS[line];
-    case HELP_DRUMS: return DRUMS[line];
     case HELP_SLICES: return SLICES[line];
     case HELP_SILENT: return line == 2 ? SILENT : NOTES[line];
     default: return NOTES[line];
@@ -142,7 +139,6 @@ String soundName(int ch) { return soundNames[ch].length() ? soundNames[ch] : tex
 
 #include "mixer.inc"
 #include "songs.inc"
-#include "drums.inc"
 #include "slicer.inc"
 #include "fx.inc"
 #include "help.inc"
@@ -234,7 +230,6 @@ void tabsLoop() {
   mixLoop();
   songShow();
   sliceLoop();
-  drumLoop();
   fxShow();
   if (footNow() != barWas) sendBar();
 }
@@ -256,8 +251,8 @@ int groupMenu(int parent, const char *name, const char *called = nullptr) { cons
 // The sound itself, in three menus beside the presets, what is turned most at the top of each. screens.cpp checks that
 // no parameter of a patch is left out. Voice lists only what the sound's type (P_mode) uses, as the page does
 // (MODE_BOXES and UNUSED in app.js): each row of it and of the oscillators has the types it is for, a bit each.
-enum { FOR_ANALOG = 1, FOR_FM = 2, FOR_PLUCK = 4, FOR_WAVETABLE = 8, FOR_SAMPLER = 16, FOR_KIT = 32, FOR_FORMANT = 64, FOR_MODAL = 128, FOR_GRAINS = 256, FOR_VOICE = 512, FOR_DRUMS = 1024,
-       FOR_OSCS = FOR_ANALOG | FOR_WAVETABLE | FOR_FORMANT, FOR_ALL = 2047 };
+enum { FOR_ANALOG = 1, FOR_FM = 2, FOR_PLUCK = 4, FOR_WAVETABLE = 8, FOR_SAMPLER = 16, FOR_KIT = 32, FOR_FORMANT = 64, FOR_MODAL = 128, FOR_GRAINS = 256, FOR_VOICE = 512,
+       FOR_OSCS = FOR_ANALOG | FOR_WAVETABLE | FOR_FORMANT, FOR_ALL = 1023 };
 struct ModeRow { uint16_t menu, id, types; };
 ModeRow *modeRows;
 int modeRowCount, modeShown;
@@ -328,12 +323,11 @@ void soundMenus(int sound) {
   then(FOR_SAMPLER);
   group(voice, "Granular"); then(FOR_GRAINS);
   group(voice, "Drum kit"); then(FOR_KIT);
-  group(voice, "Drum synth"); sendDrumMenu(voice); then(FOR_DRUMS);
   for (int p : {P_o1Oct, P_o1Semi, P_o1Fine}) paramNode(voice, p, CUR);   // these tune a string and a sample
   then(FOR_PLUCK | FOR_SAMPLER | FOR_MODAL | FOR_GRAINS | FOR_VOICE);
   paramNode(voice, P_play, CUR);
   paramNode(voice, P_glide, CUR);
-  then(FOR_ALL & ~(FOR_KIT | FOR_DRUMS));
+  then(FOR_ALL & ~FOR_KIT);
   nSaveCard = otherNode(voice, 'l', "Save to card");
   then(FOR_SAMPLER | FOR_KIT | FOR_GRAINS);
 
