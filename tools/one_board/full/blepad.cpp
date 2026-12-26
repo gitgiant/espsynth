@@ -165,8 +165,9 @@ int mKeyFor(int what) { for (int k = 0; k < M_KEYS; k++) if (mkeys.does(k, what)
 String mKeyLine(int k, int most, bool caps) {
   static const char *const HOW[] = {"", "twice: ", "hold: ", "[Knob] ", "pressed: ", "click: ", "2 clicks: "};
   String line;
-  for (int g = 0; g < M_GESTURES; g++) {
-    const int v = mkeys.set[k][g];
+  for (int at = 0; at <= M_GESTURES; at++) {   // hold: assign knob comes last, if there is room
+    const int g = at < M_GESTURES ? at : M_HOLD, v = mkeys.set[k][g];
+    if ((at == M_GESTURES) != (g == M_HOLD && !mRole(k, g) && v == MK_ASSIGN)) continue;
     if ((!v && !mRole(k, g)) || (g == M_PRESS_TURN && v == mkeys.set[k][M_TURN]) || (g == M_HOLD && !mRole(k, g) && v == mkeys.set[k][M_TAP])) continue;
     if (mRole(k, g) && caps) continue;
     String is = mText(k, g, v);
@@ -585,6 +586,7 @@ static void mAct(uint8_t what) {
   what &= 0x3F;
   if (what == MK_RECORD) { if (holds) terminalRecordHeld(!ends); else terminalRecord(); return; }
   if (what == MK_CHORDS) { const bool on = blepadHelp() == HELP_CHORDS; k0Set(K0_LAYOUT, on ? 0 : 3); return; }   // LAYOUT_NOTES, LAYOUT_CHORDS
+  if (what == MK_ASSIGN) { terminalAssign(!ends, holds); return; }
   if (ends) return;
   if (what >= MK_TAB && what < MK_TAB + 4) { before = terminalOpen(); terminalTab(what - MK_TAB); return; }
   switch (what) {

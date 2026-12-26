@@ -1,6 +1,8 @@
 #include "midimap.h"
 #include "audio.h"
+#include "knobs.h"
 #include "store.h"
+#include "terminal.h"
 #include "web.h"
 
 using namespace MidiMap;
@@ -23,12 +25,12 @@ static void allocate() {
 }
 
 // Not worth a knob: they belong to the board, not to playing (as on the page).
-static bool learnable(int id) { return id >= 0 && id < PARAM_COUNT && id != P_cpuLimit && id != P_outSpeaker && id != P_outPhones && id != P_outBrowser; }
+bool midimapLearnable(int id) { return id >= 0 && id < PARAM_COUNT && id != P_cpuLimit && id != P_outSpeaker && id != P_outPhones && id != P_outBrowser; }
 
 static bool valid(const Map &m) {
   if (m.src > SRC_NOTE || m.num > 127 || (m.midiCh > 15 && m.midiCh != ANY) || m.curve > CURVE_EXP) return false;
   if (m.ch >= CHANNELS && m.ch != PLAYED) return false;
-  if (m.kind == KIND_PARAM) return learnable(m.target) && isfinite(m.from) && isfinite(m.to);
+  if (m.kind == KIND_PARAM) return midimapLearnable(m.target) && isfinite(m.from) && isfinite(m.to);
   return m.kind == KIND_ACTION && m.target < ACT_COUNT;
 }
 
@@ -132,6 +134,21 @@ bool midimapFromWire(const uint8_t *p, size_t len) {
   return true;
 }
 
+bool midimapAssign(uint8_t cc, uint8_t midiCh, int param, uint8_t ch) {
+  if (!maps) return false;
+  const Map m = {SRC_CC, cc, midiCh, KIND_PARAM, (uint8_t)param, ch, CURVE_LIN, 0, PARAM_INFO[param].curve == PC_ENUM ? PARAM_INFO[param].hi : 1};
+  if (!midimapLearnable(param) || !valid(m)) return false;
+  int n = 0;
+  for (int i = 0; i < count; i++) if (maps[i].src != SRC_CC || maps[i].num != cc || maps[i].midiCh != midiCh) spare[n++] = maps[i];
+  if (n == MAX) return false;
+  spare[n++] = m;
+  Map *was = maps; maps = spare; spare = was;
+  count = n;
+  changed();
+  webMidiMapChanged();
+  return true;
+}
+
 // ---------- playing ----------
 static float shape(uint8_t curve, float x) {
   if (curve == CURVE_LOG) return 1 - (1 - x) * (1 - x);   // quick at first
@@ -159,6 +176,9 @@ static float toggled(const Map &m, float now) {
 static void apply(int i, bool note, int midiCh, uint8_t value, int64_t heard) {
   const Map &m = maps[i];
   int ch = m.ch == PLAYED ? midiCh : m.ch;
+#if BOARD_PANEL
+  if (m.ch == PLAYED && midiCh == KNOB_MIDI_CH) ch = terminalChannel();
+#endif
   if (m.kind == KIND_ACTION) {
     const bool pick = m.target == ACT_CHAN_PICK && !note;
     if (!note && !pick) {                     // a CC button: when it rises past 64

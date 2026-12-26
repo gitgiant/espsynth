@@ -18,6 +18,8 @@ void terminalKey(const char *key);        // as one of the panel's keys: up, dow
 int terminalCursorParam();                // the parameter under the menu's cursor, or -1
 void terminalNote(const String &text);    // a few seconds in the title bar
 void terminalNudge(int param, int clicks);// the channel's value, by steps as the panel's dial counts them
+void terminalAssign(bool on, bool held);  // a wired knob turned now gets the setting on the screen: while held, or else for 10 s
+bool terminalKnob(int i, int value);      // wired knob i was turned: true if it is waited for, and moves nothing yet
 int terminalSteps(int param);             // how many steps that is from one end to the other
 bool terminalEditing();                   // a menu's value is being turned (the dial changes it)
 void terminalPlayStop();
@@ -35,6 +37,7 @@ inline void terminalStart() {}
 inline void terminalLoop() {}
 inline void terminalFromSynth(const uint8_t *, size_t) {}
 inline void terminalNote(const String &) {}
+inline bool terminalKnob(int, int) { return false; }
 inline void terminalSongOpened(bool) {}
 inline void terminalTake(int) {}
 inline void terminalUndone(bool) {}

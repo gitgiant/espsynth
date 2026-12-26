@@ -433,7 +433,7 @@ void sendTree() {
           "[Enter]|While held: major becomes minor, minor major\n[Num]|While held: a dominant 7th\n[/]|While held: sus4\n[*]|While held: add the 7th.  [Knob]: 9th, 11th, 13th, octaves\n"
           "[□] and [✕]|Undo.  Again: do it again.  With [Knob]: further back, forward\n[Knob]|With a chord held: rotates it, its notes lower or higher\n[Knob]|Pressed and turned: right 7th, 9th, 13th; left sus, minor, dim\n"
           "[○] [△] [□] [✕]|Open a tab.  Again: back, then home\n[○] and [Knob]|Hold and turn: presets, then my patches\n[△] and [Knob]|Hold and turn: channels\n[□] and [Knob]|Hold and turn: patterns\n[✕] and [Knob]|Hold and turn: volume.  Pressed and turned: tempo\n[○] [△] [□] [✕]|Tap twice quickly: type the number, then [Enter]\n[Num] [/] [*] [-]|In Mix, Song, notes, slices: the four boxes\n[Knob]|In a tab: scroll, or change a value.  Press: choose\n[Knob]|In a tab, held down: back\n"
-          "[M1] to [M4]|What Setup, Buttons says; so do all keys but [1-9]\n[□] and [M4]|Keeps what you just played, if record was off\n[Knob]|At home: mod wheel.  Press: back to 0\n"
+          "[M1] to [M4]|What Setup, Buttons says; so do all keys but [1-9]\n[□] and [M4]|Keeps what you just played, if record was off\n[M2] held|On a setting: turn a wired knob, and it is that knob's\n[Knob]|At home: mod wheel.  Press: back to 0\n"
           "[○] and [✕]|Together, on any screen: what the keys do there\n[M5] and [-]|Number pad mode: needed after switching it on\n[M5] and [○]|Hold for 4 seconds to pair it\n[M5] and [0]|Its lights on / off\n");
   nK0Panic = otherNode(numpad, 'a', "All notes off");
   const int link = menuAbout(setup, "Synth link", "the matrix synth shows what plays");

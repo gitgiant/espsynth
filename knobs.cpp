@@ -9,6 +9,7 @@
 #include "pins.h"
 #include "audio.h"
 #include "midimap.h"
+#include "terminal.h"
 
 #define KNOBS KNOB_PINS
 static const int COUNT = KNOB_COUNT;
@@ -68,6 +69,7 @@ void knobsLoop() {
     const float pos = position(i);
     if (fabsf(pos - rest[i]) < 0.8f) continue;    // within its step: noise, not a turn
     rest[i] = (int)lroundf(pos);
+    if (terminalKnob(i, rest[i])) continue;      // it is being assigned on the screen
     midimapHandle(0xB0, KNOB_MIDI_CH, KNOB_FIRST_CC + i, rest[i], audioHeardSample(esp_timer_get_time()));
   }
 }

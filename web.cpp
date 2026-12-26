@@ -294,6 +294,7 @@ static void sendMidiMap(int client) {
   free(msg);
 }
 
+void webMidiMapChanged() { sendMidiMap(-1); }
 bool webLearning() { return learnClient >= 0; }
 
 void webMidiHeard(uint8_t src, uint8_t num, int midiCh, uint8_t value, bool learning) {

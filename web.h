@@ -34,4 +34,5 @@ bool webLearning();                             // a page is waiting to hear a c
 void webMidiHeard(uint8_t src, uint8_t num, int midiCh, uint8_t value, bool learning);
 // An action (midimap.h ACT_*) for the page last used; with no page open the board plays, stops
 // and records by itself.
+void webMidiMapChanged();                       // the board changed one: every page gets the table
 void webMidiAction(uint8_t action, uint8_t ch, uint8_t value);

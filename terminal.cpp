@@ -11,6 +11,8 @@
 #include "audio.h"
 #include "card.h"
 #include "k0.h"
+#include "knobs.h"
+#include "midimap.h"
 #include "presets_gen.h"
 #include "protocol.h"
 #include "samples.h"
@@ -750,6 +752,36 @@ int terminalCursorParam() {
 }
 
 void terminalNote(const String &text) { note(text); }
+
+// ---------- a wired knob for the setting on the screen (M2 held, and the knob turned) ----------
+static bool assigning;
+static uint32_t assignUntil;    // 0: until the key is let go
+static int assignFrom[32];      // where each knob stood; -1 not turned yet, -2 it has its setting
+void terminalAssign(bool on, bool held) {
+  assigning = on;
+  assignUntil = held ? 0 : millis() + 10000;
+  for (int &from : assignFrom) from = -1;
+  // At home nothing is said until a knob is turned: M2 is also held for the numpad's knob there.
+  if (const int param = terminalCursorParam(); on && midimapLearnable(param)) note("Turn a wired knob: " + String(PARAM_INFO[param].label));
+}
+bool terminalKnob(int i, int value) {
+  if (assigning && assignUntil && (int32_t)(millis() - assignUntil) >= 0) assigning = false;
+  if (!assigning || i < 0 || i >= 32 || assignFrom[i] == -2) return false;
+  if (assignFrom[i] == -1) assignFrom[i] = value;
+  if (abs(value - assignFrom[i]) < 3) return true;   // a turn, not noise
+  const int param = terminalCursorParam();
+  if (!midimapLearnable(param)) { note("Open a Sound or Mix setting for the knob"); return true; }
+  // The played channel's settings follow the channel; a strip's in Mix stay on that strip.
+  const int8_t ch = mixTurning() >= 0 ? AT_STRIP : refs[atId].ch;
+  const bool global = PARAM_INFO[param].scope == PS_GLOBAL;
+  const int row = ch == AT_STRIP ? mixStrip() : ch;
+  if (!global && row >= CHANNELS) { note("Only channels 1 to 8 can have a knob"); return true; }
+  if (!midimapAssign(KNOB_FIRST_CC + i, KNOB_MIDI_CH, param, global || ch == CUR ? MidiMap::PLAYED : row)) { note("No room: 128 are mapped"); return true; }
+  assignFrom[i] = -2;
+  if (assignUntil) assigning = false;
+  note("Knob " + String(i + 1) + " is now " + (global || ch == CUR ? String() : "Ch " + String(row + 1) + " ") + PARAM_INFO[param].label);
+  return false;
+}
 
 bool terminalEditing() { return mixTurning() >= 0 || (inMenu() && editing); }
 int terminalSteps(int param) { return param >= 0 && param < PARAM_COUNT ? steps(PARAM_INFO[param]) : 0; }

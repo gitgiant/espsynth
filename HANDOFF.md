@@ -13,9 +13,10 @@ _Updated 2026-12-26. **Keep this file under 4 KB** (the user's rule): present st
 
 ## Now
 - **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. `synth.local`: the older DevKit board, same sources.
-- **Claude tab** (`web/claude.js`): asks the Claude API from the browser (key kept there); `tools/ask.js`: from the VM.
+- **Claude tab**: `web/claude.js` (key kept in the browser); `tools/ask.js`: from the VM.
 - **Simulator** (`tools/simulator/`): the e-ink firmware as a page.
 - **Numpad keys, seven gestures each**: `mkeys.h`.
+- **Wired knobs** (IO3, 8, 9): open a setting, hold M2, turn the knob: assigned (`terminalKnob`). Not yet tried.
 - **Voice mode** (sings typed words, eSpeak NG, GPLv3): `sing.cpp`, `words.cpp`; on both synths, not heard. `docs/STATUS.md`.
 - **Morph** (M2 again): 7-9 follow the last chord. **Live FX** (M3, page): `livefx.cpp`, `fxpad.cpp`. Not heard.
 - **Takes on the beat, undo (□ + ✕), Keep (□ + M4):** `rec.cpp`, `history.cpp`. Not heard.

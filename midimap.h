@@ -13,7 +13,8 @@
 //   Channel (pick) follows a CC across its travel instead. The page does them (the board only has
 //   play/stop and record, for when no page is open).
 // - `ch` is the synth channel a channel's parameter (or preset action) belongs to, or PLAYED: the
-//   channel the controller plays (the MIDI channel here; the selected channel for Web MIDI).
+//   channel the controller plays (the MIDI channel here; the selected channel for Web MIDI, and the
+//   panel's channel for a knob wired to the board).
 // The parameter table's last column (param_list.h) gives the defaults.
 #pragma once
 #include <Arduino.h>
@@ -34,6 +35,9 @@ struct Map {
 }
 
 void midimapLoad();                               // from flash (the defaults if there is no file); storeStart calls it
+bool midimapLearnable(int param);                 // a parameter that can be mapped (-1: no)
+// The whole travel of a CC to one parameter, in place of all that it did. False: the table is full.
+bool midimapAssign(uint8_t cc, uint8_t midiCh, int param, uint8_t ch);
 uint32_t midimapChanges();                        // counts changes, for storeLoop
 bool midimapSave();                               // to flash
 // The whole table on the wire (protocol.h MSG_MIDI_MAP, after the type byte and the 0), and back.

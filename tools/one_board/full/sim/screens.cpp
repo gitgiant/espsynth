@@ -10,6 +10,8 @@
 #include "extras.h"
 #include "protocol.h"
 #include "samples.h"
+#include "knobs.h"
+#include "midimap.h"
 #include "panel_here.h"
 #include "spectro.h"
 #include "wallpaper.h"
@@ -78,6 +80,13 @@ String storeListSongs() { return "First song\nNight drive\n"; }
 bool storeNameOk(const String &n) { return n.length() && n.length() <= 24; }
 bool storeReadText(const String &, String &) { return false; }
 bool storeWriteText(const char *, const char *, const String &) { return true; }
+Recorder recorder;
+static int mapsSent;
+void webMidiMapChanged() { mapsSent++; }
+bool webLearning() { return false; }
+void webMidiHeard(uint8_t, uint8_t, int, uint8_t, bool) {}
+void webMidiAction(uint8_t, uint8_t, uint8_t) {}
+void webSendParam(int ch, int id, float v, int) { uint8_t m[7] = {MSG_PARAMS, (uint8_t)ch, (uint8_t)id}; memcpy(m + 3, &v, 4); terminalFromSynth(m, sizeof m); }
 bool webLoadSong(const String &, int &clips) { clips = 1; return true; }
 void webPlaylistsChanged() { const uint8_t m = MSG_PLAYLISTS; terminalFromSynth(&m, 1); }
 static String songName_;
@@ -214,6 +223,7 @@ static int ink(int y0, int y1) {   // black pixels in those rows
 }
 static const bool UP = getenv("UPRIGHT");   // the upright panel: more rows, other places
 static const int BAND = UP ? 490 : 140, BAND_END = UP ? 745 : 236;
+static void wired(int i, int v) { if (!terminalKnob(i, v)) midimapHandle(0xB0, KNOB_MIDI_CH, KNOB_FIRST_CC + i, v, 0); }   // a knob on the board: knobs.cpp
 static float value(int param) { return engine.getParam(terminalChannel(), param); }
 
 enum : uint8_t { CIRCLE = 0x29, TRIANGLE = 0x4C, SQUARE = 0x2B, CROSS = 0x2A, M1 = 0x68, M2, M3, M4, M5_TAP, M5_HELD,
@@ -228,6 +238,7 @@ String terminalText(int param, int strip);
 int main() {
   engine.init(44100);
   history_.init(&engine.song);
+  recorder.init(&engine, nullptr);
   fxpadStart();
   blepadStart();
   terminalStart();
@@ -367,6 +378,13 @@ int main() {
     terminalNudge(P_mode, type - (int)value(P_mode)); run(700); }
   run(500); tap(CIRCLE); tap(M3); shot("11-filter-envelope");
   const float cut = value(P_cutoff);
+  { // M2 held on a setting, and a wired knob turned: it is that knob's, on whichever channel is played.
+    const int ch = terminalChannel(), type = k0State().v[K0_CHORD], other = (ch + 1) % 8;
+    midimapLoad(); tap(M1); report({M2}, 600); shot("11b-assign");
+    wired(0, 40); wired(0, 41); is(!mapsSent && value(P_cutoff) == cut, "a knob's noise is no turn"); wired(0, 50); is(mapsSent == 1 && fabsf(value(P_cutoff) - 50 / 127.0f) < 0.001f, "the wired knob is the cutoff's"); shot("11c-assigned");
+    wired(0, 60); is(mapsSent == 1, "once"); wired(1, 9); wired(1, 90); is(mapsSent == 2, "a second knob with it"); report({}, 400); is(k0State().v[K0_CHORD] == type && blepadHelp() != HELP_NO_NUMPAD, "M2 let go: nothing else");
+    const float left = value(P_cutoff); terminalSetChannel(other); wired(0, 100); is(fabsf(value(P_cutoff) - 100 / 127.0f) < 0.001f && engine.getParam(ch, P_cutoff) == left, "it follows the channel"); terminalSetChannel(ch);
+    knobPress(); engine.setParam(ch, P_cutoff, cut); engine.setParam(other, P_cutoff, cut); midimapLoad(); mapsSent = 0; }
   tap(M1); knob(-5); is(terminalEditing() && value(P_cutoff) < cut, "the cutoff turned"); shot("12-cutoff-turned");
   tap(M2); is(terminalEditing(), "another row while turning"); tap(M2); is(!terminalEditing(), "the same row again: done");
   knob(4); shot("13-filter-scrolled"); knob(9); shot("13b-filter-env"); is(terminalHas(P_fAttack), "its envelope in the same list");
@@ -424,7 +442,7 @@ int main() {
   knob(1); tap(M1); knob(4); knobPress(); shot("25-chain"); is(chain(2) == "157000", "a filter, picked with the knob");
   tap(M3); knob(-1); shot("26-moving"); is(chain(2) == "175000" || chain(2) == "175000", "moved up one"); knob(-3); is(chain(2) == "715000", "to the top, and no further"); knobPress();
   tap(M2); is(par(2, P_fltOn) == 0, "off"); shot("27-off"); tap(M2); is(par(2, P_fltOn) == 1, "and on");
-  tap(M1); shot("28-filter"); tap(M2); const float hz = par(2, P_fltCut); knob(-4); shot("28a"); is(par(2, P_fltCut) < hz, "its cutoff turned"); knobPress();
+  tap(M1); shot("28-filter"); tap(M2); const float hz = par(2, P_fltCut); knob(-4); shot("28a"); is(par(2, P_fltCut) < hz, "its cutoff turned"); report({M2}, 600); wired(2, 10); wired(2, 90); report({}, 400); is(fabsf(par(2, P_fltCut) - 90 / 127.0f) < 0.001f, "a wired knob for it: this strip's"); knobPress(); midimapLoad();
   tap(TRIANGLE); is(!terminalHome(), "back to the chain"); shot("28b-back"); tap(M4); is(chain(2) == "150000" && par(2, P_fltOn) == 0, "removed");
   bool same = true;
   for (int ms = 0; ms < 300; ms += 50) {  // a page empties the chain while the cursor is at its end: a key pressed at once changes nothing
@@ -521,6 +539,7 @@ int main() {
     is(now.size() > 12 && now[row + 2] == 14, "saved");
     save = now.substr(0, now.size() - 5 - M_SETTINGS); save[row + 2] = 11; save[row + 8] = 8; save[row + 1] = 11; k0Restore(); is(lightGet(2) == 14 && lightGet(8) == 15 && lightGet(1) == 11, "an old save");
     save = now; save[row + 2] = 11; k0Restore(); is(lightGet(2) == 11, "a new one is as it was set"); save[row + 11 - 1] = 1; save[row + 1] = 3; k0Restore(); is(lightGet(2) == 11 && lightGet(1) == 9, "one in between: the chords ripple"); save = now; save[row + 1] = 3; k0Restore(); is(lightGet(1) == 3, "Bloom, chosen since"); save = now; slideSet(0); k0Restore(); is(lightGet(2) == 14 && lightGet(1) == 9 && slideGet() == 4, "back, the slide too"); slideSet(2);
+    save[row + 11 - 1] = 2; save[row + 12 + (int)M_HOLD * M_KEYS + 1] = 0; k0Restore(); is(mKeyGet(M_GESTURES + M_HOLD) == MK_ASSIGN, "M2 held, from before it assigned a knob"); save = now; k0Restore();
     mKeySet(M_TAP, MK_HELP); mKeySet(M_SETTINGS - 1, MK_PLAY); run(7000); const std::string set = save; save = now; k0Restore(); is(mKeyGet(M_TAP) == MK_UNDO && mKeyGet(M_SETTINGS - 1) == 0, "a key's tap as it was"); save = set; k0Restore(); is(mKeyGet(M_TAP) == MK_HELP && mKeyGet(M_SETTINGS - 1) == MK_PLAY, "what the keys do is kept"); save = now; k0Restore(); run(7000); }
   { // What the numpad is told, put together again as its firmware does it (lights.c, k0_lights_link).
     int what, value, heardOf[64], n = 0; uint8_t s[6]; bool ok = true;

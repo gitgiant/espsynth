@@ -11,7 +11,7 @@
 static K0State st;
 static uint32_t version = 1;
 const int KEEP_PADS = 7, KEEP_KEY = KEEP_PADS + sizeof SCALES / sizeof *SCALES,   // and each scale's partner, the key change,
-  KEEP_LIGHTS = KEEP_KEY + 1, KEEP_FROM = KEEP_LIGHTS + LIGHT_ROWS,   // and the key lights, which light defaults they are from,
+  KEEP_LIGHTS = KEEP_KEY + 1, KEEP_FROM = KEEP_LIGHTS + LIGHT_ROWS,   // and the key lights, which defaults they are from,
   KEEP_SLIDE = KEEP_FROM + 1, KEEP_MKEYS = KEEP_SLIDE + 1, KEEP_MORPH = KEEP_MKEYS + M_SETTINGS, KEEP_LIGHTS_ON = KEEP_MORPH + 2, KEEP = KEEP_LIGHTS_ON + 1;   // how long the bass slides, what the keys do, Morph, on and its keys, and all the lights
 static uint8_t saved[KEEP];
 static uint32_t changedAt, soundAt;
@@ -116,7 +116,7 @@ static int mKept(int i) { return i % M_GESTURES * M_KEYS + i / M_GESTURES; }   /
 static void kept(uint8_t *v) {
   v[KEEP_MORPH] = morphGet(); v[KEEP_MORPH + 1] = morphKeysGet(); v[KEEP_LIGHTS_ON] = lightsOnGet();
   for (int i = 0; i < M_SETTINGS; i++) v[KEEP_MKEYS + mKept(i)] = mKeyGet(i);
-  blepadLock(true); for (int i = 0; i < KEEP_LIGHTS; i++) v[i] = padGet(keptWhat(i)); blepadLock(false); for (int i = 0; i < LIGHT_ROWS; i++) v[KEEP_LIGHTS + i] = lightGet(i); v[KEEP_FROM] = 2; v[KEEP_SLIDE] = slideAt; }
+  blepadLock(true); for (int i = 0; i < KEEP_LIGHTS; i++) v[i] = padGet(keptWhat(i)); blepadLock(false); for (int i = 0; i < LIGHT_ROWS; i++) v[KEEP_LIGHTS + i] = lightGet(i); v[KEEP_FROM] = 3; v[KEEP_SLIDE] = slideAt; }
 
 void k0Restore() {   // from blepadStart()
   uint8_t v[KEEP];
@@ -134,6 +134,8 @@ void k0Restore() {   // from blepadStart()
     if (from < 1 && lightGet(2) == 11) lightSet(2, 14);
     if (from < 1 && lightGet(8) == 8) lightSet(8, 15);
     if (from < 2 && lightGet(1) == 3) lightSet(1, 9);
+    const int hold = (K_M1 + 1) * M_GESTURES + M_HOLD;   // M2 held did nothing before it assigned a wired knob
+    if (from < 3 && mKeyGet(hold) == MK_NOTHING) mKeySet(hold, MK_ASSIGN);
   }
   p.end();
   kept(saved);

@@ -26,7 +26,7 @@ inline const char *mHow(int gesture) { static const char *const HOW[M_GESTURES] 
 const int M_SETTINGS = M_KEYS * M_GESTURES;
 // What a key does (tap, double tap, hold), what the knob turns, and the roles. Kept as numbers: new ones go last.
 enum : uint8_t { MK_NOTHING, MK_PLAY, MK_RECORD, MK_FX, MK_CHORDS, MK_TYPE, MK_UNDO, MK_KEEP, MK_OCTAVE_DOWN, MK_OCTAVE_UP, MK_CHANNEL, MK_PRESET, MK_PATTERN, MK_MUTE, MK_TEMPO, MK_SILENCE, MK_HELP,
-                 MK_TAB /* and the next three: Sound, Mix, Song, Setup */, MK_NUMBER = MK_TAB + 4 /* and the next three: preset, channel, pattern, tempo */, MK_MODE = MK_NUMBER + 4 /* notes, chords, Morph, round */, MK_ACTIONS };
+                 MK_TAB /* and the next three: Sound, Mix, Song, Setup */, MK_NUMBER = MK_TAB + 4 /* and the next three: preset, channel, pattern, tempo */, MK_MODE = MK_NUMBER + 4 /* notes, chords, Morph, round */, MK_ASSIGN /* a wired knob to the setting on the screen */, MK_ACTIONS };
 enum : uint8_t { MT_NOTHING, MT_TYPE, MT_SCALE, MT_KEY, MT_OCTAVE, MT_CHANNEL, MT_PRESET, MT_PATTERN, MT_VOLUME, MT_TEMPO, MT_LEVEL, MT_CUTOFF, MT_HISTORY, MT_TURNS };
 const int M_ROLE_COUNT = 9;
 inline uint8_t mRoleKey(int role) { static const uint8_t KEY[M_ROLE_COUNT] = {0, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x62, 0x63}; return KEY[role]; }   // the key that padplay.cpp has it on
@@ -37,7 +37,7 @@ inline int mMost(int k, int gesture) { return (mRole(k, gesture) ? M_ROLE_COUNT 
 inline const char *mText(int k, int gesture, int v) {
   static const char *const DOES[MK_ACTIONS] = {"Nothing", "Play / stop", "Record", "Live FX", "Notes / chords", "Next chord type", "Undo", "Keep notes", "Octave down", "Octave up",
                                                "Next channel", "Next preset", "Next pattern", "Mute channel", "Tap tempo", "All notes off", "Help",
-                                               "Sound", "Mix", "Song", "Setup", "Type preset", "Type channel", "Type pattern", "Type tempo", "Notes, chords, Morph"};
+                                               "Sound", "Mix", "Song", "Setup", "Type preset", "Type channel", "Type pattern", "Type tempo", "Notes, chords, Morph", "Assign knob"};
   static const char *const TURNS[MT_TURNS] = {"Nothing", "Chord type", "Scale", "Key", "Octave", "Channel", "Preset", "Pattern", "Volume", "Tempo", "Channel level", "Cutoff", "Undo, redo"};
   static const char *const ROLES[M_ROLE_COUNT] = {"Nothing", "Dominant 7th", "Sus", "7th", "Lead", "Partner scale", "Major / minor", "Bass", "Notes / chords"};
   if (v < 0 || v > mMost(k, gesture)) return "?";
@@ -49,7 +49,7 @@ struct MKeys {
   static const uint32_t HOLD_MS = 350, DOUBLE_MS = 350, LONG_MS = 1000;
   uint8_t set[M_KEYS][M_GESTURES] = {   // no double taps on M1-M4, so that no tap waits for one
     {MK_UNDO, MK_NOTHING, MK_KEEP, MT_SCALE, MT_KEY},
-    {MK_MODE, MK_NOTHING, MK_NOTHING, MT_TYPE, MT_OCTAVE},
+    {MK_MODE, MK_NOTHING, MK_ASSIGN, MT_TYPE, MT_OCTAVE},
     {MK_FX, MK_NOTHING, MK_FX, MT_NOTHING, MT_NOTHING},
     {MK_PLAY, MK_NOTHING, MK_RECORD, MT_NOTHING, MT_NOTHING},
     {MK_TAB, MK_NUMBER, MK_NOTHING, MT_PRESET, MT_PRESET},
