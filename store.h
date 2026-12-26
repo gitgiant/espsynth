@@ -31,13 +31,15 @@ bool storeDeletePatch(const String &name);
 String storeListPatches();                      // names separated by '\n', sorted
 String storeListSongs();                         // the same, for songs
 
-struct SongInfo { int notes = 0, clips = 0, autos = 0; bool settings = false; };
+struct SongInfo { int notes = 0, clips = 0, autos = 0, vote = 0; bool settings = false; size_t size = 0; };   // size: without the vote, which comes last
 bool storeSongSave(const String &name);         // the current song and settings, as /songs/<name>.sng
 bool storeSongLoad(const String &name, SongInfo &info);   // replaces the song and every setting
 bool storeSongDelete(const String &name);
 void storeSongNew();                            // empties the patterns, playlist and automations (sounds stay)
 const String &storeSongName();                  // the song last saved or loaded, "" after New
 bool storeSongChanged();                        // it is not as it was then (looked at about once a second; not while it plays, but for its notes)
+int storeSongVote();                             // the open song's vote: 1 up, -1 down, 0 none
+bool storeSongSetVote(int vote);                 // false: the song has no name yet. By itself in the saved song's file, whatever else of the open song is not saved: once it is silent, or before another is opened
 // For downloads and uploads: a saved song's file (or with "" the current song, built now), and a file
 // from the PC, checked and saved under a name. Patches the same way (text files).
 bool storeSongFile(const String &name, std::vector<uint8_t> &data);

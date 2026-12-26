@@ -16,6 +16,7 @@ globalThis.fetch = async url => {
   const at = new URL(url).pathname;
   if (at === "/") return new Response(require("zlib").gunzipSync(Buffer.from(fs.readFileSync(path.join(ROOT, "page_gz.h"), "utf8").split("{")[1].match(/\d+/g))));
   if (at === "/board") return Response.json({name: "simulator", build: "", channel: synth.M._simChannel() + 1, playing: !!synth.M._simPlaying()});
+  if (at === "/song.sng") { const file = `data/songs/${new URL(url).searchParams.get("name")}.sng`; if (synth.M.FS.analyzePath(file).exists) return new Response(synth.M.FS.readFile(file)); }
   return new Response("", {status: 404});
 };
 globalThis.WebSocket = class {

@@ -9,6 +9,7 @@
 //   node tools/ask.js HOST playlist [NAME]   starts that playlist (none: all songs), says each song, and is done when the second plays
 //                                        with ready after the name ("" for all songs): only chooses it, silently
 //   node tools/ask.js HOST save NAME [over]   saves the open song on the synth, under a name that is still free; over: replaces that saved song
+//   node tools/ask.js HOST votes          the saved songs that were voted up or down (reads each one: about a second a song, not while it plays)
 //   node tools/ask.js HOST undo [force]   takes back the last apply (10 are kept, in ~/.config/espsynth/ask.json)
 // It runs the script of the synth's own page (web/, the Claude tab: claude.js) with a stand-in for the browser, so
 // the rules, Apply and Undo are the page's, and always those of the firmware that is on the synth. Node 22 or later.
@@ -17,7 +18,7 @@ const [host, command, arg, more] = process.argv.slice(2);
 const store = path.join(os.homedir(), ".config", "espsynth", "ask.json");
 const fail = text => { console.error(text); process.exit(1); };
 const wait = ms => new Promise(done => setTimeout(done, ms));
-if (!host || !["guide", "now", "check", "apply", "save", "play", "stop", "playlist", "undo"].includes(command) || (["check", "apply", "save"].includes(command) && !arg)) fail("node tools/ask.js HOST guide | now | check FILE | apply FILE | save NAME [over] | play | stop | playlist [NAME] | undo [force]");
+if (!host || !["guide", "now", "check", "apply", "save", "play", "stop", "playlist", "votes", "undo"].includes(command) || (["check", "apply", "save"].includes(command) && !arg)) fail("node tools/ask.js HOST guide | now | check FILE | apply FILE | save NAME [over] | play | stop | playlist [NAME] | votes | undo [force]");
 
 // A page element that takes anything: it keeps what is set, lists a few more, and anything else of it is another one.
 function stub() {
@@ -77,6 +78,17 @@ const show = lines => console.log(lines.join("\n"));
     for (let i = 0; i < 100 && !globalThis.songs.slice(1).includes(arg); i++) await wait(100);
     if (!globalThis.songs.slice(1).includes(arg)) fail("The synth did not save it.");
     console.log(`Saved "${arg}" on the synth.`);
+    process.exit(0);
+  }
+  if (command === "votes") {
+    if (board.playing) fail("The synth is playing: reading every song could disturb it. Stop it first.");
+    const votes = {"VOTE+": [], "VOTE-": []}, unread = [];
+    for (const name of globalThis.songs.slice(1).filter(Boolean)) {
+      const answer = await fetch(`http://${host}/song.sng?name=${encodeURIComponent(name)}`);
+      if (!answer.ok) { unread.push(name); continue; }
+      votes[Buffer.from(await answer.arrayBuffer()).subarray(-5).toString("latin1")]?.push(name);   // the vote is a song file's end (store.cpp)
+    }
+    show(["Up: " + (votes["VOTE+"].join(", ") || "none"), "Down: " + (votes["VOTE-"].join(", ") || "none"), ...unread.length ? ["Could not be read: " + unread.join(", ")] : []]);
     process.exit(0);
   }
   if (command === "play" || command === "stop") {
