@@ -26,7 +26,7 @@ _Updated 2026-12-26. **Under 4 KB** (the user's rule): now only. More: `docs/STA
 - **Votes for songs** (□ + knob click up, 2 clicks down; page: thumbs), in the song's file: `voteSave` in `store.cpp`; `ask.js HOST votes`.
 - **Playlists** (□ twice > Playlists; page: Load, save): `playlists.cpp`.
 - **Songs on card samples:** five, sample slots 2-14.
-- **SD card:** new songs go there; `tools/to_card.py` moves old ones. Simulator: `simulator/put.py HOST`. Kits: `tools/card_kits.py`, `card_get.py HOST put DIR`; never into this repo.
+- **SD card:** new songs go there; `tools/to_card.py` moves the old. Simulator: `simulator/put.py HOST`. Kits: `tools/card_kits.py`, `card_get.py HOST put DIR`, `to_card.sh` (reader); not into this repo.
 - **Upright wallpapers**: `wallpaper_tall.inc`, not loaded.
 - **Case:** `case/tall.py`, e-ink upright. L-shaped: `thumb.py`.
 - **Ensemble** (two synths, one song; off) and **Matrix synth** (older board): `docs/MATRIX.md`.
