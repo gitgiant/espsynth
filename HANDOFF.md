@@ -1,6 +1,6 @@
 # espsynth: Handoff
 
-_Updated 2026-12-26. **Under 4 KB** (the user's rule): now only. More: `docs/STATUS.md`. Designs: `PLAN.md`. Parts: `docs/PRD.md`_
+_Updated 2026-12-29. **Under 4 KB** (the user's rule): now only. More: `docs/STATUS.md`. Designs: `PLAN.md`. Parts: `docs/PRD.md`_
 
 ## Rules from the user
 - Commit and push straight to main, submodules (`eink/`, `keychron/`) first. Pull first. No `secrets.h` in git.
@@ -12,20 +12,19 @@ _Updated 2026-12-26. **Under 4 KB** (the user's rule): now only. More: `docs/STA
 - No need to ask before loading the e-ink board; say when it restarts. On the VM use the address, not `.local`.
 
 ## Now
+- **New SD card (Dec 29):** 128 GB is in the e-ink, still empty; the 32 GB one is gone. Its files are on GiantBook: `docs/STATUS.md`, top.
 - **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. `synth.local`: the older DevKit board, same sources.
 - **Claude tab**: `web/claude.js` (key kept in the browser); `tools/ask.js`: from the VM.
 - **Simulator** (`tools/simulator/`): the e-ink firmware as a page.
 - **Numpad keys, seven gestures each**: `mkeys.h`.
 - **Wired knobs** (IO3, 8, 9): open a setting, hold M2, turn the knob: assigned. Untried.
 - **Drum kit**: a pad is a synth drum (`drums.cpp`), a sample slot or a WAV on the card (`hits.cpp`); 11 kits as presets; 23 songs. On neither board yet.
-- **Jam**, the 9th channel: the player's own; a song opens on it (`webOwnSpot`). Files keep the old strip numbers (`stripToFile`). Protocol 31, not loaded.
+- **Jam**, the 9th channel: the player's own; a song opens on it (`webOwnSpot`). Protocol 31, not loaded.
 - **Voice mode** (sings words, GPLv3): `sing.cpp`, `words.cpp`; on both, not heard.
 - **Morph** (M2 again): 7-9 follow the last chord. **Live FX** (M3, page): `livefx.cpp`, `fxpad.cpp`. Not heard.
 - **Takes on the beat, undo (□ + ✕), Keep (□ + M4):** `rec.cpp`, `history.cpp`. Not heard.
-- E-ink-only settings: `extras.cpp`.
 - **Votes for songs** (□ + knob click up, 2 clicks down; page: thumbs), in the song's file: `voteSave` in `store.cpp`; `ask.js HOST votes`.
 - **Playlists** (□ twice > Playlists; page: Load, save): `playlists.cpp`.
-- **Songs on card samples:** five, sample slots 2-14.
 - **SD card:** new songs go there; `tools/to_card.py` moves the old. Simulator: `simulator/put.py HOST`. Kits: `tools/card_kits.py`, `card_get.py HOST put DIR`, `to_card.sh` (reader); not into this repo.
 - **Upright wallpapers**: `wallpaper_tall.inc`, not loaded.
 - **Case:** `case/tall.py`, e-ink upright. L-shaped: `thumb.py`.
