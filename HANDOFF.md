@@ -24,14 +24,14 @@ _Updated 2026-12-30. **Under 4 KB** (the user's rule): now only. More: `docs/STA
 - **Morph** (M2 again): 7-9 follow the last chord. **Live FX** (M3, page): `livefx.cpp`, `fxpad.cpp`. Not heard.
 - **Takes on the beat, undo (□ + ✕), Keep (□ + M4):** `rec.cpp`, `history.cpp`. Not heard.
 - **Votes for songs** (□ + knob click up, 2 clicks down; page: thumbs), in the song's file: `voteSave` in `store.cpp`; `ask.js HOST votes`.
-- **Playlists** (□ twice > Playlists): `playlists.cpp`. While one runs, M1 previous, M2 next, M4 play/stop. Not loaded.
+- **Playlists** (□ twice > Playlists): `playlists.cpp`. While one runs, M1 previous, M2 next, M4 play/stop. Loaded Dec 30, untried.
 - **SD card:** new songs go there; `tools/to_card.py` moves the old. Simulator: `simulator/put.py HOST`. Kits: `tools/card_kits.py`, `card_get.py HOST put DIR`, `to_card.sh` (reader); not into this repo.
 - **Upright wallpapers**: `wallpaper_tall.inc`.
 - **Case:** `case/tall.py`, e-ink upright. L-shaped: `thumb.py`.
 - **Ensemble** (two synths, one song; off) and **Matrix synth** (older board): `docs/MATRIX.md`.
 
 ## Build and check
-- E-ink board: `SPEAKER=1 sh tools/one_board/full/build.sh 192.168.0.61` builds and sends over Wi-Fi (`ota.py`: waits for 10 s of silence, refuses the older board, checks the new build started). `/board`: the build it runs.
+- E-ink board: `SPEAKER=1 sh tools/one_board/full/build.sh 192.168.0.135` builds and sends over Wi-Fi (`ota.py`: waits for 10 s of silence, refuses the older board, checks the new build started). `/board`: the build it runs.
 - Older board: `python3 tools/build.py compile | usb | ota --host IP`.
 - No board needed: `node tools/simulator/check.js`; `tools/one_board/full/screens.sh` (screens and keys), `padplay_test.sh`, `tools/engine_check.py [section]`, `tools/build.py linkcheck | enscheck | fxcheck`.
 - On a board: `tools/one_board/full/watch.py` (restarts it), `tools/fx_cost.py`, `livefx_cost.py`, `mode_cost.py`, `tools/device_test.py HOST`, `tools/page_check.py HOST`.
