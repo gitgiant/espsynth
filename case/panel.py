@@ -259,12 +259,12 @@ def project_settings(support):
     changed[0] = ";".join(sorted({*changed[0].split(";"), *support}))
     return json.dumps(conf, indent=4)
 
-def save_3mf(placed, name, support=True):
+def save_3mf(placed, name, support=True, brim=None):
     """One 3MF holding several parts: placed is a list of (name, body, x, y) on the bed. Laid out as
     Bambu Studio lays out its own (each part an object whose mesh is in 3D/Objects), so that the
     per-object settings in Metadata/model_settings.config are read when it is opened, and with a
     whole project settings file, so that the print settings themselves have support on. (Marked
-    as Bambu Studio's without that file, it will not load the 3MF.)"""
+    as Bambu Studio's without that file, it will not load the 3MF.) brim: width of an outer brim for the parts named."""
     ns = ('xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
           'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" '
           'xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p"')
@@ -288,6 +288,8 @@ def save_3mf(placed, name, support=True):
         items.append(f'<item objectid="{oid}" p:UUID="{oid:08x}-b1ec-4553-aec9-835e5b724bb4" '
                      f'transform="1 0 0 0 1 0 0 0 1 {x + c[0]:.4f} {y + c[1]:.4f} {c[2]:.4f}" printable="1"/>')
         keys = "".join(f'<metadata key="{k}" value="{val}"/>' for k, val in ({**SUPPORT, **support} if isinstance(support, dict) else SUPPORT if support else {"enable_support": "0"}).items())
+        if n in (brim or {}):
+            keys += f'<metadata key="brim_type" value="outer_only"/><metadata key="brim_width" value="{brim[n]}"/>'
         settings.append(f'<object id="{oid}"><metadata key="name" value="{n}"/><metadata key="extruder" value="1"/>'
                         f'{keys}<part id="{mid}" subtype="normal_part"><metadata key="name" value="{n}"/></part></object>')
     files = {

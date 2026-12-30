@@ -26,6 +26,9 @@ from slim import BACK_IN, BACK_T, HEAD, KT, PAD_T, POST_R, PW, poly_x
 # More room beside the e-ink's header than the first front had (10.4, the plugs take 8): "there needs to be more room for the
 # eink wires, probably at least 5mm more" (the user, 2026-12-25, from the print).
 WIRES = 6.0
+# Deeper, front to back, by a rim on the back panel: the speaker pushed front and back apart ("at least 3 millimeters", the user,
+# 2026-12-30, from the print). The front stays as printed, and so do the M3 x 8 screws: their heads sit 3 lower in the back.
+DEEPER = 3.0
 W, H = 174.0 + WIRES, 177.0
 LEFT = 2.0                       # the left wall, by the ports: they sit 2.5 behind the outside
 LOW, LONG = 2.0, 116.8            # the wall below the numpad, at the case's lower edge (the user's pick); its pocket's length
@@ -162,7 +165,7 @@ def front():
 
 def amp_place(b):
     """From onebox.py's place to here: a quarter turn, its speaker plug to the left."""
-    dz = BACK_IN - S.AMP_STAND - O.BACK_IN + O.AMP_STAND
+    dz = BACK_IN + DEEPER - S.AMP_STAND - O.BACK_IN + O.AMP_STAND
     return b.translate([-O.AMP_AT[0], -O.AMP_AT[1], dz]).rotate([0, 0, 90]).translate([*AMP_AT, 0])
 
 def amp_holes():
@@ -198,32 +201,39 @@ def pots():
     return {f"knob {n + 1}": b.rotate([0, 0, 90 * turn]).translate([x, y, FACE + 0.01]) for n, (x, y, turn) in enumerate(KNOBS)}
 
 def back(skin=HEAD_SKIN):
-    z1 = BACK_IN + BACK_T
-    solid, cut = [rect(W, H, W / 2, H / 2, P.CORNER).extrude(BACK_T).translate([0, 0, BACK_IN])], []
+    inside = BACK_IN + DEEPER
+    outline = rect(W, H, W / 2, H / 2, P.CORNER)
+    rim = outline - rect(W - LEFT - WALL, H - 2 * WALL, (LEFT + W - WALL) / 2, H / 2, 1.0)
+    solid, cut = [outline.extrude(BACK_T).translate([0, 0, inside]), rim.extrude(DEEPER + 0.1).translate([0, 0, BACK_IN])], []
     top = SKIN + O.EINK_T + 1.0                     # 1 of foam between pillar and e-ink
     for sx in (-1, 1):
         for sy in (-1, 1):
-            solid.append(Manifold.cylinder(BACK_IN - top + 0.1, 4.0, 5.0, 32).translate([EC[0] + sx * 17.0, EC[1] + sy * 70.0, top]))
+            solid.append(Manifold.cylinder(inside - top + 0.1, 4.0, 5.0, 32).translate([EC[0] + sx * 17.0, EC[1] + sy * 70.0, top]))
     for x in (EC[0] - 17.0, EC[0] + 17.0):          # stiffens the wide free part behind the e-ink
-        solid.append(box3(x - 0.8, x + 0.8, EC[1] - 70.0, EC[1] + 70.0, BACK_IN - 4.0, BACK_IN + 0.1))
+        solid.append(box3(x - 0.8, x + 0.8, EC[1] - 70.0, EC[1] + 70.0, inside - 4.0, inside + 0.1))
     for x, y in amp_holes():
-        solid.append(Manifold.cylinder(S.AMP_STAND + 0.1, 4.0, 4.0, 48).translate([x, y, BACK_IN - S.AMP_STAND]))
-        cut.append(Manifold.cylinder(O.AMP_INSERT + 0.1, P.INSERT[0] / 2, P.INSERT[0] / 2, 32).translate([x, y, BACK_IN - S.AMP_STAND - 0.1]))
-    solid.append(box3(AMP_AT[0] - 13.0, AMP_AT[0] - 9.0, AMP_AT[1] - 3.0, AMP_AT[1] - 0.5, BACK_IN - S.AMP_STAND, BACK_IN + 0.1))
-    cut.append(Manifold.cylinder(NFC[3] + 1.0, NFC[2] / 2, NFC[2] / 2, 96).translate([*NFC_AT, BACK_IN - 1.0]))
+        solid.append(Manifold.cylinder(S.AMP_STAND + 0.1, 4.0, 4.0, 48).translate([x, y, inside - S.AMP_STAND]))
+        cut.append(Manifold.cylinder(O.AMP_INSERT + 0.1, P.INSERT[0] / 2, P.INSERT[0] / 2, 32).translate([x, y, inside - S.AMP_STAND - 0.1]))
+    solid.append(box3(AMP_AT[0] - 13.0, AMP_AT[0] - 9.0, AMP_AT[1] - 3.0, AMP_AT[1] - 0.5, inside - S.AMP_STAND, inside + 0.1))
+    cut.append(Manifold.cylinder(NFC[3] + 1.0, NFC[2] / 2, NFC[2] / 2, 96).translate([*NFC_AT, inside - 1.0]))
     for y in HOOKS:
-        solid.append(box3(X1 - 2.5, X1 - 0.3, y - 5.0, y + 5.0, HOOK_Z - 1.7, BACK_IN + 0.1))
+        solid.append(box3(X1 - 2.5, X1 - 0.3, y - 5.0, y + 5.0, HOOK_Z - 1.7, inside + 0.1))
+        solid.append(box3(X1 - 0.4, X1 + 0.1, y - 5.0, y + 5.0, BACK_IN + 0.2, inside + 0.1))      # one with the rim
     for y in SNAPS:
-        solid.append(box3(LEFT + 0.2, LEFT + 0.2 + SNAP["t"], y - SNAP["half"], y + SNAP["half"], SNAP["low"], BACK_IN + 0.1))
+        solid.append(box3(LEFT + 0.2, LEFT + 0.2 + SNAP["t"], y - SNAP["half"], y + SNAP["half"], SNAP["low"], inside + 0.1))
+        solid.append(box3(LEFT - 0.1, LEFT + 0.3, y - SNAP["half"], y + SNAP["half"], BACK_IN + 0.2, inside + 0.1))    # one with the rim
         x, (wide, deep) = LEFT + 0.2 + SNAP["t"], SNAP["brace"]
+        deep *= (inside - SNAP["low"]) / (BACK_IN - SNAP["low"])
         for a in (y - SNAP["half"], y + SNAP["half"] - wide):
             solid.append(Manifold.hull_points([(xx, yy, z) for yy in (a, a + wide) for xx, z in
-                                               ((x - 0.1, SNAP["low"] + 0.6), (x - 0.1, BACK_IN + 0.1), (x + deep, BACK_IN + 0.1))]))
+                                               ((x - 0.1, SNAP["low"] + 0.6), (x - 0.1, inside + 0.1), (x + deep, inside + 0.1))]))
     solid += [hook_nubs(), snap_nubs()]
+    seat = BACK_IN + BACK_T - HEAD[1]                 # under the screws' heads
     for x, y in POSTS:
         solid.append(pad(x, y).translate([0, 0, BACK_IN - PAD_T]))
-        cut.append(Manifold.cylinder(12 - HEAD[1] - skin, O.POST["screw"] / 2, O.POST["screw"] / 2, 32).translate([x, y, z1 - 12]))
-        cut.append(Manifold.cylinder(HEAD[1] + 0.1, HEAD[0] / 2, HEAD[0] / 2, 48).translate([x, y, z1 - HEAD[1]]))
+        solid.append(Manifold.cylinder(DEEPER + 0.1, HEAD[0] / 2 + 1.6, HEAD[0] / 2 + 1.6, 48).translate([x, y, BACK_IN]) ^ outline.extrude(40))
+        cut.append(Manifold.cylinder(12 - skin, O.POST["screw"] / 2, O.POST["screw"] / 2, 32).translate([x, y, seat - 12]))
+        cut.append(Manifold.cylinder(inside + BACK_T - seat + 0.1, HEAD[0] / 2, HEAD[0] / 2, 48).translate([x, y, seat]))
     return stepwise(solid, cut)
 
 def stand_ins():
@@ -244,7 +254,7 @@ def snap_test(f, b):
     from moving away from the snap; here a second wall and a stiff tab against it do."""
     y0, y1 = SNAPS[1] - 12.0, SNAPS[1] + 12.0
     box = (f ^ box3(0, LEFT, y0, y1, 0, BACK_IN)) + box3(0, 24.0, y0, y1, 0, 3.0) + box3(21.0, 24.0, y0, y1, 0, BACK_IN)
-    lid = (b ^ box3(0, LEFT + 2.0, y0, y1, 0, BACK_IN + BACK_T)) + box3(1.0, 24.0, y0, y1, BACK_IN, BACK_IN + BACK_T)
+    lid = (b ^ box3(0, LEFT + 2.0, y0, y1, 0, 40)) + box3(1.0, 24.0, y0, y1, BACK_IN, BACK_IN + DEEPER + BACK_T)
     lid += box3(17.8, 20.8, y0 + 2, y1 - 2, SNAP["low"], BACK_IN + 0.1)
     return box, lid
 
@@ -313,7 +323,7 @@ def check(f, b):
 def main():
     f, b = front(), back()
     for n, q in (("front", f), ("back", b)):    # parts left unjoined count twice in the volume
-        cut = sum(q.slice(0.05 + k * 0.1).area() for k in range(225)) * 0.1
+        cut = sum(q.slice(0.05 + k * 0.1).area() for k in range(255)) * 0.1
         if abs(cut - q.volume()) > 0.004 * cut:
             print(f"  ! {n}: volume {q.volume():.0f}, by slices {cut:.0f}")
     for line in check(f, b):
@@ -351,7 +361,8 @@ def main():
     P.save_3mf([("dial", at(O.front_down(dial()), 128), 0, 0)], "tall_dial", support=False)
     P.save_3mf([("front", at(O.front_down(f), 128), 0, 0)], "tall_front", support=False)
     clamp = O.clamp_down(_DAC)
-    P.save_3mf([("back", at(O.back_down(b), 110), 0, 0), ("dac_clamp", at(clamp, 222), 0, 0)], "tall_back", support=False)
+    P.save_3mf([("back", at(O.back_down(b), 110), 0, 0), ("dac_clamp", at(clamp, 222), 0, 0)], "tall_back",
+               support=False, brim={"back": 8})    # it peeled off the bed without (the user, 2026-12-30)
     P.save_3mf([("snap_box", at(box, 111), 0, 0), ("snap_lid", at(lid, 145), 0, 0)], "tall_test_snap", support=False)
     return f, b, printed
 
