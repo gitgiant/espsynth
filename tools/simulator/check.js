@@ -100,14 +100,19 @@ const param = name => { const i = names.indexOf(name); assert(i >= 0, "no parame
   is("the playlist's next", last.song === "Basement Lights" && s.M._simPlaying(), last.song);
   playEnd();
   is("and round to its first", last.song === "Neon Rain" && s.M._simPlaying(), last.song);
+  // In playlist mode M1 and M2 are the song before and the next.
+  const skips = []; for (const key of ["M2", "M2", "M1"]) { s.tap(key); s.run(800); skips.push(last.song); }
+  is("M2 next, M1 previous, at once", skips.join() === "Basement Lights,Neon Rain,Basement Lights" && s.M._simPlaying(), skips);
   setting("songNext", 1); lists("C"); lists("P");
   const heard = new Set([last.song]);
   for (let i = 0; i < 3; i++) { playEnd(); heard.add(last.song); }
   is("Shuffle: each of the four once", heard.size === 4, [...heard]);
+  { const was = last.song; lists("F"); const then = last.song; lists("B"); is("Shuffle: previous is the one heard before", then !== was && last.song === was, [was, then, last.song]); }
   setting("songNext", 0); setting("reverbSize", 0.123);
   const mine = last.song;
   playEnd();
   is("a song with unsaved changes repeats", last.song === mine && s.M._simPlaying(), last.song);
+  lists("F"); { const asked = last.song; lists("F"); is("skipped only when asked twice", asked === mine && last.song !== mine, [asked, last.song]); }
   setting("songNext", 2); lists("CTwo"); lists("P"); playEnd();
   is("Repeat plays it again", last.song === "Neon Rain" && s.M._simPlaying(), last.song);
   ws(0, [0x22, 0, 0]); s.run(8000);   // its echoes fade: the synth writes once it is silent

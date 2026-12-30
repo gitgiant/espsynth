@@ -420,6 +420,10 @@ void sendTree() {
   nSongs = otherNode(song, 'l', "Load song");
   const int playlists = menuAbout(song, "Playlists", "saved songs one after another");
   nListPlay = otherNode(playlists, 'a', "Play from its start");
+  nListNext = otherNode(playlists, 'a', "Next song");
+  nListBack = otherNode(playlists, 'a', "Previous song");
+  nListStop = otherNode(playlists, 'a', "Play / stop");
+  nListEnd = otherNode(playlists, 'a', "Playlist mode off");
   nLists = otherNode(playlists, 'l', "Playlist");
   paramNode(playlists, P_songNext, 0);
   nListSongs = node(playlists, ",\"k\":\"l\",\"n\":\"Songs in it\",\"stay\":1");

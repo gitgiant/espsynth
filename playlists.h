@@ -10,6 +10,7 @@ void playlistsStart();                                      // after storeStart(
 void playlistsLoop();
 bool playlistsHold();                                       // the user plays or stops: no next song now. True: one was due
 void playlistsEnd();                                        // a song was opened by hand
+bool playlistsRunning();                                    // one was started: M1 and M2 are previous and next (mkeys.h)
 void playlistsPlay();                                       // the chosen playlist, from its first song (Shuffle: from any)
 bool playlistsEdit(const String &command, String &say);     // MSG_PLAYLISTS from a page; say: what to tell the user
 String playlistsText();                                     // MSG_PLAYLISTS to a page

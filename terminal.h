@@ -27,6 +27,7 @@ void terminalPlayStop();
 void terminalRecord();
 void terminalRecordHeld(bool down);   // the same as a key that can be held: Recorder::press()
 void terminalHistory(uint8_t what);      // MSG_HISTORY's: 0 undo or do again, 1 back, 2 forward, 3 keep what was played
+void terminalSkip(int by);               // a playlist's next song (1) or the one before (-1)
 void terminalVote(int vote);             // for the open song: 1 up, -1 down; the same again takes it back
 void terminalTake(int number);           // a take has its first note
 void terminalUndone(bool undone);        // or done again: said on the panel

@@ -204,7 +204,7 @@ int nextId = 1;
 // is opened: a loaded song changes hundreds, and sending them all holds up the board's main loop.
 int openId = 0;
 int home, hSong, hChannel, homeChannel, menu, nPlay, nPlays, nPattern, nPatches, nSongs;
-int nLists, nListSongs, nListPlay, nListNew, nListDelete;   // the playlists (playlists.h)
+int nLists, nListSongs, nListPlay, nListNext, nListBack, nListStop, nListEnd, nListNew, nListDelete;   // the playlists (playlists.h)
 int nVote;   // the open song's: down, none, up
 int nPresets[PRESET_GROUP_COUNT];           // a list for each group of presets
 // Samples: the SD card's /samples as a browser (a list that stays open; picking a folder goes
@@ -618,6 +618,9 @@ void fromTerminal(const char *json) {
   } else if (jsonIs(json, "t", "a")) {
     if (id == nPlay) playStop();
     else if (id == nListPlay) playlistEdit("P");
+    else if (id == nListNext || id == nListBack) playlistEdit(id == nListNext ? "F" : "B");
+    else if (id == nListStop) playStop();
+    else if (id == nListEnd) playlistEdit("E");
     else if (id == nListNew) playlistNew();
     else if (id == nListDelete) playlistDelete();
     else if (id == nAutomate) songAutomate();
@@ -853,6 +856,7 @@ void terminalTake(int number) {
   sayTake("Take " + String(number) + (grid ? ", on " + text(P_recGrid, grid) : String()), "□ + ✕ undo");
 }
 void terminalUndone(bool undone) { sayTake(undone ? "Undone" : "Done again", undone ? "□ + ✕ again: back" : "□ + ✕ undo"); }
+void terminalSkip(int by) { playlistEdit(by > 0 ? "F" : "B"); }
 void terminalVote(int vote) { toSynth({MSG_VOTE, 0, (uint8_t)(1 + (storeSongVote() == vote ? 0 : vote))}); }
 bool terminalSongModeOn() { return songMode; }
 String channelName(int ch) { return ch == Engine::JAM ? String("Jam") : "Channel " + String(ch + 1); }

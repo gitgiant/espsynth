@@ -12,6 +12,7 @@
 #include "fxpad.h"
 #include "k0.h"
 #include "mkeys.h"
+#include "playlists.h"
 #include "padplay.h"
 #include "terminal.h"
 #include <NimBLEDevice.h>
@@ -167,7 +168,7 @@ String mKeyLine(int k, int most, bool caps) {
   static const char *const HOW[] = {"", "twice: ", "hold: ", "[Knob] ", "pressed: ", "click: ", "2 clicks: "};
   String line;
   for (int at = 0; at <= M_GESTURES; at++) {   // hold: assign knob comes last, if there is room
-    const int g = at < M_GESTURES ? at : M_HOLD, v = mkeys.set[k][g];
+    const int g = at < M_GESTURES ? at : M_HOLD, v = caps && g == M_TAP ? mkeys.tap(k) : mkeys.set[k][g];   // caps: as it is now, in a playlist too
     if ((at == M_GESTURES) != (g == M_HOLD && !mRole(k, g) && v == MK_ASSIGN)) continue;
     if ((!v && !mRole(k, g)) || (g == M_PRESS_TURN && v == mkeys.set[k][M_TURN]) || (g == M_HOLD && !mRole(k, g) && v == mkeys.set[k][M_TAP])) continue;
     if (mRole(k, g) && caps) continue;
@@ -612,6 +613,8 @@ static void mAct(uint8_t what) {
     case MK_HELP: terminalHelp(); break;
     case MK_VOTE_UP: terminalVote(1); break;
     case MK_VOTE_DOWN: terminalVote(-1); break;
+    case MK_SONG_NEXT: terminalSkip(1); break;
+    case MK_SONG_BACK: terminalSkip(-1); break;
     case MK_MODE:
       if (morphGet()) k0Set(K0_LAYOUT, 0); else if (blepadHelp() == HELP_CHORDS) morphSet(1); else k0Set(K0_LAYOUT, 3);
       terminalNote(morphGet() ? "Morph" : blepadHelp() == HELP_CHORDS ? "Chords" : "Notes");
@@ -637,6 +640,7 @@ static void mTurned(int what, int by) {
 }
 
 void blepadLoop() {
+  mkeys.player = playlistsRunning();
   atHome = terminalHome();
   if (atHome) clicks = 0;
   menuKnob();

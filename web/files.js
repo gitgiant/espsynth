@@ -94,6 +94,8 @@ function listsName(was) {
 }
 $("plsPick").onchange = () => listsSend("C" + $("plsPick").value);
 $("plsPlay").onclick = () => { if (replaceOk("The playlist")) listsSend("P"); };
+$("plsBack").onclick = () => listsSend("B");
+$("plsNext").onclick = () => listsSend("F");
 $("plsNew").onclick = () => { const n = listsName(""); if (n) listsSend("N" + n); };
 $("plsRename").onclick = () => { const n = listsName(playlistNow); if (n) listsSend("R" + playlistNow + "\n" + n); };
 $("plsDelete").onclick = () => { if (confirm(`Delete the playlist "${playlistNow}"? Its songs stay saved.`)) listsSend("D" + playlistNow); };

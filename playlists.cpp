@@ -69,11 +69,15 @@ String playlistsText() {
   return t;
 }
 
+static void skip(bool back, String &say);
+
 bool playlistsEdit(const String &command, String &say) {
   const char what = command[0];
   const std::vector<String> in = lines(command.substring(1));
   const String name = in.size() ? in[0] : String();
   if (what == 'P') { playlistsPlay(); return true; }
+  if (what == 'F' || what == 'B') { skip(what == 'B', say); return true; }
+  if (what == 'E') { playlistsEnd(); say = "Playlist mode off"; return true; }
   List *l = find(name);
   if (what == 'C') {
     if (name.length() && !l) return false;
@@ -137,7 +141,7 @@ static String after(const std::vector<String> &all, const String &now) {
   }
   std::vector<String> left;
   for (int round = 0; round < 2 && left.empty(); round++) {
-    if (round) played.clear();
+    if (round) { played.clear(); heard(now); }
     for (const String &s : all) if (s != now && std::find(played.begin(), played.end(), s) == played.end()) left.push_back(s);
   }
   static uint32_t dice;
@@ -145,12 +149,21 @@ static String after(const std::vector<String> &all, const String &now) {
   return left.empty() ? all.front() : left[(dice >> 16) % left.size()];
 }
 
-// Loads and plays the song after `now`; one that is gone, or has nothing on its timeline, is passed over.
-static void playAfter(String now) {
+// Shuffle: the one heard before; none, or in order: the one above it.
+static String before(const std::vector<String> &all, const String &now) {
+  played.erase(std::remove(played.begin(), played.end(), now), played.end());
+  for (; order() == SHUFFLE && !played.empty(); played.pop_back())
+    if (std::find(all.begin(), all.end(), played.back()) != all.end()) return played.back();
+  const auto at = std::find(all.begin(), all.end(), now);
+  return at == all.end() || at == all.begin() ? all.back() : *(at - 1);
+}
+
+// Loads and plays the song after `now`, or before it; one that is gone, or has nothing on its timeline, is passed over.
+static void playAfter(String now, bool back = false) {
   const std::vector<String> all = songsNow();
   heard(now);
   for (size_t i = 0; i < all.size(); i++) {
-    now = after(all, now);
+    now = back ? before(all, now) : after(all, now);
     heard(now);
     int clips = engine.song.list().count;
     if (now != storeSongName() || unsaved()) {
@@ -158,12 +171,15 @@ static void playAfter(String now) {
     }
     if (!clips) continue;
     engine.seqPlaySong(0);
+    terminalNote(String(playlistsPlace(now)) + "/" + String(all.size()) + "  " + now);
     return;
   }
   terminalNote(all.empty() ? "No songs in this playlist" : "Nothing to play in this playlist");
 }
 
 bool playlistsHold() { const bool was = waiting; waiting = false; return was; }
+
+bool playlistsRunning() { return running; }
 
 void playlistsEnd() { running = waiting = false; }
 
@@ -173,6 +189,17 @@ void playlistsPlay() {
   played.clear();
   engine.seqStop();
   playAfter("");
+}
+
+// The next song or the one before, now; from any song, which starts the playlist there. What it would lose is asked about once.
+static void skip(bool back, String &say) {
+  static uint32_t asked;
+  if (unsaved() && (!asked || millis() - asked > 5000)) { asked = millis() | 1; say = "Not saved. Again to skip"; return; }
+  asked = 0;
+  running = true;
+  waiting = false;
+  engine.seqStop();
+  playAfter(storeSongName(), back);
 }
 
 void playlistsLoop() {
