@@ -12,7 +12,7 @@ _Updated 2026-12-29. **Under 4 KB** (the user's rule): now only. More: `docs/STA
 - No need to ask before loading the e-ink board; say when it restarts. On the VM use the address, not `.local`.
 
 ## Now
-- **New SD card (Dec 29):** 128 GB is in the e-ink, still empty; the 32 GB one is gone. Its files are on GiantBook: `docs/STATUS.md`, top.
+- **New SD card (Dec 29):** 128 GB, FAT32, filled; the 32 GB one is gone. Untried in the e-ink. Backup on GiantBook: `docs/STATUS.md`, top.
 - **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. `synth.local`: the older DevKit board, same sources.
 - **Claude tab**: `web/claude.js` (key kept in the browser); `tools/ask.js`: from the VM.
 - **Simulator** (`tools/simulator/`): the e-ink firmware as a page.
