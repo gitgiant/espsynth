@@ -27,7 +27,7 @@ _Updated 2026-12-30. **Under 4 KB** (the user's rule): now only. More: `docs/STA
 - **Playlists** (□ twice > Playlists): `playlists.cpp`. While one runs, M1 previous, M2 next, M4 play/stop. Loaded Dec 30, untried.
 - **SD card:** new songs go there; `tools/to_card.py` moves the old. Simulator: `simulator/put.py HOST`. Kits: `tools/card_kits.py`, `card_get.py HOST put DIR`, `to_card.sh` (reader); not into this repo.
 - **Upright wallpapers**: `wallpaper_tall.inc`.
-- **Case:** `case/tall.py`, e-ink upright. L-shaped: `thumb.py`.
+- **Case:** `case/tall.py`, e-ink upright. L-shaped: `thumb.py`. CYD sizes: `case/ref/cyd_2432s028.md`.
 - **Ensemble** (two synths, one song; off) and **Matrix synth** (older board): `docs/MATRIX.md`.
 
 ## Build and check
@@ -38,7 +38,7 @@ _Updated 2026-12-30. **Under 4 KB** (the user's rule): now only. More: `docs/STA
 
 ## Where things are
 - `src/engine/` the synth, no Arduino (`mix.cpp` effects, `voice.cpp`, `modes.cpp`, `seq.cpp`, `rec.cpp`). `param_list.h`: a control is one line; its order is part of the protocol.
-- `web/` the page. `build.py` stops if its copies of `protocol.h`, `k0_names.h` or the limits differ.
+- `web/` the page.
 - `terminal.*` menus for the e-ink; `tools/one_board/full/`: `tabs.inc`, `mixer.inc`, `songs.inc`, `slicer.inc`, `help.inc`, `entry.inc` screens, `blepad.cpp` numpad, `padplay.cpp` chords.
 
 ## Good to know

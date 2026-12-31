@@ -76,7 +76,7 @@ Layout H, version A: 182 × 206 × 34 mm, printed on the Bambu A1. Modelled; onl
 |---|---|---|---|
 | ESP32-S3 N16R8 DevKitC-1 | 3, maybe more | Synth board, spares | Tray photo: three upside down with yellow headers (ESP32-S3 printed on the back), and a fourth face up, type not readable. Any board in use elsewhere is on top of these |
 | Elecrow CrowPanel 5.79" e-ink (272×792, own ESP32-S3) | 1 | Screen; in case layout H also runs the synth | Battery socket SH1.0 2-pin |
-| CYD ("Cheap Yellow Display"), ESP32 board with a touch screen | 1 | Touch screen of the planned CYD synth | Marked ESP32-2432S028, Guition, TF V1.3 (user's photo of the back, 2026-12-31): the version with USB-C and micro USB, 2.8", 320×240, board 86 × 50 mm (published). Colours are inverted compared with the micro USB one, and its USB-C needs a USB-A to C cable (community notes). Plugs open sideways at the board's edges: P1 (VIN, TX, RX, GND) on the USB end; CN1 (GND, IO22, IO27, 3.3V), P3 and the SD slot on one long edge, SPEAK on the other. Thickness and touch not checked |
+| CYD ("Cheap Yellow Display"), ESP32 board with a touch screen | 1 | Touch screen of the planned CYD synth | Marked ESP32-2432S028, Guition, TF V1.3 (user's photo of the back, 2026-12-31): the version with USB-C and micro USB, 2.8", 320×240, board 86 × 50 mm (published). Colours are inverted compared with the micro USB one, and its USB-C needs a USB-A to C cable (community notes). Plugs open sideways at the board's edges: P1 (VIN, TX, RX, GND) on the USB end; CN1 (GND, IO22, IO27, 3.3V), P3 and the SD slot on one long edge, SPEAK on the other. Touch: yes (user). 11.2 mm thick from the glass to the tallest part (others' caliper figures for USB-C boards; plan 12). All sizes and sources: `case/ref/cyd_2432s028.md`; 3D model of the micro USB version: `case/ref/cyd_2432s028.step` |
 | microSD card | 1 | Samples, in the e-ink's slot | Size not noted |
 | Teensy 4.1 (with pins) | 1 | teensysynth | No PSRAM chip fitted |
 | Keychron K0 Max (Retro, silent red, hot-swap) | 1 | Note grid, menu keys, encoder | Own 750 mAh battery; USB or Bluetooth LE |
@@ -99,6 +99,7 @@ Layout H, version A: 182 × 206 × 34 mm, printed on the Bambu A1. Modelled; onl
 | Breadboard, half size (30 rows) | 1 | Power rails for knobs and displays | |
 | ELEGOO breadboard power module (MB102 type) | 1 | Separate 3.3 V rail | About 700 mA |
 | Jumper wires, male to male | A bundle, 50 or more (estimate) | Wiring | |
+| Jumper wires with female ends | ? | Wiring inside the planned CYD synth | Said by the user, 2026-12-31. Count and kind (female to female or to male) not checked |
 | Male pin header strips, 2.54 mm | 2 loose, about 6 or more bagged (estimate) | Wiring | |
 | Angled (right-angle) male pin headers | ? | One row on the S3 of the planned CYD synth | Said by the user, 2026-12-31. Count and pitch not checked (2.54 mm needed) |
 | Green double-sided perfboard, several sizes | At least 6 (approximate) | Shared knob wiring; a small one is enough | Sizes not readable in the photo |
