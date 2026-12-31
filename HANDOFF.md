@@ -1,6 +1,6 @@
 # espsynth: Handoff
 
-_Updated 2026-12-30. **Under 4 KB** (the user's rule): now only. More: `docs/STATUS.md`. Designs: `PLAN.md`. Parts: `docs/PRD.md`_
+_Updated 2026-12-31. **Under 4 KB** (the user's rule): now only. More: `docs/STATUS.md`. Designs: `PLAN.md`. Parts: `docs/PRD.md`_
 
 ## Rules from the user
 - Commit and push straight to main, submodules (`eink/`, `keychron/`) first. Pull first. No `secrets.h` in git.
@@ -27,7 +27,7 @@ _Updated 2026-12-30. **Under 4 KB** (the user's rule): now only. More: `docs/STA
 - **Playlists** (□ twice > Playlists): `playlists.cpp`. While one runs, M1 previous, M2 next, M4 play/stop. Loaded Dec 30, untried.
 - **SD card:** new songs go there; `tools/to_card.py` moves the old. Simulator: `simulator/put.py HOST`. Kits: `tools/card_kits.py`, `card_get.py HOST put DIR`, `to_card.sh` (reader); not into this repo.
 - **Upright wallpapers**: `wallpaper_tall.inc`.
-- **Case:** `case/tall.py`, e-ink upright. L-shaped: `thumb.py`. CYD sizes: `case/ref/cyd_2432s028.md`.
+- **Case:** `case/tall.py`, e-ink upright. L-shaped: `thumb.py`. CYD synth: `case/cyd.py` (print `cyd_test` first).
 - **Ensemble** (two synths, one song; off) and **Matrix synth** (older board): `docs/MATRIX.md`.
 
 ## Build and check
