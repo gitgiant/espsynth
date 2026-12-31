@@ -100,6 +100,7 @@ Layout H, version A: 182 × 206 × 34 mm, printed on the Bambu A1. Modelled; onl
 | ELEGOO breadboard power module (MB102 type) | 1 | Separate 3.3 V rail | About 700 mA |
 | Jumper wires, male to male | A bundle, 50 or more (estimate) | Wiring | |
 | Male pin header strips, 2.54 mm | 2 loose, about 6 or more bagged (estimate) | Wiring | |
+| Angled (right-angle) male pin headers | ? | One row on the S3 of the planned CYD synth | Said by the user, 2026-12-31. Count and pitch not checked (2.54 mm needed) |
 | Green double-sided perfboard, several sizes | At least 6 (approximate) | Shared knob wiring; a small one is enough | Sizes not readable in the photo |
 | Screw terminals, green and blue, 2-pin and 3-pin | About 14 (approximate) | Wiring | Pin pitch not measured: check they fit the perfboard |
 | Jumper caps, mixed colours | A small bag, not counted | Bridging header pins | Look like jumper caps, unconfirmed |
