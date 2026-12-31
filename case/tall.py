@@ -229,6 +229,28 @@ def back(skin=HEAD_SKIN):
         cut.append(Manifold.cylinder(HEAD[1] + 0.1, HEAD[0] / 2, HEAD[0] / 2, 48).translate([x, y, SEAT]))
     return stepwise(solid, cut)
 
+CAPS = (0.8, 1.0, 1.2, 1.4, 1.6)
+
+def eink_cap(n):
+    """Pushed over the end of a back pillar, instead of foam, CAPS[n] thick: the e-ink "is jiggling" (the user, 2026-12-31).
+    Standing on its flat end; n + 1 notches in the rim tell the sizes apart. Three ribs grip the pillar."""
+    t, deep = CAPS[n], 4.0
+    grow = deep / (BACK_IN - SKIN - O.EINK_T - 1.0)        # the pillars widen by 1 towards the plate
+    bore = Manifold.cylinder(deep + 0.1, 4.2, 4.2 + grow, 64).translate([0, 0, t])
+    b = Manifold.cylinder(t + deep, 5.6, 5.6, 64) - bore
+    for a in (0, 120, 240):
+        b += Manifold.hull_points([(x, y, z) for y in (-0.5, 0.5) for x, z in ((4.0, t + 0.6), (4.0 + grow, t + deep), (4.9, t), (4.9, t + deep))]).rotate([0, 0, a])
+    for k in range(n + 1):
+        b -= box3(3.0, 6.0, -0.5, 0.5, t + deep - 1.2, 9).rotate([0, 0, 145 + k * 22])
+    return b
+
+def eink_caps(n):
+    """Four of a size, in a row."""
+    b = Manifold()
+    for k in range(4):
+        b += eink_cap(n).translate([k * 15.0, 0, 0])
+    return b
+
 def stand_ins():
     s = O.stand_ins(dict(_EINK, size=(181.0, O.H)))
     out = {n: eink(b) for n, b in s.items() if n in ("e-ink", "dial", "USB-C plug", "SD card", "battery plug", "header plugs")}
@@ -338,6 +360,7 @@ def main():
     print("  wires test:", len(q.decompose()))
     P.save(O.front_down(q), "tall_wires")
     P.save_3mf([("wires_slice", at(O.front_down(q), 128), 0, 0)], "tall_wires", support=False)
+    P.save_3mf([(f"caps_{t}".replace(".", "_"), at(eink_caps(n), 128), 0, (n - 2) * 15.0) for n, t in enumerate(CAPS)], "tall_eink_caps", support=False)
     P.save(O.front_down(dial()), "tall_dial")
     P.save_3mf([("dial", at(O.front_down(dial()), 128), 0, 0)], "tall_dial", support=False)
     P.save_3mf([("front", at(O.front_down(f), 128), 0, 0)], "tall_front", support=False)
