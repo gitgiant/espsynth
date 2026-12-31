@@ -68,7 +68,7 @@ Layout H, version A: 182 × 206 × 34 mm, printed on the Bambu A1. Modelled; onl
 - Is the old idea of a bare e-ink panel with its own driver still wanted, now that the panel's chip runs everything?
 - Key-to-sound delay over Bluetooth has not been measured. Is it good enough to play?
 
-## Parts inventory (updated 2026-12-23)
+## Parts inventory (updated 2026-12-31)
 **Have** = seen working, test-fitted or said by the user. **Unconfirmed** = ordered or only implied by the notes. Quantities marked "?" need a count. Move a line when a part arrives or is bought.
 
 ### Have
@@ -76,6 +76,7 @@ Layout H, version A: 182 × 206 × 34 mm, printed on the Bambu A1. Modelled; onl
 |---|---|---|---|
 | ESP32-S3 N16R8 DevKitC-1 | 3, maybe more | Synth board, spares | Tray photo: three upside down with yellow headers (ESP32-S3 printed on the back), and a fourth face up, type not readable. Any board in use elsewhere is on top of these |
 | Elecrow CrowPanel 5.79" e-ink (272×792, own ESP32-S3) | 1 | Screen; in case layout H also runs the synth | Battery socket SH1.0 2-pin |
+| CYD ("Cheap Yellow Display"), ESP32 board with a touch screen | 1 | Touch screen of the planned CYD synth | Said by the user, 2026-12-31. Model, screen size and USB type not checked: the drawings assume the 2.8" ESP32-2432S028R |
 | microSD card | 1 | Samples, in the e-ink's slot | Size not noted |
 | Teensy 4.1 (with pins) | 1 | teensysynth | No PSRAM chip fitted |
 | Keychron K0 Max (Retro, silent red, hot-swap) | 1 | Note grid, menu keys, encoder | Own 750 mAh battery; USB or Bluetooth LE |
