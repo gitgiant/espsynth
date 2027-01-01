@@ -1,6 +1,6 @@
 # espsynth: Handoff
 
-_Updated 2026-12-31. **Under 4 KB** (the user's rule): now only. More: `docs/STATUS.md`. Designs: `PLAN.md`. Parts: `docs/PRD.md`_
+_Updated 2027-01-01. **Under 4 KB** (the user's rule): now only. More: `docs/STATUS.md`. Designs: `PLAN.md`. Parts: `docs/PRD.md`_
 
 ## Rules from the user
 - Commit and push straight to main, submodules (`eink/`, `keychron/`) first. Pull first. No `secrets.h` in git.
@@ -12,26 +12,26 @@ _Updated 2026-12-31. **Under 4 KB** (the user's rule): now only. More: `docs/STA
 - No need to ask before loading the e-ink board; say when it restarts. On the VM use the address, not `.local`.
 
 ## Now
-- **New SD card (Dec 29):** 128 GB, FAT32, filled; the 32 GB one is gone. Untried in the e-ink. Backup on GiantBook: `docs/STATUS.md`, top.
+- **New SD card (Dec 29):** 128 GB, FAT32. Untried.
 - **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. `synth.local`: the older DevKit board, same sources.
+- **Away from home** (`newbuild.cpp`): a phone's hotspot as second Wi-Fi; Setup > System > Update fetches the newest build from the private repo `espsynth-builds`. Page: Setup, Away from home. Not yet tried on the synth.
 - **Claude tab**: `web/claude.js` (key kept in the browser); `tools/ask.js`: from the VM.
 - **Simulator** (`tools/simulator/`): the e-ink firmware as a page.
-- **Numpad keys, seven gestures each**: `mkeys.h`.
-- **Wired knobs** (IO3, 8, 9): open a setting, hold M2, turn the knob: assigned.
-- **Drum kit**: a pad is a synth drum (`drums.cpp`), a sample slot or a WAV on the card (`hits.cpp`); 11 kits as presets; 23 songs.
+- **Numpad keys, seven gestures each**: `mkeys.h`. **Wired knobs** (IO3, 8, 9): open a setting, hold M2, turn.
+- **Drum kit**: a pad is a synth drum (`drums.cpp`), a sample slot or a WAV on the card (`hits.cpp`).
 - **Jam**, the 9th channel: the player's own; a song opens on it (`webOwnSpot`). Protocol 31.
-- **Voice mode** (sings words, GPLv3): `sing.cpp`, `words.cpp`; on both, not heard.
-- **Morph** (M2 again): 7-9 follow the last chord. **Live FX** (M3, page): `livefx.cpp`, `fxpad.cpp`. Not heard.
+- **Voice mode** (sings words, GPLv3): `sing.cpp`, `words.cpp`. **Morph** (M2 again). **Live FX** (M3, page): `livefx.cpp`, `fxpad.cpp`. None heard yet.
 - **Takes on the beat, undo (□ + ✕), Keep (□ + M4):** `rec.cpp`, `history.cpp`. Not heard.
-- **Votes for songs** (□ + knob click up, 2 clicks down; page: thumbs), in the song's file: `voteSave` in `store.cpp`; `ask.js HOST votes`.
-- **Playlists** (□ twice > Playlists): `playlists.cpp`. While one runs, M1 previous, M2 next, M4 play/stop. Loaded Dec 30, untried.
-- **SD card:** new songs go there; `tools/to_card.py` moves the old. Simulator: `simulator/put.py HOST`. Kits: `tools/card_kits.py`, `card_get.py HOST put DIR`, `to_card.sh` (reader); not into this repo.
+- **Votes for songs** (□ + knob click up, 2 down; page: thumbs): `voteSave` in `store.cpp`; `ask.js HOST votes`.
+- **Playlists** (□ twice > Playlists): `playlists.cpp`. M1 previous, M2 next, M4 play/stop.
+- **SD card:** new songs go there; `tools/to_card.py` moves the old. Kits: `tools/card_kits.py`, `card_get.py HOST put DIR`, `to_card.sh` (reader); not into this repo.
 - **Upright wallpapers**: `wallpaper_tall.inc`.
 - **Case:** `case/tall.py`, e-ink upright. L-shaped: `thumb.py`. CYD synth: `case/cyd.py` (print `cyd_test` first).
 - **Ensemble** (two synths, one song; off) and **Matrix synth** (older board): `docs/MATRIX.md`.
 
 ## Build and check
 - E-ink board: `SPEAKER=1 sh tools/one_board/full/build.sh 192.168.0.135` builds and sends over Wi-Fi (`ota.py`: waits for 10 s of silence, refuses the older board, checks the new build started). `/board`: the build it runs.
+- `build.sh publish`: builds and puts it where Update finds it (`tools/publish.py`).
 - Older board: `python3 tools/build.py compile | usb | ota --host IP`.
 - No board needed: `node tools/simulator/check.js`; `tools/one_board/full/screens.sh` (screens and keys), `padplay_test.sh`, `tools/engine_check.py [section]`, `tools/build.py linkcheck | enscheck | fxcheck`.
 - On a board: `tools/one_board/full/watch.py` (restarts it), `tools/fx_cost.py`, `livefx_cost.py`, `mode_cost.py`, `tools/device_test.py HOST`, `tools/page_check.py HOST`.

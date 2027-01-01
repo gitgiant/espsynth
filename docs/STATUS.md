@@ -4,6 +4,13 @@ _Moved out of `HANDOFF.md` on 2026-12-24, which is kept under 4 KB. Search it fo
 
 ## Where things stand (newest first)
 
+**Updates away from home (2027-01-01, asked for by giant, who powers the synth from an iPhone).** `newbuild.cpp`. Compiled for both boards (e-ink 2,687,703 bytes, 85 % of its slot; 183 KB of it is TLS and the certificates), screens and simulator pass; not yet run on a synth.
+- **Second Wi-Fi:** home first, the hotspot when home is not in the air. From the page (`/away`, kept in flash) or `SECOND_SSID` in `secrets.h`. An iPhone shows its hotspot only on 2.4 GHz with Maximize Compatibility on, and while the Personal Hotspot screen is open.
+- **Update** (Setup, System; or the page): reads `eink-synth.txt` and `.bin` from the private repo `espsynth-builds` over GitHub's API with a read-only key, which the page takes. HTTP 1.0, so that the bytes come unchunked; MD5 checked. Secure connections take memory from PSRAM while it runs, as internal RAM has too little. `/away` shows the smallest free stack of the loop.
+- **A build that crashes within 10 s of its start is not kept** (`verifyRollbackLater`): the one before comes back. So does it when the power goes in those seconds.
+- The older board has the second Wi-Fi only.
+- **The System menu had lost its rows** (outputs, MIDI clock, CPU limit): there were more than 512 (`MAX_NODES`, now 640).
+
 **The SD card was swapped (2026-12-29).** giant took the 32 GB card out of the e-ink synth for another use; it has been erased. The new one is 128 GB, FAT32, named SYNTH, and holds everything the old one did (samples, songs, `simulator.gz`, `voice.bin`), copied from the backup.
 - **Everything from the old card** is on GiantBook: `~/workspace/espsynth/sd-card-backup-2026-12-29/` (11,737 files, 2.4 GB, compared byte for byte; only macOS `._` files left out). It is kept out of git by that clone's `.git/info/exclude`. **Never commit it:** this repo is public and the sample packs are not ours to share.
 - **The new card must be FAT32.** The old one was, and ESP-IDF's FatFs has exFAT off (`FF_FS_EXFAT 0`). Cards over 32 GB are usually sold as exFAT and then do not mount.

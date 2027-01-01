@@ -14,6 +14,7 @@
 #include "audio.h"
 #include "k0.h"
 #include "extras.h"
+#include "newbuild.h"
 #include "fxpad.h"
 #include "protocol.h"
 #include "page_gz.h"   // made by tools/build.py from web/
@@ -1050,6 +1051,7 @@ void webStart() {
     http.send(200, "text/plain", "OLED: " + displayOledStateText() + "\n");
   });
   webFilesStart(http);
+  newBuildWeb(http);
   wordsStart(http);
   samplesStart(http);
 #if BOARD_PANEL

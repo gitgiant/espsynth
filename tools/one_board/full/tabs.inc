@@ -25,7 +25,7 @@ int nAutomate;   // songs.inc
 String batteryText() { const int b = blepadBattery(); return b < 0 ? String("not known") : String(b) + " %"; }
 String batteryLow() { const int b = blepadBattery(); return b < 0 || b > 20 ? String() : "Numpad " + String(b) + " %"; }   // home shows it only then
 String voiceText() { return text(P_mode, engine.getParam(cur, P_mode)); }
-Watched watched[] = {{&hHint[0], hint0}, {&hHint[1], hint1}, {&hHint[2], hint2}, {&hHint[3], hint3}, {&nScale, scaleText}, {&nBattery, batteryText}, {&nLink, matrixLinkState}, {&nEnsemble, ensembleLinkState}, {&nVoice, voiceText}, {&hChord, chordText}, {&nAutomate, automateText}, {&hFoot, homeFoot}, {&hNotes, chordNotes},
+Watched watched[] = {{&hHint[0], hint0}, {&hHint[1], hint1}, {&hHint[2], hint2}, {&hHint[3], hint3}, {&nScale, scaleText}, {&nBattery, batteryText}, {&nLink, matrixLinkState}, {&nEnsemble, ensembleLinkState}, {&nVersion, newBuildVersion}, {&nWifi, newBuildWifi}, {&nVoice, voiceText}, {&hChord, chordText}, {&nAutomate, automateText}, {&hFoot, homeFoot}, {&hNotes, chordNotes},
   {&hKey[0], keyText<0>}, {&hKey[1], keyText<1>}, {&hKey[2], keyText<2>}, {&hKey[3], keyText<3>}, {&hKey[4], keyText<4>}, {&hKey[5], keyText<5>}, {&hKey[6], keyText<6>}, {&hKey[7], keyText<7>}, {&hKey[8], keyText<8>}, {&hKey[9], keyText<9>}, {&hKey[10], keyText<10>}, {&hKey[11], keyText<11>}};
 String barWas;
 
@@ -464,7 +464,10 @@ void sendTree() {
   for (int ch = 0; ch < 8; ch++) namedParam(second, P_ensCh, ("Channel " + String(ch + 1)).c_str(), ch);
   explain(link, "How to connect", "[1]|Both synths on the same Wi-Fi\n[2]|Link on, on both.  They find each other\n[3]|This synth is the host, the matrix synth the listener\n[4]|Away from home: the matrix synth joins this one's own Wi-Fi\n");
   explain(link, "What ensemble is", "[1]|Two synths play this song: some channels here, some there\n[2]|Ensemble on, on both, and the same Wi-Fi\n[3]|Pick the second synth's channels.  It takes their sounds from here\n[4]|Drum kits and samples stay on this synth\n");
-  const int system = menuAbout(setup, "System", "outputs, MIDI clock, CPU limit");
+  const int system = menuAbout(setup, "System", "update, Wi-Fi, outputs, MIDI clock");
+  nWifi = node(system, ",\"k\":\"t\",\"n\":\"Wi-Fi\"");
+  nVersion = node(system, ",\"k\":\"t\",\"n\":\"Version\"");
+  nUpdate = otherNode(system, 'a', "Update");
   for (int p : {P_outSpeaker, P_outPhones, P_outBrowser}) paramNode(system, p, 0);
   namedParam(system, P_clockIn, "Follow MIDI clock");
   namedParam(system, P_clockOut, "Send MIDI clock");

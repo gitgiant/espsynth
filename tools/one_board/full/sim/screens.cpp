@@ -40,6 +40,9 @@ bool panelTall();
 void panelSetTall(bool on);
 static int wall_;
 String matrixLinkState() { return "Host: the matrix synth is connected"; }
+int builds_; void newBuildGet() { builds_++; }
+String newBuildVersion() { return "304c0d9 01-01 12:00:00"; }
+String newBuildWifi() { return "iPhone,  172.20.10.2"; }
 String ensembleLinkState() { return "Second synth plays 1, 2"; }
 int panelWallpaper() { return wall_; }
 static int timing_ = TIMING_MOST / 2;
@@ -594,7 +597,7 @@ int main() {
     fxKey(FX_PAGE, LiveFx::HALF, true); is(lightNext(what, value) && what == 43 && value == 8, "held on a page: the numpad can't know"); fxKey(FX_PAGE, LiveFx::HALF, false); while (lightNext(what, value)) {}
     }
   knob(UP ? -30 : -6);
-  tap(M2); knob(1); is(wall_ == 1, "the wallpaper"); shot("42b-wallpaper"); knob(-1); is(!wall_, "and off"); knobPress(); tap(CROSS); knob(-20); knob(UP ? 12 : 4); knobPress(); shot("42c-link"); tap(CROSS); knob(UP ? 3 : 1); knobPress(); shot("42-system"); tap(CROSS);
+  tap(M2); knob(1); is(wall_ == 1, "the wallpaper"); shot("42b-wallpaper"); knob(-1); is(!wall_, "and off"); knobPress(); tap(CROSS); knob(-20); knob(UP ? 12 : 4); knobPress(); shot("42c-link"); tap(CROSS); knob(UP ? 3 : 1); knobPress(); knob(2); knobPress(); is(builds_ == 1, "Update looks for a new build"); is(terminalHas(P_cpuLimit), "the last row of the menus has room"); shot("42-system"); tap(CROSS);
   knob(-20); knob(UP ? 6 : 2); knobPress(); shot("43a-buttons"); knob(1); knobPress(); shot("43b-button"); knobPress(); knob(1); is(mKeyGet(M_TAP) == MK_UNDO + 1, "what a tap does, in the menu"); knob(-1); knobPress(); tap(CROSS); tap(CROSS); is(!terminalHome(), "back in Setup");
   knob(-20); knob(UP ? 9 : 3); knobPress(); shot("43-numpad"); tap(M2); shot("44-keys"); knob(30); shot("45-keys-end"); tap(CROSS); tap(CROSS);
   tap(CROSS); is(terminalHome(), "home from Setup"); press(M4); report({K1}, 200); shot("50-playing"); report({}, 100);

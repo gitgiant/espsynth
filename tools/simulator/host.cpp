@@ -85,6 +85,10 @@ bool knobPresent(int) { return false; }
 int knobValue(int) { return -1; }
 String pinsJson() { return "{}"; }
 String matrixLinkState() { return "Not in the simulator"; }
+void newBuildGet() { terminalNote("Not in the simulator"); }
+String newBuildVersion() { return "simulator"; }
+String newBuildWifi() { return "not in the simulator"; }
+void newBuildWeb(WebServer &) {}
 String matrixLinkText() { return ""; }
 void matrixLinkWant(bool, int, bool) {}
 bool matrixLinkRead(VizData &, float &) { return false; }

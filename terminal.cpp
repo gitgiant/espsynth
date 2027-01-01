@@ -15,6 +15,7 @@
 #include "k0.h"
 #include "knobs.h"
 #include "midimap.h"
+#include "newbuild.h"
 #include "presets_gen.h"
 #include "protocol.h"
 #include "samples.h"
@@ -195,7 +196,7 @@ String rowText(int id, float v) { return (id == P_mode && playsSamples(lroundf(v
 
 // ---------- the menus ----------
 
-const int MAX_NODES = 512;
+const int MAX_NODES = 640;   // 520 in use: a row past the end is left out, so screens.cpp checks that the last is there
 struct Ref { uint8_t param; int8_t ch; };   // the parameter a node shows, and of which channel
 Ref refs[MAX_NODES];
 uint16_t parents[MAX_NODES];
@@ -220,6 +221,7 @@ uint32_t takeNoteAt = 0;
 const int EXTRA_NODES = 144;
 int nExtra[EXTRA_NODES], extraWas[EXTRA_NODES];   // a node for each of extras.h's settings, and what it shows
 int nK0Menu, nK0Chords, nK0Panic, k0Nodes;
+int nUpdate, nVersion, nWifi;   // newbuild.h
 struct { int id; uint8_t what; } nK0[K0_SETTINGS + 1];
 
 int atId = -1;                              // the node under the menu's cursor ("at")
@@ -633,6 +635,7 @@ void fromTerminal(const char *json) {
       note("Tempo " + text(P_tempo, engine.getParam(0, P_tempo)) + ": " + sampleLoopText(slot));
     }
     else if (id == nHelpClose) helpToggle();
+    else if (id == nUpdate) newBuildGet();
     else if (id == nK0Panic) toSynth({MSG_K0, K0_PANIC, 0});
   } else if (jsonIs(json, "t", "p")) {
     const int i = jsonInt(json, "i", -1);

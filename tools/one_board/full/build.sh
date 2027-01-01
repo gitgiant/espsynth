@@ -2,7 +2,8 @@
 # The whole synth, web page and all, on the CrowPanel's own chip, its screen as the e-ink terminal.
 #   SPEAKER=1 sh tools/one_board/full/build.sh [/dev/ttyUSB0]   build, and with a port flash
 #   SPEAKER=1 sh tools/one_board/full/build.sh 192.168.0.61     build and send over Wi-Fi (ota.py)
-# is the one in daily use. SPEAKER: the NS4168 amp plays the left side only (at 3.3 V), so it gets both sides mixed.
+#   SPEAKER=1 sh tools/one_board/full/build.sh publish          build, for the synth to fetch itself (tools/publish.py)
+# is the one in daily use. What is sent is published too. SPEAKER: the NS4168 amp plays the left side only (at 3.3 V), so it gets both sides mixed.
 #   tools/one_board/full/screens.sh                   its screens, pressed through and drawn on this computer
 # The synth's own files are used as they are, from a copy in which this board's own stand in for some: board.h, pins.h,
 # partitions.csv, panel_here.cpp (for led.cpp and display.cpp) and k0_ble.cpp (for k0.cpp).
@@ -68,6 +69,9 @@ fi
 arduino-cli compile -j 0 --fqbn $F --library eink --library $N --build-path $B $S
 case "$1" in
   "") ;;
+  publish) python3 tools/publish.py; exit ;;
   /dev/*) arduino-cli upload --fqbn $F --input-dir $B -p "$1" $S ;;
   *) tools/out/venv/bin/python tools/one_board/full/ota.py "$1" ;;
 esac
+# So that Update on the synth does not bring back an older one.
+[ -z "$1" ] || python3 tools/publish.py || echo "The load went well; only the publishing did not."

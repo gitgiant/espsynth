@@ -34,6 +34,7 @@
 #include "display.h"
 #include "matrixlink.h"
 #include "ensemblelink.h"
+#include "newbuild.h"
 #include "secrets.h"
 #include <Preferences.h>
 #include "esp_mac.h"
@@ -65,6 +66,7 @@ enum JoinWay : uint8_t { AS_USUAL, OTHER_ADDRESS, NO_11N, NO_PMF, JOIN_WAYS };
 static const char *const JOIN_WAY[JOIN_WAYS] = {"as usual", "another address", "802.11b/g only", "no protected frames"};
 static uint8_t joinWay = 255, joinRound = 0;     // joinRound: which of the other addresses
 static bool joinWayFailed = false;               // the last home try did not get in
+static volatile bool second = true, homeAbsent;  // the last try was for the second network (newbuild.h); home was not in the air, which is no refusal
 
 void joinHome() {
   if (joinWay == 255) {
@@ -73,8 +75,9 @@ void joinHome() {
     joinWay = was % JOIN_WAYS;
     joinRound = was / JOIN_WAYS;
     p.end();
-  } else if (joinWayFailed && ++joinWay == JOIN_WAYS) { joinWay = 0; joinRound = (joinRound + 1) % 60; }
+  } else if (joinWayFailed && !homeAbsent && ++joinWay == JOIN_WAYS) { joinWay = 0; joinRound = (joinRound + 1) % 60; }
   joinWayFailed = true;                          // until joinedHome
+  second = homeAbsent = false;
   Serial.printf("\nJoining home Wi-Fi: %s", JOIN_WAY[joinWay]);
   uint8_t mac[6], now[6];
   esp_read_mac(mac, ESP_MAC_WIFI_STA);
@@ -95,6 +98,17 @@ void joinHome() {
   }
 }
 
+// A phone's hotspot, for away from home. An iPhone's name has a curly apostrophe where people type a straight one: each in turn.
+void joinSecond() {
+  static bool other = true;
+  second = true;
+  String name = secondNetwork();
+  if ((other = !other)) { if (name.indexOf("’") >= 0) name.replace("’", "'"); else name.replace("'", "’"); }
+  Serial.printf("\nJoining the second Wi-Fi, %s", name.c_str());
+  esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N);
+  WiFi.begin(name.c_str(), secondPassword().length() ? secondPassword().c_str() : nullptr);
+}
+
 void joinedHome() {
   if (!joinWayFailed) return;
   joinWayFailed = false;
@@ -105,7 +119,7 @@ void joinedHome() {
   p.end();
 }
 
-// The home network. The matrix synth takes turns with the e-ink synth's own network, for when both are away from home.
+// The home network, or in turns with it the second one. The matrix synth takes turns with the e-ink synth's own network, for when both are away from home.
 #ifdef SYNTH_NETWORK
 const bool JOINS_SYNTH = true;
 #else
@@ -116,7 +130,8 @@ void joinWifi() {
   static bool synths;
   if (WiFi.getMode() == WIFI_AP_STA && (synths = !synths)) { WiFi.begin(SYNTH_NETWORK, "synth1234"); return; }
 #endif
-  if (WIFI_SSID[0]) joinHome();
+  if (secondNetwork().length() && (!second || !WIFI_SSID[0])) joinSecond();
+  else if (WIFI_SSID[0]) joinHome();
 }
 
 // On the e-ink synth's network: every 3 minutes it listens for the home network, and if that is there, leaves for it. Otherwise
@@ -163,7 +178,7 @@ void keepWifiUp() {
   // Each try takes the radio for up to the driver's 10 s handshake timeout, which stalls the
   // backup network and costs CPU. While a device is on the backup network, try only now and then.
   const uint32_t every = WiFi.getMode() == WIFI_AP_STA && WiFi.softAPgetStationNum() > 0 ? 300000 : 20000;
-  if ((WIFI_SSID[0] || JOINS_SYNTH) && millis() - lastTry > every) {   // longer than the driver's own handshake timeout (10 s), so its reason gets logged
+  if ((WIFI_SSID[0] || JOINS_SYNTH || secondNetwork().length()) && millis() - lastTry > every) {   // longer than the driver's own handshake timeout (10 s), so its reason gets logged
     lastTry = millis();
     WiFi.disconnect();
     wifiRefused = false;
@@ -192,6 +207,7 @@ void setup() {
   WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
     // Our own leave (8), which comes a moment after the next try has begun, is no refusal: it used to end that try after 2 s, and so on.
     if (info.wifi_sta_disconnected.reason != WIFI_REASON_ASSOC_LEAVE) wifiRefused = true;
+    if (info.wifi_sta_disconnected.reason == WIFI_REASON_NO_AP_FOUND && !second) homeAbsent = true;
     Serial.printf("\nWi-Fi disconnected, reason %d\n", info.wifi_sta_disconnected.reason);
   }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t) { Serial.print("\nWi-Fi joined, waiting for an address"); },
@@ -205,15 +221,18 @@ void setup() {
   // Some routers reject the first attempt or two ("auth expired"), so retry for about 30 s. Each try
   // outlasts the driver's handshake timeout (10 s), so a refused key logs reason 204/15, not 8 (our leave).
   const uint32_t began = millis();
-  for (int attempt = 0; WIFI_SSID[0] && attempt < WIFI_TRIES && WiFi.status() != WL_CONNECTED; attempt++) {
+  // Home first; the second network when home is not in the air. With neither there, two goes at each are enough.
+  const bool two = secondNetwork().length();
+  for (int attempt = 0; (WIFI_SSID[0] || two) && attempt < WIFI_TRIES && WiFi.status() != WL_CONNECTED; attempt++) {
+    if (two && homeAbsent && second && attempt >= 4) break;
     if (attempt && millis() - began > 45000) break;   // the synth plays only after this: the rest are tried while it does
     wifiRefused = false;
-    joinHome();
+    if (second || homeAbsent || BOARD_PANEL == 0) joinWifi(); else joinHome();
     for (int i = 0; i < 60 && !giveUpTry(i) && WiFi.status() != WL_CONNECTED; i++) { delay(250); Serial.print('.'); }
     if (WiFi.status() != WL_CONNECTED) WiFi.disconnect();
   }
   if (WiFi.status() == WL_CONNECTED) {
-    joinedHome();
+    if (WiFi.SSID() == WIFI_SSID) joinedHome();
     WiFi.setSleep(BOARD_PANEL);  // Wi-Fi power saving adds 100+ ms of lag to key presses; with Bluetooth on it has to be on
 #if BOARD_PANEL
     WiFi.setAutoReconnect(true);
@@ -257,6 +276,7 @@ void loop() {
   webLoop();
   fxpadLoop();
   ensembleLinkLoop();
+  newBuildLoop();
   ledLoop();
   delay(1);
 }

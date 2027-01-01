@@ -200,7 +200,7 @@ def build_page():
     simulator = web / "simulator.html.gz"        # made by tools/simulator/build.sh web, and in git: it needs a compiler few have
     simulator = simulator.read_bytes() if simulator.exists() else b""   # the page knows it by its hash; it is on the synth's storage (tools/simulator/put.py)
     script = f'const SIMULATOR = "{hashlib.sha1(simulator).hexdigest()[:8] if simulator else ""}";\n' + "const PARAMS = " + json.dumps(read_params(), separators=(",", ":")) + ";\n" + \
-        "\n".join((web / name).read_text(encoding="utf-8") for name in ("app.js", "windows.js", "roll.js", "roll_tools.js", "roll_view.js", "roll_pointer.js", "playlist.js", "playlist_view.js", "auto.js", "midifile.js", "files.js", "sampler.js", "kit.js", "words.js", "midimap.js", "listen.js", "pins.js", "k0.js", "extras.js", "live.js", "rack.js", "claude.js", "start.js"))
+        "\n".join((web / name).read_text(encoding="utf-8") for name in ("app.js", "windows.js", "roll.js", "roll_tools.js", "roll_view.js", "roll_pointer.js", "playlist.js", "playlist_view.js", "auto.js", "midifile.js", "files.js", "sampler.js", "kit.js", "words.js", "midimap.js", "listen.js", "pins.js", "k0.js", "extras.js", "away.js", "live.js", "rack.js", "claude.js", "start.js"))
     check_mirrors(script)
     script = re.sub(r"^[ \t]*//.*\n", "", script, flags=re.M)   # whole lines of comment stay off the board: 11 KB packed
     html = (web / "index.html").read_text(encoding="utf-8")
