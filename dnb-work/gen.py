@@ -13,7 +13,15 @@ def song(name,about,tempo,ch,pats,clips):
     for i,(k,(c,bars,loop,notes)) in enumerate(pats.items(),1):
         ids[k]=(i,c)
         o["patterns"].append({"pattern":i,"bars":bars,"parts":[{"channel":c,"loop_bars":loop,"notes":" ".join("%g/%g/%d/%d"%(round(a,3),round(b,3),k2,v) for a,b,k2,v in sorted(notes))}]})
-    for k,bar,bars in clips: o["playlist"]["clips"].append({"track":ids[k][1],"pattern":ids[k][0],"bar":bar,"bars":bars})
+    tracks=[]                                  # a track for each pattern that sounds with another: clips on one track cut each other off
+    home={}
+    for k in ids:
+        mine=[(b,b+n) for q,b,n in clips if q==k]
+        t=next((i for i,t in enumerate(tracks) if t[0]==ids[k][1] and all(b>=e or a>=f for a,e in mine for b,f in t[1])),None)
+        if t is None: tracks.append((ids[k][1],[])); t=len(tracks)-1
+        tracks[t][1].extend(mine); home[k]=t+1
+    assert len(tracks)<=16,len(tracks)
+    for k,bar,bars in clips: o["playlist"]["clips"].append({"track":home[k],"pattern":ids[k][0],"bar":bar,"bars":bars})
     assert len(pats)<=16
     (R/'songs'/(name.lower().replace(' ','-')+'.json')).write_text(json.dumps(o,indent=1)+"\n")
 def slices(key,folder,drums,most=100,choke=1,tune={}):
@@ -58,7 +66,7 @@ def chop(seq,base=36,step=.5,v=112): return [(i*step,step,base+s,v) for i,s in e
 song("Undertow Engine","Dark rolling drum and bass in F minor: a hard two-step over a chopped funk break, a sub that leaves the snares alone and a growl that answers it.",174,[
  ("Engine Kit","Techno Kit",{"level":112,"fx1":"Distortion","drvAmt":22,"drvTone":9000,"fx2":"Reverb","reverbSend":6},
    ["1 Kick 0 88 0 0 40 70 20 @Yamaha RX-5/RX-5 Kick 1","3 Snare 0 100 0 0 55 70 20 @Yamaha RX-5/RX-5 Snare 2","7 Hat 0 46 0 1 @Yamaha RX-5/RX-5 Hat closed 1","16 Cymbal 2 40 0.25 0 70 40","14 Cymbal -2 58 1.4"]),
- ("Mule Chops","Techno Kit",{"level":84,"filterType":"High","cutoff":320,"resonance":0,"fx1":"Compressor","cpThresh":-22,"cpRatio":4,"cpGain":5,"fx2":"Empty"},
+ ("Mule Chops","Techno Kit",{"level":84,"filterType":"High","cutoff":320,"resonance":0,"fx1":"Compressor","cpThresh":-22,"cpRatio":4,"cpGain":6,"fx2":"Limiter","limGain":8},
    slices("mule",K+"Undertow/Mule",["Kick","Shaker","Rim","Shaker","Shaker","Kick","Rim","Shaker"])),
  ("Floor Sub","defaults",{"level":100,"play":"Legato","glide":.04,"o1Wave":"Sine","o1Oct":0,"o2Wave":"Triangle","o2Oct":"+1","o2Level":16,"attack":.004,"decay":.5,"sustain":92,"release":.06,"filterType":"Off","fx1":"Distortion","drvAmt":26,"drvTone":2600},None),
  ("Rust Growl","defaults",{"level":74,"play":"Mono","glide":.03,"o1Wave":"Saw","o2Wave":"Saw","o2Fine":18,"o2Level":95,"o3Wave":"Pulse","o3Width":22,"o3Oct":"-1","o3Level":50,"fold":22,"attack":.003,"decay":.4,"sustain":90,"release":.05,
@@ -101,7 +109,7 @@ song("Tower Block Tiger","Ragga jungle in A minor: chopped Amen breaks, a slidin
  ("Rave Stab","Techno Kit",{"level":92,"pan":-10,"fx1":"EQ","eqLow":-5,"eqHigh":2,"fx2":"Echo","echoSync":"1/8.","echoSend":36,"echoFeedback":48,"fx3":"Reverb","reverbSend":22},
    ["1 Tom -3 92 0 1 @/DnB Shots/Rave Stab Cm","2 Tom 2 92 0 1 @/DnB Shots/Rave Stab Cm"]),
  ("Organ Skank","Perc Organ",{"level":96,"pan":16,"fx1":"Filter","fltType":"High-pass","fltCut":320,"fx2":"Echo","echoSync":"1/8.","echoSend":30,"echoFeedback":45,"fx3":"Reverb","reverbSend":26},None),
- ("Sound System","Techno Kit",{"level":92,"fx1":"Echo","echoSync":"1/4.","echoSend":44,"echoFeedback":56,"fx2":"Reverb","reverbSend":24},
+ ("Sound System","Techno Kit",{"level":105,"fx3":"Limiter","limGain":7,"fx1":"Echo","echoSync":"1/4.","echoSend":44,"echoFeedback":56,"fx2":"Reverb","reverbSend":24},
    ["1 Cowbell 0 84 0 0 @/DnB Shots/Jungle Hey","2 Cymbal 0 66 0 0 @/DnB Shots/Spinback","3 Cymbal 0 66 0 0 @/DnB Shots/Siren A"]),
  ("Night Strings","Strings",{"level":52,"cutoff":1500,"reverbSend":45},None),
 ],{
@@ -140,7 +148,7 @@ song("Paper Boats at Dawn","Liquid drum and bass in G major: a light chopped fun
  ("Upright","String Bass",{"level":112,"play":"Mono","plDecay":1.6,"plDamp":36,"plTone":42,"fx1":"EQ","eqLow":3,"eqMid":3,"eqMidHz":700,"fx2":"Limiter","limGain":9},None),
  ("Dawn Rhodes","Tape Keys",{"level":92,"pan":-8,"fx1":"Chorus","choMix":30,"fx2":"Reverb","reverbSend":30},None),
  ("Whistle","defaults",{"level":88,"pan":8,"play":"Legato","glide":.05,"o1Wave":"Sine","o2Wave":"Triangle","o2Level":34,"noise":3,"attack":.03,"decay":.5,"sustain":80,"release":.18,"filterType":"LP 12","cutoff":5200,"l1Wave":"Sine","l1Rate":5.4,"l1Key":"Each note","l1Fade":.35,"m2Src":"LFO 1","m2Dst":"Pitch","m2Amt":7,"fx1":"Echo","echoSync":"1/8.","echoSend":30,"echoFeedback":38,"fx2":"Reverb","reverbSend":38},None),
- ("Far Voices","Techno Kit",{"level":88,"pan":-14,"fx1":"Echo","echoSync":"1/4.","echoSend":42,"echoFeedback":48,"fx2":"Reverb","reverbSend":44},
+ ("Far Voices","Techno Kit",{"level":105,"fx3":"Limiter","limGain":8,"pan":-14,"fx1":"Echo","echoSync":"1/4.","echoSend":42,"echoFeedback":48,"fx2":"Reverb","reverbSend":44},
    ["1 Tom 2 78 0 0 @/DnB Shots/Liquid Ahh","2 Tom 0 74 0 0 @/DnB Shots/Liquid Yeah","3 Cymbal 0 56 0 0 @/DnB Shots/Reverse Swell","4 Tom 4 66 0 0 @/DnB Shots/Piano Cm7"]),
  ("Mist","Strings",{"level":56,"cutoff":1700,"reverbSend":50},None),
 ],{

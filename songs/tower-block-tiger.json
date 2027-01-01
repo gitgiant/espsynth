@@ -46,7 +46,7 @@
      "value": "3"
     }
    ],
-   "kit": "1 Kick 0 70 0 1 @/DnB Tiger/Amen 1, 2 Kick 0 70 0 1 @/DnB Tiger/Amen 2, 3 Snare 0 70 0 1 @/DnB Tiger/Amen 3, 4 Hat 0 70 0 1 @/DnB Tiger/Amen 4, 5 Hat 0 70 0 1 @/DnB Tiger/Amen 5, 6 Kick 0 70 0 1 @/DnB Tiger/Amen 6, 7 Snare 0 70 0 1 @/DnB Tiger/Amen 7, 8 Hat 0 70 0 1 @/DnB Tiger/Amen 8, 9 Snare -3 70 0 1 @/DnB Tiger/Amen 9, 10 Snare -6 70 0 1 @/DnB Tiger/Amen 10, 11 Snare 0 70 0 1 @/DnB Tiger/Amen 11, 12 Cymbal 0 60"
+   "kit": "1 Kick 0 67 0 1 @/DnB Tiger/Amen 1, 2 Kick 0 69 0 1 @/DnB Tiger/Amen 2, 3 Snare 0 80 0 1 @/DnB Tiger/Amen 3, 4 Hat 0 100 0 1 @/DnB Tiger/Amen 4, 5 Hat 0 96 0 1 @/DnB Tiger/Amen 5, 6 Kick 0 70 0 1 @/DnB Tiger/Amen 6, 7 Snare 0 81 0 1 @/DnB Tiger/Amen 7, 8 Hat 0 97 0 1 @/DnB Tiger/Amen 8, 9 Snare -3 80 0 1 @/DnB Tiger/Amen 9, 10 Snare -6 80 0 1 @/DnB Tiger/Amen 10, 11 Snare 0 80 0 1 @/DnB Tiger/Amen 11, 12 Cymbal 0 60"
   },
   {
    "channel": 2,
@@ -245,7 +245,15 @@
    "settings": [
     {
      "name": "level",
-     "value": "92"
+     "value": "105"
+    },
+    {
+     "name": "fx3",
+     "value": "Limiter"
+    },
+    {
+     "name": "limGain",
+     "value": "7"
     },
     {
      "name": "fx1",

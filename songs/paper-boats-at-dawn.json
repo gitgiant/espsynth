@@ -42,7 +42,7 @@
      "value": "9"
     }
    ],
-   "kit": "1 Kick 0 70 0 1 @/DnB Boats/Think 1, 2 Hat 0 70 0 1 @/DnB Boats/Think 2, 3 Snare 0 70 0 1 @/DnB Boats/Think 3, 4 Hat 0 70 0 1 @/DnB Boats/Think 4, 5 Hat 0 70 0 1 @/DnB Boats/Think 5, 6 Kick 0 70 0 1 @/DnB Boats/Think 6, 7 Snare 0 70 0 1 @/DnB Boats/Think 7, 8 Hat 0 70 0 1 @/DnB Boats/Think 8, 9 Kick 0 74 0 0 40 40 0 @Sequential Drumtraks/Drumtraks Kick 1, 10 Snare 0 66 0 0 50 50 0 @Sequential Drumtraks/Drumtraks Snare 1, 14 Cymbal 0 46 1.2"
+   "kit": "1 Kick 0 54 0 1 @/DnB Boats/Think 1, 2 Hat 0 77 0 1 @/DnB Boats/Think 2, 3 Snare 0 56 0 1 @/DnB Boats/Think 3, 4 Hat 0 76 0 1 @/DnB Boats/Think 4, 5 Hat 0 49 0 1 @/DnB Boats/Think 5, 6 Kick 0 57 0 1 @/DnB Boats/Think 6, 7 Snare 0 63 0 1 @/DnB Boats/Think 7, 8 Hat 0 88 0 1 @/DnB Boats/Think 8, 9 Kick 0 74 0 0 40 40 0 @Sequential Drumtraks/Drumtraks Kick 1, 10 Snare 0 66 0 0 50 50 0 @Sequential Drumtraks/Drumtraks Snare 1, 14 Cymbal 0 46 1.2"
   },
   {
    "channel": 2,
@@ -248,7 +248,15 @@
    "settings": [
     {
      "name": "level",
-     "value": "88"
+     "value": "105"
+    },
+    {
+     "name": "fx3",
+     "value": "Limiter"
+    },
+    {
+     "name": "limGain",
+     "value": "8"
     },
     {
      "name": "pan",
@@ -461,19 +469,19 @@
   "write": true,
   "clips": [
    {
-    "track": 3,
+    "track": 4,
     "pattern": 9,
     "bar": 1,
     "bars": 8
    },
    {
-    "track": 6,
+    "track": 8,
     "pattern": 14,
     "bar": 1,
     "bars": 8
    },
    {
-    "track": 5,
+    "track": 6,
     "pattern": 12,
     "bar": 1,
     "bars": 8
@@ -485,13 +493,13 @@
     "bars": 3
    },
    {
-    "track": 5,
+    "track": 7,
     "pattern": 13,
     "bar": 8,
     "bars": 1
    },
    {
-    "track": 1,
+    "track": 2,
     "pattern": 5,
     "bar": 9,
     "bars": 1
@@ -503,19 +511,19 @@
     "bars": 8
    },
    {
-    "track": 3,
+    "track": 4,
     "pattern": 8,
     "bar": 9,
     "bars": 8
    },
    {
-    "track": 2,
+    "track": 3,
     "pattern": 7,
     "bar": 9,
     "bars": 7
    },
    {
-    "track": 2,
+    "track": 3,
     "pattern": 7,
     "bar": 16,
     "bars": 1
@@ -545,19 +553,19 @@
     "bars": 1
    },
    {
-    "track": 2,
+    "track": 3,
     "pattern": 6,
     "bar": 17,
     "bars": 16
    },
    {
-    "track": 3,
+    "track": 4,
     "pattern": 8,
     "bar": 17,
     "bars": 16
    },
    {
-    "track": 4,
+    "track": 5,
     "pattern": 10,
     "bar": 25,
     "bars": 8
@@ -575,49 +583,49 @@
     "bars": 1
    },
    {
-    "track": 2,
+    "track": 3,
     "pattern": 7,
     "bar": 33,
     "bars": 8
    },
    {
-    "track": 3,
+    "track": 4,
     "pattern": 9,
     "bar": 33,
     "bars": 8
    },
    {
-    "track": 4,
+    "track": 5,
     "pattern": 11,
     "bar": 33,
     "bars": 8
    },
    {
-    "track": 6,
+    "track": 8,
     "pattern": 14,
     "bar": 33,
     "bars": 8
    },
    {
-    "track": 3,
+    "track": 4,
     "pattern": 9,
     "bar": 41,
     "bars": 8
    },
    {
-    "track": 6,
+    "track": 8,
     "pattern": 14,
     "bar": 41,
     "bars": 8
    },
    {
-    "track": 5,
+    "track": 6,
     "pattern": 12,
     "bar": 41,
     "bars": 8
    },
    {
-    "track": 4,
+    "track": 5,
     "pattern": 10,
     "bar": 45,
     "bars": 4
@@ -629,13 +637,13 @@
     "bars": 3
    },
    {
-    "track": 5,
+    "track": 7,
     "pattern": 13,
     "bar": 48,
     "bars": 1
    },
    {
-    "track": 1,
+    "track": 2,
     "pattern": 5,
     "bar": 49,
     "bars": 1
@@ -665,43 +673,43 @@
     "bars": 1
    },
    {
-    "track": 2,
+    "track": 3,
     "pattern": 6,
     "bar": 49,
     "bars": 8
    },
    {
-    "track": 2,
+    "track": 3,
     "pattern": 7,
     "bar": 57,
     "bars": 8
    },
    {
-    "track": 3,
+    "track": 4,
     "pattern": 8,
     "bar": 49,
     "bars": 16
    },
    {
-    "track": 4,
+    "track": 5,
     "pattern": 10,
     "bar": 49,
     "bars": 8
    },
    {
-    "track": 4,
+    "track": 5,
     "pattern": 11,
     "bar": 57,
     "bars": 8
    },
    {
-    "track": 5,
+    "track": 6,
     "pattern": 12,
     "bar": 49,
     "bars": 8
    },
    {
-    "track": 6,
+    "track": 8,
     "pattern": 14,
     "bar": 57,
     "bars": 8
@@ -719,19 +727,19 @@
     "bars": 1
    },
    {
-    "track": 2,
+    "track": 3,
     "pattern": 6,
     "bar": 65,
     "bars": 8
    },
    {
-    "track": 3,
+    "track": 4,
     "pattern": 9,
     "bar": 65,
     "bars": 8
    },
    {
-    "track": 5,
+    "track": 6,
     "pattern": 12,
     "bar": 65,
     "bars": 8
@@ -743,19 +751,19 @@
     "bars": 4
    },
    {
-    "track": 2,
+    "track": 3,
     "pattern": 7,
     "bar": 73,
     "bars": 4
    },
    {
-    "track": 3,
+    "track": 4,
     "pattern": 9,
     "bar": 73,
     "bars": 5
    },
    {
-    "track": 6,
+    "track": 8,
     "pattern": 14,
     "bar": 73,
     "bars": 5
