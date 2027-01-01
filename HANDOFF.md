@@ -12,8 +12,8 @@ _Updated 2027-01-01. **Under 4 KB** (the user's rule): now only. More: `docs/STA
 - No need to ask before loading the e-ink board; say when it restarts. On the VM use the address, not `.local`.
 
 ## Now
-- **New SD card**: 128 GB, untried.
-- **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. `synth.local`: the older DevKit board, same sources.
+- New 128 GB SD card: untried.
+- **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. `synth.local`: the older board, same sources.
 - **Away from home** (`newbuild.cpp`): a phone's hotspot as second Wi-Fi; Setup > System > Update fetches songs (`songs/update/`) and firmware from the `builds` branch, which has no passwords. Hotspot untried.
 - **Claude tab**: `web/claude.js` (key kept in the browser); `tools/ask.js`: from the VM.
 - **Simulator** (`tools/simulator/`): the e-ink firmware as a page.

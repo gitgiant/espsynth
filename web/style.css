@@ -411,3 +411,4 @@ html[data-skin^=ink] { --panel:var(--bg); --win:var(--bg); --off:var(--bg); --on
 [data-skin^=ink] .phone #phoneTabs button.sel i { color:var(--bg); }
 [data-skin^=ink] #midiLed { border:1px solid var(--text); background:none; } [data-skin^=ink] #midiLed.hit { background:var(--text); }
 [data-skin^=ink] .phone #patSel { min-width:62px; }
+[data-skin^=ink] .win.front .winChan { height:27px; border-block:0; }
