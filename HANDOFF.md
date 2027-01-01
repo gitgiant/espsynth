@@ -14,7 +14,7 @@ _Updated 2027-01-01. **Under 4 KB** (the user's rule): now only. More: `docs/STA
 ## Now
 - **New SD card (Dec 29):** 128 GB, FAT32. Untried.
 - **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. `synth.local`: the older DevKit board, same sources.
-- **Away from home** (`newbuild.cpp`): a phone's hotspot as second Wi-Fi; Setup > System > Update fetches the newest build from the private repo `espsynth-builds`. Page: Setup, Away from home. Not yet tried on the synth.
+- **Away from home** (`newbuild.cpp`): a phone's hotspot as second Wi-Fi; Setup > System > Update fetches the newest build from the `builds` branch. Passwords live in the synth's flash, not in those builds. Update untried.
 - **Claude tab**: `web/claude.js` (key kept in the browser); `tools/ask.js`: from the VM.
 - **Simulator** (`tools/simulator/`): the e-ink firmware as a page.
 - **Numpad keys, seven gestures each**: `mkeys.h`. **Wired knobs** (IO3, 8, 9): open a setting, hold M2, turn.
@@ -31,7 +31,7 @@ _Updated 2027-01-01. **Under 4 KB** (the user's rule): now only. More: `docs/STA
 
 ## Build and check
 - E-ink board: `SPEAKER=1 sh tools/one_board/full/build.sh 192.168.0.135` builds and sends over Wi-Fi (`ota.py`: waits for 10 s of silence, refuses the older board, checks the new build started). `/board`: the build it runs.
-- `build.sh publish`: builds and puts it where Update finds it (`tools/publish.py`).
+- `build.sh publish`: builds without passwords, for Update to find (`tools/publish.py`).
 - Older board: `python3 tools/build.py compile | usb | ota --host IP`.
 - No board needed: `node tools/simulator/check.js`; `tools/one_board/full/screens.sh` (screens and keys), `padplay_test.sh`, `tools/engine_check.py [section]`, `tools/build.py linkcheck | enscheck | fxcheck`.
 - On a board: `tools/one_board/full/watch.py` (restarts it), `tools/fx_cost.py`, `livefx_cost.py`, `mode_cost.py`, `tools/device_test.py HOST`, `tools/page_check.py HOST`.

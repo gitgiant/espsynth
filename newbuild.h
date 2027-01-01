@@ -1,12 +1,16 @@
-// Away from home: a second Wi-Fi network (a phone's hotspot) and, on the e-ink board, the newest firmware fetched by the
-// synth itself from a private GitHub repo, where build.sh puts every build (tools/publish.py). Both are set in the
-// page's Setup, "Away from home", and kept in flash. For loop() only.
+// Away from home: a second Wi-Fi network (a phone's hotspot; the page's Setup, "Away from home", sets it) and, on the e-ink
+// board, the newest firmware, fetched by the synth itself from this repo's builds branch (tools/publish.py). Anyone can
+// read that, so those builds have no passwords in them: the synth keeps its own in flash, from the last build with a
+// secrets.h that ran on it, which is one loaded by cable or over the home Wi-Fi. For loop() only.
 #pragma once
 #include <Arduino.h>
 #include "board.h"
 
-const String &secondNetwork();    // its name, "" for none
+const String &homeNetwork();      // their names, "" for none
+const String &homePassword();
+const String &secondNetwork();
 const String &secondPassword();
+const String &updatePassword();   // for /update; "": off
 class WebServer;
 void newBuildWeb(WebServer &http);   // /away
 #if BOARD_PANEL

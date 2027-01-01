@@ -2,12 +2,12 @@
 # The whole synth, web page and all, on the CrowPanel's own chip, its screen as the e-ink terminal.
 #   SPEAKER=1 sh tools/one_board/full/build.sh [/dev/ttyUSB0]   build, and with a port flash
 #   SPEAKER=1 sh tools/one_board/full/build.sh 192.168.0.61     build and send over Wi-Fi (ota.py)
-#   SPEAKER=1 sh tools/one_board/full/build.sh publish          build, for the synth to fetch itself (tools/publish.py)
-# is the one in daily use. What is sent is published too. SPEAKER: the NS4168 amp plays the left side only (at 3.3 V), so it gets both sides mixed.
+#   SPEAKER=1 sh tools/one_board/full/build.sh publish          build without secrets.h, for the synth to fetch itself (tools/publish.py)
+# is the one in daily use. After a load the same is published, if it is committed. SPEAKER: the NS4168 amp plays the left side only (at 3.3 V), so it gets both sides mixed.
 #   tools/one_board/full/screens.sh                   its screens, pressed through and drawn on this computer
 # The synth's own files are used as they are, from a copy in which this board's own stand in for some: board.h, pins.h,
 # partitions.csv, panel_here.cpp (for led.cpp and display.cpp) and k0_ble.cpp (for k0.cpp).
-# Without a secrets.h the synth makes its own network (ESP32-Synth) and looks for no other.
+# The synth keeps what secrets.h says (newbuild.h). One that never ran a build with it makes its own network, ESP32-Synth.
 set -e
 cd "$(dirname "$0")/../../.."
 S=tools/out/one_board_full B=tools/out/one_board_full_build H=tools/one_board/full
@@ -29,7 +29,7 @@ cat > $S/board.h <<EOF
 #define BOARD_MONO $([ -n "$SPEAKER" ] && echo 1 || echo 0)
 #define BUILD_ID "$(git describe --always --dirty --exclude '*') $(date +%m-%d\ %H:%M:%S)"
 EOF
-if [ ! -f secrets.h ]; then
+if [ ! -f secrets.h ] || [ "$1" = publish ]; then
   printf '#pragma once\n#define WIFI_SSID ""\n#define WIFI_PASSWORD ""\n' > $S/secrets.h
 fi
 # The numpad over Bluetooth (blepad.cpp), its stack's own memory in PSRAM.
@@ -74,4 +74,5 @@ case "$1" in
   *) tools/out/venv/bin/python tools/one_board/full/ota.py "$1" ;;
 esac
 # So that Update on the synth does not bring back an older one.
-[ -z "$1" ] || python3 tools/publish.py || echo "The load went well; only the publishing did not."
+case "$(git describe --always --dirty --exclude '*')" in *dirty) exit 0 ;; esac
+[ -z "$1" ] || sh $H/build.sh publish || echo "The load went well; only the publishing did not."

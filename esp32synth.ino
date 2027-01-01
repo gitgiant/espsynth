@@ -16,7 +16,7 @@
 //
 // Wiring: every pin is in pins.h.
 //
-// Wi-Fi credentials live in secrets.h (see secrets.example.h), which is private.
+// Wi-Fi credentials live in secrets.h (see secrets.example.h), which is private; the synth keeps them in flash (newbuild.h).
 // If Wi-Fi fails, the board starts its own network, BACKUP_NETWORK in board.h (password synth1234);
 // join it and open http://192.168.4.1.
 
@@ -35,7 +35,6 @@
 #include "matrixlink.h"
 #include "ensemblelink.h"
 #include "newbuild.h"
-#include "secrets.h"
 #include <Preferences.h>
 #include "esp_mac.h"
 #include "esp_wifi.h"
@@ -88,7 +87,7 @@ void joinHome() {
     esp_wifi_start();
   }
   esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | (joinWay == NO_11N ? 0 : WIFI_PROTOCOL_11N));
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD, 0, nullptr, joinWay != NO_PMF);
+  WiFi.begin(homeNetwork().c_str(), homePassword().c_str(), 0, nullptr, joinWay != NO_PMF);
   if (joinWay == NO_PMF) {
     wifi_config_t c;
     esp_wifi_get_config(WIFI_IF_STA, &c);
@@ -130,8 +129,8 @@ void joinWifi() {
   static bool synths;
   if (WiFi.getMode() == WIFI_AP_STA && (synths = !synths)) { WiFi.begin(SYNTH_NETWORK, "synth1234"); return; }
 #endif
-  if (secondNetwork().length() && (!second || !WIFI_SSID[0])) joinSecond();
-  else if (WIFI_SSID[0]) joinHome();
+  if (secondNetwork().length() && (!second || !homeNetwork().length())) joinSecond();
+  else if (homeNetwork().length()) joinHome();
 }
 
 // On the e-ink synth's network: every 3 minutes it listens for the home network, and if that is there, leaves for it. Otherwise
@@ -141,11 +140,11 @@ void homeAgain() {
   static uint32_t listened = 0, looked = 0;
   if (millis() - looked < 1000) return;
   looked = millis();
-  if (!WIFI_SSID[0] || WiFi.SSID() != SYNTH_NETWORK) { listened = millis(); return; }
+  if (!homeNetwork().length() || WiFi.SSID() != SYNTH_NETWORK) { listened = millis(); return; }
   const int n = WiFi.scanComplete();
   if (n == WIFI_SCAN_RUNNING) return;
   bool home = false;
-  for (int i = 0; i < n; i++) home = home || WiFi.SSID(i) == WIFI_SSID;
+  for (int i = 0; i < n; i++) home = home || WiFi.SSID(i) == homeNetwork();
   if (n >= 0) WiFi.scanDelete();
   if (home) {
     WiFi.disconnect();
@@ -161,7 +160,7 @@ void keepWifiUp() {
   static uint32_t lastTry = 0, downSince = 0;
   if (WiFi.status() == WL_CONNECTED) {
     lastTry = millis();
-    if (joinWayFailed && WiFi.SSID() == WIFI_SSID) joinedHome();
+    if (joinWayFailed && WiFi.SSID() == homeNetwork()) joinedHome();
     downSince = 0;
     homeAgain();
     if (WiFi.getMode() == WIFI_AP_STA) {
@@ -178,7 +177,7 @@ void keepWifiUp() {
   // Each try takes the radio for up to the driver's 10 s handshake timeout, which stalls the
   // backup network and costs CPU. While a device is on the backup network, try only now and then.
   const uint32_t every = WiFi.getMode() == WIFI_AP_STA && WiFi.softAPgetStationNum() > 0 ? 300000 : 20000;
-  if ((WIFI_SSID[0] || JOINS_SYNTH || secondNetwork().length()) && millis() - lastTry > every) {   // longer than the driver's own handshake timeout (10 s), so its reason gets logged
+  if ((homeNetwork().length() || JOINS_SYNTH || secondNetwork().length()) && millis() - lastTry > every) {   // longer than the driver's own handshake timeout (10 s), so its reason gets logged
     lastTry = millis();
     WiFi.disconnect();
     wifiRefused = false;
@@ -223,7 +222,7 @@ void setup() {
   const uint32_t began = millis();
   // Home first; the second network when home is not in the air. With neither there, two goes at each are enough.
   const bool two = secondNetwork().length();
-  for (int attempt = 0; (WIFI_SSID[0] || two) && attempt < WIFI_TRIES && WiFi.status() != WL_CONNECTED; attempt++) {
+  for (int attempt = 0; (homeNetwork().length() || two) && attempt < WIFI_TRIES && WiFi.status() != WL_CONNECTED; attempt++) {
     if (two && homeAbsent && second && attempt >= 4) break;
     if (attempt && millis() - began > 45000) break;   // the synth plays only after this: the rest are tried while it does
     wifiRefused = false;
@@ -232,7 +231,7 @@ void setup() {
     if (WiFi.status() != WL_CONNECTED) WiFi.disconnect();
   }
   if (WiFi.status() == WL_CONNECTED) {
-    if (WiFi.SSID() == WIFI_SSID) joinedHome();
+    if (WiFi.SSID() == homeNetwork()) joinedHome();
     WiFi.setSleep(BOARD_PANEL);  // Wi-Fi power saving adds 100+ ms of lag to key presses; with Bluetooth on it has to be on
 #if BOARD_PANEL
     WiFi.setAutoReconnect(true);
@@ -243,7 +242,7 @@ void setup() {
     const int n = WiFi.scanNetworks();
     bool seen = false;
     for (int i = 0; i < n; i++) {
-      if (WiFi.SSID(i) != WIFI_SSID) continue;
+      if (WiFi.SSID(i) != homeNetwork()) continue;
       seen = true;
       Serial.printf("\nHome network seen: channel %d, signal %d dBm (below -80 is too weak), security %d (3 WPA2, 4 WPA/WPA2, 6 WPA3, 7 WPA2/WPA3)", WiFi.channel(i), WiFi.RSSI(i), (int)WiFi.encryptionType(i));
     }

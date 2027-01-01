@@ -18,7 +18,6 @@
 #include "fxpad.h"
 #include "protocol.h"
 #include "page_gz.h"   // made by tools/build.py from web/
-#include "secrets.h"
 #include "store.h"
 #include "words.h"
 #include "hits.h"
@@ -936,14 +935,13 @@ static void sendAudio() {
 
 // ---------- firmware update over Wi-Fi ----------
 // POST the compiled .bin to /update as a form upload, user "synth", password OTA_PASSWORD
-// (secrets.h). tools/build.py ota does this. Without OTA_PASSWORD the endpoint is off.
-#ifdef OTA_PASSWORD
+// (secrets.h, or kept from it: newbuild.h). tools/build.py ota does this. Without one the endpoint is off.
 static bool updateAllowed = false;
 
 static void onUpdateChunk() {
   HTTPUpload &up = http.upload();
   if (up.status == UPLOAD_FILE_START) {
-    updateAllowed = http.authenticate("synth", OTA_PASSWORD);
+    updateAllowed = updatePassword().length() && http.authenticate("synth", updatePassword().c_str());
     if (!updateAllowed) return;
     audioMute(true);   // writing flash stalls the audio, so play silence instead of stutter
     Serial.println("Firmware update started");
@@ -970,7 +968,6 @@ static void onUpdateDone() {
   if (ok) { delay(300); ESP.restart(); }
   audioMute(false);
 }
-#endif
 
 // ---------- setup ----------
 
@@ -1002,9 +999,7 @@ void webStart() {
     http.sendHeader("Cache-Control", "no-cache");
     http.send_P(200, "text/html", (const char *)PAGE_GZ, PAGE_GZ_LEN);
   });
-#ifdef OTA_PASSWORD
   http.on("/update", HTTP_POST, onUpdateDone, onUpdateChunk);
-#endif
   // Which board this is, which build it runs and from which of the two firmware slots (tools/one_board/full/ota.py), and the selected channel (tools/ask.js).
   http.on("/board", [] {
     http.sendHeader("Cache-Control", "no-cache");

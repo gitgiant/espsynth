@@ -15,24 +15,45 @@
 
 static WebServer *http;
 
-// What the page has set. Until it has, the second network is the one in secrets.h, if that names one.
-static String network, password, key;
+static String home, homePass, network, password, update;
+// Kept from a build that has them (secrets.h), for the ones that don't. The page's second network stays.
+static void keep(Preferences &p, const char *name, String &value, const char *built, bool over) {
+  value = p.getString(name, "");
+  if (built[0] && value != built && (over || !p.isKey(name))) p.putString(name, value = built);
+}
 static void restore() {
   static bool done = false;
   if (done) return;
   done = true;
-#ifdef SECOND_SSID
-  network = SECOND_SSID;
-  password = SECOND_PASSWORD;
+#ifndef SECOND_SSID
+#define SECOND_SSID ""
+#define SECOND_PASSWORD ""
+#endif
+#ifndef OTA_PASSWORD
+#define OTA_PASSWORD ""
 #endif
   Preferences p;
-  if (!p.begin("away", true)) return;
-  if (p.isKey("net")) { network = p.getString("net", ""); password = p.getString("pass", ""); }
-  if (p.isKey("key")) key = p.getString("key", "");
+  if (!p.begin("away", false)) return;
+  keep(p, "home", home, WIFI_SSID, true);
+  keep(p, "homePass", homePass, WIFI_PASSWORD, true);
+  keep(p, "update", update, OTA_PASSWORD, true);
+  const bool set = p.isKey("net");
+  keep(p, "net", network, SECOND_SSID, !set);
+  keep(p, "pass", password, SECOND_PASSWORD, !set);
   p.end();
 }
+// Whether the flash has what a build without secrets.h needs to get on the home Wi-Fi and take a load there.
+[[maybe_unused]] static bool kept() {
+  Preferences p;
+  const bool all = p.begin("away", true) && home.length() && p.getString("home", "") == home && p.getString("homePass", "") == homePass && update.length() && p.getString("update", "") == update;
+  p.end();
+  return all;
+}
+const String &homeNetwork() { restore(); return home; }
+const String &homePassword() { restore(); return homePass; }
 const String &secondNetwork() { restore(); return network; }
 const String &secondPassword() { restore(); return password; }
+const String &updatePassword() { restore(); return update; }
 
 static String quoted(const String &s) {
   String r = "\"";
@@ -41,7 +62,7 @@ static String quoted(const String &s) {
 }
 
 #if BOARD_PANEL
-#define BUILDS "https://api.github.com/repos/gitgiant/espsynth-builds/contents/" BOARD_NAME
+#define BUILDS "https://raw.githubusercontent.com/gitgiant/espsynth/builds/" BOARD_NAME
 enum Step : uint8_t { IDLE, ASKED, LOOK, TAKE };
 static Step step = IDLE;
 static String said;                 // how it went, for the page
@@ -75,8 +96,8 @@ static void giveUp(const String &why) {
   tell(why);
 }
 
-// Asks for a file of the builds repo; true when its bytes are coming. HTTP 1.0, so that they come as they are, not in chunks.
-static bool ask(const char *url) {
+// Asks for a file of the builds branch; true when its bytes are coming. HTTP 1.0, so that they come as they are, not in chunks.
+static bool ask(const String &url) {
   if (!tls) {
     mbedtls_platform_set_calloc_free(roomy, heap_caps_free);
     tls = new NetworkClientSecure;
@@ -90,11 +111,9 @@ static bool ask(const char *url) {
   get->setTimeout(10000);
   get->setUserAgent("synth");
   if (!get->begin(*tls, url)) { giveUp("No memory for the download"); return false; }
-  get->addHeader("Authorization", "Bearer " + key);
-  get->addHeader("Accept", "application/vnd.github.raw+json");
   const int code = get->GET();
   if (code == 200) return true;
-  giveUp(code == 401 ? "GitHub says the key is wrong or has expired" : code == 403 || code == 404 ? "The key can't see the builds, or none is there"
+  giveUp(code == 404 ? "No build is there"
          : code < 0 ? "GitHub can't be reached. Try again" : "GitHub answered " + String(code));
   return false;
 }
@@ -103,13 +122,13 @@ void newBuildGet() {
   restore();
   if (step != IDLE) return;
   if (WiFi.status() != WL_CONNECTED) return tell("No Wi-Fi. Is the phone's hotspot on?");
-  if (!key.length()) return tell("The page's Setup needs the GitHub key first");
   tell("Looking for a new build...");
   step = ASKED;   // the note is on the screen before the wait for GitHub
   heardAt = millis();
 }
 
-// The .txt beside the build says which it is: its BUILD_ID, size and MD5, a line each.
+// The .txt says which is the newest: its BUILD_ID, size and MD5, a line each. The MD5 is in the build's name too, so that a
+// copy GitHub still has of the one before is not taken for it.
 static void look() {
   if (!ask(BUILDS ".txt")) return;
   String t = get->getString();
@@ -118,7 +137,7 @@ static void look() {
   const String build = t.substring(0, a), sum = t.substring(b + 1, b + 33);
   size = t.substring(a + 1, b).toInt();
   if (build == BUILD_ID) { hangUp(); return tell("This is the newest build"); }
-  if (!ask(BUILDS ".bin")) return;
+  if (!ask(BUILDS "-" + sum + ".bin")) return;
   if (!(piece = (uint8_t *)heap_caps_malloc(PIECE, MALLOC_CAP_SPIRAM))) return giveUp("No memory for the download");
   audioMute(true);   // writing flash stalls the audio, so silence instead of stutter
   if (!Update.begin(size) || !Update.setMD5(sum.c_str())) return giveUp("No room for it: " + String(Update.errorString()));
@@ -170,27 +189,25 @@ void newBuildLoop() {
 void newBuildLoop() {}
 #endif
 
-// GET says how it stands, never the password or the key. POST sets what it is given: net and pass together, key; get=1 looks for a build.
+// GET says how it stands, never the passwords; "kept": they are in flash, so a build without them will do. POST sets net and pass together; get=1 looks for a build.
 void newBuildWeb(WebServer &server) {
   http = &server;
   http->on("/away", HTTP_GET, [] {
     String s = "{\"net\":" + quoted(secondNetwork()) + ",\"on\":" + quoted(WiFi.status() == WL_CONNECTED ? WiFi.SSID() : String());
 #if BOARD_PANEL
-    s += ",\"key\":" + String(key.length() ? "true" : "false") + ",\"build\":" + quoted(BUILD_ID) + ",\"said\":" + quoted(said) +
-         ",\"stack\":" + String(uxTaskGetStackHighWaterMark(nullptr));
+    s += ",\"build\":" + quoted(BUILD_ID) + ",\"said\":" + quoted(said) +
+         ",\"kept\":" + String(kept() ? "true" : "false") + ",\"stack\":" + String(uxTaskGetStackHighWaterMark(nullptr));
 #endif
     http->sendHeader("Cache-Control", "no-store");
     http->send(200, "application/json", s + "}");
   });
   http->on("/away", HTTP_POST, [] {
     restore();
-    String net = http->arg("net"), pass = http->arg("pass"), k = http->arg("key");
-    k.trim();
+    const String net = http->arg("net"), pass = http->arg("pass");
     if (net.length() > 32 || pass.length() > 63 || (net.length() && pass.length() && pass.length() < 8)) return http->send(400, "text/plain", "A Wi-Fi password has 8 to 63 characters");
     Preferences p;
     if (!p.begin("away", false)) return http->send(500, "text/plain", "It can't be saved");
     if (http->hasArg("net")) { p.putString("net", network = net); p.putString("pass", password = pass); }
-    if (http->hasArg("key")) p.putString("key", key = k);
     p.end();
 #if BOARD_PANEL
     if (http->hasArg("get")) newBuildGet();
