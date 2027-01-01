@@ -73,7 +73,7 @@ function samplerDraw() {
   }
   const st = state[CH], a = st[ID.smpStart], b = Math.max(st[ID.smpEnd], a), kind = Math.round(st[ID.smpLoop]), loop = kind === 3 ? bpm > 0 : kind > 0;
   const css = getComputedStyle(document.body), accent = css.getPropertyValue("--accent") || "#4cf";
-  g.fillStyle = "rgba(128,128,128,.12)";
+  g.fillStyle = ink.smpKept;
   g.fillRect(a * w, 0, (b - a) * w, h);
   g.fillStyle = css.color;
   for (let x = 0; x < w; x++) {
@@ -85,13 +85,13 @@ function samplerDraw() {
   g.globalAlpha = 1;
   if (cuts.length > 1) for (const x of cuts) { g.fillStyle = accent; g.fillRect(Math.min(w - 1, x * w), 0, 1, h); g.fillRect(Math.min(w - 4, x * w), 0, 4, 5); }
   else if (bpm) for (let i = 1, step = beats > 32 ? 4 : 1; i * step * 60 / bpm * s.rate < s.len; i++) {   // the beats, the bars stronger
-    g.fillStyle = `rgba(128,128,128,${i * step % 4 ? .3 : .7})`;
+    g.fillStyle = i * step % 4 ? ink.smpBeat : ink.smpBar;
     g.fillRect(i * step * 60 / bpm * s.rate / s.len * w, 0, 1, h);
   }
   const line = (at, color) => { g.fillStyle = color; g.fillRect(Math.min(w - 2, at * w), 0, 2, h); };
   if (cuts.length > 1) return;
   line(a, accent); line(b, accent);
-  if (loop) line(a + (b - a) * st[ID.smpLoopAt], "#5ab4e8");
+  if (loop) line(a + (b - a) * st[ID.smpLoopAt], ink.smpLoop);
 }
 for (const id of [ID.smpSlot, ID.smpStart, ID.smpEnd, ID.smpLoop, ID.smpLoopAt, ID.smpBeats]) widgets[id].push({ch: null, show: () => samplerDraw()});
 for (const id of [ID.mode, ID.smpSlot, ID.smpSlice, ID.smpDetail, ID.smpBeats]) widgets[id].push({ch: null, show: () => cutsAsk()});

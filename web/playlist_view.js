@@ -51,22 +51,22 @@ const patHue = p => (p * 137) % 360;
 function plPaint() {
   plClamp();
   const g = pctx, accent = css("--accent");
-  g.fillStyle = "#101216"; g.fillRect(0, 0, PW, PH);
+  g.fillStyle = ink.bg; g.fillRect(0, 0, PW, PH);
   const t0 = pv.top, t1 = Math.min(TRACKS - 1, pv.top + Math.ceil((PH - RULER_H) / pv.rowH));
   for (let t = t0; t <= t1; t++) {
     const y = trackY(t);
-    g.fillStyle = trackMute >> t & 1 ? "#0c0d10" : t % 2 ? "#17191e" : "#1b1e24";
+    g.fillStyle = trackMute >> t & 1 ? ink.trackOff : t % 2 ? ink.trackOdd : ink.row;
     g.fillRect(HEAD_W, y, PW - HEAD_W, pv.rowH);
   }
   // Past the song's end, then the grid: beats when there is room, bars.
   const end = songEnd(), endX = pTickX(end);
-  if (endX < PW) { g.fillStyle = "rgba(0,0,0,.3)"; g.fillRect(Math.max(HEAD_W, endX), RULER_H, PW, PH); }
+  if (endX < PW) { g.fillStyle = ink.plPast; g.fillRect(Math.max(HEAD_W, endX), RULER_H, PW, PH); }
   const right = pXTick(PW);
   const step = BEAT * pv.ppt >= 8 ? BEAT : BAR * pv.ppt >= 6 ? BAR : 4 * BAR;
   for (let t = Math.floor(pv.x / step) * step; t <= right; t += step) {
     const x = Math.round(pTickX(t)) + 0.5;
     if (x < HEAD_W) continue;
-    g.fillStyle = t % (4 * BAR) === 0 ? "#3a3f49" : t % BAR === 0 ? "#2c3038" : "#20232a";
+    g.fillStyle = t % (4 * BAR) === 0 ? ink.bar : t % BAR === 0 ? ink.bar2 : ink.line;
     g.fillRect(x, RULER_H, 1, PH - RULER_H);
   }
   // Clips (a moving or stretching drag shows where they would go).
@@ -78,13 +78,13 @@ function plPaint() {
   if (shown) for (const c of shown.clips) drawClip(c, true);
   if (pdrag && pdrag.box) {
     const b = pdrag.box;
-    g.strokeStyle = "#fff"; g.setLineDash([4, 3]);
+    g.strokeStyle = ink.mark; g.setLineDash([4, 3]);
     g.strokeRect(Math.min(b.x0, b.x1) + 0.5, Math.min(b.y0, b.y1) + 0.5, Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
     g.setLineDash([]);
   }
   // Ruler: bar numbers, where Song play starts, the song's end.
-  g.fillStyle = "#1d2026"; g.fillRect(0, 0, PW, RULER_H);
-  g.fillStyle = "#8b8f98"; g.font = "11px system-ui, sans-serif"; g.textBaseline = "middle";
+  g.fillStyle = ink.head; g.fillRect(0, 0, PW, RULER_H);
+  g.fillStyle = ink.dim; g.font = "11px " + ink.font; g.textBaseline = "middle";
   const every = BAR * pv.ppt < 28 ? Math.ceil(28 / (BAR * pv.ppt) / 4) * 4 : 1;
   for (let b = Math.floor(pv.x / BAR); b * BAR <= right; b++) {
     const x = pTickX(b * BAR);
@@ -92,24 +92,24 @@ function plPaint() {
     g.fillRect(x, RULER_H - 6, 1, 6);
     if (b % every === 0) g.fillText(String(b + 1), x + 3, RULER_H / 2);
   }
-  if (endX >= HEAD_W && endX <= PW) { g.fillStyle = "#8b8f98"; g.fillRect(endX - 1, 0, 2, RULER_H); }
+  if (endX >= HEAD_W && endX <= PW) { g.fillStyle = ink.dim; g.fillRect(endX - 1, 0, 2, RULER_H); }
   const sx = pTickX(songStart);
   if (sx >= HEAD_W) { g.fillStyle = accent; g.beginPath(); g.moveTo(sx - 5, 0); g.lineTo(sx + 5, 0); g.lineTo(sx, 8); g.fill(); }
   // Track names (a click mutes).
   const names = trackNames();
   for (let t = t0; t <= t1; t++) {
     const y = trackY(t), muted = trackMute >> t & 1;
-    g.fillStyle = "#1d2026"; g.fillRect(0, y, HEAD_W - 1, pv.rowH - 1);
-    g.fillStyle = muted ? "#555" : "#4cb36a";
+    g.fillStyle = ink.head; g.fillRect(0, y, HEAD_W - 1, pv.rowH - 1);
+    g.fillStyle = muted ? ink.trackDotOff : ink.trackOn;
     g.beginPath(); g.arc(11, y + pv.rowH / 2, 4, 0, 7); g.fill();
-    g.fillStyle = muted ? "#666" : "#c9ccd2";
+    g.fillStyle = muted ? ink.trackTextOff : ink.trackText;
     g.fillText(names[t] || "Track " + (t + 1), 21, y + pv.rowH / 2, HEAD_W - 25);
   }
-  g.fillStyle = "#1d2026"; g.fillRect(0, 0, HEAD_W, RULER_H);
+  g.fillStyle = ink.head; g.fillRect(0, 0, HEAD_W, RULER_H);
   // Playhead (Song mode).
   if (play.on && play.song) {
     const x = Math.round(pTickX(playTick())) + 0.5;
-    if (x >= HEAD_W) { g.fillStyle = "#fff"; g.fillRect(x, 0, 1, PH); }
+    if (x >= HEAD_W) { g.fillStyle = ink.mark; g.fillRect(x, 0, 1, PH); }
   }
   mapPaint(end);
   $("plInfo").textContent = `${clips.size} clips · ${end / BAR} bars` + (plSel.size ? ` · ${plSel.size} selected` : "");
@@ -134,12 +134,12 @@ function mapPaint(end) {
   if (plMap.width !== Math.round(PW * dpr)) { plMap.width = Math.round(PW * dpr); plMap.height = MAP_H * dpr; plMap.style.width = PW + "px"; plMap.style.height = MAP_H + "px"; }
   mapPpt = PW / wide;
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.fillStyle = "#101216"; g.fillRect(0, 0, PW, MAP_H);
+  g.fillStyle = ink.bg; g.fillRect(0, 0, PW, MAP_H);
   for (const c of clips.values()) {
-    g.fillStyle = `hsl(${c.kind === 1 ? 150 : patHue(c.index)} 45% 48%)`;
+    g.fillStyle = ink.clipMap(c.kind === 1 ? 150 : patHue(c.index));
     g.fillRect(c.start * mapPpt, 2 + c.track * h, Math.max(1, c.len * mapPpt - 0.5), Math.max(1, h - 0.5));
   }
-  if (play.on && play.song) { g.fillStyle = "#fff"; g.fillRect(playTick() * mapPpt, 0, 1, MAP_H); }
+  if (play.on && play.song) { g.fillStyle = ink.mark; g.fillRect(playTick() * mapPpt, 0, 1, MAP_H); }
   const x = pv.x * mapPpt, w = Math.min(PW - x, (PW - HEAD_W) / pv.ppt * mapPpt);
   g.strokeStyle = css("--accent"); g.lineWidth = 1.5;
   g.strokeRect(x + 1, 1, Math.max(6, w - 2), MAP_H - 2);
@@ -158,14 +158,14 @@ function drawClip(c, sel) {
   g.globalAlpha = muted ? 0.35 : 1;
   let label = "Pattern " + (c.index + 1);
   if (c.kind === 1) label = drawAutoClip(g, c, x, y, w, h); else {
-  g.fillStyle = `hsl(${hue} 35% 24%)`; g.fillRect(x, y + 1, w, h);
-  g.fillStyle = `hsl(${hue} 45% 38%)`; g.fillRect(x, y + 1, w, 13);
+  g.fillStyle = ink.clip(hue); g.fillRect(x, y + 1, w, h);
+  g.fillStyle = ink.clipHead(hue); g.fillRect(x, y + 1, w, 13);
   const pat = patterns[c.index];
   if (pat && pat.notes.size && h > 20) {
     let lo = 127, hi = 0;
     for (const n of pat.notes.values()) { lo = Math.min(lo, n.key); hi = Math.max(hi, n.key); }
     const top = y + 16, room = h - 18, kh = Math.max(1, Math.min(3, room / (hi - lo + 1)));
-    g.fillStyle = `hsl(${hue} 70% 72%)`;
+    g.fillStyle = ink.clipNotes(hue);
     const L = pat.len;
     for (let base = c.start - c.offset; base < c.start + c.len; base += L) {
       if (base + L <= c.start) continue;
@@ -178,16 +178,25 @@ function drawClip(c, sel) {
       }
     }
     // The pattern starts again here.
-    g.fillStyle = "rgba(0,0,0,.35)";
+    g.fillStyle = ink.again;
     for (let t = c.start - c.offset + L; t < c.start + c.len; t += L) if (t > c.start) g.fillRect(pTickX(t), y + 14, 1, h - 13);
   }
   }
   g.globalAlpha = 1;
-  g.fillStyle = "#fff"; g.font = "11px system-ui, sans-serif"; g.textBaseline = "middle";
-  g.fillText(label + (c.flags & 1 ? " (muted)" : ""), Math.max(x, HEAD_W) + 4, y + 8);
+  g.fillStyle = ink.mark; g.font = "11px " + ink.font; g.textBaseline = "middle";
+  label += c.flags & 1 ? " (muted)" : "";
+  if (ink.flat) {                              // the name on a full box, as dots show through the letters
+    g.fillRect(Math.max(x, HEAD_W), y + 1, g.measureText(label).width + 9, 13);
+    g.fillRect(x, y + 14, w, 1);
+    g.fillStyle = ink.bg;
+  }
+  g.fillText(label, Math.max(x, HEAD_W) + 4, y + 8);
   g.restore();
-  g.strokeStyle = sel ? "#fff" : `hsl(${hue} 45% 50%)`;
-  g.strokeRect(x + 0.5, y + 1.5, w - 1, h - 1);
+  g.strokeStyle = sel ? ink.mark : ink.clipEdge(hue);
+  const thick = ink.flat && sel ? 3 : 1;
+  g.lineWidth = thick;
+  g.strokeRect(x + thick / 2, y + 1 + thick / 2, w - thick, h - thick);
+  g.lineWidth = 1;
 }
 
 // ---- pointer ----

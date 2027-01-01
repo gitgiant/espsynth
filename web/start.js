@@ -2,4 +2,5 @@
 selectChannel(0);
 buildKeys();
 winsStart();
+setSkin(document.documentElement.dataset.skin);
 connect();

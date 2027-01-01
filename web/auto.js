@@ -126,9 +126,9 @@ const aV = y => Math.max(0, Math.min(1, 1 - (y - A_PAD) / (AH - 2 * A_PAD)));
 function autoPaint() {
   if (autoSel < 0 || !AW) return;
   const g = actx, a = autos[autoSel];
-  g.fillStyle = "#101216"; g.fillRect(0, 0, AW, AH);
+  g.fillStyle = ink.bg; g.fillRect(0, 0, AW, AH);
   for (let t = 0; t <= a.len; t += BEAT) {     // beats, and brighter bars
-    g.fillStyle = t % BAR ? "#1b1f26" : "#2c323c";
+    g.fillStyle = t % BAR ? ink.autoBeat : ink.autoBar;
     g.fillRect(Math.round(aX(t)), 0, 1, AH);
   }
   if (!a.pts.length) return;
@@ -136,16 +136,16 @@ function autoPaint() {
   g.moveTo(aX(0), aY(a.pts[0].value));
   for (const p of autoTrace(a.pts)) g.lineTo(aX(p.tick), aY(p.value));
   g.lineTo(aX(a.len), aY(a.pts[a.pts.length - 1].value));
-  g.strokeStyle = "hsl(150 60% 60%)"; g.lineWidth = 2; g.stroke();
+  g.strokeStyle = ink.autoLine; g.lineWidth = 2; g.stroke();
   g.lineTo(aX(a.len), AH); g.lineTo(aX(0), AH); g.closePath();
-  g.fillStyle = "hsla(150 60% 50% / .15)"; g.fill();
-  g.fillStyle = "#fff";
+  g.fillStyle = ink.autoFill; g.fill();
+  g.fillStyle = ink.mark;
   for (const p of a.pts) { g.beginPath(); g.arc(aX(p.tick), aY(p.value), 4, 0, 7); g.fill(); }
-  g.strokeStyle = "#fff"; g.lineWidth = 1.5;
+  g.strokeStyle = ink.mark; g.lineWidth = 1.5;
   a.pts.forEach((p, k) => {
     const h = bendAt(k);
     if (!h) return;
-    g.beginPath(); g.arc(h.x, h.y, 4, 0, 7); g.fillStyle = "#101216"; g.fill(); g.stroke();
+    g.beginPath(); g.arc(h.x, h.y, 4, 0, 7); g.fillStyle = ink.bg; g.fill(); g.stroke();
   });
   g.lineWidth = 1;
 }
@@ -260,8 +260,8 @@ function autoInfo(p) {
 // ---- in the playlist: an automation clip shows its line ----
 function drawAutoClip(g, c, x, y, w, h) {
   const a = autos[c.index];
-  g.fillStyle = "hsl(150 30% 18%)"; g.fillRect(x, y + 1, w, h);
-  g.fillStyle = "hsl(150 40% 30%)"; g.fillRect(x, y + 1, w, 13);
+  g.fillStyle = ink.autoClip; g.fillRect(x, y + 1, w, h);
+  g.fillStyle = ink.autoHead; g.fillRect(x, y + 1, w, 13);
   if (a.pts.length && h > 20) {
     const top = y + 16, room = h - 19, L = a.len;
     g.beginPath();
@@ -274,8 +274,8 @@ function drawAutoClip(g, c, x, y, w, h) {
         if (k === 0 && base <= c.start - c.offset) g.moveTo(px, py); else g.lineTo(px, py);
       });
     }
-    g.strokeStyle = "hsl(150 60% 65%)"; g.lineWidth = 1.5; g.stroke(); g.lineWidth = 1;
-    g.fillStyle = "rgba(0,0,0,.35)";
+    g.strokeStyle = ink.autoClipLine; g.lineWidth = 1.5; g.stroke(); g.lineWidth = 1;
+    g.fillStyle = ink.again;
     for (let t = c.start - c.offset + L; t < c.start + c.len; t += L) if (t > c.start) g.fillRect(pTickX(t), y + 14, 1, h - 13);
   }
   return a.pts.length ? autoName(a) : `Automation ${c.index + 1} (empty)`;

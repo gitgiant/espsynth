@@ -75,18 +75,18 @@ function animate() {
 function paint() {
   clampView();
   const pat = patterns[PAT], accent = css("--accent");
-  ctx.fillStyle = "#101216"; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = ink.bg; ctx.fillRect(0, 0, W, H);
   const k0 = view.top, k1 = Math.max(0, view.top - Math.ceil((H - RULER_H) / view.rowH));
   // Rows: black keys darker, C rows marked.
   for (let k = k0; k >= k1; k--) {
     const y = keyY(k);
-    ctx.fillStyle = scale ? (!inScale(k) ? "#111318" : (k - scaleRoot) % 12 === 0 ? "#232833" : "#1c1f26") : isBlack(k) ? "#15181d" : "#1b1e24";
+    ctx.fillStyle = scale ? (!inScale(k) ? ink.rowOut : (k - scaleRoot) % 12 === 0 ? ink.rowRoot : ink.rowIn) : isBlack(k) ? ink.rowBlack : ink.row;
     ctx.fillRect(KEYS_W, y, W - KEYS_W, view.rowH);
-    if (k % 12 === 0) { ctx.fillStyle = "#2c3038"; ctx.fillRect(KEYS_W, y + view.rowH - 1, W - KEYS_W, 1); }
+    if (k % 12 === 0) { ctx.fillStyle = ink.bar2; ctx.fillRect(KEYS_W, y + view.rowH - 1, W - KEYS_W, 1); }
   }
   // Past the pattern's end.
   const endX = tickX(pat.len);
-  if (endX < W) { ctx.fillStyle = "rgba(0,0,0,.45)"; ctx.fillRect(Math.max(KEYS_W, endX), RULER_H, W, H); }
+  if (endX < W) { ctx.fillStyle = ink.past; ctx.fillRect(Math.max(KEYS_W, endX), RULER_H, W, H); }
   // Grid: the snap (when it is wide enough to see), beats, bars.
   const t0 = Math.max(0, Math.floor(view.x / TPQ) * TPQ), t1 = xTick(W);
   let fine = snap > 1 && snap * view.ppt >= 6 ? snap : BEAT * view.ppt >= 6 ? BEAT : BAR;
@@ -94,7 +94,7 @@ function paint() {
   for (let t = Math.floor(t0 / fine) * fine; t <= t1; t += fine) {
     const x = Math.round(tickX(t)) + 0.5;
     if (x < KEYS_W) continue;
-    ctx.fillStyle = t % BAR === 0 ? "#3a3f49" : t % BEAT === 0 ? "#2a2e36" : "#20232a";
+    ctx.fillStyle = t % BAR === 0 ? ink.bar : t % BEAT === 0 ? ink.beat : ink.line;
     ctx.fillRect(x, RULER_H, 1, H - RULER_H);
   }
   // Other channels' notes, faint (ghost notes), then the selected channel's.
@@ -104,7 +104,7 @@ function paint() {
       if (!ghosts) continue;
       const x = tickX(n.start), y = keyY(n.key);
       if (x > W || x + n.len * view.ppt < KEYS_W || y > H || y < RULER_H - view.rowH) continue;
-      ctx.fillStyle = n.flags & 2 ? "rgba(139,143,152,.15)" : chColor(n.ch, 0.3);
+      ctx.fillStyle = n.flags & 2 ? ink.ghostMuted : ink.ghost || chColor(n.ch, 0.3);
       ctx.fillRect(x, y + 1, Math.max(2, n.len * view.ppt - 1), view.rowH - 2);
     } else mine.push(n);
   }
@@ -117,18 +117,18 @@ function paint() {
   if (shown) for (const n of shown.notes) drawNote(n, true, accent);
   if (drag && drag.box) {
     const b = drag.box;
-    ctx.strokeStyle = "#fff"; ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = ink.mark; ctx.setLineDash([4, 3]);
     ctx.strokeRect(Math.min(b.x0, b.x1) + 0.5, Math.min(b.y0, b.y1) + 0.5, Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
     ctx.setLineDash([]);
   }
   if (drag && drag.kind === "slice" && drag.moved) {   // the slice line
-    ctx.strokeStyle = "#ffd36b"; ctx.lineWidth = 2;
+    ctx.strokeStyle = ink.cut; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(drag.x0, drag.y0); ctx.lineTo(drag.x1, drag.y1); ctx.stroke();
     ctx.lineWidth = 1;
   }
   // Ruler: bar numbers, and where Play starts.
-  ctx.fillStyle = "#1d2026"; ctx.fillRect(0, 0, W, RULER_H);
-  ctx.fillStyle = "#8b8f98"; ctx.font = "11px system-ui, sans-serif"; ctx.textBaseline = "middle";
+  ctx.fillStyle = ink.head; ctx.fillRect(0, 0, W, RULER_H);
+  ctx.fillStyle = ink.dim; ctx.font = "11px " + ink.font; ctx.textBaseline = "middle";
   const barStep = BAR * view.ppt < 28 ? Math.ceil(28 / (BAR * view.ppt)) : 1;
   for (let b = Math.floor(view.x / BAR); b * BAR <= t1; b++) {
     const x = tickX(b * BAR);
@@ -141,32 +141,33 @@ function paint() {
   if (reg) {
     const ra = Math.max(KEYS_W, tickX(reg[0])), rb = Math.min(W, tickX(reg[1]));
     if (rb > ra) {
-      ctx.fillStyle = "rgba(120,190,255,.35)"; ctx.fillRect(ra, 2, rb - ra, RULER_H - 4);
-      ctx.fillStyle = "rgba(120,190,255,.6)";
+      ctx.fillStyle = ink.loop; ctx.fillRect(ra, 2, rb - ra, RULER_H - 4);
+      ctx.fillStyle = ink.loopEdge;
       if (tickX(reg[0]) >= KEYS_W) ctx.fillRect(Math.round(ra), RULER_H, 1, H - RULER_H - LANE_H);
       if (tickX(reg[1]) <= W) ctx.fillRect(Math.round(rb) - 1, RULER_H, 1, H - RULER_H - LANE_H);
     }
   }
   // Scrubbing: a line where the pointer is.
-  if (drag && drag.kind === "scrub") { ctx.fillStyle = "#ffd36b"; ctx.fillRect(Math.round(tickX(drag.tick)), 0, 1, H - LANE_H); }
+  if (drag && drag.kind === "scrub") { ctx.fillStyle = ink.cut; ctx.fillRect(Math.round(tickX(drag.tick)), 0, 1, H - LANE_H); }
   const sx = tickX(startTick);
   if (sx >= KEYS_W) { ctx.fillStyle = accent; ctx.beginPath(); ctx.moveTo(sx - 5, 0); ctx.lineTo(sx + 5, 0); ctx.lineTo(sx, 8); ctx.fill(); }
   // Piano keys on the left (click one to hear it).
+  ctx.fillStyle = ink.keyGap; ctx.fillRect(0, RULER_H, KEYS_W, H);
   for (let k = k0; k >= k1; k--) {
     const y = keyY(k);
-    ctx.fillStyle = isBlack(k) ? "#22252b" : "#d9d6cf";
+    ctx.fillStyle = isBlack(k) ? ink.keyBlack : ink.keyWhite;
     ctx.fillRect(0, y, KEYS_W - 1, view.rowH - 1);
     if (k % 12 === 0 || view.rowH >= 16) {
-      ctx.fillStyle = isBlack(k) ? "#8b8f98" : "#3a3a3a";
+      ctx.fillStyle = isBlack(k) ? ink.onBlack : ink.onWhite;
       ctx.fillText(keyName(k), 4, y + view.rowH / 2);
     }
   }
-  ctx.fillStyle = "#1d2026"; ctx.fillRect(0, 0, KEYS_W, RULER_H);
+  ctx.fillStyle = ink.head; ctx.fillRect(0, 0, KEYS_W, RULER_H);
   paintLane(mine, accent);
   // Playhead.
   if (play.on && !play.song && play.pattern === PAT) {
     const x = Math.round(tickX(playTick())) + 0.5;
-    if (x >= KEYS_W) { ctx.fillStyle = "#fff"; ctx.fillRect(x, 0, 1, H); }
+    if (x >= KEYS_W) { ctx.fillStyle = ink.mark; ctx.fillRect(x, 0, 1, H); }
   }
   $("rollInfo").textContent = `${channelName(CH)} · ${mine.length} notes` + (selected.size ? ` · ${selected.size} selected` : "");
 }
@@ -174,51 +175,71 @@ function paint() {
 function paintLane(mine, accent) {
   const L = LANES[lane], top = H - LANE_H;
   const changed = drag && drag.kind === "lane" ? drag.changed : null;
-  ctx.fillStyle = "#121418"; ctx.fillRect(0, top, W, LANE_H);
-  ctx.fillStyle = "#2c3038"; ctx.fillRect(0, top, W, 2);
-  ctx.fillStyle = "#1d2026"; ctx.fillRect(0, top + 2, KEYS_W - 1, LANE_H - 2);
-  ctx.fillStyle = "#8b8f98"; ctx.fillText(L.short, 6, top + 14);
+  ctx.fillStyle = ink.lane; ctx.fillRect(0, top, W, LANE_H);
+  ctx.fillStyle = ink.bar2; ctx.fillRect(0, top, W, 2);
+  ctx.fillStyle = ink.head; ctx.fillRect(0, top + 2, KEYS_W - 1, LANE_H - 2);
+  ctx.fillStyle = ink.dim; ctx.fillText(L.short, 6, top + 14);
   const base = Math.round(laneY(L.both ? 0 : L.lo)) + 0.5;
-  if (L.both) { ctx.fillStyle = "#2a2e36"; ctx.fillRect(KEYS_W, base - 0.5, W - KEYS_W, 1); }
+  if (L.both) { ctx.fillStyle = ink.beat; ctx.fillRect(KEYS_W, base - 0.5, W - KEYS_W, 1); }
   ctx.lineWidth = 2;
   for (const n0 of mine) {
     const n = changed && changed.has(spot(n0)) ? changed.get(spot(n0)) : n0;
     const x = Math.round(tickX(n.start)) + 1;
     if (x < KEYS_W || x > W) continue;
     const y = Math.round(laneY(n[lane] || 0));
-    ctx.strokeStyle = ctx.fillStyle = selected.has(spot(n)) ? "#fff" : n.flags & 2 ? "#5a5e66" : accent;
+    ctx.strokeStyle = ctx.fillStyle = selected.has(spot(n)) ? ink.mark : n.flags & 2 ? ink.muted : accent;
     ctx.beginPath(); ctx.moveTo(x, base); ctx.lineTo(x, y); ctx.stroke();
     ctx.fillRect(x - 3, y - 3, 7, 6);
   }
   ctx.lineWidth = 1;
   if (drag && drag.kind === "lane" && drag.hint) {
-    ctx.fillStyle = "#fff"; ctx.textAlign = "right"; ctx.fillText(drag.hint, W - 8, top + 14); ctx.textAlign = "left";
+    ctx.fillStyle = ink.mark; ctx.textAlign = "right"; ctx.fillText(drag.hint, W - 8, top + 14); ctx.textAlign = "left";
   }
 }
 function drawNote(n, sel, accent) {
   const x = tickX(n.start), y = keyY(n.key), w = Math.max(3, n.len * view.ppt - 1);
   if (x > W || x + w < KEYS_W || y > H || y < RULER_H - view.rowH) return;
   const slide = n.flags & 1, muted = n.flags & 2;
+  if (ink.flat) return drawFlatNote(n, x, y, w, sel, slide, muted);
   ctx.globalAlpha = muted ? 0.5 : (slide ? 0.2 : 0.3) + (slide ? 0.3 : 0.7) * n.vel / 127;   // brightness from velocity
-  ctx.fillStyle = muted ? "#5a5e66" : accent;
+  ctx.fillStyle = muted ? ink.muted : accent;
   ctx.fillRect(x, y + 1, w, view.rowH - 2);
   ctx.globalAlpha = 1;
   if (slide) {                                 // a slide note: hollow, with a wedge at its start
     const h = view.rowH - 4;
-    ctx.fillStyle = "#fff";
+    ctx.fillStyle = ink.mark;
     ctx.beginPath(); ctx.moveTo(x + 2, y + 2 + h); ctx.lineTo(x + 2 + Math.min(h, w - 3), y + 2 + h / 2); ctx.lineTo(x + 2, y + 2); ctx.fill();
-    ctx.strokeStyle = sel ? "#fff" : muted ? "#5a5e66" : accent;
+    ctx.strokeStyle = sel ? ink.mark : muted ? ink.muted : accent;
     ctx.strokeRect(x + 0.5, y + 1.5, w - 1, view.rowH - 3);
-    if (n.start + n.len > patterns[PAT].len) { ctx.fillStyle = "rgba(0,0,0,.4)"; ctx.fillRect(Math.max(x, tickX(patterns[PAT].len)), y + 1, w, view.rowH - 2); }
+    if (n.start + n.len > patterns[PAT].len) { ctx.fillStyle = ink.over; ctx.fillRect(Math.max(x, tickX(patterns[PAT].len)), y + 1, w, view.rowH - 2); }
     return;
   }
-  ctx.strokeStyle = sel ? "#fff" : "rgba(0,0,0,.5)";
+  ctx.strokeStyle = sel ? ink.mark : ink.noteEdge;
   ctx.strokeRect(x + 0.5, y + 1.5, w - 1, view.rowH - 3);
   if (w >= 24 && view.rowH >= 10) {            // its name, if it fits
     ctx.save(); ctx.beginPath(); ctx.rect(x, y, w - 2, view.rowH); ctx.clip();
-    ctx.fillStyle = muted ? "#c8ccd4" : "rgba(0,0,0,.75)"; ctx.font = `${Math.min(11, view.rowH - 3)}px system-ui, sans-serif`; ctx.textBaseline = "middle";
+    ctx.fillStyle = muted ? ink.onMuted : ink.onNote; ctx.font = `${Math.min(11, view.rowH - 3)}px ${ink.font}`; ctx.textBaseline = "middle";
     ctx.fillText(keyName(n.key), Math.max(x, KEYS_W) + 3, y + view.rowH / 2 + 1);
     ctx.restore();
   }
-  if (n.start + n.len > patterns[PAT].len) { ctx.fillStyle = "rgba(0,0,0,.4)"; ctx.fillRect(Math.max(x, tickX(patterns[PAT].len)), y + 1, w, view.rowH - 2); }
+  if (n.start + n.len > patterns[PAT].len) { ctx.fillStyle = ink.over; ctx.fillRect(Math.max(x, tickX(patterns[PAT].len)), y + 1, w, view.rowH - 2); }
+}
+// The same in black and white: full, or hollow for a slide note, dots when muted; a selected one is turned inside out.
+function drawFlatNote(n, x, y, w, sel, slide, muted) {
+  const h = view.rowH - 2, full = !sel && !slide && !muted;
+  ctx.fillStyle = full ? ink.fg : ink.bg; ctx.fillRect(x, y + 1, w, h);
+  if (muted) { ctx.fillStyle = ink.muted; ctx.fillRect(x, y + 1, w, h); }
+  ctx.strokeStyle = full ? ink.bg : ink.fg; ctx.lineWidth = sel ? 2 : 1;
+  ctx.strokeRect(x + (sel ? 1 : 0.5), y + (sel ? 2 : 1.5), w - (sel ? 2 : 1), h - (sel ? 2 : 1));
+  ctx.lineWidth = 1;
+  if (slide) { ctx.fillStyle = ink.fg; ctx.beginPath(); ctx.moveTo(x + 2, y + h); ctx.lineTo(x + 2 + Math.min(h - 2, w - 3), y + 1 + h / 2); ctx.lineTo(x + 2, y + 2); ctx.fill(); }
+  else if (w >= 24 && view.rowH >= 10) {
+    ctx.save(); ctx.beginPath(); ctx.rect(x, y, w - 2, view.rowH); ctx.clip();
+    ctx.font = `bold ${Math.min(11, view.rowH - 3)}px ${ink.font}`; ctx.textBaseline = "middle";
+    const name = keyName(n.key), at = Math.max(x, KEYS_W) + 3;
+    if (muted) { ctx.fillStyle = ink.bg; ctx.fillRect(at - 1, y + 2, ctx.measureText(name).width + 2, h - 2); }
+    ctx.fillStyle = full ? ink.bg : ink.fg; ctx.fillText(name, at, y + view.rowH / 2 + 1);
+    ctx.restore();
+  }
+  if (n.start + n.len > patterns[PAT].len) { const from = Math.max(x, tickX(patterns[PAT].len)); ctx.fillStyle = ink.bg; ctx.fillRect(from, y + 2, x + w - from - 1, h - 2); ctx.fillStyle = ink.over; ctx.fillRect(from, y + 2, x + w - from - 1, h - 2); }
 }
