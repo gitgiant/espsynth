@@ -12,16 +12,16 @@ _Updated 2027-01-01. **Under 4 KB** (the user's rule): now only. More: `docs/STA
 - No need to ask before loading the e-ink board; say when it restarts. On the VM use the address, not `.local`.
 
 ## Now
-- **New SD card (Dec 29):** 128 GB, FAT32. Untried.
-- **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. `synth.local`: the older DevKit board, same sources.
-- **Away from home** (`newbuild.cpp`): a phone's hotspot as second Wi-Fi; Setup > System > Update fetches the newest build from the `builds` branch. Passwords live in the synth's flash, not in those builds. Update untried.
+- New 128 GB SD card: untried.
+- **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. `synth.local`: the older board, same sources.
+- **Away from home** (`newbuild.cpp`): a phone's hotspot as second Wi-Fi; Setup > System > Update fetches songs (`songs/update/`) and firmware from the `builds` branch, which has no passwords. Hotspot untried.
 - **Claude tab**: `web/claude.js` (key kept in the browser); `tools/ask.js`: from the VM.
 - **Simulator** (`tools/simulator/`): the e-ink firmware as a page.
 - **Numpad keys, seven gestures each**: `mkeys.h`. **Wired knobs** (IO3, 8, 9): open a setting, hold M2, turn.
 - **Drum kit**: a pad is a synth drum (`drums.cpp`), a sample slot or a WAV on the card (`hits.cpp`).
 - **Jam**, the 9th channel: the player's own; a song opens on it (`webOwnSpot`). Protocol 31.
-- **Voice mode** (sings words, GPLv3): `sing.cpp`, `words.cpp`. **Morph** (M2 again). **Live FX** (M3, page): `livefx.cpp`, `fxpad.cpp`. None heard yet.
-- **Takes on the beat, undo (□ + ✕), Keep (□ + M4):** `rec.cpp`, `history.cpp`. Not heard.
+- **Voice mode** (sings words, GPLv3): `sing.cpp`, `words.cpp`. **Morph** (M2 again). **Live FX** (M3, page): `livefx.cpp`, `fxpad.cpp`. Unheard.
+- **Takes on the beat, undo (□ + ✕), Keep (□ + M4):** `rec.cpp`, `history.cpp`. Unheard.
 - **Votes for songs** (□ + knob click up, 2 down; page: thumbs): `voteSave` in `store.cpp`; `ask.js HOST votes`.
 - **Playlists** (□ twice > Playlists): `playlists.cpp`. M1 previous, M2 next, M4 play/stop.
 - **SD card:** new songs go there; `tools/to_card.py` moves the old. Kits: `tools/card_kits.py`, `card_get.py HOST put DIR`, `to_card.sh` (reader); not into this repo.
@@ -38,7 +38,7 @@ _Updated 2027-01-01. **Under 4 KB** (the user's rule): now only. More: `docs/STA
 
 ## Where things are
 - `src/engine/` the synth, no Arduino (`mix.cpp` effects, `voice.cpp`, `modes.cpp`, `seq.cpp`, `rec.cpp`). `param_list.h`: a control is one line; its order is part of the protocol.
-- `web/` the page.
+- `web/` the page; looks: `skin.js`.
 - `terminal.*` menus for the e-ink; `tools/one_board/full/`: `tabs.inc`, `mixer.inc`, `songs.inc`, `slicer.inc`, `help.inc`, `entry.inc` screens, `blepad.cpp` numpad, `padplay.cpp` chords.
 
 ## Good to know

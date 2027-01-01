@@ -12,7 +12,7 @@ for (let ch = 0; ch < CHANNELS; ch++) {
   widgets[ID.mute].push({ch, show: v => led.classList.toggle("off", v >= .5)});
   learnable(led, 0, [ID.mute], ch);
   led.after(knob(ID.level, ch));
-  name.style.borderLeftColor = chColor(ch);
+  name.style.borderLeftColor = oneInk(chColor(ch));
   name.title = "Pick this channel. Double-click opens its sound";
   name.onclick = () => selectChannel(ch);
   name.ondblclick = () => openWin("Synth");
@@ -60,7 +60,7 @@ function rackPaint() {
       lane.title = "Open these notes";
       lane.innerHTML = notes.filter(n => n.start < from + BAR && n.start + n.len > from).map(n => {
         const a = Math.max(0, n.start - from), b = Math.min(BAR, n.start + n.len - from);
-        return `<b style="left:${a / BAR * 100}%;width:${(b - a) / BAR * 100}%;bottom:${8 + (n.key - lo) / span * 74}%;background:${chColor(n.ch)}"></b>`;
+        return `<b style="left:${a / BAR * 100}%;width:${(b - a) / BAR * 100}%;bottom:${8 + (n.key - lo) / span * 74}%;background:${oneInk(chColor(n.ch))}"></b>`;
       }).join("");
     }
   });

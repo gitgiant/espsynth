@@ -110,7 +110,7 @@ function mmBadges() {
     byHost.set(r.host, (byHost.get(r.host) || []).concat(ms));
     if (!r.band) continue;
     // A band for each knob mapped to part of the range (they overlap, so two show darker where they meet).
-    const dir = r.band.closest(".fader") ? "to top" : "to right", c = "rgb(90 176 255 / .25)";
+    const dir = r.band.closest(".fader") ? "to top" : "to right", c = "var(--band)";
     r.band.style.background = ms.filter(m => m.kind === 0 && m.src === 0).map(m => [Math.min(m.from, m.to) * 100, Math.max(m.from, m.to) * 100])
       .filter(([lo, hi]) => lo > .1 || hi < 99.9)
       .map(([lo, hi]) => `linear-gradient(${dir}, transparent ${lo}%, ${c} ${lo}%, ${c} ${hi}%, transparent ${hi}%)`).join(", ");

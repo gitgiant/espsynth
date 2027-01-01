@@ -24,7 +24,7 @@ function pinParts() {
   for (const p of pinData.power) if (!parts.includes(p.part)) parts.push(p.part);
   return parts;
 }
-const partColor = part => PART_COLORS[pinParts().indexOf(part) % PART_COLORS.length];
+const partColor = part => oneInk(PART_COLORS[pinParts().indexOf(part) % PART_COLORS.length]);
 const usesOf = gpio => pinData.uses.filter(u => u.gpio === gpio);
 const reservedOf = gpio => pinData.reserved.find(r => r.gpio === gpio);
 const stateOf = part => (pinData.uses.find(u => u.part === part) || {}).state || "";

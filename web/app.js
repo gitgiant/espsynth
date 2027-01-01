@@ -888,6 +888,7 @@ for (const id of [...SLOTS, ...FX_NAMES.map((_, n) => n).slice(1).map(fxOn)]) wi
 const chanButtons = [], strips = [];
 const chHue = ch => [210, 25, 130, 285, 50, 335, 170, 95, 0][ch];   // each channel's colour (its button, its ghost notes)
 const chColor = (ch, a = 1) => `hsl(${chHue(ch)} 65% 62% / ${a})`;
+const oneInk = color => `var(--one, ${color})`;   // for elements: a black and white skin sets --one
 $("strips").append(el("div", "stripNames", "<span>Pan</span><span>FX 1</span><span>FX 2</span>"));
 for (let ch = 0; ch < STRIPS; ch++) {          // the channels, FX 1 and FX 2 (what is sent to them, through their own chain), the master
   const channel = ch < CHANNELS, master = ch === MASTER;
@@ -902,13 +903,13 @@ for (let ch = 0; ch < STRIPS; ch++) {          // the channels, FX 1 and FX 2 (w
   if (channel) q(".knobs").append(knob(ID.send1, ch), knob(ID.send2, ch));
   if (master) q(".m").remove(); else bindToggle(q(".m"), ID.mute, ch);
   if (channel) bindToggle(q(".s"), ID.solo, ch); else q(".s").remove();
-  s.style.borderTopColor = channel ? chColor(ch) : "";
+  s.style.borderTopColor = channel ? oneInk(chColor(ch)) : "";
   $("strips").append(s); strips.push(s);
   if (!channel) continue;
   const b = el("button", "", `${stripName(ch)}<i></i>`);   // on a phone: the channels in the header
   b.onclick = () => selectChannel(ch);
   learnable(b, 1, [6, 4, 5]);                  // Channel: a knob picks it, a pad steps on
-  b.style.boxShadow = `inset 0 3px 0 ${chColor(ch)}`;
+  b.style.boxShadow = `inset 0 3px 0 ${oneInk(chColor(ch))}`;
   $("chans").append(b); chanButtons.push(b);
   levelBars[ch] = [q(".bar i"), b.querySelector("i"), q(".name i")];
 }

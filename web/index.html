@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#14161a">
 <title>ESP32 Synth</title>
+<script>try { document.documentElement.dataset.skin = localStorage.getItem("skin") || ""; } catch (e) {}</script>
 <style>
 /*STYLE*/
 </style>
@@ -145,6 +146,7 @@
   </section>
   <section id="viewSetup">
     <div class="cards" id="setup">
+      <div class="card"><h3>This page's look</h3><div class="seg" id="skins" title="Kept in this browser"></div></div>
       <div class="card"><h3>Numpad</h3><div id="k0Status" class="dimText">Not plugged in</div>
         <div id="k0Box" hidden><div class="row"><button id="k0Panic" title="The numpad lets go of every note it holds, and the synth stops every note">All notes off</button><button id="k0Save" title="Store the profile on the numpad as it is now. Until then a change lasts until the numpad loses power or changes profile">Save</button></div></div></div>
       <div class="card" id="midiCard"><h3>MIDI <span id="midiLed"></span></h3>

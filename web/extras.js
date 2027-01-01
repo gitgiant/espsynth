@@ -11,7 +11,7 @@ function extrasOnNames(text) {
     const [group, name, list] = line.split("\t"), choices = lists[which] = /^=\d+$/.test(list) ? lists[which - list.slice(1)] : list.split("|");
     if (group === "Live FX") return {show() {}};   // in that window (live.js)
     const put = v => send(Uint8Array.of(MSG.EXTRAS, 0, which, v));
-    const box = extraBoxes[group] ??= $("setup").insertBefore(card(group === "Screen" ? "E-ink screen" : group, group === "Key lights" ? "lights" : ""), $("setup").children[Object.keys(extraBoxes).length - 2]);
+    const box = extraBoxes[group] ??= $("setup").insertBefore(card(group === "Screen" ? "E-ink screen" : group, group === "Key lights" ? "lights" : ""), $("setup").children[Object.keys(extraBoxes).length - 1]);
     let control;
     const x = {show: v => { control.value = v; }};
     if (choices.join("").length > 24 || choices.length > 4) {
