@@ -1,0 +1,739 @@
+{
+ "name": "Tower Block Tiger",
+ "about": "Ragga jungle in A minor: chopped Amen breaks, a sliding 808 sub, rave stabs through a dub echo and an organ skank for the breakdown.",
+ "new_song": true,
+ "tempo": 166,
+ "channels": [
+  {
+   "channel": 1,
+   "name": "Tiger Amen",
+   "start": "Techno Kit",
+   "settings": [
+    {
+     "name": "level",
+     "value": "118"
+    },
+    {
+     "name": "fx1",
+     "value": "Distortion"
+    },
+    {
+     "name": "drvAmt",
+     "value": "18"
+    },
+    {
+     "name": "drvTone",
+     "value": "11000"
+    },
+    {
+     "name": "fx2",
+     "value": "Compressor"
+    },
+    {
+     "name": "cpThresh",
+     "value": "-16"
+    },
+    {
+     "name": "cpRatio",
+     "value": "3"
+    },
+    {
+     "name": "cpAttack",
+     "value": "0.012"
+    },
+    {
+     "name": "cpGain",
+     "value": "3"
+    }
+   ],
+   "kit": "1 Kick 0 70 0 1 @/DnB Tiger/Amen 1, 2 Kick 0 70 0 1 @/DnB Tiger/Amen 2, 3 Snare 0 70 0 1 @/DnB Tiger/Amen 3, 4 Hat 0 70 0 1 @/DnB Tiger/Amen 4, 5 Hat 0 70 0 1 @/DnB Tiger/Amen 5, 6 Kick 0 70 0 1 @/DnB Tiger/Amen 6, 7 Snare 0 70 0 1 @/DnB Tiger/Amen 7, 8 Hat 0 70 0 1 @/DnB Tiger/Amen 8, 9 Snare -3 70 0 1 @/DnB Tiger/Amen 9, 10 Snare -6 70 0 1 @/DnB Tiger/Amen 10, 11 Snare 0 70 0 1 @/DnB Tiger/Amen 11, 12 Cymbal 0 60"
+  },
+  {
+   "channel": 2,
+   "name": "Yard Sub",
+   "start": "defaults",
+   "settings": [
+    {
+     "name": "level",
+     "value": "106"
+    },
+    {
+     "name": "play",
+     "value": "Legato"
+    },
+    {
+     "name": "glide",
+     "value": "0.09"
+    },
+    {
+     "name": "o1Wave",
+     "value": "Sine"
+    },
+    {
+     "name": "o2Wave",
+     "value": "Sine"
+    },
+    {
+     "name": "o2Oct",
+     "value": "+1"
+    },
+    {
+     "name": "o2Level",
+     "value": "14"
+    },
+    {
+     "name": "attack",
+     "value": "0.004"
+    },
+    {
+     "name": "decay",
+     "value": "1.6"
+    },
+    {
+     "name": "sustain",
+     "value": "55"
+    },
+    {
+     "name": "release",
+     "value": "0.12"
+    },
+    {
+     "name": "filterType",
+     "value": "Off"
+    },
+    {
+     "name": "e1Decay",
+     "value": "0.04"
+    },
+    {
+     "name": "m2Src",
+     "value": "Env 1"
+    },
+    {
+     "name": "m2Dst",
+     "value": "Pitch"
+    },
+    {
+     "name": "m2Amt",
+     "value": "24"
+    },
+    {
+     "name": "fold",
+     "value": "14"
+    },
+    {
+     "name": "fx1",
+     "value": "Distortion"
+    },
+    {
+     "name": "drvAmt",
+     "value": "34"
+    },
+    {
+     "name": "drvTone",
+     "value": "2200"
+    }
+   ]
+  },
+  {
+   "channel": 3,
+   "name": "Rave Stab",
+   "start": "Techno Kit",
+   "settings": [
+    {
+     "name": "level",
+     "value": "92"
+    },
+    {
+     "name": "pan",
+     "value": "-10"
+    },
+    {
+     "name": "fx1",
+     "value": "EQ"
+    },
+    {
+     "name": "eqLow",
+     "value": "-5"
+    },
+    {
+     "name": "eqHigh",
+     "value": "2"
+    },
+    {
+     "name": "fx2",
+     "value": "Echo"
+    },
+    {
+     "name": "echoSync",
+     "value": "1/8."
+    },
+    {
+     "name": "echoSend",
+     "value": "36"
+    },
+    {
+     "name": "echoFeedback",
+     "value": "48"
+    },
+    {
+     "name": "fx3",
+     "value": "Reverb"
+    },
+    {
+     "name": "reverbSend",
+     "value": "22"
+    }
+   ],
+   "kit": "1 Tom -3 92 0 1 @/DnB Shots/Rave Stab Cm, 2 Tom 2 92 0 1 @/DnB Shots/Rave Stab Cm"
+  },
+  {
+   "channel": 4,
+   "name": "Organ Skank",
+   "start": "Perc Organ",
+   "settings": [
+    {
+     "name": "level",
+     "value": "96"
+    },
+    {
+     "name": "pan",
+     "value": "16"
+    },
+    {
+     "name": "fx1",
+     "value": "Filter"
+    },
+    {
+     "name": "fltType",
+     "value": "High-pass"
+    },
+    {
+     "name": "fltCut",
+     "value": "320"
+    },
+    {
+     "name": "fx2",
+     "value": "Echo"
+    },
+    {
+     "name": "echoSync",
+     "value": "1/8."
+    },
+    {
+     "name": "echoSend",
+     "value": "30"
+    },
+    {
+     "name": "echoFeedback",
+     "value": "45"
+    },
+    {
+     "name": "fx3",
+     "value": "Reverb"
+    },
+    {
+     "name": "reverbSend",
+     "value": "26"
+    }
+   ]
+  },
+  {
+   "channel": 5,
+   "name": "Sound System",
+   "start": "Techno Kit",
+   "settings": [
+    {
+     "name": "level",
+     "value": "92"
+    },
+    {
+     "name": "fx1",
+     "value": "Echo"
+    },
+    {
+     "name": "echoSync",
+     "value": "1/4."
+    },
+    {
+     "name": "echoSend",
+     "value": "44"
+    },
+    {
+     "name": "echoFeedback",
+     "value": "56"
+    },
+    {
+     "name": "fx2",
+     "value": "Reverb"
+    },
+    {
+     "name": "reverbSend",
+     "value": "24"
+    }
+   ],
+   "kit": "1 Cowbell 0 84 0 0 @/DnB Shots/Jungle Hey, 2 Cymbal 0 66 0 0 @/DnB Shots/Spinback, 3 Cymbal 0 66 0 0 @/DnB Shots/Siren A"
+  },
+  {
+   "channel": 6,
+   "name": "Night Strings",
+   "start": "Strings",
+   "settings": [
+    {
+     "name": "level",
+     "value": "52"
+    },
+    {
+     "name": "cutoff",
+     "value": "1500"
+    },
+    {
+     "name": "reverbSend",
+     "value": "45"
+    }
+   ]
+  }
+ ],
+ "patterns": [
+  {
+   "pattern": 1,
+   "bars": 2,
+   "parts": [
+    {
+     "channel": 1,
+     "loop_bars": 2,
+     "notes": "0/0.5/36/112 0.5/0.5/37/112 1/0.5/38/112 1.5/0.5/39/112 2/0.5/40/112 2.5/0.5/41/112 3/0.5/42/112 3.5/0.5/43/112 4/0.5/36/112 4.5/0.5/37/112 5/0.5/38/112 5.5/0.5/39/112 6/0.5/40/112 6.5/0.5/41/112 7/0.5/46/112 7.5/0.5/43/112"
+    }
+   ]
+  },
+  {
+   "pattern": 2,
+   "bars": 2,
+   "parts": [
+    {
+     "channel": 1,
+     "loop_bars": 2,
+     "notes": "0/0.5/36/112 0.5/0.5/37/112 1/0.5/38/112 1.5/0.5/36/112 2/0.5/37/112 2.5/0.5/41/112 3/0.5/42/112 3.5/0.5/43/112 4/0.5/36/112 4.5/0.5/38/112 5/0.5/37/112 5.5/0.5/38/112 6/0.5/36/112 6.5/0.5/41/112 7/0.5/42/112 7.5/0.5/39/112"
+    }
+   ]
+  },
+  {
+   "pattern": 3,
+   "bars": 2,
+   "parts": [
+    {
+     "channel": 1,
+     "loop_bars": 2,
+     "notes": "0/0.5/36/112 0.5/0.5/37/112 1/0.5/38/112 1.5/0.5/39/112 2/0.5/36/112 2.5/0.5/38/112 3/0.5/41/112 3.5/0.5/38/112 4/0.5/41/112 4.5/0.5/37/112 5/0.5/38/112 5.5/0.5/43/112 6/0.5/40/112 6.5/0.5/38/112 7/0.25/38/70 7.25/0.25/38/84 7.5/0.25/38/98 7.75/0.25/38/112"
+    }
+   ]
+  },
+  {
+   "pattern": 4,
+   "bars": 2,
+   "parts": [
+    {
+     "channel": 1,
+     "loop_bars": 2,
+     "notes": "0/0.5/36/112 0.5/0.5/37/112 1/0.5/42/112 1.5/0.5/39/112 2/0.5/40/112 2.5/0.5/41/112 3/0.25/38/112 3.25/0.25/38/80 3.5/0.5/44/112 4/0.5/36/112 4.5/0.5/37/112 5/0.5/38/112 5.5/0.5/39/112 6/0.5/41/112 6.5/0.5/41/112 7/0.5/44/112 7.5/0.5/45/118"
+    }
+   ]
+  },
+  {
+   "pattern": 5,
+   "bars": 1,
+   "parts": [
+    {
+     "channel": 1,
+     "loop_bars": 1,
+     "notes": "0/0.25/38/50 0.25/0.25/38/55 0.5/0.25/38/60 0.75/0.25/38/65 1/0.25/38/70 1.25/0.25/38/75 1.5/0.25/38/80 1.75/0.25/38/85 2/0.125/38/70 2.125/0.125/38/75 2.25/0.125/38/80 2.375/0.125/38/85 2.5/0.5/44/108 3/0.5/45/116 3.5/0.5/45/120"
+    }
+   ]
+  },
+  {
+   "pattern": 6,
+   "bars": 1,
+   "parts": [
+    {
+     "channel": 1,
+     "loop_bars": 1,
+     "notes": "0/1/47/110"
+    }
+   ]
+  },
+  {
+   "pattern": 7,
+   "bars": 4,
+   "parts": [
+    {
+     "channel": 2,
+     "loop_bars": 4,
+     "notes": "0/2.6/33/114 2.5/0.9/36/104 4/1.9/33/110 6/1.8/28/108 8/2.6/33/114 10.5/1.4/40/104 12/1.6/38/110 13.5/2.2/36/106"
+    }
+   ]
+  },
+  {
+   "pattern": 8,
+   "bars": 4,
+   "parts": [
+    {
+     "channel": 2,
+     "loop_bars": 4,
+     "notes": "0/3.6/29/114 4/3.4/31/110 8/1.4/33/114 9.5/1.1/33/98 10.5/3.2/36/108 14/1.9/28/110"
+    }
+   ]
+  },
+  {
+   "pattern": 9,
+   "bars": 4,
+   "parts": [
+    {
+     "channel": 3,
+     "loop_bars": 4,
+     "notes": "0/0.4/36/112 0.75/0.4/36/92 1.5/0.4/36/104 6.5/0.4/37/104 8/0.4/36/112 8.75/0.4/36/92 9.5/0.4/37/108 14.5/0.4/36/96"
+    }
+   ]
+  },
+  {
+   "pattern": 10,
+   "bars": 4,
+   "parts": [
+    {
+     "channel": 3,
+     "loop_bars": 4,
+     "notes": "1.5/0.4/36/92 9.5/0.4/37/84"
+    }
+   ]
+  },
+  {
+   "pattern": 11,
+   "bars": 4,
+   "parts": [
+    {
+     "channel": 4,
+     "loop_bars": 4,
+     "notes": "0.5/0.18/57/92 0.5/0.18/60/92 0.5/0.18/64/92 1.5/0.18/57/92 1.5/0.18/60/92 1.5/0.18/64/92 2.5/0.18/57/92 2.5/0.18/60/92 2.5/0.18/64/92 3.5/0.18/57/92 3.5/0.18/60/92 3.5/0.18/64/92 4.5/0.18/57/92 4.5/0.18/60/92 4.5/0.18/64/92 5.5/0.18/57/92 5.5/0.18/60/92 5.5/0.18/64/92 6.5/0.18/57/92 6.5/0.18/60/92 6.5/0.18/64/92 7.5/0.18/57/92 7.5/0.18/60/92 7.5/0.18/64/92 8.5/0.18/53/92 8.5/0.18/57/92 8.5/0.18/60/92 9.5/0.18/53/92 9.5/0.18/57/92 9.5/0.18/60/92 10.5/0.18/53/92 10.5/0.18/57/92 10.5/0.18/60/92 11.5/0.18/53/92 11.5/0.18/57/92 11.5/0.18/60/92 12.5/0.18/55/92 12.5/0.18/59/92 12.5/0.18/62/92 13.5/0.18/55/92 13.5/0.18/59/92 13.5/0.18/62/92 14.5/0.18/55/92 14.5/0.18/59/92 14.5/0.18/62/92 15.5/0.18/55/92 15.5/0.18/59/92 15.5/0.18/62/92"
+    }
+   ]
+  },
+  {
+   "pattern": 12,
+   "bars": 4,
+   "parts": [
+    {
+     "channel": 5,
+     "loop_bars": 4,
+     "notes": "3.5/0.5/36/112"
+    }
+   ]
+  },
+  {
+   "pattern": 13,
+   "bars": 1,
+   "parts": [
+    {
+     "channel": 5,
+     "loop_bars": 1,
+     "notes": "2/1/37/110"
+    }
+   ]
+  },
+  {
+   "pattern": 14,
+   "bars": 4,
+   "parts": [
+    {
+     "channel": 5,
+     "loop_bars": 4,
+     "notes": "0/1/38/100"
+    }
+   ]
+  },
+  {
+   "pattern": 15,
+   "bars": 8,
+   "parts": [
+    {
+     "channel": 6,
+     "loop_bars": 8,
+     "notes": "0/15.5/57/86 0/15.5/64/74 16/15.5/53/86 16/15.5/60/74"
+    }
+   ]
+  }
+ ],
+ "playlist": {
+  "write": true,
+  "clips": [
+   {
+    "track": 6,
+    "pattern": 15,
+    "bar": 1,
+    "bars": 16
+   },
+   {
+    "track": 5,
+    "pattern": 14,
+    "bar": 1,
+    "bars": 4
+   },
+   {
+    "track": 4,
+    "pattern": 11,
+    "bar": 1,
+    "bars": 8
+   },
+   {
+    "track": 3,
+    "pattern": 10,
+    "bar": 5,
+    "bars": 4
+   },
+   {
+    "track": 1,
+    "pattern": 1,
+    "bar": 9,
+    "bars": 7
+   },
+   {
+    "track": 1,
+    "pattern": 5,
+    "bar": 16,
+    "bars": 1
+   },
+   {
+    "track": 5,
+    "pattern": 12,
+    "bar": 9,
+    "bars": 4
+   },
+   {
+    "track": 5,
+    "pattern": 14,
+    "bar": 13,
+    "bars": 4
+   },
+   {
+    "track": 3,
+    "pattern": 9,
+    "bar": 17,
+    "bars": 8
+   },
+   {
+    "track": 1,
+    "pattern": 1,
+    "bar": 17,
+    "bars": 4
+   },
+   {
+    "track": 1,
+    "pattern": 2,
+    "bar": 21,
+    "bars": 4
+   },
+   {
+    "track": 1,
+    "pattern": 1,
+    "bar": 25,
+    "bars": 4
+   },
+   {
+    "track": 1,
+    "pattern": 3,
+    "bar": 29,
+    "bars": 3
+   },
+   {
+    "track": 1,
+    "pattern": 5,
+    "bar": 32,
+    "bars": 1
+   },
+   {
+    "track": 2,
+    "pattern": 7,
+    "bar": 17,
+    "bars": 16
+   },
+   {
+    "track": 5,
+    "pattern": 12,
+    "bar": 29,
+    "bars": 4
+   },
+   {
+    "track": 1,
+    "pattern": 2,
+    "bar": 33,
+    "bars": 4
+   },
+   {
+    "track": 1,
+    "pattern": 4,
+    "bar": 37,
+    "bars": 4
+   },
+   {
+    "track": 1,
+    "pattern": 2,
+    "bar": 41,
+    "bars": 4
+   },
+   {
+    "track": 1,
+    "pattern": 3,
+    "bar": 45,
+    "bars": 3
+   },
+   {
+    "track": 2,
+    "pattern": 8,
+    "bar": 33,
+    "bars": 8
+   },
+   {
+    "track": 2,
+    "pattern": 7,
+    "bar": 41,
+    "bars": 8
+   },
+   {
+    "track": 3,
+    "pattern": 10,
+    "bar": 33,
+    "bars": 8
+   },
+   {
+    "track": 3,
+    "pattern": 9,
+    "bar": 41,
+    "bars": 7
+   },
+   {
+    "track": 5,
+    "pattern": 13,
+    "bar": 48,
+    "bars": 1
+   },
+   {
+    "track": 4,
+    "pattern": 11,
+    "bar": 49,
+    "bars": 16
+   },
+   {
+    "track": 2,
+    "pattern": 7,
+    "bar": 49,
+    "bars": 8
+   },
+   {
+    "track": 6,
+    "pattern": 15,
+    "bar": 57,
+    "bars": 8
+   },
+   {
+    "track": 5,
+    "pattern": 14,
+    "bar": 53,
+    "bars": 4
+   },
+   {
+    "track": 5,
+    "pattern": 12,
+    "bar": 57,
+    "bars": 4
+   },
+   {
+    "track": 1,
+    "pattern": 1,
+    "bar": 57,
+    "bars": 7
+   },
+   {
+    "track": 1,
+    "pattern": 5,
+    "bar": 64,
+    "bars": 1
+   },
+   {
+    "track": 1,
+    "pattern": 4,
+    "bar": 65,
+    "bars": 4
+   },
+   {
+    "track": 1,
+    "pattern": 2,
+    "bar": 69,
+    "bars": 4
+   },
+   {
+    "track": 1,
+    "pattern": 3,
+    "bar": 73,
+    "bars": 4
+   },
+   {
+    "track": 1,
+    "pattern": 4,
+    "bar": 77,
+    "bars": 3
+   },
+   {
+    "track": 1,
+    "pattern": 5,
+    "bar": 80,
+    "bars": 1
+   },
+   {
+    "track": 2,
+    "pattern": 8,
+    "bar": 65,
+    "bars": 8
+   },
+   {
+    "track": 2,
+    "pattern": 7,
+    "bar": 73,
+    "bars": 8
+   },
+   {
+    "track": 3,
+    "pattern": 9,
+    "bar": 65,
+    "bars": 16
+   },
+   {
+    "track": 5,
+    "pattern": 12,
+    "bar": 65,
+    "bars": 4
+   },
+   {
+    "track": 5,
+    "pattern": 14,
+    "bar": 77,
+    "bars": 4
+   },
+   {
+    "track": 6,
+    "pattern": 15,
+    "bar": 81,
+    "bars": 4
+   },
+   {
+    "track": 4,
+    "pattern": 11,
+    "bar": 81,
+    "bars": 4
+   },
+   {
+    "track": 5,
+    "pattern": 13,
+    "bar": 81,
+    "bars": 1
+   }
+  ]
+ }
+}

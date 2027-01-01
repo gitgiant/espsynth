@@ -10,6 +10,7 @@ import pathlib
 import subprocess
 import sys
 import wave
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
@@ -58,12 +59,19 @@ if words:                                                 # what the channels in
     for ch, text in words.items():
         out.with_suffix(f".words{ch}").write_text(text)
         samples.append(f"words{ch}={out.with_suffix(f'.words{ch}')}")
-subprocess.run(["g++", "-O2", "-std=c++17", "-o", str(exe), str(ROOT / "tools/render.cpp"), *(espeak() if words else []), "-lpthread"], check=True)
+sources = [f for d in (ROOT / "src", ROOT / "tools") for f in d.rglob("*") if f.suffix in (".cpp", ".c", ".h")]
+if words:
+    exe = exe.with_name(exe.name + "_words")              # with the singer it is another program
+if not exe.exists() or exe.stat().st_mtime < max(f.stat().st_mtime for f in sources):
+    part = exe.with_name(f"{exe.name}.{os.getpid()}")     # two renders at once: each its own, the last one stays
+    subprocess.run(["g++", "-O2", "-std=c++17", "-o", str(part), str(ROOT / "tools/render.cpp"), *(espeak() if words else []), "-lpthread"], check=True)
+    part.replace(exe)
 bars = max(c["bar"] - 1 + c["bars"] for c in song["playlist"]["clips"])
 seconds = bars * 4 * 60 / song["tempo"]
 
 
 def render(only=None):
+    to = out.with_suffix(f".ch{only}.wav") if only else out
     lines = []
     for p in song["patterns"]:
         lines += [f"pattern {p['pattern']}", f"bars {p['bars']}"]
@@ -75,12 +83,15 @@ def render(only=None):
                     beat, length, key, vel = map(float, n.split("/"))
                     lines.append(f"{round(beat * TPQ) + again * BAR} {max(1, round(length * TPQ))} {part['channel']} {key:.0f} {vel:.0f}")
     lines += [f"clip {c['track']} {(c['bar'] - 1) * BAR} {c['bars'] * BAR} {c['pattern']}" for c in song["playlist"]["clips"]]
-    text = out.with_suffix(".txt")
+    text = to.with_suffix(".txt")
     text.write_text("\n".join(lines) + "\n")
-    subprocess.run([str(exe), str(out), f"pattern={text}", f"bpm={song['tempo']}", f"seconds={seconds:.2f}", *samples, *settings], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([str(exe), str(to), f"pattern={text}", f"bpm={song['tempo']}", f"seconds={seconds:.2f}", *samples, *settings], check=True, stdout=subprocess.DEVNULL)
     text.unlink()
-    with wave.open(str(out)) as w:
-        return np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").reshape(-1, 2) / 32768
+    with wave.open(str(to)) as w:
+        x = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").reshape(-1, 2) / 32768
+    if only:
+        to.unlink()
+    return x
 
 
 db = lambda x: 20 * math.log10(x + 1e-9)
@@ -93,6 +104,7 @@ def tell(what, x):
 
 
 if "--solo" in sys.argv:
-    for c in song["channels"]:
-        tell(c["name"], render(c["channel"]))
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        for c, x in zip(song["channels"], pool.map(render, [c["channel"] for c in song["channels"]])):
+            tell(c["name"], x)
 tell("all", render())
