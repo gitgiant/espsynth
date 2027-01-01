@@ -57,7 +57,7 @@ const show = lines => console.log(lines.join("\n"));
     html = await (await fetch(`http://${host}/`)).text();
     board = await (await fetch(`http://${host}/board`)).json();
   } catch (e) { fail("The synth does not answer. Is it on?"); }
-  const script = html.slice(html.lastIndexOf("<script>") + 8, html.lastIndexOf("</script>")).replace(/(winsStart\(\);\s*)?connect\(\);\s*$/, "");
+  const script = html.slice(html.lastIndexOf("<script>") + 8, html.lastIndexOf("</script>")).replace(/^(winsStart|connect|skin\w*)\(.*\);\s*$/gm, "");
   page(script);
   globalThis.notice = text => console.log(text);
   page("listenSet = () => {}");                // Browser output may be on: no sound is wanted here
