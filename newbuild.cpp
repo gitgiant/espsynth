@@ -10,7 +10,9 @@
 #include <esp_ota_ops.h>
 #include <mbedtls/platform.h>
 #include "audio.h"
+#include "store.h"
 #include "terminal.h"
+#include "web.h"
 #endif
 
 static WebServer *http;
@@ -122,12 +124,65 @@ void newBuildGet() {
   restore();
   if (step != IDLE) return;
   if (WiFi.status() != WL_CONNECTED) return tell("No Wi-Fi. Is the phone's hotspot on?");
-  tell("Looking for a new build...");
+  tell("Looking for new songs and firmware...");
   step = ASKED;   // the note is on the screen before the wait for GitHub
   heardAt = millis();
 }
 
-// The .txt says which is the newest: its BUILD_ID, size and MD5, a line each. The MD5 is in the build's name too, so that a
+// The songs come in one file: for each a line "NUMBER SIZE NAME", then its .sng. Numbers only go up, and the last one saved is
+// kept, so a song deleted here does not come back. One whose name is taken is left out. False: it gave up.
+static String songsSaid;
+static bool songs(const String &line) {
+  songsSaid = "";
+  const int a = line.indexOf(' '), b = line.indexOf(' ', a + 1);
+  const uint32_t last = line.toInt();
+  const size_t len = b > 0 ? line.substring(b + 1).toInt() : 0;
+  Preferences p;
+  if (!p.begin("away", false)) return true;
+  uint32_t had = p.getUInt("songs", 0);
+  p.end();
+  if (!len || last <= had) return true;
+  if (!ask(String(BUILDS "-songs-") + line.substring(a + 1, b) + ".bin")) return false;
+  char *all = (char *)heap_caps_malloc(len + 1, MALLOC_CAP_SPIRAM);
+  size_t n = 0;
+  auto &in = get->getStream();
+  for (uint32_t heard = millis(); all && n < len && millis() - heard < 10000;) {
+    const int there = in.available();
+    if (there <= 0) { delay(5); continue; }
+    n += in.readBytes(all + n, min((size_t)there, len - n));
+    heard = millis();
+  }
+  if (n < len) { free(all); giveUp("The songs did not come whole. Try again"); return false; }
+  all[len] = 0;
+  const String names = "\n" + storeListSongs() + "\n";
+  int saved = 0;
+  bool good = true;
+  audioMute(true);
+  for (char *at = all, *end = all + len; at < end && good;) {
+    char *eol = (char *)memchr(at, '\n', end - at), *rest;
+    if (!eol) break;
+    *eol = 0;
+    const uint32_t number = strtoul(at, &rest, 10);
+    const size_t size = strtoul(rest, &rest, 10);
+    const String name = *rest == ' ' ? rest + 1 : "";
+    at = eol + 1;
+    if (size > (size_t)(end - at)) break;
+    if (number > had) {
+      if (names.indexOf("\n" + name + "\n") < 0) { good = storeSongPut(name, (const uint8_t *)at, size); saved += good; }
+      if (good) had = number;
+    }
+    at += size;
+  }
+  audioMute(false);
+  free(all);
+  if (p.begin("away", false)) { p.putUInt("songs", had); p.end(); }
+  webSendLists();
+  if (!good) { giveUp(String(saved) + " new songs; the next can't be saved. Card in?"); return false; }
+  if (saved) tell(songsSaid = String(saved) + (saved == 1 ? " new song" : " new songs"));
+  return true;
+}
+
+// The .txt says which is the newest: its BUILD_ID, size and MD5, a line each, then "NUMBER MD5 SIZE" of the songs. The MD5 is in the build's name too, so that a
 // copy GitHub still has of the one before is not taken for it.
 static void look() {
   if (!ask(BUILDS ".txt")) return;
@@ -135,12 +190,14 @@ static void look() {
   const int a = t.indexOf('\n'), b = t.indexOf('\n', a + 1);
   if (a < 0 || b < 0) return giveUp("The build's description can't be read");
   const String build = t.substring(0, a), sum = t.substring(b + 1, b + 33);
-  size = t.substring(a + 1, b).toInt();
-  if (build == BUILD_ID) { hangUp(); return tell("This is the newest build"); }
+  const int c = t.indexOf('\n', b + 1);
+  const size_t newest = t.substring(a + 1, b).toInt();
+  if (c > 0 && !songs(t.substring(c + 1))) return;
+  if (build == BUILD_ID) { hangUp(); return tell(songsSaid.length() ? songsSaid + ". The firmware is the newest" : String("Nothing new: songs and firmware are the newest")); }
   if (!ask(BUILDS "-" + sum + ".bin")) return;
   if (!(piece = (uint8_t *)heap_caps_malloc(PIECE, MALLOC_CAP_SPIRAM))) return giveUp("No memory for the download");
   audioMute(true);   // writing flash stalls the audio, so silence instead of stutter
-  if (!Update.begin(size) || !Update.setMD5(sum.c_str())) return giveUp("No room for it: " + String(Update.errorString()));
+  if (!Update.begin(size = newest) || !Update.setMD5(sum.c_str())) return giveUp("No room for it: " + String(Update.errorString()));
   have = 0;
   heardAt = millis();
   step = TAKE;
