@@ -8,6 +8,7 @@
 #include <NetworkClientSecure.h>
 #include <Update.h>
 #include <esp_ota_ops.h>
+#include <lwip/dns.h>
 #include <mbedtls/platform.h>
 #include "audio.h"
 #include "store.h"
@@ -64,7 +65,8 @@ static String quoted(const String &s) {
 }
 
 #if BOARD_PANEL
-#define BUILDS "https://raw.githubusercontent.com/gitgiant/espsynth/builds/" BOARD_NAME
+#define HOST "raw.githubusercontent.com"
+#define BUILDS "https://" HOST "/gitgiant/espsynth/builds/" BOARD_NAME
 enum Step : uint8_t { IDLE, ASKED, LOOK, TAKE };
 static Step step = IDLE;
 static String said;                 // how it went, for the page
@@ -89,34 +91,58 @@ static void hangUp() {
   free(piece);
   piece = nullptr;
   mbedtls_platform_set_calloc_free(asBefore, heap_caps_free);
+  audioMute(false);
   step = IDLE;
 }
 static void giveUp(const String &why) {
   if (Update.isRunning()) Update.abort();
   hangUp();
-  audioMute(false);
   tell(why);
 }
 
 // Asks for a file of the builds branch; true when its bytes are coming. HTTP 1.0, so that they come as they are, not in chunks.
-static bool ask(const String &url) {
-  if (!tls) {
-    mbedtls_platform_set_calloc_free(roomy, heap_caps_free);
-    tls = new NetworkClientSecure;
-    tls->setCACertBundle(CERTIFICATES, CERTIFICATES_END - CERTIFICATES);
-    tls->setHandshakeTimeout(15);
+// A phone's hotspot drops a try now and then, so there are three, and it does not always answer for names: then two public
+// name servers are asked. What went wrong is told as it was, for whoever reads it off the screen.
+static int tryOnce(const String &url, String &why) {
+  if (get) { get->end(); delete get; get = nullptr; }
+  if (tls) { delete tls; tls = nullptr; }
+  IPAddress at;
+  if (!WiFi.hostByName(HOST, at)) {
+    ip_addr_t one, two;
+    IP_ADDR4(&one, 1, 1, 1, 1);
+    IP_ADDR4(&two, 8, 8, 8, 8);
+    dns_setserver(0, &one);
+    dns_setserver(1, &two);
+    if (!WiFi.hostByName(HOST, at)) { why = "no address for GitHub (DNS)"; return -1; }
   }
-  if (get) { get->end(); delete get; }
+  mbedtls_platform_set_calloc_free(roomy, heap_caps_free);
+  tls = new NetworkClientSecure;
+  tls->setCACertBundle(CERTIFICATES, CERTIFICATES_END - CERTIFICATES);
+  tls->setHandshakeTimeout(15);
   get = new HTTPClient;
   get->useHTTP10(true);
   get->setConnectTimeout(10000);
   get->setTimeout(10000);
   get->setUserAgent("synth");
-  if (!get->begin(*tls, url)) { giveUp("No memory for the download"); return false; }
+  if (!get->begin(*tls, url)) { why = "no memory"; return -1; }
   const int code = get->GET();
-  if (code == 200) return true;
-  giveUp(code == 404 ? "No build is there"
-         : code < 0 ? "GitHub can't be reached. Try again" : "GitHub answered " + String(code));
+  if (code < 0) {
+    char text[40] = "";
+    const int e = tls->lastError(text, sizeof text);
+    Serial.printf("New build: %s: %d, TLS %d %s, signal %d dBm, free %u\n", at.toString().c_str(), code, e, text, WiFi.RSSI(), (unsigned)ESP.getFreeHeap());
+    why = "GitHub: " + String(code) + ", TLS " + String(e) + ", signal " + String(WiFi.RSSI());
+  } else why = code == 404 ? String("No build is there") : "GitHub answered " + String(code);
+  return code;
+}
+static bool ask(const String &url) {
+  String why;
+  for (int i = 0; i < 3; i++) {
+    if (i) delay(500);
+    const int code = tryOnce(url, why);
+    if (code == 200) return true;
+    if (code > 0 && code < 500) break;
+  }
+  giveUp(why);
   return false;
 }
 
@@ -124,6 +150,8 @@ void newBuildGet() {
   restore();
   if (step != IDLE) return;
   if (WiFi.status() != WL_CONNECTED) return tell("No Wi-Fi. Is the phone's hotspot on?");
+  if (engine.playing()) webTransport(false);   // a song leaves it little memory and time for a secure connection
+  audioMute(true);                             // and writing flash stalls the audio, so silence instead of stutter
   tell("Looking for new songs and firmware...");
   step = ASKED;   // the note is on the screen before the wait for GitHub
   heardAt = millis();
@@ -157,7 +185,6 @@ static bool songs(const String &line) {
   const String names = "\n" + storeListSongs() + "\n";
   int saved = 0;
   bool good = true;
-  audioMute(true);
   for (char *at = all, *end = all + len; at < end && good;) {
     char *eol = (char *)memchr(at, '\n', end - at), *rest;
     if (!eol) break;
@@ -173,7 +200,6 @@ static bool songs(const String &line) {
     }
     at += size;
   }
-  audioMute(false);
   free(all);
   if (p.begin("away", false)) { p.putUInt("songs", had); p.end(); }
   webSendLists();
@@ -196,7 +222,6 @@ static void look() {
   if (build == BUILD_ID) { hangUp(); return tell(songsSaid.length() ? songsSaid + ". The firmware is the newest" : String("Nothing new: songs and firmware are the newest")); }
   if (!ask(BUILDS "-" + sum + ".bin")) return;
   if (!(piece = (uint8_t *)heap_caps_malloc(PIECE, MALLOC_CAP_SPIRAM))) return giveUp("No memory for the download");
-  audioMute(true);   // writing flash stalls the audio, so silence instead of stutter
   if (!Update.begin(size = newest) || !Update.setMD5(sum.c_str())) return giveUp("No room for it: " + String(Update.errorString()));
   have = 0;
   heardAt = millis();
