@@ -14,7 +14,7 @@ _Updated 2027-01-01. **Under 4 KB** (the user's rule): now only. More: `docs/STA
 ## Now
 - **New SD card (Dec 29):** 128 GB, FAT32. Untried.
 - **In daily use:** the whole synth on the CrowPanel e-ink's own ESP32-S3, numpad over Bluetooth, NS4168 speaker on the DAC pins. `synth.local`: the older DevKit board, same sources.
-- **Away from home** (`newbuild.cpp`): a phone's hotspot as second Wi-Fi; Setup > System > Update fetches the newest build from the `builds` branch. Passwords live in the synth's flash, not in those builds. Update untried.
+- **Away from home** (`newbuild.cpp`): a phone's hotspot as second Wi-Fi; Setup > System > Update fetches the newest build from the `builds` branch. Passwords live in the synth's flash, not in those builds. Hotspot untried.
 - **Claude tab**: `web/claude.js` (key kept in the browser); `tools/ask.js`: from the VM.
 - **Simulator** (`tools/simulator/`): the e-ink firmware as a page.
 - **Numpad keys, seven gestures each**: `mkeys.h`. **Wired knobs** (IO3, 8, 9): open a setting, hold M2, turn.
